@@ -69,12 +69,12 @@ void parallelMove(std::vector<Move> moves, MoveOps &ops) {
   }
 }
 
-bool rotateOn() {
-  static const bool on = [] {
-    const char *e = getenv("MARMOT_TIER0_ROTATE");
-    return e && *e == '1';
-  }();
-  return on;
+// MARMOT_TIER0_ROTATE: 1 on, 0 off, unset the target's default (dflt).
+bool rotateOn(bool dflt) {
+  static const char *e = getenv("MARMOT_TIER0_ROTATE");
+  if (e && *e == '1') return true;
+  if (e && *e == '0') return false;
+  return dflt;
 }
 
 std::vector<uint32_t> emitOrder(const Func &f, bool rotate) {

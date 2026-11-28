@@ -33,7 +33,7 @@ constexpr unsigned F0 = 13, FM = 14, FC = 15;
 bool leafRegsOn() {
   static const bool on = [] {
     const char *e = getenv("MARMOT_TIER0_LEAFREGS");
-    return e && *e == '1';
+    return !(e && *e == '0');
   }();
   return on;
 }
@@ -52,9 +52,9 @@ const TargetRegs &regs() {
     // around each call (Alloc::saves; on by default, MARMOT_TIER0_CALLSAVE=0 off).
     const char *e = getenv("MARMOT_TIER0_CALLSAVE");
     r.callSave = !(e && *e == '0');
-    // MARMOT_TIER0_LEAFREGS=1: r10 is a fifth caller saved register for
-    // values (move cycles go through xchg or the temporary slot instead),
-    // and unused parameters take no register.
+    // r10 is a fifth caller saved register for values (move cycles go
+    // through xchg or the temporary slot instead), and unused parameters
+    // take no register (MARMOT_TIER0_LEAFREGS=0 off).
     if (leafRegsOn()) {
       r.gpr.caller.push_back(X::R10);
       r.dropUnusedParams = true;
@@ -1544,7 +1544,7 @@ void Emitter::run() {
   if (opStatsOn) ob["prologue"] += a.here() - was;
   blockStart.assign(f.blocks.size(), 0);
   emitted.assign(f.blocks.size(), 0);
-  const std::vector<uint32_t> order = emitOrder(f, rotateOn());
+  const std::vector<uint32_t> order = emitOrder(f, rotateOn(true));
   for (size_t k = 0; k < order.size(); k++) {
     const uint32_t b = order[k];
     const BB &bl = f.blocks[b];

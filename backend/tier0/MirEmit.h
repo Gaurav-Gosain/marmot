@@ -80,8 +80,9 @@ public:
 // Performs the moves as if all sources were read first.
 void parallelMove(std::vector<Move> moves, MoveOps &ops);
 
-// MARMOT_TIER0_ROTATE=1: loops tested at the bottom.
-bool rotateOn();
+// Loops tested at the bottom: MARMOT_TIER0_ROTATE=1 on, =0 off, unset dflt
+// (on for x86-64, off for arm64).
+bool rotateOn(bool dflt);
 
 // The order the emitters write the blocks in: index order, except that with
 // rotate a loop header H goes right after its latch L, the live predecessor

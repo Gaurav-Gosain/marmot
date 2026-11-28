@@ -1390,7 +1390,7 @@ void Emitter::run() {
   prologue();
   if (opStatsOn) ob["prologue"] += here() - was;
   blockStart.assign(f.blocks.size(), 0);
-  const std::vector<uint32_t> order = emitOrder(f, rotateOn());
+  const std::vector<uint32_t> order = emitOrder(f, rotateOn(false));
   for (size_t k = 0; k < order.size(); k++) {
     const uint32_t b = order[k];
     const BB &bl = f.blocks[b];
