@@ -83,8 +83,8 @@ import (
 var (
 	flA         = flag.String("a", "", "marmot root before (required)")
 	flB         = flag.String("b", "", "marmot root after (required; may equal -a with -a-env/-b-env)")
-	flAEnv      = flag.String("a-env", "", "space separated K=V for side A's builds and runs")
-	flBEnv      = flag.String("b-env", "", "space separated K=V for side B's builds and runs")
+	flAEnv      envFlag
+	flBEnv      envFlag
 	flModes     = flag.String("modes", "dev,release", "build modes: dev, O2, release")
 	flRuns      = flag.Int("runs", 7, "runs per program and side")
 	flProgs     = flag.String("programs", "", "comma separated programs (default: hello, the bench subset, sketch, tuios)")
@@ -128,6 +128,11 @@ type side struct {
 	env         []string
 }
 
+func init() {
+	flag.Var(&flAEnv, "a-env", "K=V for side A's builds and runs: space separated and repeatable. A word that starts with - joins the value before it.")
+	flag.Var(&flBEnv, "b-env", "K=V for side B's builds and runs: space separated and repeatable. A word that starts with - joins the value before it.")
+}
+
 func main() {
 	flag.Parse()
 	if *flA == "" || *flB == "" {
@@ -148,7 +153,7 @@ func main() {
 	}()
 	repo, err := os.Getwd()
 	check(err)
-	sides := []side{{"A", abs(*flA), fields(*flAEnv)}, {"B", abs(*flB), fields(*flBEnv)}}
+	sides := []side{{"A", abs(*flA), flAEnv}, {"B", abs(*flB), flBEnv}}
 	progs := programs(repo)
 	// A -work directory is the caller's: the binaries go in a new directory inside it, and
 	// only that one is removed.
@@ -1182,7 +1187,53 @@ func geomean(xs []float64) float64 {
 func ms(d time.Duration) string { return fmt.Sprintf("%.1fms", float64(d)/1e6) }
 func mb(n int64) string         { return fmt.Sprintf("%.1fM", float64(n)/(1<<20)) }
 
-func fields(s string) []string { return strings.Fields(s) }
+// envFlag is -a-env or -b-env: K=V settings, space separated, and the flag can repeat.
+// A word that starts with '-' and not with NAME= belongs to the value before it, so
+// 'MARMOT_BACKEND_FLAGS=-loop-align=64 -max-bytes-for-alignment=15' is one setting
+// with a space in its value. Any other word must be NAME=VALUE: a stray word is an
+// error, never a silent extra variable (a gate once measured B without the second flag).
+type envFlag []string
+
+func (e *envFlag) String() string { return strings.Join(*e, " ") }
+
+func (e *envFlag) Set(s string) error {
+	kvs, err := parseEnv(s)
+	if err != nil {
+		return err
+	}
+	*e = append(*e, kvs...)
+	return nil
+}
+
+// parseEnv splits one -a-env or -b-env value into K=V settings (see envFlag).
+func parseEnv(s string) ([]string, error) {
+	var kvs []string
+	for w := range strings.FieldsSeq(s) {
+		if envName(w) {
+			kvs = append(kvs, w)
+			continue
+		}
+		if len(kvs) == 0 || !strings.HasPrefix(w, "-") {
+			return nil, fmt.Errorf("%q is not NAME=VALUE, and it is not a flag that continues the value before it", w)
+		}
+		kvs[len(kvs)-1] += " " + w
+	}
+	return kvs, nil
+}
+
+// envName reports whether w starts with NAME=, NAME being a shell variable name.
+func envName(w string) bool {
+	k, _, ok := strings.Cut(w, "=")
+	if !ok || k == "" {
+		return false
+	}
+	for i, c := range k {
+		if c != '_' && !('A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || i > 0 && '0' <= c && c <= '9') {
+			return false
+		}
+	}
+	return true
+}
 
 func envOr(k, def string) string {
 	if v := os.Getenv(k); v != "" {
