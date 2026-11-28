@@ -17,6 +17,7 @@ forced on. Update a row when the switch or the default changes.
 | Intraprocedural escape (default path) | on | on |
 | go-strings S3 no-copy (backend) | -no-strings-nocopy | on |
 | Defer record elision (panics.go) | MARMOT_DEFERELIDE (=0 turns it off) | on |
+| append(s, make([]T, n)...) without the temporary (memory.go) | MARMOT_APPENDMAKE (=0 turns it off) | on |
 | Dead initializer removal (staticinit.go) | MARMOT_DEADINIT | off |
 | Build info for runtime/debug.ReadBuildInfo and go version -m (buildinfo.go) | MARMOT_BUILDINFO (=0 turns it off) | on |
 | Allocation without zeroing (rtcore rt_alloc_nozero, 569d095; poison fill c8e0a15) | callers only | on |
