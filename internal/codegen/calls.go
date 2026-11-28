@@ -21,6 +21,17 @@ func (f *funcGen) call(c *ssa.CallCommon, instr ssa.Instruction) string {
 	if f.frameCalls[instr] {
 		return f.callRegionClone(c, c.StaticCallee(), f.frameRegion())
 	}
+	if call, ok := instr.(*ssa.Call); ok && f.region == "" {
+		if f.ctorSlot != "" && f.ctorSites[call] {
+			return f.callSlotClone(c, c.StaticCallee(), f.ctorSlot) // the object goes into this clone's slot
+		}
+		if cs := f.m.p.ctorSlotCall(f.fn, call); cs != nil && f.stackOK[call] {
+			f.reportAlloc(call, "new", cs.elem, "stack")
+			slot := f.alloca(f.tm.memType(cs.elem), f.m.p.opts.Sizes.Alignof(cs.elem))
+			f.zeroObjAt(slot, cs.elem) // before every call, not once at entry
+			return f.callSlotClone(c, c.StaticCallee(), slot)
+		}
+	}
 	if fn := f.m.p.calleeFor(f.fn, c); f.region != "" && fn != nil && !c.IsInvoke() && fn.Signature.Results().Len() == 1 &&
 		isPtrRepr(fn.Signature.Results().At(0).Type()) && f.m.p.regionCloneable(fn) {
 		return f.callRegionClone(c, fn, f.region) // inside a clone: same region

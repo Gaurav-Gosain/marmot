@@ -40,6 +40,8 @@ type funcGen struct {
 	open              *openDefers                     // open-coded defers, nil if not used
 	stackOK           map[ssa.Value]bool
 	region            string                            // region clone: the rt_region parameter
+	ctorSlot          string                            // slot clone (ctorslot.go): the slot parameter
+	ctorSites         map[ssa.Value]bool                // slot clone: the instructions that build the object in the slot
 	regionCalls       map[ssa.Instruction]*regionPlan   // calls that use a region clone
 	regionFree        map[ssa.Instruction][]*regionPlan // free these regions after the instruction
 	frameCalls        map[ssa.Instruction]bool          // calls that allocate into the frame region
@@ -134,7 +136,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 	f.statSym = sym
 	fn := f.fn
 	params, ret := f.m.signature(fn)
-	if f.region != "" {
+	if f.region != "" || f.ctorSlot != "" {
 		params = append(params, tP)
 	}
 	var head strings.Builder
@@ -173,6 +175,9 @@ func (f *funcGen) gen(sym string, shared bool) {
 	}
 	if f.region != "" {
 		f.region = argNames[len(argNames)-1]
+	}
+	if f.ctorSlot != "" {
+		f.ctorSlot = argNames[len(argNames)-1]
 	}
 	if len(fn.FreeVars) > 0 {
 		f.ctx = argNames[len(argNames)-1]
@@ -876,6 +881,14 @@ func (f *funcGen) allocObj(v *ssa.Alloc) {
 		// too large to allocate: gc panics (recoverable) in makeslice.
 		f.rtcall("panicmakeslicelen")
 		f.vals[v] = f.null()
+		return
+	}
+	if f.ctorSlot != "" && f.ctorSites[v] {
+		// The caller's slot (ctorslot.go), zeroed here too: a collection
+		// between the caller's zeroing and this point sees no stale words.
+		f.reportAlloc(v, allocKind(v), et, "slot")
+		f.zeroObjAt(f.ctorSlot, et)
+		f.vals[v] = f.ctorSlot
 		return
 	}
 	if sym, ok := f.m.static.runtimeObj(v); ok {

@@ -53,6 +53,7 @@ type moduleGen struct {
 	nstr         int
 	nthunk       int
 	regionQueue  []*ssa.Function
+	slotQueue    []*ssa.Function // slot clones to emit (ctorslot.go)
 	static       *staticInit
 	errs         []error
 }
@@ -87,7 +88,7 @@ func (p *Program) Generate(pkg *ssa.Package) (Module, error) {
 		m.function(fn, false)
 	}
 	m.emitOwnTypes(pkg, names)
-	for m.drain(); len(m.regionQueue) > 0; m.drain() {
+	for m.drain(); len(m.regionQueue) > 0 || len(m.slotQueue) > 0; m.drain() {
 		m.drainRegions()
 	}
 	m.static.emitObjects()
@@ -216,7 +217,7 @@ func (p *Program) generatePart(pkg *ssa.Package, fns []*ssa.Function, first bool
 	if first {
 		m.emitOwnTypes(pkg, names)
 	}
-	for m.drain(); len(m.regionQueue) > 0; m.drain() {
+	for m.drain(); len(m.regionQueue) > 0 || len(m.slotQueue) > 0; m.drain() {
 		m.drainRegions()
 	}
 	if first {

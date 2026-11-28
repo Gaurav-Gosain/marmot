@@ -80,7 +80,7 @@ func (p *Program) generateHelpers(pkg *ssa.Package, h *helperSet) (Module, error
 	for _, fn := range h.fns {
 		keep = append(keep, m.funcRef(fn))
 	}
-	for m.drain(); len(m.regionQueue) > 0; m.drain() {
+	for m.drain(); len(m.regionQueue) > 0 || len(m.slotQueue) > 0; m.drain() {
 		m.drainRegions()
 	}
 	// Nothing in this module refers to most of what it defines: keep the

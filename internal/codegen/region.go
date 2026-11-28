@@ -409,4 +409,5 @@ func (m *moduleGen) drainRegions() {
 			f.gen(m.p.symbol(fn)+"$region", true)
 		}()
 	}
+	m.drainSlots() // slot clones (ctorslot.go), queued the same way
 }

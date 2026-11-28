@@ -232,7 +232,15 @@ func (p *Program) escapesF(q *escQuery, v ssa.Value, seen map[ssa.Value]bool, no
 				return true
 			}
 		case *ssa.ChangeInterface:
-			if !optStackBox || p.escapesF(q, x, seen, noPhi, ret) {
+			if (!optStackBox && !(optCtorSlot && ret)) || p.escapesF(q, x, seen, noPhi, ret) {
+				return true
+			}
+		case *ssa.MakeInterface:
+			// Boxing a pointer allocates nothing: the interface holds the
+			// pointer itself. In ret mode (MARMOT_CTORSLOT) the box is
+			// followed like the pointer, so a constructor that returns its
+			// object as an interface is a slot constructor (ctorslot.go).
+			if !optCtorSlot || !ret || !isDirectIface(x.X.Type()) || p.escapesF(q, x, seen, noPhi, ret) {
 				return true
 			}
 		case *ssa.Call:
@@ -291,10 +299,20 @@ func (p *Program) callLeaksF(q *escQuery, c *ssa.CallCommon, v ssa.Value, res ss
 			from = res.Parent()
 		}
 		m := p.invokeCallee(from, c)
-		if m == nil || c.Value == v || !summaryAllowed(v, m) || (!optEscapeExt && m.Signature.Variadic()) {
+		if m == nil || (c.Value == v && !optCtorSlot) || !summaryAllowed(v, m) || (!optEscapeExt && m.Signature.Variadic()) {
 			return true
 		}
 		toResult := false
+		if c.Value == v {
+			// The receiver (MARMOT_CTORSLOT): parameter 0 of the method,
+			// h.Write(data) on h := sha256.New().
+			if p.paramEscapesQ(q, m, 0) {
+				if res == nil || !optEscapeExt || !p.paramToResultQ(q, m, 0) {
+					return true
+				}
+				toResult = true
+			}
+		}
 		for i, a := range c.Args {
 			if a != v || !p.paramEscapesQ(q, m, i+1) {
 				continue
@@ -482,8 +500,9 @@ func (p *Program) stackAllocs(fn *ssa.Function) map[ssa.Value]bool {
 				v = x
 			case *ssa.Call:
 				// A closure constructor's closure, built here instead
-				// (ctorinline.go).
-				if p.ctorCall(x) == nil {
+				// (ctorinline.go), or a slot constructor's object, built in
+				// a slot of this frame (ctorslot.go).
+				if p.ctorCall(x) == nil && p.ctorSlotCall(fn, x) == nil {
 					continue
 				}
 				v = x

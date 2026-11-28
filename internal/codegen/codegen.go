@@ -149,6 +149,7 @@ type Program struct {
 	deep      deepState
 	panicMemo map[panicKey]int
 	byValue   map[*ssa.Function]map[int]bool
+	ctorSlots map[*ssa.Function]*ctorSlot // ctorslot.go; nil value: not a slot constructor
 
 	usedMethods     map[string]bool // method keys called through interfaces
 	usedMethodsHash string
