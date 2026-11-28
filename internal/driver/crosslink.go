@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/sysroot"
@@ -52,6 +53,20 @@ func linuxLinker() []string {
 		}
 	}
 	return nil
+}
+
+// NativeLinker is the linker of a native link and where that choice came
+// from (marmot doctor): the one MARMOT_LD names, else the ld that marmot's
+// clang runs. path is "" when clang names none.
+func NativeLinker() (path, from string) {
+	var args []string
+	from = "clang's default"
+	if runtime.GOOS != "darwin" {
+		if args = linuxLinker(); len(args) > 0 {
+			from = "MARMOT_LD=" + os.Getenv("MARMOT_LD")
+		}
+	}
+	return linkerPath(llvmTool("clang"), args), from
 }
 
 // ldLLD finds ld.lld: beside marmot's clang, in Homebrew's lld, or on PATH.

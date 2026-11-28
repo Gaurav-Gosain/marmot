@@ -101,10 +101,7 @@ func cmdDoctor(args []string) int {
 	// The driver's LLVM: $LLVM_BIN, the install record, Homebrew, then PATH.
 	clang := driver.LLVMTool("clang")
 	_, from := driver.LLVMBin()
-	found := ""
-	if from != "Homebrew llvm@22" {
-		found = " (" + clang + ", from " + from + ")"
-	}
+	found := " (" + clang + ", from " + from + ")"
 	if out, err := run(clang, "--version"); err != nil {
 		add("llvm", "fail", "no clang at "+clang+" (looked in "+from+")", "install LLVM 22 (brew install llvm@22 on macOS, apt.llvm.org on Linux), or set LLVM_BIN to its bin directory")
 	} else {
@@ -113,6 +110,19 @@ func cmdDoctor(args []string) int {
 			add("llvm", "warn", first+found, "marmot is built against LLVM 22; other versions may not read its output")
 		} else {
 			add("llvm", "ok", first+found, "")
+		}
+		// The linker clang runs for every executable.
+		if ld, ldFrom := driver.NativeLinker(); ld == "" {
+			add("linker", "fail", "clang names no linker ("+clang+" -print-prog-name=ld)", "install GNU ld (binutils) or lld, or set MARMOT_LD=lld")
+		} else {
+			detail := ld + " (" + ldFrom + ")"
+			if runtime.GOOS != "darwin" {
+				if out, err := run(ld, "--version"); err == nil {
+					first, _, _ := strings.Cut(out, "\n")
+					detail = first + " " + detail
+				}
+			}
+			add("linker", "ok", detail, "")
 		}
 	}
 	// cgo: the same clang compiles C; nothing else is needed but headers.
