@@ -45,7 +45,8 @@ import (
 //	MARMOT_ROCONV        []byte(s) passed to a callee that only reads it aliases
 //	                     the string (roconv.go)
 //	MARMOT_DEVIRT1       invokes on an interface with one dynamic type use that
-//	                     method's summaries (devirt1.go)
+//	                     method's summaries (devirt1.go); on by default, =0
+//	                     turns it off
 //	MARMOT_DEADINIT      drop initializers of package variables nothing reads
 //	                     (only computations that cannot panic; spec audit)
 //
@@ -81,7 +82,7 @@ var (
 	optDeferElide   = lifetimeDefault("MARMOT_DEFERELIDE")
 	optDeadInit     = lifetimeOn("MARMOT_DEADINIT")
 	optROConv       = lifetimeOn("MARMOT_ROCONV")
-	optDevirt1      = lifetimeOn("MARMOT_DEVIRT1")
+	optDevirt1      = lifetimeDefault("MARMOT_DEVIRT1")
 )
 
 // LifetimeEnv lists the switch variables (for cache keys).
