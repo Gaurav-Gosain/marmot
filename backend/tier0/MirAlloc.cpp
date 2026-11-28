@@ -168,6 +168,14 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
     }
     span[bi].second = p - 1;
   }
+  // Parameters of the function that nothing reads take no register (the
+  // prologue skips a parameter without a place).
+  if (t.dropUnusedParams)
+    for (VId v : f.params)
+      if (v < nv && uses[v] == 0 && wanted(v)) {
+        start[v] = UINT32_MAX;
+        end[v] = 0;
+      }
   // Block parameters are written at the end of every predecessor.
   for (unsigned bi = 0; bi < nb; bi++)
     for (VId v : f.blocks[bi].params)

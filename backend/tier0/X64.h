@@ -171,6 +171,8 @@ public:
   void not_(unsigned d) { rr(true, {0xF7}, 2, d); }
   void mulRdx(unsigned s) { rr(true, {0xF7}, 4, s); }  // rdx:rax = rax * s (unsigned)
   void div(unsigned s) { rr(true, {0xF7}, 6, s); }     // rdx:rax / s
+  void divMem(unsigned base, int32_t disp) { rm(true, {0xF7}, 6, base, disp); }  // rdx:rax / [base + disp]
+  void xchgRR(unsigned x, unsigned y) { rr(true, {0x87}, x, y); }
   void idiv(unsigned s) { rr(true, {0xF7}, 7, s); }
   void cqo() { u8(0x48); u8(0x99); }
   // Shifts by cl: kind 4 shl, 5 shr, 7 sar.

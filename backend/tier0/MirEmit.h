@@ -69,10 +69,31 @@ public:
   // A register of class fp no value lives in and no move names: the cycle
   // breaker.
   virtual unsigned cycleScratch(bool fp) = 0;
+  // Where a cycle of class fp keeps its first value: cycleScratch by default.
+  // A memory place works too (the target moves memory to memory itself).
+  virtual Place cyclePlace(bool fp) { return Place::reg_(cycleScratch(fp), fp); }
+  // Exchanges two general registers in one instruction when the target can
+  // (false: it cannot, and nothing was emitted).
+  virtual bool swap(unsigned, unsigned) { return false; }
 };
 
 // Performs the moves as if all sources were read first.
 void parallelMove(std::vector<Move> moves, MoveOps &ops);
+
+// MARMOT_TIER0_ROTATE=1: loops tested at the bottom.
+bool rotateOn();
+
+// The order the emitters write the blocks in: index order, except that with
+// rotate a loop header H goes right after its latch L, the live predecessor
+// of H with the highest index, when L ends in a branch to H, H ends in a
+// conditional branch, and H's next live block in index order (the body
+// start, at most L) is one target, reached without block arguments. The
+// latch then falls into the test and the test branches back to the body: a
+// taken jump less per iteration, one more at loop entry. Only the layout
+// changes: MirAlloc numbers the blocks in index order and its intervals
+// cover every block boundary where a value is live, so any order is sound.
+// The result lists every block once (dead ones too, which the emitters skip).
+std::vector<uint32_t> emitOrder(const Func &f, bool rotate);
 
 } // namespace mir
 } // namespace tier0

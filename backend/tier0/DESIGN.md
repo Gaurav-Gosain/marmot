@@ -156,6 +156,17 @@ such values, itself, or itself plus 1 computed where it is signed less than some
 The nil and bounds checks in loop bodies on values checked before the loop go away with their
 panic blocks. Without it, only a nil check whose block has one earlier predecessor is decided.
 
+`MARMOT_TIER0_ROTATE=1` (default off) tests loops at the bottom: a loop header goes right after its
+latch, the live predecessor with the highest index that branches to it, when the header ends in a
+conditional branch whose index-next target (the body) is reached without block arguments. The
+latch falls into the test, and the test branches back to the body: one taken jump less per
+iteration, one more at loop entry. Only the emit order changes (`emitOrder` in MirEmit).
+
+`MARMOT_TIER0_LEAFREGS=1` (default off, x86-64) makes r10 a fifth caller saved register for
+values. Move cycles then go through xchg between general registers, or else the 8-byte temporary
+slot. fshl and fshr narrower than 64 bits reduce the amount with and when the width is a power
+of two, and divide by the slot otherwise. Parameters without a use take no register.
+
 `MARMOT_TIER0_MIR_BISECT=LO-HI` limits MIR to the functions whose name hash (FNV-1a mod 4096)
 falls in the range, to find a miscompiled function; `TIER0_MIR_WHY=1` prints why a function
 did not take MIR, `TIER0_MIR_STATS=1` the coverage, `TIER0_MIR_DUMP=1` the MIR,

@@ -1390,12 +1390,15 @@ void Emitter::run() {
   prologue();
   if (opStatsOn) ob["prologue"] += here() - was;
   blockStart.assign(f.blocks.size(), 0);
-  for (uint32_t b = 0; b < f.blocks.size(); b++) {
+  const std::vector<uint32_t> order = emitOrder(f, rotateOn());
+  for (size_t k = 0; k < order.size(); k++) {
+    const uint32_t b = order[k];
     const BB &bl = f.blocks[b];
     if (bl.dead) continue;
     blockStart[b] = here();
-    nextBlock = b + 1;
-    while (nextBlock < f.blocks.size() && f.blocks[nextBlock].dead) nextBlock++;
+    size_t n = k + 1;
+    while (n < order.size() && f.blocks[order[n]].dead) n++;
+    nextBlock = n < order.size() ? order[n] : uint32_t(f.blocks.size());
     for (uint32_t i = bl.begin; i < bl.end; i++) {
       const Inst &in = f.insts[i];
       if (in.dead || al.fused[i]) continue;

@@ -43,6 +43,9 @@ struct TargetRegs {
   // The emitter stores and reloads the values of Alloc::saves around calls,
   // so an interval with calls inside may live in a caller saved register.
   bool callSave = false;
+  // Parameters of the function without a use get no register (x86-64,
+  // MARMOT_TIER0_LEAFREGS=1).
+  bool dropUnusedParams = false;
 };
 
 struct Alloc {

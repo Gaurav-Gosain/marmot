@@ -30,6 +30,14 @@ namespace X = marmot::tier0::x64;
 constexpr unsigned S0 = X::RAX, S1 = X::RCX, S2 = X::RDX, MV = X::R11, CY = X::R10;
 constexpr unsigned F0 = 13, FM = 14, FC = 15;
 
+bool leafRegsOn() {
+  static const bool on = [] {
+    const char *e = getenv("MARMOT_TIER0_LEAFREGS");
+    return e && *e == '1';
+  }();
+  return on;
+}
+
 const TargetRegs &regs() {
   static const TargetRegs t = [] {
     TargetRegs r;
@@ -44,6 +52,13 @@ const TargetRegs &regs() {
     // around each call (Alloc::saves; on by default, MARMOT_TIER0_CALLSAVE=0 off).
     const char *e = getenv("MARMOT_TIER0_CALLSAVE");
     r.callSave = !(e && *e == '0');
+    // MARMOT_TIER0_LEAFREGS=1: r10 is a fifth caller saved register for
+    // values (move cycles go through xchg or the temporary slot instead),
+    // and unused parameters take no register.
+    if (leafRegsOn()) {
+      r.gpr.caller.push_back(X::R10);
+      r.dropUnusedParams = true;
+    }
     return r;
   }();
   return t;
@@ -255,6 +270,24 @@ private:
 
   void move(const Place &dst, const Place &src) override;
   unsigned cycleScratch(bool fp) override { return fp ? FC : CY; }
+  // With LEAFREGS, r10 holds values: a general cycle keeps its value in the
+  // temporary slot (free during every parallel move: the x87 results pass
+  // through it before the moves of a call result or a return), and two
+  // general registers swap with xchg (never with memory: that locks).
+  Place cyclePlace(bool fp) override {
+    if (fp || !leafRegsOn()) return Place::reg_(cycleScratch(fp), fp);
+    Place p;
+    p.k = Place::Mem;
+    p.base = X::RSP;
+    p.off = int64_t(tempOff);
+    p.size = 8;
+    return p;
+  }
+  bool swap(unsigned x, unsigned y) override {
+    if (!leafRegsOn()) return false;
+    a.xchgRR(x, y);
+    return true;
+  }
 
   void layout();
   void hints();
@@ -716,7 +749,7 @@ void Emitter::call(const Inst &in) {
       if (al.loc[v].k != Loc::None) moves.push_back({place(v), Place::reg_(r, false)});
     }
   }
-  for (auto [i, x] : x87) {  // st0 first
+  for (auto [i, x] : x87) {  // st0 first (the temporary slot, before the moves: see cyclePlace)
     bool dx = parts[i].second.isF64();
     a.fstp(X::RSP, d32(int64_t(tempOff)), dx);
     a.loadF(x, X::RSP, d32(int64_t(tempOff)), dx);
@@ -1147,13 +1180,25 @@ void Emitter::emit(uint32_t i) {
       // a:b in 64 bits, shifted by s mod n.
       a.shiftImm(4, S0, uint8_t(n));
       a.or_(S0, S2);
-      a.mov(MV, S0);
-      a.mov(S0, S1);
-      a.movImm(CY, n);
-      a.xor_(S2, S2);
-      a.div(CY);  // rdx = s mod n
-      a.mov(S1, S2);
-      a.mov(S0, MV);
+      if (leafRegsOn() && (n & (n - 1)) == 0) {
+        a.andImm(S1, int32_t(n - 1));  // s mod n
+      } else if (leafRegsOn()) {  // r10 holds values: divide by the temporary slot
+        a.mov(MV, S0);
+        a.mov(S0, S1);
+        a.storeImm(X::RSP, d32(int64_t(tempOff)), 8, int32_t(n));
+        a.xor_(S2, S2);
+        a.divMem(X::RSP, d32(int64_t(tempOff)));  // rdx = s mod n
+        a.mov(S1, S2);
+        a.mov(S0, MV);
+      } else {
+        a.mov(MV, S0);
+        a.mov(S0, S1);
+        a.movImm(CY, n);
+        a.xor_(S2, S2);
+        a.div(CY);  // rdx = s mod n
+        a.mov(S1, S2);
+        a.mov(S0, MV);
+      }
       if (left) {
         a.shiftCl(4, S0);
         a.shiftImm(5, S0, uint8_t(n));
@@ -1499,13 +1544,16 @@ void Emitter::run() {
   if (opStatsOn) ob["prologue"] += a.here() - was;
   blockStart.assign(f.blocks.size(), 0);
   emitted.assign(f.blocks.size(), 0);
-  for (uint32_t b = 0; b < f.blocks.size(); b++) {
+  const std::vector<uint32_t> order = emitOrder(f, rotateOn());
+  for (size_t k = 0; k < order.size(); k++) {
+    const uint32_t b = order[k];
     const BB &bl = f.blocks[b];
     if (bl.dead) continue;
     blockStart[b] = a.here();
     emitted[b] = 1;
-    nextBlock = b + 1;
-    while (nextBlock < f.blocks.size() && f.blocks[nextBlock].dead) nextBlock++;
+    size_t n = k + 1;
+    while (n < order.size() && f.blocks[order[n]].dead) n++;
+    nextBlock = n < order.size() ? order[n] : uint32_t(f.blocks.size());
     for (uint32_t i = bl.begin; i < bl.end; i++) {
       const Inst &in = f.insts[i];
       if (in.dead || al.fused[i]) continue;
