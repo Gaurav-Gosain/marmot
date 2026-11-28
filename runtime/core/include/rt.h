@@ -661,11 +661,14 @@ int32_t rt_signal_recv(void);
 
 // Register the Go runtime's handler for memory faults in goroutine code. On
 // SIGSEGV or SIGBUS outside the runtime core, the faulting goroutine calls
-// fn(addr, kind) as if the faulting instruction had called it. kind 1 is a nil
-// dereference (addr below 64 KiB), kind 2 any other fault. fn must not return
-// (it panics). Without a handler the process prints the gc runtime's message
-// and exits 2. Stack overflow is always fatal: "fatal error: stack overflow".
-void rt_set_sigpanic(void (*fn)(uintptr_t addr, int32_t kind));
+// fn(addr, kind, sig, code, pc) as if the faulting instruction had called it.
+// kind 1 is a nil dereference (addr below 64 KiB), kind 2 any other fault; sig,
+// code (si_code) and pc are those of the fault, for the "[signal ...]" line of
+// the panic. fn must not return (it panics). Without a handler the process
+// prints the gc runtime's message and exits 2. Stack overflow is always fatal:
+// "fatal error: stack overflow".
+void rt_set_sigpanic(void (*fn)(uintptr_t addr, int32_t kind, int32_t sig, int32_t code,
+                                uintptr_t pc));
 
 #ifdef __cplusplus
 }

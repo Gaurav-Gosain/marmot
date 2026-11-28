@@ -21,9 +21,10 @@ func init() {
 
 // sigpanic is called by the C core on the faulting goroutine for a memory
 // fault in Go code, as if the faulting instruction had called it.
-func sigpanic(addr uintptr, kind int32) {
+func sigpanic(addr uintptr, kind int32, sig int32, code int32, pc uintptr) {
+	recordSig(sig, code, addr, pc)
 	if kind == 1 {
-		panicmem()
+		panic(errorString("invalid memory address or nil pointer dereference"))
 	}
 	printlock()
 	printstring("unexpected fault address ")

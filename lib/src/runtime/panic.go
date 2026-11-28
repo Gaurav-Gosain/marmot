@@ -123,6 +123,9 @@ func recovery(gp *g, p *_panic, fr *_deferframe) {
 		q = q.link
 	}
 	gp._panic = q
+	if q == nil {
+		clearSig(gp) // the fault is over, as in gc
+	}
 	rt_longjmp(unsafe.Pointer(&fr.jmpbuf), 1)
 }
 
