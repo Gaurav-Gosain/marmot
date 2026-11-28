@@ -10,6 +10,19 @@ import (
 	"testing"
 )
 
+// TestKeepSymbolsSwitch: MARMOT_KEEP_SYMBOLS is off when empty or 0.
+func TestKeepSymbolsSwitch(t *testing.T) {
+	for v, want := range map[string]bool{"": false, "0": false, "1": true, "yes": true} {
+		t.Setenv("MARMOT_KEEP_SYMBOLS", v)
+		if got := keepSymbols(); got != want {
+			t.Errorf("MARMOT_KEEP_SYMBOLS=%q: keepSymbols() = %v, want %v", v, got, want)
+		}
+		if got := elfStrip(); (got == "--strip-debug") != want {
+			t.Errorf("MARMOT_KEEP_SYMBOLS=%q: elfStrip() = %s", v, got)
+		}
+	}
+}
+
 // TestKeepSymbolsELF checks MARMOT_KEEP_SYMBOLS on Linux: a dev and a
 // -release executable keep the symbol table (Go functions and local C
 // symbols), and without the switch both have none.
@@ -44,7 +57,7 @@ func TestKeepSymbolsELF(t *testing.T) {
 		}
 	}
 	for _, mode := range []string{"dev", "release"} {
-		for _, keep := range []string{"", "1"} {
+		for _, keep := range []string{"", "0", "1"} {
 			t.Run(mode+"-keep"+keep, func(t *testing.T) {
 				t.Setenv("MARMOT_KEEP_SYMBOLS", keep)
 				out := filepath.Join(src, "p-"+mode+"-"+keep)
@@ -65,7 +78,7 @@ func TestKeepSymbolsELF(t *testing.T) {
 				}
 				defer f.Close()
 				syms, err := f.Symbols()
-				if keep == "" {
+				if keep != "1" {
 					if err == nil && len(syms) > 0 {
 						t.Fatalf("%d symbols without MARMOT_KEEP_SYMBOLS, want none", len(syms))
 					}

@@ -146,11 +146,14 @@ func (b *build) dwarfArgs(dir string) []string {
 	return a
 }
 
-// keepSymbols reports MARMOT_KEEP_SYMBOLS: the binary keeps its whole
+// keepSymbols reports MARMOT_KEEP_SYMBOLS (on unless empty or 0): the binary keeps its whole
 // symbol table, local symbols included (Mach-O: no -x, every symbol
 // exported, the debug map kept; ELF: no -s, and the strip after the link
 // removes the linker's DWARF only).
-func keepSymbols() bool { return os.Getenv("MARMOT_KEEP_SYMBOLS") != "" }
+func keepSymbols() bool {
+	v := os.Getenv("MARMOT_KEEP_SYMBOLS")
+	return v != "" && v != "0"
+}
 
 // elfStrip is the llvm-objcopy strip option of an ELF binary after the link.
 func elfStrip() string {
