@@ -794,7 +794,7 @@ func (b *build) link1Args(objs []string, rt, out string, extra []string) []strin
 		// Only main is exported: every other symbol becomes local and -x
 		// drops it from the symbol table (Go symbol names are long).
 		args = append(args, "-Wl,-dead_strip")
-		if os.Getenv("MARMOT_KEEP_SYMBOLS") == "" {
+		if !keepSymbols() {
 			if !b.keepLocals {
 				args = append(args, "-Wl,-x")
 			}
@@ -810,7 +810,7 @@ func (b *build) link1Args(objs []string, rt, out string, extra []string) []strin
 		args = append(args, "-Wl,--gc-sections", "-Wl,-z,start-stop-gc")
 		args = append(args, linuxLinker()...)
 		args = append(args, b.noptrLinkArgs()...)
-		if !b.wantPcln() {
+		if !b.wantPcln() && !keepSymbols() {
 			args = append(args, "-s")
 		}
 	}

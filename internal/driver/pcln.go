@@ -146,13 +146,27 @@ func (b *build) dwarfArgs(dir string) []string {
 	return a
 }
 
+// keepSymbols reports MARMOT_KEEP_SYMBOLS: the binary keeps its whole
+// symbol table, local symbols included (Mach-O: no -x, every symbol
+// exported, the debug map kept; ELF: no -s, and the strip after the link
+// removes the linker's DWARF only).
+func keepSymbols() bool { return os.Getenv("MARMOT_KEEP_SYMBOLS") != "" }
+
+// elfStrip is the llvm-objcopy strip option of an ELF binary after the link.
+func elfStrip() string {
+	if keepSymbols() {
+		return "--strip-debug"
+	}
+	return "--strip-all"
+}
+
 // finishELF writes out from the first link tmp: the pc table tbl and the
 // C origin sections added, the linker's DWARF and symbols removed. With
 // MARMOT_DWARF, the function symbols stay and the DWARF sections
 // marmot-pcln wrote into dir go in with the table, in the same objcopy run.
 func (b *build) finishELF(tmp, tbl, dir string, origins []string, out string) error {
 	if !b.dwarf() {
-		if err := b.run(llvmTool("llvm-objcopy"), "--strip-all", tmp, tmp+".s"); err != nil {
+		if err := b.run(llvmTool("llvm-objcopy"), elfStrip(), tmp, tmp+".s"); err != nil {
 			return err
 		}
 		return b.run(llvmTool("llvm-objcopy"), append(append([]string{"--add-section", ".marmot_pcln=" + tbl}, origins...), tmp+".s", out)...)
@@ -160,6 +174,9 @@ func (b *build) finishELF(tmp, tbl, dir string, origins []string, out string) er
 	// Only function symbols stay (marmot-pcln lists them): perf needs them,
 	// the data symbols were 80% of the table.
 	args := []string{"--strip-all", "--keep-symbols=" + filepath.Join(dir, "symbols.keep"), "--add-section", ".marmot_pcln=" + tbl}
+	if keepSymbols() {
+		args = []string{"--strip-debug", "--add-section", ".marmot_pcln=" + tbl}
+	}
 	if ents, err := os.ReadDir(dir); err == nil {
 		for _, e := range ents {
 			if strings.HasPrefix(e.Name(), "debug_") {
@@ -206,7 +223,7 @@ func (b *build) linkWithPcln(objs []string, link func(extra []string, out string
 		dir := filepath.Join(b.work, "dwarf")
 		if err := b.run(b.pclnTool(), append(append(b.pclnArgs(tbl), b.dwarfArgs(dir)...), tmp)...); err != nil {
 			b.logf("pcln: %v (no table)", err)
-			return b.run(llvmTool("llvm-objcopy"), "--strip-all", tmp, out)
+			return b.run(llvmTool("llvm-objcopy"), elfStrip(), tmp, out)
 		}
 		origins := b.cOriginSectionArgs(tmp, b.rtLib("librtcore.a"))
 		return b.finishELF(tmp, tbl, dir, origins, out)
@@ -272,7 +289,7 @@ func (b *build) linkWithFragsELF(objs []string, link func(extra []string, out st
 		}
 	}
 	b.logf("pcln: fragments: %v (no table)", err)
-	return b.run(llvmTool("llvm-objcopy"), "--strip-all", tmp, out)
+	return b.run(llvmTool("llvm-objcopy"), elfStrip(), tmp, out)
 }
 
 // writeFragList writes the list of the objects' fragment files.
@@ -352,7 +369,7 @@ func (b *build) linkWithFrags(objs []string, link func(extra []string, out strin
 		}
 		args := append([]string{"-frags", list}, b.pclnVersionArgs()...)
 		args = append(args, "-patch", tmp)
-		keep := os.Getenv("MARMOT_KEEP_SYMBOLS") != ""
+		keep := keepSymbols()
 		if !keep {
 			args = append(args, "-strip-locals")
 		}

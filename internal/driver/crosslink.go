@@ -97,7 +97,7 @@ func (b *build) crossArgs(target, objs []string, rt, o string, extra []string) [
 	if b.cfg.Static {
 		args = append(args, "-static")
 	}
-	if !b.wantPcln() {
+	if !b.wantPcln() && !keepSymbols() {
 		args = append(args, "-s")
 	}
 	args = append(args, b.cgoLDFLAGS...)
