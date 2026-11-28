@@ -6,7 +6,6 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"os"
 	"slices"
 
 	"golang.org/x/tools/go/ast/astutil"
@@ -62,11 +61,6 @@ func (b *build) loaderTags() []string {
 	// (modinfo_on.go); without it the runtime is as before (buildinfo.go).
 	if buildInfoOn() {
 		tags = append(slices.Clip(tags), "marmot_buildinfo")
-	}
-	// MARMOT_SIGLINE=1: an unrecovered fault prints gc's [signal ...] line
-	// (lib/src/runtime/sigfault.go); opt-in until its gate.
-	if os.Getenv("MARMOT_SIGLINE") == "1" {
-		tags = append(slices.Clip(tags), "marmot_sigline")
 	}
 	return b.traceV2Tags(tags)
 }

@@ -189,11 +189,8 @@ intptr_t os_syscall6(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3, ui
 
 // ---- what signal.c, prof.c and netpoll.c give other targets ----
 
-static void (*sigpanic_fn)(uintptr_t addr, int32_t kind, int32_t sig, int32_t code, uintptr_t pc);
-RT_API void rt_set_sigpanic(void (*fn)(uintptr_t addr, int32_t kind, int32_t sig, int32_t code,
-                                        uintptr_t pc)) {
-  sigpanic_fn = fn;
-}
+static void (*sigpanic_fn)(uintptr_t addr, int32_t kind);
+RT_API void rt_set_sigpanic(void (*fn)(uintptr_t addr, int32_t kind)) { sigpanic_fn = fn; }
 void signal_init(void) {}
 void signal_init_thread(rt_m *m) {}
 void signal_preempt(rt_m *m) {}

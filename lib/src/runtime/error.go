@@ -272,13 +272,11 @@ func panicshift() {
 
 // panicmem reports a nil pointer dereference.
 func panicmem() {
-	nilFault(getcallerfp())
 	panic(errorString("invalid memory address or nil pointer dereference"))
 }
 
 // panicnil is the doc name for panicmem.
 func panicnil() {
-	nilFault(getcallerfp())
 	panic(errorString("invalid memory address or nil pointer dereference"))
 }
 

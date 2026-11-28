@@ -291,7 +291,6 @@ func fatalpanic(p *_panic, goid int64) {
 	}
 	printlock()
 	printpanics(p)
-	printsig(gp)
 	printstring("\ngoroutine ")
 	printint(goid)
 	printstring(" [running]:\n")

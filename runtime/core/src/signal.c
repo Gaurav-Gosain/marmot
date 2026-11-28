@@ -20,12 +20,9 @@
 #include <unistd.h>
 #endif
 
-static void (*sigpanic_fn)(uintptr_t addr, int32_t kind, int32_t sig, int32_t code, uintptr_t pc);
+static void (*sigpanic_fn)(uintptr_t addr, int32_t kind);
 
-RT_API void rt_set_sigpanic(void (*fn)(uintptr_t addr, int32_t kind, int32_t sig, int32_t code,
-                                        uintptr_t pc)) {
-  sigpanic_fn = fn;
-}
+RT_API void rt_set_sigpanic(void (*fn)(uintptr_t addr, int32_t kind)) { sigpanic_fn = fn; }
 
 // ---- signals for the Go side (os/signal) ----
 
@@ -271,34 +268,22 @@ static void sigfault(int sig, siginfo_t *info, void *ctxp) {
 #if RT_OS_DARWIN && RT_ARCH_ARM64
     uc->uc_mcontext->__ss.__x[0] = addr;
     uc->uc_mcontext->__ss.__x[1] = (uint64_t)kind;
-    uc->uc_mcontext->__ss.__x[2] = (uint64_t)sig;
-    uc->uc_mcontext->__ss.__x[3] = (uint64_t)info->si_code;
-    uc->uc_mcontext->__ss.__x[4] = pc;
     uc->uc_mcontext->__ss.__lr = pc + 4;
     uc->uc_mcontext->__ss.__pc = (uint64_t)sigpanic_fn;
 #elif RT_OS_DARWIN && RT_ARCH_AMD64
     uc->uc_mcontext->__ss.__rdi = addr;
     uc->uc_mcontext->__ss.__rsi = (uint64_t)kind;
-    uc->uc_mcontext->__ss.__rdx = (uint64_t)sig;
-    uc->uc_mcontext->__ss.__rcx = (uint64_t)info->si_code;
-    uc->uc_mcontext->__ss.__r8 = pc;
     uc->uc_mcontext->__ss.__rsp -= 8;
     *(uint64_t *)uc->uc_mcontext->__ss.__rsp = pc;
     uc->uc_mcontext->__ss.__rip = (uint64_t)sigpanic_fn;
 #elif RT_OS_LINUX && RT_ARCH_ARM64
     uc->uc_mcontext.regs[0] = addr;
     uc->uc_mcontext.regs[1] = (uint64_t)kind;
-    uc->uc_mcontext.regs[2] = (uint64_t)sig;
-    uc->uc_mcontext.regs[3] = (uint64_t)info->si_code;
-    uc->uc_mcontext.regs[4] = pc;
     uc->uc_mcontext.regs[30] = pc + 4;
     uc->uc_mcontext.pc = (uint64_t)sigpanic_fn;
 #elif RT_OS_LINUX && RT_ARCH_AMD64
     uc->uc_mcontext.gregs[REG_RDI] = (greg_t)addr;
     uc->uc_mcontext.gregs[REG_RSI] = kind;
-    uc->uc_mcontext.gregs[REG_RDX] = (greg_t)sig;
-    uc->uc_mcontext.gregs[REG_RCX] = (greg_t)info->si_code;
-    uc->uc_mcontext.gregs[REG_R8] = (greg_t)pc;
     uc->uc_mcontext.gregs[REG_RSP] -= 8;
     *(uint64_t *)uc->uc_mcontext.gregs[REG_RSP] = pc;
     uc->uc_mcontext.gregs[REG_RIP] = (greg_t)sigpanic_fn;

@@ -54,9 +54,6 @@ type g struct {
 	// parkDurable makes the next semaphore park count as durably blocked
 	// (WaitGroup.Wait inside a bubble).
 	parkDurable bool
-	// sigf is the fault of the running panic (sigfault.go), empty without
-	// MARMOT_SIGLINE=1; not the last field, so that it adds no padding then.
-	sigf sigInfo
 	// labels is the runtime/pprof label set of this goroutine.
 	labels unsafe.Pointer
 }
