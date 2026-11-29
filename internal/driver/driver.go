@@ -281,6 +281,10 @@ func (b *build) run1() (string, error) {
 	if cfg.Static && goos != "linux" {
 		return "", fmt.Errorf("-static links Linux executables (with musl); %s executables link the system C library dynamically: add -target linux/%s", goos, goarch)
 	}
+	// Before the compile: a missing runtime would fail only at the link.
+	if err := b.checkRuntime(); err != nil {
+		return "", err
+	}
 	stamp := ""
 	if cfg.Output != "" && cfg.Emit == "exe" && !cfg.Test {
 		stamp = b.buildStamp(goos, goarch)
@@ -734,8 +738,8 @@ func (b *build) compile(mods []codegen.Module, emit string, want int) ([]string,
 
 func (b *build) link(objs []string, out string) error {
 	rt := b.rtLib("librtcore.a")
-	if !fileExists(rt) {
-		return fmt.Errorf("%s is missing; run make rtcore", rt)
+	if err := b.checkRuntime(); err != nil {
+		return err
 	}
 	if b.goarch == "wasm" {
 		return b.linkWasm(objs, rt, out)
@@ -1062,6 +1066,34 @@ func (b *build) rtLib(name string) string {
 		return filepath.Join(b.cfg.Root, "build", "lib", b.goos+"-"+b.goarch, name)
 	}
 	return filepath.Join(b.cfg.Root, "build", "lib", name)
+}
+
+// checkRuntime fails when an executable build has no runtime core library
+// for its target, and names the make command that builds it.
+func (b *build) checkRuntime() error {
+	if b.cfg.Emit != "exe" {
+		return nil
+	}
+	if rt := b.rtLib("librtcore.a"); !fileExists(rt) {
+		return fmt.Errorf("%s is missing; run %q in %s", rt, b.rtMake(), b.cfg.Root)
+	}
+	return nil
+}
+
+// rtMake is the make command that builds the runtime core library that
+// rtLib names.
+func (b *build) rtMake() string {
+	switch {
+	case b.cfg.Race:
+		return "make -C runtime/core race"
+	case b.traceV2() && !b.cfg.Static && !b.cross():
+		return "make -C runtime/core tracev2"
+	case b.cfg.Static:
+		return fmt.Sprintf("make -C runtime/core GOOS=%s GOARCH=%s LIBC=musl", b.goos, b.goarch)
+	case b.cross():
+		return fmt.Sprintf("make -C runtime/core GOOS=%s GOARCH=%s", b.goos, b.goarch)
+	}
+	return "make rtcore"
 }
 
 // linkBundle writes, for a cross build, a directory at out holding the
