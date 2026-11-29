@@ -130,6 +130,7 @@ struct RaceScopePass : llvm::PassInfoMixin<RaceScopePass> {
 // ParkClear.cpp: registers its code generation callback on the first call and
 // reports whether the pass is on (MARMOT_PARKCLEAR=0 turns it off).
 bool marmotParkClearLinked();
+bool marmotLoopNFAlignLinked();
 // CardStub.cpp: marmot.card calls become stub calls in inline asm.
 bool marmotLowerCardStubs(llvm::Module &m);
 
@@ -1330,6 +1331,7 @@ bool optimizeAndEmit(llvm::Module &lmod, llvm::TargetMachine &tm, const std::str
       llvm::raw_svector_ostream bos(buf);
       llvm::legacy::PassManager cg;
       (void)marmotParkClearLinked(); // registers the park clear pass (ParkClear.cpp)
+      (void)marmotLoopNFAlignLinked(); // MARMOT_LOOPNF_ALIGN (LoopNFAlign.cpp)
       auto ft = opts.emit == Emit::Obj ? llvm::CodeGenFileType::ObjectFile
                                        : llvm::CodeGenFileType::AssemblyFile;
       if (tm.addPassesToEmitFile(cg, bos, nullptr, ft))

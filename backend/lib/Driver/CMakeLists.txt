@@ -6,6 +6,7 @@ add_library(MarmotPcln STATIC Pcln.cpp PclnDwarf.cpp)
 add_library(MarmotDriver STATIC
   CardStub.cpp
   IRStats.cpp
+  LoopNFAlign.cpp
   ParkClear.cpp
   Pipeline.cpp
   RuntimeBitcode.cpp
