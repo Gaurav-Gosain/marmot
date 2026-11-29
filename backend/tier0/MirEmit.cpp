@@ -77,12 +77,12 @@ bool rotateOn(bool dflt) {
   return dflt;
 }
 
-// MARMOT_TIER0_ROTFIX=1: a rotated header whose body is the false edge branches
-// back on the inverted condition (the emitters read loopBody only then).
+// A rotated header whose body is the false edge branches back on the inverted
+// condition (on by default, MARMOT_TIER0_ROTFIX=0 turns it off).
 bool rotFixOn() {
   static const bool on = [] {
     const char *e = getenv("MARMOT_TIER0_ROTFIX");
-    return e && *e == '1';
+    return !(e && *e == '0');
   }();
   return on;
 }
