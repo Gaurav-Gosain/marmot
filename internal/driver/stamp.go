@@ -87,6 +87,11 @@ func (b *build) buildStamp(goos, goarch string) string {
 	if v := os.Getenv("MARMOT_LOOPNF_ALIGN"); v != "" {
 		fmt.Fprintf(h, "MARMOT_LOOPNF_ALIGN=%s\n", v)
 	}
+	for _, k := range []string{"MARMOT_REPARSE_NOVERIFY", "MARMOT_REPARSE_NOFAST"} {
+		if v := os.Getenv(k); v != "" && v != "0" {
+			fmt.Fprintf(h, "%s=%s\n", k, v)
+		}
+	}
 	writeNoFlags(h)
 	b.writeXDefs(h)
 	for _, f := range files {

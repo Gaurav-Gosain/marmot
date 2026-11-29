@@ -668,8 +668,14 @@ std::string fingerprint(const CompileOptions &opts) {
 #include "marmot/Driver/EnvSwitches.def"
   };
   for (const char *e : envKey)
-    if (const char *v = std::getenv(e))
+    if (const char *v = std::getenv(e)) {
+      // The reparse switches are off at 0, as when unset: the same objects,
+      // so the same key (as MARMOT_KEEP_SYMBOLS=0).
+      if ((!*v || !strcmp(v, "0")) && (!strcmp(e, "MARMOT_REPARSE_NOVERIFY") ||
+                                        !strcmp(e, "MARMOT_REPARSE_NOFAST")))
+        continue;
       os << "|" << e << "=" << v;
+    }
   // On by default since the perfcmp gate; objects cached before had it off.
   os << "|parkclear=" << marmotParkClearLinked();
   // Split reach is on by default too: objects cached before had it off.
@@ -1964,6 +1970,8 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
   std::function<void(unsigned)> releaseHook; // releaseParsed(i, false), set below
   std::vector<char> running(mods.size(), 0); // jobs in flight, under admitMu
   std::vector<unsigned> parses(mods.size(), 0); // times module i was parsed (memlog)
+  // Reparses of module i that skipped verify and the tier0 reader (memlog).
+  std::vector<unsigned> verifySkips(mods.size(), 0), fastSkips(mods.size(), 0);
   auto logStart = std::chrono::steady_clock::now();
   auto parallel = [&](auto fn) {
     ++phaseNo;
@@ -1999,7 +2007,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
           raw_string_ostream es(msgs);
           PhaseTimes t;
           double jobStart = msSince(logStart), cpu0 = memLog ? threadCpuMs() : 0;
-          unsigned parses0 = parses[i];
+          unsigned parses0 = parses[i], vskip0 = verifySkips[i], fskip0 = fastSkips[i];
           fn(i, es, t);
           double jobWall = msSince(logStart) - jobStart, jobCpu = memLog ? threadCpuMs() - cpu0 : 0;
           watchdogEnd(jobs[i].in);
@@ -2021,14 +2029,14 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
                               " start %.0f wall %.0f cpu %.0f parsed %u parse %.0f mlir %.0f translate %.0f"
                               " wpo %.0f opt %.0f codegen %.0f write %.0f heap %llu held %llu"
                               " sum %.0f hash %.0f bc %.0f put %.0f load %.0f import %.0f devirt %.0f split %.0f"
-                              " own %llu imp %llu rt %llu\n",
+                              " own %llu imp %llu rt %llu noverify %u nofast %u\n",
                            phaseNo, i, n / 1e6, (unsigned long long)(processMemory() >> 20), admitted / 1e6,
                            parsedBytes.load() / 1e6, jobStart, jobWall, jobCpu, parses[i] - parses0,
                            t.parse, t.mlirPasses, t.translate, t.link, t.opt, t.codegen, t.write,
                            (unsigned long long)(inUse >> 20), (unsigned long long)(held >> 20),
                            t.detail.sum, t.detail.hash, t.detail.bc, t.detail.put, t.detail.load,
                            t.detail.import, t.detail.devirt, t.detail.split, t.detail.own, t.detail.imp,
-                           t.detail.rt);
+                           t.detail.rt, verifySkips[i] - vskip0, fastSkips[i] - fskip0);
             memLog->flush(); // the watchdog may end the process
           }
           {
@@ -2042,12 +2050,33 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
       });
     pool.wait();
   };
+  // A reparse of a module skips its verify (MARMOT_REPARSE_NOVERIFY=1) and
+  // the tier0 reader where that gave up before (MARMOT_REPARSE_NOFAST=1):
+  // the input file is the same, so the parse gives the same module.
+  // Read once per process (static): a test that sets them in-process after
+  // the first build does not see the change.
+  auto on = [](const char *n) {
+    const char *v = getenv(n);
+    return v && *v && *v != '0';
+  };
+  static const bool noVerify = on("MARMOT_REPARSE_NOVERIFY"), noFast = on("MARMOT_REPARSE_NOFAST");
+  std::vector<ParseHints> parseSeen(mods.size()); // what module i's parses showed
   // Parses module i if not parsed yet.
   auto ensureParsed = [&](unsigned i, raw_ostream &es, PhaseTimes &t) -> bool {
     if (mods[i].parsed)
       return true;
     auto t0 = std::chrono::steady_clock::now();
-    mods[i].parsed = parseFile(jobs[i].in, opts, es);
+    ParseHints h;
+    h.skipFast = noFast && (parseSeen[i].fastFailed || parseSeen[i].fastRejected);
+    h.skipVerify = noVerify && parseSeen[i].verified && (!parseSeen[i].fastRejected || h.skipFast);
+    mods[i].parsed = parseFile(jobs[i].in, opts, es, &h);
+    if (mods[i].parsed) {
+      parseSeen[i].verified |= h.verified;
+      parseSeen[i].fastFailed |= h.fastFailed;
+      parseSeen[i].fastRejected |= h.fastRejected;
+      verifySkips[i] += h.verifySkipped;
+      fastSkips[i] += h.fastSkipped;
+    }
     ++parses[i];
     t.parse += msSince(t0);
     if (mods[i].parsed)

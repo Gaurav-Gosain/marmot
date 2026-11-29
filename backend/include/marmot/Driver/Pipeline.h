@@ -109,9 +109,24 @@ struct ParsedModuleDeleter {
   void operator()(ParsedModule *p) const;
 };
 using ParsedModulePtr = std::unique_ptr<ParsedModule, ParsedModuleDeleter>;
+// What earlier parses of the same input file showed, for a parse of it
+// again (the escape rounds and translation of -release reparse a module
+// whose parse the memory budget freed). The input does not change during
+// a build, so a reparse gives the same module.
+struct ParseHints {
+  bool skipVerify = false; // in: an earlier parse verified it
+  bool skipFast = false;   // in: the tier0 reader gave up on it before
+  bool verified = false;   // out: this parse verified it (or skipVerify)
+  bool fastFailed = false; // out: the tier0 reader gave up on it
+  // out: the tier0 reader's module failed expandInits or verify, and the
+  // MLIR parser read it. A reparse that tries the reader again verifies.
+  bool fastRejected = false;
+  bool verifySkipped = false; // out: verify did not run for skipVerify (memlog)
+  bool fastSkipped = false;   // out: the reader did not run for skipFast (memlog)
+};
 // Parse (and verify) input. Null with a message on errs on failure.
 ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,
-                          llvm::raw_ostream &errs);
+                          llvm::raw_ostream &errs, ParseHints *hints = nullptr);
 // Verify a module parseFile left unverified (tier0 batches); a no-op when
 // it was verified. False with the diagnostics on errs.
 bool verifyParsed(ParsedModule &pm, const std::string &input, llvm::raw_ostream &errs);

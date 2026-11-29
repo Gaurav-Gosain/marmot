@@ -52,6 +52,10 @@ MARMOT_ENV_KEY(MARMOT_PCLN_SYMFUNCS)
 MARMOT_ENV_KEY(MARMOT_SPLIT_NAMEHASH)
 // Loop tops after a jmp, ret or trap aligned to N (LoopNFAlign.cpp).
 MARMOT_ENV_KEY(MARMOT_LOOPNF_ALIGN)
+// Reparses skip verify and failed tier0 reader tries (WholeProgram.cpp ensureParsed).
+// Keyed until the identity job and the flip.
+MARMOT_ENV_KEY(MARMOT_REPARSE_NOVERIFY)
+MARMOT_ENV_KEY(MARMOT_REPARSE_NOFAST)
 
 MARMOT_ENV_OWN(MARMOT_PARKCLEAR)
 MARMOT_ENV_OWN(MARMOT_BACKEND_FLAGS)
