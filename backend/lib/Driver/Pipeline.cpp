@@ -422,6 +422,17 @@ void PhaseTimes::add(const PhaseTimes &o) {
   translate += o.translate;
   link += o.link;
   linkRt += o.linkRt;
+  detail.sum += o.detail.sum;
+  detail.hash += o.detail.hash;
+  detail.bc += o.detail.bc;
+  detail.put += o.detail.put;
+  detail.load += o.detail.load;
+  detail.import += o.detail.import;
+  detail.devirt += o.detail.devirt;
+  detail.split += o.detail.split;
+  detail.own += o.detail.own;
+  detail.imp += o.detail.imp;
+  detail.rt += o.detail.rt;
   opt += o.opt;
   codegen += o.codegen;
   write += o.write;
@@ -1241,11 +1252,33 @@ bool optimizeAndEmit(llvm::Module &lmod, llvm::TargetMachine &tm, const std::str
     return false;
   };
   std::string err;
+  // MARMOT_MEMLOG: instructions of own definitions and of available_externally
+  // copies, before and after the runtime bitcode is linked in.
+  static const bool countCopies = getenv("MARMOT_MEMLOG") != nullptr;
+  auto copies = [&](unsigned long long &own) {
+    unsigned long long avx = 0;
+    own = 0;
+    for (const llvm::Function &f : lmod)
+      if (!f.isDeclaration())
+        (f.hasAvailableExternallyLinkage() ? avx : own) += f.getInstructionCount();
+    return avx;
+  };
+  unsigned long long avx0 = 0;
+  if (countCopies) {
+    unsigned long long own0;
+    avx0 = copies(own0);
+    times.detail.own += own0;
+    times.detail.imp += avx0;
+  }
   // Runtime bitcode is only useful when the optimizer can inline it.
   if (opts.rtBitcode && opts.optLevel != '0') {
     const RuntimeLib *rt = opts.rtBitcode->get(err);
     if (!rt || !linkRuntimeBitcode(lmod, *rt, err))
       return fail(err);
+  }
+  if (countCopies) {
+    unsigned long long own;
+    times.detail.rt += copies(own) - avx0;
   }
   setTargetAttrs(lmod, tm, opts.optLevel);
   keepRecoverFramesUnmerged(lmod);

@@ -82,6 +82,14 @@ struct CompileOptions {
 struct PhaseTimes {
   double parse = 0, mlirPasses = 0, translate = 0, link = 0, linkRt = 0, opt = 0,
          codegen = 0, write = 0;
+  // MARMOT_MEMLOG only (not in total() or print): parts of write (summary,
+  // its body hashes, bitcode, cache puts) and of link (bitcode load,
+  // imports, devirtualization, split), and the instructions the optimizer
+  // gets: own definitions, imported and runtime available_externally copies.
+  struct Detail {
+    double sum = 0, hash = 0, bc = 0, put = 0, load = 0, import = 0, devirt = 0, split = 0;
+    unsigned long long own = 0, imp = 0, rt = 0;
+  } detail;
   double total() const {
     return parse + mlirPasses + translate + link + linkRt + opt + codegen + write;
   }

@@ -433,7 +433,8 @@ std::string bodyHash(Function &f, ModuleSlotTracker &mst) {
   return hashHex(text);
 }
 
-std::string summarize(Module &m, StringRef pkg) {
+// hashMs (MARMOT_MEMLOG): the time of the body hashes is added to it.
+std::string summarize(Module &m, StringRef pkg, double *hashMs = nullptr) {
   std::string out;
   raw_string_ostream os(out);
   ModuleSlotTracker mst(&m, /*ShouldInitializeAllMetadata=*/false);
@@ -463,8 +464,12 @@ std::string summarize(Module &m, StringRef pkg) {
        << (importable ? 'i' : '-')
        << (gv.hasLinkOnceLinkage() || gv.hasWeakLinkage() ? 'o' : '-') << "\t"
        << qualifyRaw(gv) << "\n";
-    if (importable)
+    if (importable) {
+      auto h0 = std::chrono::steady_clock::now();
       os << "H\t" << bodyHash(cast<Function>(gv), mst) << "\n";
+      if (hashMs)
+        *hashMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - h0).count();
+    }
     for (const GlobalValue *r : refs)
       os << "R\t" << qualifyRaw(*r) << "\n";
     std::set<std::string> uses;
@@ -894,8 +899,11 @@ bool splitNameHashOn() {
 // take stay in one group.
 // pkg (name hash): the module's Go package, which tells apart
 // two packages whose modules define the same names with the same code.
+// groupCopies (MARMOT_MEMLOG): per group, the instructions of the bodies
+// copied in from other groups as available_externally.
 std::vector<std::string> splitModule(Module &m, unsigned k, StringRef fallback, bool byCalls = false,
-                                     StringRef pkg = "") {
+                                     StringRef pkg = "",
+                                     std::vector<unsigned long long> *groupCopies = nullptr) {
   // Stable suffix: the smallest strong external definition of the module
   // (a symbol only this module defines).
   std::string anchor;
@@ -1293,6 +1301,8 @@ std::vector<std::string> splitModule(Module &m, unsigned k, StringRef fallback, 
     // used list landed in another group, where it is dropped below, and the
     // linkonce_odr functions only it kept (thunks the front end lists there)
     // were deleted from every group.
+    if (groupCopies && groupCopies->size() < k)
+      groupCopies->resize(k, 0);
     std::unique_ptr<Module> part = CloneModule(m, vmap, [&](const GlobalValue *gv) {
       if (auto *v = dyn_cast<GlobalVariable>(gv); v && v->hasAppendingLinkage())
         return g == 0;
@@ -1302,6 +1312,8 @@ std::vector<std::string> splitModule(Module &m, unsigned k, StringRef fallback, 
     });
     for (const GlobalValue *gv : imports[g])
       if (auto *f = dyn_cast<Function>(vmap[gv]); f && !f->isDeclaration()) {
+        if (groupCopies && !f->hasAvailableExternallyLinkage())
+          (*groupCopies)[g] += f->getInstructionCount();
         f->setLinkage(GlobalValue::AvailableExternallyLinkage);
         f->setVisibility(GlobalValue::DefaultVisibility);
       }
@@ -2007,11 +2019,16 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
             auto [inUse, held] = heapStats();
             *memLog << format("memlog phase %u job %u text %.1f mem %llu admitted %.1f kept %.1f"
                               " start %.0f wall %.0f cpu %.0f parsed %u parse %.0f mlir %.0f translate %.0f"
-                              " wpo %.0f opt %.0f codegen %.0f write %.0f heap %llu held %llu\n",
+                              " wpo %.0f opt %.0f codegen %.0f write %.0f heap %llu held %llu"
+                              " sum %.0f hash %.0f bc %.0f put %.0f load %.0f import %.0f devirt %.0f split %.0f"
+                              " own %llu imp %llu rt %llu\n",
                            phaseNo, i, n / 1e6, (unsigned long long)(processMemory() >> 20), admitted / 1e6,
                            parsedBytes.load() / 1e6, jobStart, jobWall, jobCpu, parses[i] - parses0,
                            t.parse, t.mlirPasses, t.translate, t.link, t.opt, t.codegen, t.write,
-                           (unsigned long long)(inUse >> 20), (unsigned long long)(held >> 20));
+                           (unsigned long long)(inUse >> 20), (unsigned long long)(held >> 20),
+                           t.detail.sum, t.detail.hash, t.detail.bc, t.detail.put, t.detail.load,
+                           t.detail.import, t.detail.devirt, t.detail.split, t.detail.own, t.detail.imp,
+                           t.detail.rt);
             memLog->flush(); // the watchdog may end the process
           }
           {
@@ -2262,16 +2279,21 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     if (!lm)
       return;
     auto t0 = std::chrono::steady_clock::now();
-    std::string summary = summarize(*lm, pkg);
+    std::string summary = summarize(*lm, pkg, &t.detail.hash);
     loadSummary(summary, i, m);
+    double t1 = msSince(t0);
     {
       raw_string_ostream os(m.bitcode);
       WriteBitcodeToFile(*lm, os);
     }
+    double t2 = msSince(t0);
     cache.put(m.keyB, "bc", m.bitcode);
     cache.put(m.keyB, "sum", summary);
     m.ok = true;
     t.write += msSince(t0);
+    t.detail.sum += t1 - t.detail.hash;
+    t.detail.bc += t2 - t1;
+    t.detail.put += msSince(t0) - t2;
   });
   if (!ok)
     return false;
@@ -2519,11 +2541,12 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
             std::lock_guard<std::mutex> l(admitMu);
             auto [inUse, held] = heapStats();
             *memLog << format("memlog group %u.%u text %.1f mem %llu admitted %.1f bitcode %.1f start %.0f wall %.0f"
-                              " cpu %.0f opt %.0f codegen %.0f heap %llu held %llu\n",
+                              " cpu %.0f opt %.0f codegen %.0f heap %llu held %llu load %.0f own %llu imp %llu rt %llu\n",
                               gp->job, gp->index, gn / 1e6, (unsigned long long)(processMemory() >> 20),
                               admitted / 1e6, gp->bitcode.size() / 1e6, gStart, msSince(logStart) - gStart,
                               threadCpuMs() - gCpu0, t.opt, t.codegen, (unsigned long long)(inUse >> 20),
-                              (unsigned long long)(held >> 20));
+                              (unsigned long long)(held >> 20), t.detail.load, t.detail.own, t.detail.imp,
+                              t.detail.rt);
             memLog->flush();
           }
           admitDone(gn);
@@ -2876,6 +2899,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     unsigned job, index;
     std::string bitcode, key;
     bool rtLinked = false; // the runtime bitcode is linked in already (-split-adapt)
+    unsigned long long grpCopies = 0; // MARMOT_MEMLOG: instructions copied from other groups
   };
   std::vector<Group> groups;
   auto partPath = [&](unsigned i, unsigned g) {
@@ -2950,6 +2974,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
       }
     }
     std::string err;
+    auto tLoad = std::chrono::steady_clock::now();
     auto tm = createTargetMachine(opts, err);
     LLVMContext ctx;
     auto mOr = getLazyBitcodeModule(MemoryBufferRef(info.bitcode, info.job.in), ctx);
@@ -3034,8 +3059,12 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
       }
 
     // Imports.
+    t.detail.load += msSince(tLoad);
+    auto tImport = std::chrono::steady_clock::now();
     if (!importBodies(*m, imports[i], mods, ctx, es, info.job.in, source))
       return;
+    t.detail.import += msSince(tImport);
+    auto tDevirt = std::chrono::steady_clock::now();
     // Guarded devirtualization of indirect calls (func values, interface
     // methods): when at most two address-taken functions in the program have
     // the call's type, call them directly behind a pointer compare; the
@@ -3099,7 +3128,9 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
         }
       }
     }
+    t.detail.devirt += msSince(tDevirt);
     if (opts.splitInstrs && opts.emit == Emit::Obj && opts.optLevel != '0') {
+      auto tSplit = std::chrono::steady_clock::now();
       unsigned n = 0, nfuncs = 0;
       for (Function &f : *m) {
         n += f.getInstructionCount();
@@ -3133,21 +3164,24 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
         }
         unsigned half = std::max(1u, limit / 2);
         unsigned k = std::min({16u, nfuncs, (n + half - 1) / half});
-        auto bcs = splitModule(*m, k, info.keyB, adaptBytes != 0, info.pkg);
+        std::vector<unsigned long long> grp;
+        auto bcs = splitModule(*m, k, info.keyB, adaptBytes != 0, info.pkg, memLog ? &grp : nullptr);
         std::string list;
         std::lock_guard<std::mutex> lock(mu);
         for (unsigned g = 0; g < k; ++g) {
           std::string gk = hashHex(fp + "|wpo-group|" + bcs[g]);
           list += gk + "\n";
-          groups.push_back({i, g, std::move(bcs[g]), gk, rtLinked});
+          groups.push_back({i, g, std::move(bcs[g]), gk, rtLinked, g < grp.size() ? grp[g] : 0});
         }
         ++stats.splitModules;
         stats.groups += k;
         if (cacheObjects && !key.empty())
           cache.put(key, "parts", list);
+        t.detail.split += msSince(tSplit);
         t.link += msSince(t0);
         return;
       }
+      t.detail.split += msSince(tSplit);
     }
     t.link += msSince(t0);
     if (!optimizeAndEmit(*m, *tm, info.job.in, info.job.out, opts, t, es))
@@ -3196,7 +3230,9 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
           std::string err;
           auto tm = createTargetMachine(opts, err);
           LLVMContext ctx;
+          auto tLoad = std::chrono::steady_clock::now();
           auto mOr = parseBitcodeFile(MemoryBufferRef(gp->bitcode, name), ctx);
+          t.detail.load += msSince(tLoad);
           if (!tm || !mOr) {
             es << name << ": " << (tm ? toString(mOr.takeError()) : err) << "\n";
           } else if (optimizeAndEmit(**mOr, *tm, name, out, gp->rtLinked ? noRt : opts, t, es)) {
@@ -3214,11 +3250,13 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
           std::lock_guard<std::mutex> l(admitMu);
           auto [inUse, held] = heapStats();
             *memLog << format("memlog group %u.%u text %.1f mem %llu admitted %.1f bitcode %.1f start %.0f wall %.0f"
-                              " cpu %.0f opt %.0f codegen %.0f heap %llu held %llu\n",
+                              " cpu %.0f opt %.0f codegen %.0f heap %llu held %llu load %.0f own %llu imp %llu grp %llu rt %llu\n",
                               gp->job, gp->index, gn / 1e6, (unsigned long long)(processMemory() >> 20),
                               admitted / 1e6, gp->bitcode.size() / 1e6, gStart, msSince(logStart) - gStart,
                               threadCpuMs() - gCpu0, t.opt, t.codegen, (unsigned long long)(inUse >> 20),
-                              (unsigned long long)(held >> 20));
+                              (unsigned long long)(held >> 20), t.detail.load, t.detail.own,
+                              t.detail.imp - std::min(t.detail.imp, gp->grpCopies), gp->grpCopies,
+                              t.detail.rt);
           memLog->flush();
         }
         admitDone(gn);
