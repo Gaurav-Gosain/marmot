@@ -48,6 +48,13 @@ func rt_tv2_nstacks(gen uint64) int32
 //go:noescape
 func rt_tv2_stack(gen uint64, id int32, pc *uintptr) int32
 
+//go:linkname rt_tv2_nstrs rt_tv2_nstrs
+func rt_tv2_nstrs(gen uint64) int32
+
+//go:linkname rt_tv2_str rt_tv2_str
+//go:noescape
+func rt_tv2_str(gen uint64, i int32, n *int32) unsafe.Pointer
+
 // Event types and string IDs of the trace format (internal/trace/tracev2)
 // and of tracev2.c.
 const (
@@ -64,8 +71,9 @@ const (
 	traceStrGosched      = 64
 	traceStrYield        = 65
 	traceStrFirstFree    = 128
-	traceFrames          = 32  // TV2_FRAMES
-	traceMaxFrames       = 128 // frames per stack after inlining
+	traceStrUser         = 1 << 30 // TV2_STR_USER: the annotation strings of the core
+	traceFrames          = 32      // TV2_FRAMES
+	traceMaxFrames       = 128     // frames per stack after inlining
 	traceMaxBatch        = 60 << 10
 	traceClockPerSecond  = 1e9 / 64
 	traceDefaultPeriodMS = 1000
@@ -281,7 +289,8 @@ func traceGeneration(out *rtTv2Out) [][]byte {
 	s.ev(traceEvClockSnapshot, ts, uint64(out.mono), uint64(out.sec), uint64(out.nsec))
 	chunks = append(chunks, traceBatch(gen, ts, s.b))
 
-	// Strings: the reasons, then the names of the stacks' frames.
+	// Strings: the reasons, the annotation strings, then the names of the
+	// stacks' frames.
 	strs := map[string]uint64{}
 	var st traceEnc
 	st.ev(traceEvStrings)
@@ -303,6 +312,11 @@ func traceGeneration(out *rtTv2Out) [][]byte {
 	}
 	addString(traceStrGosched, "runtime.Gosched")
 	addString(traceStrYield, "preempted")
+	for i, ns := int32(0), rt_tv2_nstrs(gen); i < ns; i++ {
+		var k int32
+		p := rt_tv2_str(gen, i, &k)
+		addString(traceStrUser+uint64(i), unsafe.String((*byte)(p), int(k)))
+	}
 	next := uint64(traceStrFirstFree)
 	stringID := func(v string) uint64 {
 		if id, ok := strs[v]; ok {

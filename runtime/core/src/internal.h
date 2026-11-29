@@ -214,6 +214,11 @@ enum {
   TV2_EV_GO_SYSCALL_END = 23,
   TV2_EV_GO_SYSCALL_END_BLOCKED = 24,
   TV2_EV_GO_STATUS = 25,
+  TV2_EV_USER_TASK_BEGIN = 40,
+  TV2_EV_USER_TASK_END = 41,
+  TV2_EV_USER_REGION_BEGIN = 42,
+  TV2_EV_USER_REGION_END = 43,
+  TV2_EV_USER_LOG = 44,
   TV2_EV_GO_STATUS_STACK = 48,
 };
 // Statuses (tracev2.GoStatus, tracev2.ProcStatus).
@@ -221,7 +226,9 @@ enum { TV2_G_RUNNABLE = 1, TV2_G_RUNNING, TV2_G_SYSCALL, TV2_G_WAITING };
 enum { TV2_P_RUNNING = 1, TV2_P_IDLE, TV2_P_SYSCALL };
 // String IDs the runtime core uses; trace_marmot.go writes their text.
 // A block reason is TV2_STR_WAIT + the goroutine's WAIT_* reason.
+// The strings of user annotations (tracev2.c) have IDs from TV2_STR_USER up.
 enum { TV2_STR_WAIT = 1, TV2_STR_GOSCHED = 64, TV2_STR_YIELD, TV2_STR_FIRST_FREE = 128 };
+#define TV2_STR_USER ((uint64_t)1 << 30)
 #define TV2_NOM ((uint64_t)0x7fffffff)  // the M ID of a thread without an rt_m
 #define TV2_FRAMES 32
 #define TV2_EVMAX 64                   // the most bytes one event takes

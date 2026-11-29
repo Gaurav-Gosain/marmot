@@ -290,17 +290,43 @@ func goroutineLeakGC() {}
 // This file is profile.go for a build with MARMOT_TRACE_V2=1 (the
 // marmot_tracev2 tag); keep the two in step. profile.go stays byte for byte
 // what it was before the tracer, so a build without the tag is unchanged.
-// Here StartTrace, StopTrace and ReadTrace are in trace_marmot.go. The user
-// annotations of runtime/trace are dropped.
+// Here StartTrace, StopTrace and ReadTrace are in trace_marmot.go, and the
+// user annotations of runtime/trace go to the trace writer of the core
+// (rt_tv2_user), which drops them while tracing is off.
+
+//go:linkname rt_tv2_user rt_tv2_user
+//go:noescape
+func rt_tv2_user(ev int32, task, arg uint64, s1 *byte, n1 int, s2 *byte, n2 int)
+
+// Event types of the annotations (TV2_EV_USER_*).
+const (
+	traceEvUserTaskBegin   = 40
+	traceEvUserTaskEnd     = 41
+	traceEvUserRegionBegin = 42
+	traceEvUserLog         = 44
+)
 
 //go:linkname trace_userTaskCreate runtime/trace.userTaskCreate
-func trace_userTaskCreate(id, parentID uint64, taskType string) {}
+func trace_userTaskCreate(id, parentID uint64, taskType string) {
+	rt_tv2_user(traceEvUserTaskBegin, id, parentID, unsafe.StringData(taskType), len(taskType), nil, 0)
+}
 
 //go:linkname trace_userTaskEnd runtime/trace.userTaskEnd
-func trace_userTaskEnd(id uint64) {}
+func trace_userTaskEnd(id uint64) {
+	rt_tv2_user(traceEvUserTaskEnd, id, 0, nil, 0, nil, 0)
+}
 
+// mode is 0 for the start of a region, 1 for its end.
+//
 //go:linkname trace_userRegion runtime/trace.userRegion
-func trace_userRegion(id, mode uint64, regionType string) {}
+func trace_userRegion(id, mode uint64, regionType string) {
+	if mode > 1 {
+		return
+	}
+	rt_tv2_user(traceEvUserRegionBegin+int32(mode), id, 0, unsafe.StringData(regionType), len(regionType), nil, 0)
+}
 
 //go:linkname trace_userLog runtime/trace.userLog
-func trace_userLog(id uint64, category, message string) {}
+func trace_userLog(id uint64, category, message string) {
+	rt_tv2_user(traceEvUserLog, id, 0, unsafe.StringData(category), len(category), unsafe.StringData(message), len(message))
+}

@@ -36,6 +36,8 @@ static bool buf_inited;
 static tv2buf *buf_free;
 static tv2buf *full_head, *full_tail;
 
+static void ustr_reset(uint64_t gen);
+
 // ---- encoding ----
 
 static uint8_t *uv(uint8_t *p, uint64_t v) {
@@ -256,6 +258,7 @@ void tv2_table_reset(uint64_t gen) {
   tv2table *t = &tables[gen & 1];
   if (t->index && t->n) __builtin_memset(t->index, 0, TV2_HASH * sizeof(uint32_t));
   t->n = 0;
+  ustr_reset(gen);
   spin_unlock(&buf_lock);
 }
 
@@ -310,6 +313,120 @@ uint64_t tv2_stack_parked(rt_g *g) {
 uint64_t tv2_stack_start(rt_g *g) {
   uintptr_t pc = (uintptr_t)g->fn + 1;
   return g->fn ? tv2_stack_id(&pc, 1) : 0;
+}
+
+// ---- user annotations (runtime/trace tasks, regions and logs) ----
+//
+// The strings of the annotations (task types, region names, log keys and
+// messages) go in a table per generation, as the stacks do: two in use, the
+// current one and the last closed one. Their string IDs start at
+// TV2_STR_USER, above every ID trace_marmot.go gives the frames' names.
+
+#define TV2_USTR_HASH 4096
+#define TV2_USTR_MAX (TV2_USTR_HASH / 4 * 3)
+#define TV2_USTR_LEN 1024        // longer strings are cut, as gc's maxTraceStringLen
+#define TV2_USTR_ARENA (1u << 20)
+
+typedef struct {
+  uint32_t *index;  // TV2_USTR_HASH slots: string number + 1, 0 if empty
+  uint32_t *off;    // the offset of each string in data
+  uint16_t *len;
+  uint8_t *data;
+  uint32_t n, used;
+} tv2strtab;
+
+static tv2strtab ustrs[2];
+
+// The ID of string s[0..n) in the current generation's table, 0 for the
+// empty string (and when the table is full).
+static uint64_t ustr_id(const uint8_t *s, intptr_t n) {
+  if (n <= 0) return 0;
+  if (n > TV2_USTR_LEN) n = TV2_USTR_LEN;
+  uint64_t h = 1469598103934665603ull;
+  for (intptr_t i = 0; i < n; i++) {
+    h ^= s[i];
+    h *= 1099511628211ull;
+  }
+  spin_lock(&buf_lock);
+  tv2strtab *t = &ustrs[atomic_load_explicit(&tv2_gen, memory_order_relaxed) & 1];
+  if (!t->index) {
+    t->index = os_map(TV2_USTR_HASH * sizeof(uint32_t));
+    t->off = os_map(TV2_USTR_MAX * sizeof(uint32_t));
+    t->len = os_map(TV2_USTR_MAX * sizeof(uint16_t));
+    t->data = os_map(TV2_USTR_ARENA);
+  }
+  uint64_t id = 0;
+  for (uint32_t i = (uint32_t)h & (TV2_USTR_HASH - 1);; i = (i + 1) & (TV2_USTR_HASH - 1)) {
+    uint32_t k = t->index[i];
+    if (!k) {
+      if (t->n >= TV2_USTR_MAX || t->used + (uint32_t)n > TV2_USTR_ARENA) break;
+      t->off[t->n] = t->used;
+      t->len[t->n] = (uint16_t)n;
+      __builtin_memcpy(t->data + t->used, s, (uintptr_t)n);
+      t->used += (uint32_t)n;
+      t->index[i] = ++t->n;
+      id = TV2_STR_USER + t->n - 1;
+      break;
+    }
+    if (t->len[k - 1] == (uint16_t)n && __builtin_memcmp(t->data + t->off[k - 1], s, (uintptr_t)n) == 0) {
+      id = TV2_STR_USER + k - 1;
+      break;
+    }
+  }
+  spin_unlock(&buf_lock);
+  return id;
+}
+
+static void ustr_reset(uint64_t gen) {
+  tv2strtab *t = &ustrs[gen & 1];
+  if (t->index && t->n) __builtin_memset(t->index, 0, TV2_USTR_HASH * sizeof(uint32_t));
+  t->n = t->used = 0;
+}
+
+// For trace_marmot.go: the number of annotation strings of generation gen
+// (the last closed one), and the bytes of string i (ID TV2_STR_USER + i).
+RT_API int32_t rt_tv2_nstrs(uint64_t gen) { return (int32_t)ustrs[gen & 1].n; }
+
+RT_API uint8_t *rt_tv2_str(uint64_t gen, int32_t i, int32_t *len) {
+  tv2strtab *t = &ustrs[gen & 1];
+  if (i < 0 || (uint32_t)i >= t->n) {
+    *len = 0;
+    return NULL;
+  }
+  *len = t->len[i];
+  return t->data + t->off[i];
+}
+
+// One annotation event of the running goroutine, from runtime/trace through
+// profile_tracev2.go: ev is TV2_EV_USER_*, task the task ID, arg the parent
+// task (a task begin), s1 the type, name or log key, s2 the log message.
+// The stack starts at the caller of the runtime function that calls this.
+RT_API void rt_tv2_user(int32_t ev, uint64_t task, uint64_t arg, const uint8_t *s1, intptr_t n1,
+                        const uint8_t *s2, intptr_t n2) {
+  rt_m *m = getm();
+  m->locks++;
+  rt_g *g = m->curg;
+  rt_p *p = m->p;
+  if (tv2_active() && g && p && atomic_load(&p->status) == P_RUNNING) {
+    uintptr_t *fp = __builtin_frame_address(0);
+    uint64_t stk = tv2_stack_here(g, (void *)fp[0]);
+    switch (ev) {
+      case TV2_EV_USER_TASK_BEGIN:
+        tv2_ev(m, TV2_EV_USER_TASK_BEGIN, 4, task, arg, ustr_id(s1, n1), stk);
+        break;
+      case TV2_EV_USER_TASK_END:
+        tv2_ev(m, TV2_EV_USER_TASK_END, 2, task, stk, 0, 0);
+        break;
+      case TV2_EV_USER_REGION_BEGIN:
+      case TV2_EV_USER_REGION_END:
+        tv2_ev(m, (uint8_t)ev, 3, task, ustr_id(s1, n1), stk, 0);
+        break;
+      case TV2_EV_USER_LOG:
+        tv2_ev(m, TV2_EV_USER_LOG, 4, task, ustr_id(s1, n1), ustr_id(s2, n2), stk);
+        break;
+    }
+  }
+  m->locks--;
 }
 
 // The clock snapshot of the generation that starts now.
