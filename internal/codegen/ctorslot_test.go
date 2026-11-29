@@ -16,12 +16,14 @@ const ctorSlotSrc = `package p
 
 type W interface{ Write([]byte) (int, error) }
 
-type A struct{ n int; p *int }
+type A struct{ n int; b [4]byte }
 
 func (a *A) Write(b []byte) (int, error) { a.n += len(b); return len(b), nil }
 func (a *A) reset()                      { a.n = 0 }
 
 type S struct{ self *S }
+
+type P struct{ n int; p *int }
 
 var g *A
 
@@ -39,6 +41,7 @@ func newRec(n int) *A          { if n == 0 { return &A{} }; return newRec(n - 1)
 func newSelf() *S              { s := &S{}; s.self = s; return s }
 func newParam(a *A) *A         { return a }
 func newBoth() *A              { a := &A{}; b := &A{}; if a.n == b.n { return a }; return b }
+func newPtr() *P               { return &P{n: 1} }
 
 func callerKeeps(data []byte) int { h := newAI(); h.Write(data); return 1 }
 func callerLeaks() *A             { return newA() }
@@ -65,6 +68,7 @@ func TestCtorSlot(t *testing.T) {
 		"newA": "p.A", "newAI": "p.A", "newNested": "p.A", "newOrNil": "p.A", "newTwo": "p.A",
 		"newReset": "p.A", "newBoring": "p.A",
 		"newStored": "", "newLoop": "", "newRec": "", "newSelf": "", "newParam": "", "newBoth": "",
+		"newPtr": "", // pointers: a stale slot would keep their targets alive
 	} {
 		got := ""
 		if cs := p.ctorSlotOf(pkg.Func(name)); cs != nil {

@@ -96,6 +96,14 @@ func (p *Program) ctorSlotIn(fn *ssa.Function, running map[*ssa.Function]bool, c
 	if out.elem == nil || p.opts.Sizes.Sizeof(out.elem) > maxStackVar {
 		return nil
 	}
+	// Only objects without pointers: stacks are scanned conservatively,
+	// so a slot that still holds the last object's pointers keeps what
+	// they reach alive until the next call zeroes it (gc's stack maps
+	// know the slot is dead). bench bintrees kept one extra tree alive
+	// and grew its peak RSS by 10%; sha256.Digest has no pointers.
+	if len(ptrWords(out.elem, p.opts.Sizes)) > 0 {
+		return nil
+	}
 	for s := range out.sites {
 		// One slot per call: no site runs in a loop, and no site can run
 		// after another in the same call (reaches, appendstack.go: a block
