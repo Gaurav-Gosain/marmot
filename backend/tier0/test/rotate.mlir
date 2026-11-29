@@ -1,6 +1,7 @@
 // MARMOT_TIER0_ROTATE=1 tests loops at the bottom: a loop with values on the back edge, nested
 // loops, an exit with block arguments that is not the block after the latch, a body entered with
-// block arguments (not rotated) and a loop whose latch is a conditional branch (not rotated).
+// block arguments (not rotated), a loop whose latch is a conditional branch (not rotated) and a
+// header whose body is the false edge (a bounds check style test, the exit on the true edge).
 module {
   llvm.func @sum(%n: i64) -> i64 {
     %z = llvm.mlir.constant(0 : i64) : i64
@@ -81,4 +82,25 @@ module {
     llvm.cond_br %c, ^b(%i2, %s2 : i64, i64), ^e
   ^e:
     llvm.return %s2 : i64 }
+  llvm.func @chk(%n: i64, %m: i64) -> i64 {
+    %z = llvm.mlir.constant(0 : i64) : i64
+    %one = llvm.mlir.constant(1 : i64) : i64
+    llvm.br ^h(%z, %z : i64, i64)
+  ^h(%i: i64, %s: i64):
+    %oob = llvm.icmp "sge" %i, %m : i64
+    llvm.cond_br %oob, ^p, ^b
+  ^b:
+    %c = llvm.icmp "slt" %i, %n : i64
+    llvm.cond_br %c, ^l, ^e
+  ^l:
+    %s2 = llvm.add %s, %i : i64
+    %i2 = llvm.add %i, %one : i64
+    llvm.br ^h(%i2, %s2 : i64, i64)
+  ^e:
+    llvm.br ^x(%s : i64)
+  ^p:
+    %mone = llvm.mlir.constant(-1 : i64) : i64
+    llvm.br ^x(%mone : i64)
+  ^x(%r: i64):
+    llvm.return %r : i64 }
 }

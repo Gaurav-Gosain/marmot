@@ -27,16 +27,16 @@ for c in 0 1; do
   "$L/clang" -O1 -w "$src/callsave_main.c" cs$c.o -o cs$c && ./cs$c
 done
 if [ "$(uname)" = Darwin ] || cmp -s cs0.o cs1.o; then echo "callsave: ok (same code)"; else echo "callsave: ok"; fi
-# Loops tested at the bottom (MARMOT_TIER0_ROTATE=1, MIR): same results; on x86-64 the rotated
+# Loops tested at the bottom (MARMOT_TIER0_ROTATE=1, MIR, with MARMOT_TIER0_ROTFIX=1 for chk): same results; on x86-64 the rotated
 # functions have no backward jmp (the test jumps back), the others keep theirs.
 for r in 0 1; do
-  MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=$r "$T0" "$src/rotate.mlir" rot$r.o > /dev/null
+  MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=$r MARMOT_TIER0_ROTFIX=1 "$T0" "$src/rotate.mlir" rot$r.o > /dev/null
   "$L/clang" -O1 -w "$src/rotate_main.c" rot$r.o -o rot$r && ./rot$r
 done
 if [ "$(uname)" = Darwin ]; then echo "rotate: ok"; else
   bj() { "$L/llvm-objdump" -d --no-show-raw-insn "$1" | awk '/^[0-9a-f]+ <.*>:$/ { f = $2 } $2 == "jmp" { a = strtonum("0x" substr($1, 1, length($1) - 1)); if (strtonum($3) <= a) n[f]++ } END { for (k in n) printf "%s%d ", k, n[k] }' | tr -d '<>:'; }
   b0=$(bj rot0.o); b1=$(bj rot1.o)
-  case "$b1" in *sum*|*nest*|*far*) echo "rotate: backward jmp left: $b1 (before: $b0)"; exit 1;; esac
+  case "$b1" in *sum*|*nest*|*far*|*chk*) echo "rotate: backward jmp left: $b1 (before: $b0)"; exit 1;; esac
   case "$b0" in *sum*) echo "rotate: ok (backward jmp: $b0-> $b1)";; *) echo "rotate: no backward jmp before: $b0"; exit 1;; esac
 fi
 # r10 for values, move cycles by xchg or the temporary slot, unused parameters without a

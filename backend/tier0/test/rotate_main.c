@@ -1,6 +1,6 @@
 #include <stdint.h>
 #include <stdio.h>
-int64_t sum(int64_t); int64_t nest(int64_t, int64_t); int64_t far(int64_t); int64_t args(int64_t); int64_t dowhile(int64_t);
+int64_t sum(int64_t); int64_t nest(int64_t, int64_t); int64_t far(int64_t); int64_t args(int64_t); int64_t dowhile(int64_t); int64_t chk(int64_t, int64_t);
 int main(void) {
   int bad = 0;
   for (int64_t n = -2; n < 40; n++) {
@@ -17,6 +17,12 @@ int main(void) {
     if (far(n) != wf) { printf("far(%lld) = %lld, want %lld\n", (long long)n, (long long)far(n), (long long)wf); bad = 1; }
     if (args(n) != wa) { printf("args(%lld) = %lld, want %lld\n", (long long)n, (long long)args(n), (long long)wa); bad = 1; }
     if (dowhile(n) != wd) { printf("dowhile(%lld) = %lld, want %lld\n", (long long)n, (long long)dowhile(n), (long long)wd); bad = 1; }
+    for (int64_t m = 0; m < 45; m += 11) {
+      int64_t wc = 0, k = 0;
+      for (; k < m && k < n; k++) wc += k;
+      if (k >= m) wc = -1;
+      if (chk(n, m) != wc) { printf("chk(%lld, %lld) = %lld, want %lld\n", (long long)n, (long long)m, (long long)chk(n, m), (long long)wc); bad = 1; }
+    }
   }
   return bad;
 }

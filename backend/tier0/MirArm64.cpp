@@ -63,7 +63,8 @@ private:
   // Code.
   uint64_t fnStart = 0;
   std::vector<uint64_t> blockStart;
-  uint32_t nextBlock = 0;
+  uint32_t nextBlock = 0, curBlock = 0;
+  std::vector<uint32_t> loopBody;  // emitOrder: the body of each rotated header
   struct Fixup {
     uint64_t at;
     uint32_t block;
@@ -1250,9 +1251,14 @@ void Emitter::emit(uint32_t i) {
     const Edge &te = f.edges[in.extra], &fe = f.edges[in.aux2];
     uint32_t t = te.block, fb = fe.block;
     bool targs = te.argEnd > te.argBegin, fargs = fe.argEnd > fe.argBegin;
+    // A rotated header whose body is the false edge (a bounds check with the
+    // panic on the true edge): with MARMOT_TIER0_ROTFIX=1, branch back to the
+    // body on the inverted condition and jump to the true edge, not the other
+    // way round.
+    const bool bodyFalse = rotFixOn() && !fargs && fb == loopBody[curBlock];
     if (!targs && !fargs && t == nextBlock) {
       jumpIf(flags, cc, cr, inv, fb);
-    } else if (!targs) {
+    } else if (!targs && !bodyFalse) {
       jumpIf(flags, cc, cr, !inv, t);
       edgeMoves(in.aux2);
       if (fb != nextBlock) branchTo(fb);
@@ -1390,12 +1396,13 @@ void Emitter::run() {
   prologue();
   if (opStatsOn) ob["prologue"] += here() - was;
   blockStart.assign(f.blocks.size(), 0);
-  const std::vector<uint32_t> order = emitOrder(f, rotateOn(false));
+  const std::vector<uint32_t> order = emitOrder(f, rotateOn(false), &loopBody);
   for (size_t k = 0; k < order.size(); k++) {
     const uint32_t b = order[k];
     const BB &bl = f.blocks[b];
     if (bl.dead) continue;
     blockStart[b] = here();
+    curBlock = b;
     size_t n = k + 1;
     while (n < order.size() && f.blocks[order[n]].dead) n++;
     nextBlock = n < order.size() ? order[n] : uint32_t(f.blocks.size());

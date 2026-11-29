@@ -77,8 +77,19 @@ bool rotateOn(bool dflt) {
   return dflt;
 }
 
-std::vector<uint32_t> emitOrder(const Func &f, bool rotate) {
+// MARMOT_TIER0_ROTFIX=1: a rotated header whose body is the false edge branches
+// back on the inverted condition (the emitters read loopBody only then).
+bool rotFixOn() {
+  static const bool on = [] {
+    const char *e = getenv("MARMOT_TIER0_ROTFIX");
+    return e && *e == '1';
+  }();
+  return on;
+}
+
+std::vector<uint32_t> emitOrder(const Func &f, bool rotate, std::vector<uint32_t> *loopBody) {
   const uint32_t nb = uint32_t(f.blocks.size());
+  if (loopBody) loopBody->assign(nb, ~0u);
   std::vector<uint32_t> after(nb, ~0u);  // after[L]: the header emitted after L
   std::vector<char> moved(nb, 0);
   auto live = [&](uint32_t b) { return !f.blocks[b].dead && f.blocks[b].end > f.blocks[b].begin; };
@@ -100,6 +111,7 @@ std::vector<uint32_t> emitOrder(const Func &f, bool rotate) {
     if (exit > h && exit <= l) continue;  // not a loop exit
     after[l] = h;
     moved[h] = 1;
+    if (loopBody) (*loopBody)[h] = body->block;
   }
   std::vector<uint32_t> order;
   order.reserve(nb);

@@ -161,6 +161,9 @@ latch, the live predecessor with the highest index that branches to it, when the
 conditional branch whose index-next target (the body) is reached without block arguments. The
 latch falls into the test, and the test branches back to the body: one taken jump less per
 iteration, one more at loop entry. Only the emit order changes (`emitOrder` in MirEmit).
+`MARMOT_TIER0_ROTFIX=1` (default off): a moved header whose body is the false edge (a bounds
+check, the panic on the true edge) branches back on the inverted condition. Without it, it
+branches to the panic and jumps back to the body.
 
 `MARMOT_TIER0_LEAFREGS` (x86-64, on by default, =0 off) makes r10 a fifth caller saved register for
 values. Move cycles then go through xchg between general registers, or else the 8-byte temporary

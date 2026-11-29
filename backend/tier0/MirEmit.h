@@ -94,7 +94,12 @@ bool rotateOn(bool dflt);
 // changes: MirAlloc numbers the blocks in index order and its intervals
 // cover every block boundary where a value is live, so any order is sound.
 // The result lists every block once (dead ones too, which the emitters skip).
-std::vector<uint32_t> emitOrder(const Func &f, bool rotate);
+// MARMOT_TIER0_ROTFIX=1 (default off): see the emitters' CondBr.
+bool rotFixOn();
+
+// loopBody, when given, gets one entry per block: the body of a rotated loop
+// header (emitted after its latch), ~0u for every other block.
+std::vector<uint32_t> emitOrder(const Func &f, bool rotate, std::vector<uint32_t> *loopBody = nullptr);
 
 } // namespace mir
 } // namespace tier0
