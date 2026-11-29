@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,17 +39,66 @@ SHA256: def
 	}
 }
 
-// TestUnpackDeb builds a .deb (an ar archive with a data.tar.gz) and
-// unpacks it.
+// TestUnpackDeb builds a .deb (an ar archive) with a data archive of each
+// compression and unpacks it. GNU tar does not detect the compression of
+// stdin, so this fails when the tar flag does not match the member name.
 func TestUnpackDeb(t *testing.T) {
-	var tb bytes.Buffer
-	zw := gzip.NewWriter(&tb)
-	tw := tar.NewWriter(zw)
+	var plain bytes.Buffer
+	tw := tar.NewWriter(&plain)
 	body := []byte("int x;\n")
 	tw.WriteHeader(&tar.Header{Name: "./usr/include/x.h", Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg})
 	tw.Write(body)
 	tw.Close()
-	zw.Close()
+	compress := func(t *testing.T, tool string) []byte {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s: %v", tool, err)
+		}
+		cmd := exec.Command(tool, "-c")
+		cmd.Stdin = bytes.NewReader(plain.Bytes())
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%s: %v", tool, err)
+		}
+		return out
+	}
+	kinds := []struct {
+		member string
+		data   func(t *testing.T) []byte
+	}{
+		{"data.tar", func(*testing.T) []byte { return plain.Bytes() }},
+		{"data.tar.gz", func(*testing.T) []byte {
+			var b bytes.Buffer
+			zw := gzip.NewWriter(&b)
+			zw.Write(plain.Bytes())
+			zw.Close()
+			return b.Bytes()
+		}},
+		{"data.tar.xz", func(t *testing.T) []byte { return compress(t, "xz") }},
+		{"data.tar.zst", func(t *testing.T) []byte { return compress(t, "zstd") }},
+	}
+	for _, k := range kinds {
+		t.Run(k.member, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := unpackDeb(makeDeb(k.member, k.data(t)), dir); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(filepath.Join(dir, "usr", "include", "x.h"))
+			if err != nil || string(got) != string(body) {
+				t.Errorf("x.h: %q %v", got, err)
+			}
+		})
+	}
+	err := unpackDeb(makeDeb("data.tar.bz2", []byte("x")), t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "unknown compression") {
+		t.Errorf("data.tar.bz2: got %v, want an unknown compression error", err)
+	}
+	if err := unpackDeb([]byte("nope"), t.TempDir()); err == nil {
+		t.Errorf("a non-deb unpacked")
+	}
+}
+
+// makeDeb is a .deb with the given data member.
+func makeDeb(dataName string, data []byte) []byte {
 	var deb bytes.Buffer
 	deb.WriteString("!<arch>\n")
 	member := func(name string, data []byte) {
@@ -60,16 +110,6 @@ func TestUnpackDeb(t *testing.T) {
 	}
 	member("debian-binary", []byte("2.0\n"))
 	member("control.tar.gz", []byte("x"))
-	member("data.tar.gz", tb.Bytes())
-	dir := t.TempDir()
-	if err := unpackDeb(deb.Bytes(), dir); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(filepath.Join(dir, "usr", "include", "x.h"))
-	if err != nil || string(got) != string(body) {
-		t.Errorf("x.h: %q %v", got, err)
-	}
-	if err := unpackDeb([]byte("nope"), dir); err == nil {
-		t.Errorf("a non-deb unpacked")
-	}
+	member(dataName, data)
+	return deb.Bytes()
 }

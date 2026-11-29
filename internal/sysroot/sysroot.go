@@ -227,8 +227,9 @@ func parseIndex(r io.Reader, want []string) (map[string]map[string]string, error
 }
 
 // unpackDeb extracts the data archive of a .deb (an ar archive) into dir.
-// The data archive is compressed (xz, zstd or gzip); the system tar reads
-// it.
+// The data archive is compressed (xz, zstd or gzip) or plain; the system tar
+// reads it from stdin. GNU tar does not detect the compression of stdin, so
+// the flag comes from the member name.
 func unpackDeb(deb []byte, dir string) error {
 	if !bytes.HasPrefix(deb, []byte("!<arch>\n")) {
 		return errors.New("not a .deb (ar) file")
@@ -246,7 +247,11 @@ func unpackDeb(deb []byte, dir string) error {
 			return errors.New("truncated .deb")
 		}
 		if strings.HasPrefix(name, "data.tar") {
-			cmd := exec.Command("tar", "-xf", "-", "-C", dir)
+			flags, err := tarFlags(name)
+			if err != nil {
+				return err
+			}
+			cmd := exec.Command("tar", append(flags, "-f", "-", "-C", dir)...)
 			cmd.Stdin = bytes.NewReader(body[:size])
 			if out, err := cmd.CombinedOutput(); err != nil {
 				return fmt.Errorf("tar: %v: %s", err, out)
@@ -260,6 +265,21 @@ func unpackDeb(deb []byte, dir string) error {
 		rest = body[next:]
 	}
 	return errors.New("no data archive in the .deb")
+}
+
+// tarFlags is the tar extract flags for a .deb data member, by its name.
+func tarFlags(name string) ([]string, error) {
+	switch name {
+	case "data.tar":
+		return []string{"-x"}, nil
+	case "data.tar.gz":
+		return []string{"-xz"}, nil
+	case "data.tar.xz":
+		return []string{"-xJ"}, nil
+	case "data.tar.zst":
+		return []string{"-x", "--zstd"}, nil
+	}
+	return nil, fmt.Errorf("%s: unknown compression of the .deb data archive (known: none, .gz, .xz, .zst)", name)
 }
 
 // GCCDir is gcc's directory in a sysroot (crtbegin.o, libgcc.a), as clang's
