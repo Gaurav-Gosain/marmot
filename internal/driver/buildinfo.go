@@ -26,8 +26,8 @@ import (
 // modules the program uses, and the build settings, with the version control
 // state of the main module under -buildvcs. marmot adds marmot.version, the
 // commit of the marmot that built the program; -compiler stays gc, as
-// runtime.Compiler says. Not written: DefaultGODEBUG, since marmot programs
-// do not apply the GODEBUG defaults of the go.mod go version.
+// runtime.Compiler says. DefaultGODEBUG is written as the go command writes it
+// (godebug.go).
 //
 // The text goes into a small object made at link time (buildInfoObject), so
 // no package or module key depends on it: a new commit relinks and compiles
@@ -189,6 +189,9 @@ func (b *build) buildInfoText(lp *loader.Program) string {
 	}
 	if b.cfg.TrimPath {
 		set("-trimpath", "true")
+	}
+	if b.godebugDefault != "" {
+		set("DefaultGODEBUG", b.godebugDefault)
 	}
 	cgo := os.Getenv("CGO_ENABLED")
 	if cgo == "" {

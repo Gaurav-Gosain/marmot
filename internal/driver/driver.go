@@ -97,37 +97,38 @@ func FindRoot() (string, error) {
 }
 
 type build struct {
-	cfg        Config
-	closers    []func() error   // files opened for this build (the allocation report)
-	keepLocals bool             // link without -x (the first link of a pc table build)
-	asmFuncs   []loader.AsmFunc // functions only in Go assembly (named when the link fails on one)
-	lastOutput string           // combined output of the last tool run (run)
-	modKeys    []string         // per module: a key of its text, or ""
-	stream     *backendStream   // backend compiling modules as they are written
-	work       string
-	start      time.Time
-	goos       string // target
-	goarch     string
-	testDir    string            // directory of the package under test
-	mainPkg    string            // import path of the main package (pc table names)
-	dylibs     []string          // from //go:cgo_import_dynamic
-	cgoObjs    []string          // objects of the C side of cgo packages
-	cgoLDFLAGS []string          // #cgo LDFLAGS of the cgo packages
-	cgoObjPkg  map[string]string // cgo object -> its package (marmot size's C origins)
-	rtBitcode  string            // runtime bitcode with the cgo packages' C, when not the installed one
-	out        string
-	incr       bool // packages without a cached module are loaded from source, the others from export data
-	noIncr     bool
-	keyMu      sync.Mutex
-	escHash    map[string]string // package path -> its escape tags' hash (esctags.go), when tags are on
-	tagKeys    []string          // per package: the escape tags of its imports its module is built against
-	keyMemo    map[string]string // srcKey by package path
-	keyBase    string
-	progFlags  string // incremental builds: program flags the module keys assume
-	partMu     sync.Mutex
-	parts      []codegen.Module // modules after the first of packages split in parts
-	partKeys   []string
-	partIDs    []partID // which package and part each of parts is (linkOrder)
+	cfg            Config
+	closers        []func() error   // files opened for this build (the allocation report)
+	keepLocals     bool             // link without -x (the first link of a pc table build)
+	asmFuncs       []loader.AsmFunc // functions only in Go assembly (named when the link fails on one)
+	lastOutput     string           // combined output of the last tool run (run)
+	godebugDefault string           // the program's default GODEBUG (godebug.go), set before the link
+	modKeys        []string         // per module: a key of its text, or ""
+	stream         *backendStream   // backend compiling modules as they are written
+	work           string
+	start          time.Time
+	goos           string // target
+	goarch         string
+	testDir        string            // directory of the package under test
+	mainPkg        string            // import path of the main package (pc table names)
+	dylibs         []string          // from //go:cgo_import_dynamic
+	cgoObjs        []string          // objects of the C side of cgo packages
+	cgoLDFLAGS     []string          // #cgo LDFLAGS of the cgo packages
+	cgoObjPkg      map[string]string // cgo object -> its package (marmot size's C origins)
+	rtBitcode      string            // runtime bitcode with the cgo packages' C, when not the installed one
+	out            string
+	incr           bool // packages without a cached module are loaded from source, the others from export data
+	noIncr         bool
+	keyMu          sync.Mutex
+	escHash        map[string]string // package path -> its escape tags' hash (esctags.go), when tags are on
+	tagKeys        []string          // per package: the escape tags of its imports its module is built against
+	keyMemo        map[string]string // srcKey by package path
+	keyBase        string
+	progFlags      string // incremental builds: program flags the module keys assume
+	partMu         sync.Mutex
+	parts          []codegen.Module // modules after the first of packages split in parts
+	partKeys       []string
+	partIDs        []partID // which package and part each of parts is (linkOrder)
 }
 
 func (b *build) haveBackend() bool {
@@ -584,6 +585,7 @@ func (b *build) run1() (string, error) {
 	}
 	b.dylibs = cg.DynamicLibraries()
 	objs = append(objs, b.cgoObjs...)
+	b.godebugDefault = b.defaultGODEBUG(lp)
 	if text := b.buildInfoText(lp); text != "" {
 		obj, err := b.buildInfoObject(goVersion(lp.GOROOT), text)
 		if err != nil {

@@ -1,0 +1,72 @@
+package driver
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/Gaurav-Gosain/marmot/internal/loader"
+	"golang.org/x/tools/go/packages"
+)
+
+// The default GODEBUG follows the go command: the module's go line, the
+// godebug lines of go.mod and the //go:debug lines of the main package. A
+// module on the current go version with neither has the empty default, and
+// go list does not run for it.
+func TestDefaultGODEBUG(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command")
+	}
+	goroot := t.TempDir() // goVersion reads the toolchain version from here
+	if err := os.MkdirAll(filepath.Join(goroot, "src", "runtime"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(goroot, "src", "runtime", "extern.go"), []byte("package runtime\n\nvar buildVersion = \"go1.27.4\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, goLine, modExtra, directive string
+		want                              string // "" or a setting the default must hold
+		mayHave                           bool
+	}{
+		{"current", "1.27", "", "", "", false},
+		{"old go line", "1.20", "", "", "panicnil=1", true},
+		{"go.mod godebug", "1.27", "\ngodebug panicnil=1\n", "", "panicnil=1", true},
+		{"go:debug", "1.27", "", "//go:debug panicnil=1\n\n", "panicnil=1", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			gomod := filepath.Join(dir, "go.mod")
+			if err := os.WriteFile(gomod, []byte("module example.com/gd\n\ngo "+c.goLine+"\n"+c.modExtra), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			main := filepath.Join(dir, "main.go")
+			if err := os.WriteFile(main, []byte(c.directive+"package main\n\nfunc main() {}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			p := &packages.Package{Name: "main", PkgPath: "example.com/gd", GoFiles: []string{main},
+				Module: &packages.Module{Path: "example.com/gd", Main: true, Dir: dir, GoMod: gomod, GoVersion: c.goLine}}
+			if got := mayHaveGODEBUG(p, "go1.27.4"); got != c.mayHave {
+				t.Errorf("mayHaveGODEBUG = %v, want %v", got, c.mayHave)
+			}
+			b := &build{cfg: Config{Dir: dir, Patterns: []string{"."}, Emit: "exe"}, goos: runtime.GOOS, goarch: runtime.GOARCH}
+			got := b.defaultGODEBUG(&loader.Program{Packages: []*packages.Package{p}, GOROOT: goroot})
+			if c.want == "" && got != "" || c.want != "" && !strings.Contains(","+got+",", ","+c.want+",") {
+				t.Errorf("defaultGODEBUG = %q, want %q", got, c.want)
+			}
+			// The build info names it where the go command does: after -trimpath, before CGO_ENABLED.
+			b.godebugDefault = got
+			text := b.buildInfoText(&loader.Program{Packages: []*packages.Package{p}, All: []*packages.Package{p}, GOROOT: goroot})
+			i, j := strings.Index(text, "build\tDefaultGODEBUG="), strings.Index(text, "build\tCGO_ENABLED=")
+			switch {
+			case got == "" && i >= 0:
+				t.Errorf("build info has DefaultGODEBUG for an empty default:\n%s", text)
+			case got != "" && (i < 0 || j < i):
+				t.Errorf("build info: DefaultGODEBUG missing or after CGO_ENABLED:\n%s", text)
+			}
+		})
+	}
+}
