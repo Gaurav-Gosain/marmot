@@ -343,6 +343,31 @@ void tv2_gc_active(rt_m *m) {
   if (gc_running) tv2_ev(m, TV2_EV_GC_ACTIVE, 1, ++gc_seq, 0, 0, 0);
 }
 
+// ---- heap metrics ----
+//
+// HeapAlloc is heap_live (malloc.c), HeapGoal next_gc. An allocation writes
+// HeapAlloc each time it takes a span (gc writes it on each span refill),
+// on an M that holds a running P.
+
+extern _Atomic uint64_t heap_live;
+extern uint64_t next_gc;
+
+void tv2_heap_alloc(rt_m *m) {
+  if (!m) return;
+  m->locks++;
+  rt_p *p = m->p;
+  if (tv2_active() && p && atomic_load(&p->status) == P_RUNNING)
+    tv2_ev(m, TV2_EV_HEAP_ALLOC, 1, atomic_load_explicit(&heap_live, memory_order_relaxed), 0, 0, 0);
+  m->locks--;
+}
+
+// With the world stopped by m (a GC cycle's stops, a generation switch).
+void tv2_heap_stw(rt_m *m) {
+  if (!m || !m->p || !tv2_active()) return;
+  tv2_ev(m, TV2_EV_HEAP_ALLOC, 1, atomic_load_explicit(&heap_live, memory_order_relaxed), 0, 0, 0);
+  tv2_ev(m, TV2_EV_HEAP_GOAL, 1, next_gc, 0, 0, 0);
+}
+
 // ---- user annotations (runtime/trace tasks, regions and logs) ----
 //
 // The strings of the annotations (task types, region names, log keys and

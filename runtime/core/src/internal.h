@@ -219,6 +219,8 @@ enum {
   TV2_EV_GC_ACTIVE = 28,
   TV2_EV_GC_BEGIN = 29,
   TV2_EV_GC_END = 30,
+  TV2_EV_HEAP_ALLOC = 37,
+  TV2_EV_HEAP_GOAL = 38,
   TV2_EV_USER_TASK_BEGIN = 40,
   TV2_EV_USER_TASK_END = 41,
   TV2_EV_USER_REGION_BEGIN = 42,
@@ -297,6 +299,13 @@ tv2clock tv2_clock(void);
 void tv2_gc_begin(rt_m *m, void *fp);
 void tv2_gc_end(rt_m *m);
 void tv2_gc_active(rt_m *m);
+// Heap metrics (malloc.c, gc.c): HeapAlloc after an allocation takes a
+// span; HeapAlloc and HeapGoal at a cycle's start and end and at the start
+// of a generation.
+void tv2_heap_alloc(rt_m *m);
+void tv2_heap_stw(rt_m *m);
+#define TV2_HEAP_ALLOC() tv2_heap_alloc(getm())
+#define TV2_HEAP_STW() tv2_heap_stw(getm())
 #define TV2_STW_KIND(k)              \
   do {                               \
     rt_m *m_ = getm();               \
@@ -314,6 +323,8 @@ typedef struct rt_tv2_out {
 #define TV2_STW_KIND(k) ((void)0)
 #define TV2_GC_BEGIN() ((void)0)
 #define TV2_GC_END() ((void)0)
+#define TV2_HEAP_ALLOC() ((void)0)
+#define TV2_HEAP_STW() ((void)0)
 #endif  // RT_TRACE
 
 // One-shot sleep/wakeup for an M. notesleep blocks the OS thread.

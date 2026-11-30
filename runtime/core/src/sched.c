@@ -2356,6 +2356,7 @@ RT_API int32_t rt_tv2_switch(int32_t mode, rt_tv2_out *out) {
       atomic_store(&tv2_on, 1);
       tv2_statuses(self);
       tv2_gc_active(self);
+      tv2_heap_stw(self);
     }
   }
   spin_unlock(&tv2_plock);

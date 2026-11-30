@@ -623,6 +623,7 @@ static void mcache_refill(mcache *c, uint32_t spc) {
   spin_unlock(&heap_lock);
   atomic_fetch_add(&heap_live, (uint64_t)nfree * s->elemsize);
   c->e[spc].span = s;
+  TV2_HEAP_ALLOC();
 }
 
 mcache *mcache_new(void) {
@@ -718,6 +719,7 @@ static void *alloc_large(uintptr_t size, uint32_t kind, const uint8_t *ptrmap,
   atomic_fetch_add(&heap_live, s->elemsize);
   atomic_fetch_add(&stat_mallocs, 1);
   atomic_fetch_add(&stat_total_alloc, s->elemsize);
+  TV2_HEAP_ALLOC();
   return (void *)s->base;
 }
 

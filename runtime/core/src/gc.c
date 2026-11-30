@@ -1678,6 +1678,7 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
     __atomic_store_n(&rt_gc_marking, 1, __ATOMIC_SEQ_CST);
     atomic_store(&gc_cycle, 1);
     TV2_GC_BEGIN();
+    TV2_HEAP_STW();
     scan_roots();
     start_the_world();
     int64_t c1 = os_nanotime();
@@ -1744,6 +1745,7 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
       w->cap = 0;
     }
   }
+  TV2_HEAP_STW();  // the live heap and the new goal
   TV2_GC_END();
   atomic_fetch_add(&num_gc, 1);
   int64_t t4 = os_nanotime();
