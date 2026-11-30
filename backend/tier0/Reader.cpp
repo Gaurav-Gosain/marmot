@@ -1272,6 +1272,11 @@ void Reader::readBodies() {
     }
     ranges.push_back({lo, at});
   }
+  // The threads share ctx: load every dialect first. A dialect loaded
+  // lazily from a worker (parseAttribute of {go.unsafe} loads the Go
+  // dialect) races with the others, and the backend crashed in
+  // getOrLoadDialect on a 12k-line test (threads-dialects.mlir).
+  ctx->loadAllAvailableDialects();
   bool threaded = ctx->isMultithreadingEnabled();
   if (!threaded) ctx->enableMultithreading();
   std::vector<std::string> errs(ranges.size());

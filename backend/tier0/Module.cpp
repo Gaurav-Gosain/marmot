@@ -381,6 +381,9 @@ void ModuleGen::emitFunctions(std::vector<std::string> &fallback, std::vector<st
     pt.g->funcs = funcs;
   }
   // Accessors such as CallOp::getCalleeFunctionType may unique types.
+  // Every dialect is loaded before the threads share ctx (a dialect loaded
+  // lazily from a thread races with the others; threads-dialects.mlir).
+  ctx->loadAllAvailableDialects();
   bool threaded = ctx->isMultithreadingEnabled();
   if (!threaded) ctx->enableMultithreading();
   {
