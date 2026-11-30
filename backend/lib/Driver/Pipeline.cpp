@@ -11,6 +11,7 @@
 #include "marmot/Driver/Gpu.h"
 #include "marmot/Dialect/Go/Passes.h"
 
+#include "mlir/Bytecode/BytecodeWriter.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/Dialect/LLVMIR/Transforms/Passes.h"
 #include "mlir/IR/BuiltinOps.h"
@@ -950,6 +951,45 @@ ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,
   pm->ctx = std::make_unique<mlir::MLIRContext>(
       registry, opts.singleThreaded ? mlir::MLIRContext::Threading::DISABLED
                                     : mlir::MLIRContext::Threading::ENABLED);
+  if (hints && hints->bytecode) {
+    // A copy: the module may point into the buffer (resource blobs), and
+    // the caller frees its string when the module is no longer reparsed.
+    pm->sm.AddNewSourceBuffer(llvm::MemoryBuffer::getMemBufferCopy(*hints->bytecode, input),
+                              llvm::SMLoc());
+    pm->diagStream = std::make_unique<llvm::raw_string_ostream>(pm->diagText);
+    pm->diag = std::make_unique<mlir::SourceMgrDiagnosticHandler>(pm->sm, pm->ctx.get(),
+                                                                   *pm->diagStream);
+    pm->module = mlir::parseSourceFile<mlir::ModuleOp>(
+        pm->sm, mlir::ParserConfig(pm->ctx.get(), /*verifyAfterParse=*/false));
+    if (pm->module && hints->checkBytecode) {
+      ParsedModulePtr ref = parseFile(input, opts, errs);
+      std::string diff;
+      if (!ref || !sameModule(*ref->module, *pm->module, diff)) {
+        errs << input << ": MARMOT_REPARSE_BC=check: the module read from bytecode differs from the text\n"
+             << diff;
+        hints->bytecodeFailed = true;
+        return nullptr;
+      }
+    }
+    if (pm->module) {
+      pm->verified = verify;
+      hints->verified = verify;
+      hints->fromBytecode = true;
+      return pm;
+    }
+    hints->bytecodeFailed = true;
+    if (hints->checkBytecode) {
+      errs << pm->diagText << input << ": MARMOT_REPARSE_BC=check: the bytecode does not read\n";
+      return nullptr;
+    }
+    // The text, as on a first parse.
+    ParseHints text = *hints;
+    text.bytecode = nullptr;
+    ParsedModulePtr r = parseFile(input, opts, errs, &text);
+    text.bytecodeFailed = true;
+    *hints = std::move(text);
+    return r;
+  }
   std::string ioErr;
   auto inBuf = mlir::openInputFile(input, &ioErr);
   if (!inBuf) {
@@ -1057,6 +1097,11 @@ ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,
               if (self(a.getLoc()))
                 a.setLoc(none);
       });
+  }
+  if (hints && hints->wantBytecode) {
+    llvm::raw_string_ostream os(hints->bytecodeOut);
+    if (mlir::failed(mlir::writeBytecodeToFile(pm->module->getOperation(), os)))
+      hints->bytecodeOut.clear();
   }
   return pm;
 }

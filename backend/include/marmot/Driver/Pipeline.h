@@ -123,6 +123,16 @@ struct ParseHints {
   bool fastRejected = false;
   bool verifySkipped = false; // out: verify did not run for skipVerify (memlog)
   bool fastSkipped = false;   // out: the reader did not run for skipFast (memlog)
+  // MARMOT_REPARSE_BC: the module of an earlier parse as MLIR bytecode
+  // (written by the same process in the same build). A parse from it skips
+  // the reader, the initializer expansion, verify and the location rewrite:
+  // the bytecode holds the module after all of them.
+  const std::string *bytecode = nullptr; // in: parse this instead of the text
+  bool checkBytecode = false;            // in: also parse the text and fail unless equal
+  bool wantBytecode = false;             // in: write the parsed module to bytecodeOut
+  std::string bytecodeOut;               // out
+  bool fromBytecode = false;             // out: the module came from bytecode
+  bool bytecodeFailed = false;           // out: the bytecode did not read (text used)
 };
 // Parse (and verify) input. Null with a message on errs on failure.
 ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,

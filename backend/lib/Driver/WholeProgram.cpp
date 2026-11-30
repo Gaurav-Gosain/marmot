@@ -674,7 +674,8 @@ std::string fingerprint(const CompileOptions &opts) {
       // The reparse switches are off at 0, as when unset: the same objects,
       // so the same key (as MARMOT_KEEP_SYMBOLS=0).
       if ((!*v || !strcmp(v, "0")) && (!strcmp(e, "MARMOT_REPARSE_NOVERIFY") ||
-                                        !strcmp(e, "MARMOT_REPARSE_NOFAST")))
+                                        !strcmp(e, "MARMOT_REPARSE_NOFAST") ||
+                                        !strcmp(e, "MARMOT_REPARSE_BC")))
         continue;
       os << "|" << e << "=" << v;
     }
@@ -1974,6 +1975,10 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
   std::vector<unsigned> parses(mods.size(), 0); // times module i was parsed (memlog)
   // Reparses of module i that skipped verify and the tier0 reader (memlog).
   std::vector<unsigned> verifySkips(mods.size(), 0), fastSkips(mods.size(), 0);
+  // Reparses of module i from its bytecode, and bytecode that did not read
+  // (MARMOT_REPARSE_BC, memlog).
+  std::vector<unsigned> bcParses(mods.size(), 0), bcFails(mods.size(), 0);
+  std::atomic<uint64_t> keptBc{0}; // bytes of the kept bytecode strings
   auto logStart = std::chrono::steady_clock::now();
   auto parallel = [&](auto fn) {
     ++phaseNo;
@@ -2010,6 +2015,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
           PhaseTimes t;
           double jobStart = msSince(logStart), cpu0 = memLog ? threadCpuMs() : 0;
           unsigned parses0 = parses[i], vskip0 = verifySkips[i], fskip0 = fastSkips[i];
+          unsigned bcp0 = bcParses[i], bcf0 = bcFails[i];
           fn(i, es, t);
           double jobWall = msSince(logStart) - jobStart, jobCpu = memLog ? threadCpuMs() - cpu0 : 0;
           watchdogEnd(jobs[i].in);
@@ -2031,14 +2037,15 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
                               " start %.0f wall %.0f cpu %.0f parsed %u parse %.0f mlir %.0f translate %.0f"
                               " wpo %.0f opt %.0f codegen %.0f write %.0f heap %llu held %llu"
                               " sum %.0f hash %.0f bc %.0f put %.0f load %.0f import %.0f devirt %.0f split %.0f"
-                              " own %llu imp %llu rt %llu noverify %u nofast %u\n",
+                              " own %llu imp %llu rt %llu noverify %u nofast %u bcparse %u bcfail %u keptbc %.1f\n",
                            phaseNo, i, n / 1e6, (unsigned long long)(processMemory() >> 20), admitted / 1e6,
                            parsedBytes.load() / 1e6, jobStart, jobWall, jobCpu, parses[i] - parses0,
                            t.parse, t.mlirPasses, t.translate, t.link, t.opt, t.codegen, t.write,
                            (unsigned long long)(inUse >> 20), (unsigned long long)(held >> 20),
                            t.detail.sum, t.detail.hash, t.detail.bc, t.detail.put, t.detail.load,
                            t.detail.import, t.detail.devirt, t.detail.split, t.detail.own, t.detail.imp,
-                           t.detail.rt, verifySkips[i] - vskip0, fastSkips[i] - fskip0);
+                           t.detail.rt, verifySkips[i] - vskip0, fastSkips[i] - fskip0,
+                           bcParses[i] - bcp0, bcFails[i] - bcf0, keptBc.load() / 1e6);
             memLog->flush(); // the watchdog may end the process
           }
           {
@@ -2063,12 +2070,43 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
   };
   static const bool noVerify = on("MARMOT_REPARSE_NOVERIFY"), noFast = on("MARMOT_REPARSE_NOFAST");
   std::vector<ParseHints> parseSeen(mods.size()); // what module i's parses showed
+  // MARMOT_REPARSE_BC=1: the first parse of module i also writes the module
+  // as MLIR bytecode (in memory, this build only), and a reparse reads that
+  // (a quarter to a third of the text parse). =check also parses the text on
+  // each reparse and fails the build unless the modules are equal. The
+  // strings are kept up to a quarter of the budget; past it a module
+  // reparses from text. Freed when module i's phase 7 job ends.
+  static const int bcMode = [] {
+    const char *v = getenv("MARMOT_REPARSE_BC");
+    if (!v || !*v || !strcmp(v, "0"))
+      return 0;
+    return strcmp(v, "check") ? 1 : 2;
+  }();
+  // MARMOT_REPARSE_BC_MB=N sets the cap (tests of the text fallback).
+  const uint64_t bcCap = [&]() -> uint64_t {
+    if (const char *e = getenv("MARMOT_REPARSE_BC_MB"))
+      return std::strtoull(e, nullptr, 10) << 20;
+    return memBudget == UINT64_MAX ? UINT64_MAX : memBudget / 4;
+  }();
+  std::vector<std::string> bcText(mods.size());
+  auto freeBc = [&](unsigned i) {
+    if (bcText[i].empty())
+      return;
+    keptBc -= bcText[i].size();
+    std::string().swap(bcText[i]);
+  };
   // Parses module i if not parsed yet.
   auto ensureParsed = [&](unsigned i, raw_ostream &es, PhaseTimes &t) -> bool {
     if (mods[i].parsed)
       return true;
     auto t0 = std::chrono::steady_clock::now();
     ParseHints h;
+    if (bcMode && !bcText[i].empty()) {
+      h.bytecode = &bcText[i];
+      h.checkBytecode = bcMode == 2;
+    } else if (bcMode && parses[i] == 0 && keptBc.load() < bcCap) {
+      h.wantBytecode = true;
+    }
     h.skipFast = noFast && (parseSeen[i].fastFailed || parseSeen[i].fastRejected);
     h.skipVerify = noVerify && parseSeen[i].verified && (!parseSeen[i].fastRejected || h.skipFast);
     mods[i].parsed = parseFile(jobs[i].in, opts, es, &h);
@@ -2078,6 +2116,15 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
       parseSeen[i].fastRejected |= h.fastRejected;
       verifySkips[i] += h.verifySkipped;
       fastSkips[i] += h.fastSkipped;
+      bcParses[i] += h.fromBytecode;
+      if (!h.bytecodeOut.empty() && keptBc.load() + h.bytecodeOut.size() <= bcCap) {
+        keptBc += h.bytecodeOut.size();
+        bcText[i] = std::move(h.bytecodeOut);
+      }
+    }
+    if (h.bytecodeFailed) {
+      ++bcFails[i];
+      freeBc(i);
     }
     ++parses[i];
     t.parse += msSince(t0);
@@ -2312,6 +2359,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
       m.bitcode = std::move(*bc);
       loadSummary(*sum, i, m);
       releaseParsed(i, true);
+      freeBc(i);
       m.ok = true;
       return;
     }
@@ -2330,6 +2378,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     LLVMContext ctx;
     auto lm = lowerAndTranslate(*m.parsed, jobs[i].in, opts, *tm, ctx, t, es);
     releaseParsed(i, true);
+    freeBc(i);
     if (!lm)
       return;
     auto t0 = std::chrono::steady_clock::now();

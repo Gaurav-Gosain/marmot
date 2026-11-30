@@ -56,6 +56,8 @@ MARMOT_ENV_KEY(MARMOT_LOOPNF_ALIGN)
 // Keyed until the identity job and the flip.
 MARMOT_ENV_KEY(MARMOT_REPARSE_NOVERIFY)
 MARMOT_ENV_KEY(MARMOT_REPARSE_NOFAST)
+// Reparses read the bytecode of the first parse (WholeProgram.cpp ensureParsed); =check compares.
+MARMOT_ENV_KEY(MARMOT_REPARSE_BC)
 // -release summaries without body hashes, cached apart as "sumnh" (WholeProgram.cpp).
 // On by default; =0 turns it off (the driver's package keys hold it too, writeNoFlags).
 MARMOT_ENV_KEY(MARMOT_WPO_NOHASH)
@@ -84,6 +86,7 @@ MARMOT_ENV_NOKEY(MARMOT_PARSE_CHECK)
 MARMOT_ENV_NOKEY(MARMOT_PARSE_THREADS)
 // marmot-pcln, which has no object cache.
 MARMOT_ENV_NOKEY(MARMOT_PCLN_VERSION)
+MARMOT_ENV_NOKEY(MARMOT_REPARSE_BC_MB)
 MARMOT_ENV_NOKEY(MARMOT_SPLIT_DUMP)
 MARMOT_ENV_NOKEY(MARMOT_TIER0_THREADS)
 MARMOT_ENV_NOKEY(MARMOT_VERIFY)
