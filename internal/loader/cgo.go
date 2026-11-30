@@ -166,103 +166,127 @@ func applyCgo(cfg Config, goroot string, roots []*packages.Package,
 		imports []string
 		cgo     *cgo.Package
 	}
+	// A package that only cgo files import is missing from go list's graph (go list ran with
+	// CGO_ENABLED=0, so it skipped those files). It is listed again, and it may use cgo too and
+	// import more such packages (main -> a -> c, all cgo; issue #2). So the pass repeats until no
+	// change imports a missing package. extra holds every path listed again so far: each relist
+	// lists the whole graph.
 	var changes []change
-	for _, p := range all {
-		if isStdPkg(p, goroot) {
-			continue
-		}
-		// With tests: the generated test main and the external test
-		// package (in the same directory) have no cgo files of their own.
-		if strings.HasSuffix(p.ID, ".test") || strings.HasSuffix(p.Name, "_test") {
-			continue
-		}
-		dir := pkgDir(p)
-		if dir == "" {
-			continue
-		}
-		// The test variant of the package (ID "p [p.test]") also has the
-		// package's _test.go files.
-		var testFiles []string
-		if strings.Contains(p.ID, " [") {
-			for _, f := range p.GoFiles {
-				if strings.HasSuffix(f, "_test.go") {
-					testFiles = append(testFiles, f)
+	done := map[string]bool{} // package IDs already looked at
+	var extra []string
+	for {
+		for _, p := range all {
+			if done[p.ID] || isStdPkg(p, goroot) {
+				continue
+			}
+			done[p.ID] = true
+			// With tests: the generated test main and the external test
+			// package (in the same directory) have no cgo files of their own.
+			if strings.HasSuffix(p.ID, ".test") || strings.HasSuffix(p.Name, "_test") {
+				continue
+			}
+			dir := pkgDir(p)
+			if dir == "" {
+				continue
+			}
+			// The test variant of the package (ID "p [p.test]") also has the
+			// package's _test.go files.
+			var testFiles []string
+			if strings.Contains(p.ID, " [") {
+				for _, f := range p.GoFiles {
+					if strings.HasSuffix(f, "_test.go") {
+						testFiles = append(testFiles, f)
+					}
 				}
 			}
-		}
-		// go build file.go: the package is the named files, plus the
-		// overlay that imports the runtime.
-		var named, overlay []string
-		if p.ID == "command-line-arguments" {
-			for _, f := range append(append([]string{}, p.GoFiles...), p.IgnoredFiles...) {
-				if filepath.Base(f) == overlayName {
-					overlay = append(overlay, f)
-				} else if strings.HasSuffix(f, ".go") {
-					named = append(named, f)
+			// go build file.go: the package is the named files, plus the
+			// overlay that imports the runtime.
+			var named, overlay []string
+			if p.ID == "command-line-arguments" {
+				for _, f := range append(append([]string{}, p.GoFiles...), p.IgnoredFiles...) {
+					if filepath.Base(f) == overlayName {
+						overlay = append(overlay, f)
+					} else if strings.HasSuffix(f, ".go") {
+						named = append(named, f)
+					}
 				}
 			}
-		}
-		cp, err := cgo.Prepare(ccfg, dir, p.PkgPath, named)
-		if err != nil {
-			return nil, nil, nil, fmt.Errorf("%s: %v", p.PkgPath, err)
-		}
-		var files, imports []string
-		if cp != nil {
-			files, imports = cp.GoFiles, cp.Imports
-		} else {
-			// No cgo files, but the cgo build tag may still pick other files.
-			bp, err := ccfg.Import(dir, named)
+			cp, err := cgo.Prepare(ccfg, dir, p.PkgPath, named)
 			if err != nil {
-				continue
+				return nil, nil, nil, fmt.Errorf("%s: %v", p.PkgPath, err)
 			}
-			for _, f := range bp.GoFiles {
-				files = append(files, filepath.Join(dir, f))
+			var files, imports []string
+			if cp != nil {
+				files, imports = cp.GoFiles, cp.Imports
+			} else {
+				// No cgo files, but the cgo build tag may still pick other files.
+				bp, err := ccfg.Import(dir, named)
+				if err != nil {
+					continue
+				}
+				for _, f := range bp.GoFiles {
+					files = append(files, filepath.Join(dir, f))
+				}
+				imports = bp.Imports
+				if sameFiles(append(append(append([]string{}, files...), overlay...), testFiles...), p.GoFiles) {
+					continue
+				}
 			}
-			imports = bp.Imports
-			if sameFiles(append(append(append([]string{}, files...), overlay...), testFiles...), p.GoFiles) {
-				continue
+			files = append(files, testFiles...)
+			if len(overlay) > 0 {
+				files = append(files, overlay...)
+				imports = append(imports, "runtime")
+			}
+			changes = append(changes, change{p, files, imports, cp})
+		}
+		byPath := map[string]*packages.Package{}
+		for _, p := range all {
+			byPath[p.PkgPath] = p
+		}
+		var missing []string
+		for _, c := range changes {
+			for _, i := range c.imports {
+				if byPath[i] == nil && i != "C" && !contains(missing, i) {
+					missing = append(missing, i)
+				}
 			}
 		}
-		files = append(files, testFiles...)
-		if len(overlay) > 0 {
-			files = append(files, overlay...)
-			imports = append(imports, "runtime")
-		}
-		changes = append(changes, change{p, files, imports, cp})
-	}
-	byPath := map[string]*packages.Package{}
-	for _, p := range all {
-		byPath[p.PkgPath] = p
-	}
-	var missing []string
-	for _, c := range changes {
-		for _, i := range c.imports {
-			if byPath[i] == nil && i != "C" && !contains(missing, i) {
-				missing = append(missing, i)
+		var add []string
+		for _, m := range missing {
+			if !contains(extra, m) {
+				add = append(add, m)
 			}
 		}
-	}
-	if len(missing) > 0 {
-		sort.Strings(missing)
-		nroots, err := relist(missing)
+		// Done, or no progress: a path that go list cannot find stays missing, and the
+		// import check below names it.
+		if len(add) == 0 {
+			break
+		}
+		extra = append(extra, add...)
+		sort.Strings(extra)
+		nroots, err := relist(extra)
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		var keep []*packages.Package
 		for _, r := range nroots {
-			if !contains(missing, r.PkgPath) {
+			if !contains(extra, r.PkgPath) {
 				keep = append(keep, r)
 			}
 		}
 		byID := map[string]*packages.Package{}
-		packages.Visit(nroots, nil, func(p *packages.Package) {
-			byPath[p.PkgPath] = p
-			byID[p.ID] = p
-		})
+		packages.Visit(nroots, nil, func(p *packages.Package) { byID[p.ID] = p })
 		for i := range changes {
 			changes[i].p = byID[changes[i].p.ID]
 		}
 		roots = keep
+		// The packages listed again are roots of the new graph until the changes import them.
+		all = nil
+		packages.Visit(nroots, nil, func(p *packages.Package) { all = append(all, p) })
+	}
+	byPath := map[string]*packages.Package{}
+	for _, p := range all {
+		byPath[p.PkgPath] = p
 	}
 	out := map[string]*cgo.Package{}
 	for _, c := range changes {
