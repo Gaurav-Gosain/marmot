@@ -24,8 +24,27 @@ if [ -z "${LLVM_PREFIX:-}" ]; then
 fi
 LLVM_DIR=${LLVM_DIR:-$LLVM_PREFIX/lib/cmake/llvm}
 MLIR_DIR=${MLIR_DIR:-$LLVM_PREFIX/lib/cmake/mlir}
+# BACKEND_SANITIZE=ub, address or ub,address builds our sources with that
+# sanitizer (the prebuilt LLVM and MLIR libraries stay as they are) into a
+# build dir of its own, build/backend-san-MODE, with the tools in its bin/:
+# never into build/bin. UBSan does not recover, so the first report fails.
+san=
+if [ -n "${BACKEND_SANITIZE:-}" ]; then
+  case $BACKEND_SANITIZE in
+  ub) san=undefined ;;
+  address) san=address ;;
+  ub,address | address,ub) san=undefined,address ;;
+  *) echo "build.sh: BACKEND_SANITIZE must be ub, address or ub,address (got $BACKEND_SANITIZE)" >&2; exit 2 ;;
+  esac
+  tag=$(echo "$BACKEND_SANITIZE" | tr , -)
+  BACKEND_BUILD_DIR=${BACKEND_BUILD_DIR:-$ROOT/build/backend-san-$tag}
+  BACKEND_BIN_DIR=${BACKEND_BIN_DIR:-$BACKEND_BUILD_DIR/bin}
+fi
 BUILD=${BACKEND_BUILD_DIR:-$ROOT/build/backend}
 OUT=${BACKEND_BIN_DIR:-$ROOT/build/bin}
+if [ -n "$san" ] && [ "$OUT" = "$ROOT/build/bin" ]; then
+  echo "build.sh: a sanitizer build does not write build/bin; set BACKEND_BIN_DIR elsewhere" >&2; exit 2
+fi
 
 # MARMOT_STATIC follows llvm-config; -DMARMOT_STATIC in the arguments comes
 # later and wins.
@@ -49,7 +68,17 @@ if [ -n "$configured" ] && { [ "$configured" != "$LLVM_DIR" ] ||
   { [ -n "$lto" ] && ! grep -q 'lto_library' "$BUILD/CMakeCache.txt"; }; }; then
   rm -rf "$BUILD/CMakeCache.txt" "$BUILD/CMakeFiles"
 fi
+sanflags=
+if [ -n "$san" ]; then
+  # -O1 -g for usable reports; no _GLIBCXX_SANITIZE_VECTOR (an ODR mismatch
+  # with the prebuilt libraries). BumpPtrAllocator arenas hide a use after
+  # free inside them, so a clean ASan run covers our own heap use only.
+  f="-fsanitize=$san -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g -O1"
+  sanflags="-DCMAKE_C_FLAGS=$f;-DCMAKE_CXX_FLAGS=$f;-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=$san${lto:+ ${lto#-DCMAKE_EXE_LINKER_FLAGS=}}"
+  lto=
+fi
 if [ ! -f "$BUILD/build.ninja" ] || [ ! -f "$BUILD/CMakeCache.txt" ] || [ $# -gt 0 ]; then
+  old=$IFS; IFS=';'; set -- $sanflags "$@"; IFS=$old
   cmake -G Ninja -S "$ROOT/backend" -B "$BUILD" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
