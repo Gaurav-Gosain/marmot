@@ -30,6 +30,7 @@
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Verifier.h"
+#include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Passes/StandardInstrumentations.h"
@@ -252,10 +253,35 @@ makeTargetMachine(const CompileOptions &opts, llvm::Triple &triple,
 
 // Every function gets the target CPU and features of the target machine, as
 // clang does. Without this the inliner refuses to inline runtime functions
-// that were compiled with explicit target attributes.
+// that were compiled with explicit target attributes. A runtime function
+// compiled with features beyond the runtime's own flags (target("sha2") on
+// generic arm64; RuntimeBitcode.cpp markOwnFeatures) keeps those the machine
+// lacks, after the machine's, as clang merges target(): without them
+// instruction selection cannot select its intrinsics, and the inliner keeps
+// such a function out of callers that lack them.
 void setTargetAttrs(llvm::Module &m, llvm::TargetMachine &tm, char level) {
   llvm::StringRef cpu = tm.getTargetCPU();
   llvm::StringRef features = tm.getTargetFeatureString();
+  const llvm::MCSubtargetInfo *sti = tm.getMCSubtargetInfo();
+  // The features the runtime bitcode marked as f's own (markOwnFeatures)
+  // that the machine lacks, as "+a,+b". Only added features count: a
+  // target("no-x") is dropped for the machine's features, as before.
+  auto extra = [&](llvm::Function &f) {
+    std::string out;
+    llvm::Attribute a = f.getFnAttribute("marmot-own-features");
+    if (!a.isValid())
+      return out;
+    f.removeFnAttr("marmot-own-features");
+    llvm::SmallVector<llvm::StringRef, 16> fs;
+    a.getValueAsString().split(fs, ',', -1, false);
+    for (llvm::StringRef x : fs)
+      if (x.starts_with("+") && !sti->checkFeatures(x)) {
+        if (!out.empty())
+          out += ",";
+        out += x.str();
+      }
+    return out;
+  };
   for (llvm::Function &f : m) {
     if (f.isDeclaration())
       continue;
@@ -271,7 +297,10 @@ void setTargetAttrs(llvm::Module &m, llvm::TargetMachine &tm, char level) {
       f.addFnAttr("target-cpu", cpu);
     else
       f.removeFnAttr("target-cpu");
-    if (!features.empty())
+    std::string own = extra(f);
+    if (!own.empty())
+      f.addFnAttr("target-features", features.empty() ? own : (features + "," + own).str());
+    else if (!features.empty())
       f.addFnAttr("target-features", features);
     else
       f.removeFnAttr("target-features");

@@ -15,6 +15,8 @@
 #include "llvm/Support/Format.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Support/xxhash.h"
+#include <map>
+#include <set>
 
 using namespace llvm;
 
@@ -81,6 +83,45 @@ private:
   DenseMap<const Function *, bool> memo;
 };
 
+// markOwnFeatures gives each function compiled with features beyond the C
+// runtime's own (__attribute__((target("sha2")))) a "marmot-own-features"
+// attribute with those features. The runtime's own are the most common
+// "target-features" string of the module (the compiler's flags; ties go to
+// the shorter string). setTargetAttrs gives every function the machine's
+// features and adds these after them.
+void markOwnFeatures(Module &m) {
+  std::map<std::string, unsigned> count;
+  for (Function &f : m)
+    if (!f.isDeclaration())
+      if (Attribute a = f.getFnAttribute("target-features"); a.isValid())
+        ++count[a.getValueAsString().str()];
+  if (count.empty())
+    return;
+  const std::string *base = nullptr;
+  unsigned best = 0;
+  for (auto &[s, n] : count)
+    if (!base || n > best || (n == best && s.size() < base->size()))
+      base = &s, best = n;
+  SmallVector<StringRef, 16> baseList;
+  StringRef(*base).split(baseList, ',', -1, false);
+  std::set<StringRef> baseSet(baseList.begin(), baseList.end());
+  for (Function &f : m) {
+    if (f.isDeclaration())
+      continue;
+    Attribute a = f.getFnAttribute("target-features");
+    if (!a.isValid())
+      continue;
+    SmallVector<StringRef, 16> own;
+    a.getValueAsString().split(own, ',', -1, false);
+    std::string extra;
+    for (StringRef x : own)
+      if (x.starts_with("+") && !baseSet.count(x))
+        extra += (extra.empty() ? "" : ",") + x.str();
+    if (!extra.empty())
+      f.addFnAttr("marmot-own-features", extra);
+  }
+}
+
 } // namespace
 
 bool prepareRuntimeBitcode(const std::string &path, RuntimeLib &lib,
@@ -124,6 +165,7 @@ bool prepareRuntimeBitcode(const std::string &path, RuntimeLib &lib,
     f.removeFnAttr(Attribute::StackProtectStrong);
     f.removeFnAttr(Attribute::StackProtectReq);
   }
+  markOwnFeatures(m);
   for (Function *f : toDeclare) {
     f->deleteBody();
     f->setComdat(nullptr);
