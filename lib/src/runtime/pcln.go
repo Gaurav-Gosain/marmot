@@ -324,3 +324,68 @@ func (t *pclnTable) frames(pc uintptr, out []pcInfo) int {
 	}
 	return n
 }
+
+// homePC returns a pc whose innermost logical frame is frame j (0: the
+// innermost) of the frames at at (a return address minus one), so that
+// FuncForPC and CallersFrames resolve it to that frame: gc's Caller returns
+// a pc of the logical frame, marmot's call site is one pc for all the frames
+// inlined there. The result is one past the start of a code range whose
+// innermost inlined call is that frame's (for the function itself, a range
+// no inlined call covers), so that the result minus one is inside it too.
+// It reports false when there is none (then the caller keeps its pc).
+func (t *pclnTable) homePC(at uintptr, j int) (uintptr, bool) {
+	if t.ninl == 0 || j == 0 || at < t.base || at-t.base >= 1<<32 {
+		return 0, false
+	}
+	off := uint32(at - t.base)
+	k, ok := t.findFunc(off)
+	if !ok {
+		return 0, false
+	}
+	node, nodes := t.inlineNode(k, off)
+	if node == 0 {
+		return 0, false
+	}
+	target := node
+	for i := 0; i < j && target != 0; i++ {
+		target = t.inlNodeAt(nodes, target-1).parent
+	}
+	tree, ok := t.inlineTree(k)
+	if !ok {
+		return 0, false
+	}
+	n, i := t.uvarint(tree)
+	for x := uint32(0); x < n; x++ {
+		for f := 0; f < 4; f++ {
+			_, i = t.uvarint(i)
+		}
+	}
+	nr, i := t.uvarint(i)
+	start := t.funcStart(k)
+	pos, prevEnd := start, start
+	for x := uint32(0); x < nr; x++ {
+		var gap, l, nd uint32
+		gap, i = t.uvarint(i)
+		l, i = t.uvarint(i)
+		nd, i = t.uvarint(i)
+		lo := pos + gap*t.quantum
+		hi := lo + l*t.quantum
+		if target == 0 && lo >= prevEnd+2 {
+			return t.base + uintptr(prevEnd) + 1, true
+		}
+		if target != 0 && nd == target && hi >= lo+2 {
+			return t.base + uintptr(lo) + 1, true
+		}
+		prevEnd, pos = hi, hi
+	}
+	if target == 0 {
+		end := t.textEnd
+		if k+1 < t.nfuncs {
+			end = t.funcStart(k + 1)
+		}
+		if end >= prevEnd+2 {
+			return t.base + uintptr(prevEnd) + 1, true
+		}
+	}
+	return 0, false
+}

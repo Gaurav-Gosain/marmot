@@ -187,6 +187,13 @@ func Caller(skip int) (pc uintptr, file string, line int, ok bool) {
 		if f.line == 0 && f.file == "" {
 			return p, "", 0, false
 		}
+		// A frame inlined at p: a pc of its own (gc), so that FuncForPC
+		// names this frame and not the innermost one.
+		if t := pclntab(); t != nil && c.n > 1 {
+			if h, ok := t.homePC(p-1, c.j-1); ok {
+				p = h
+			}
+		}
 		return p, f.filePrefix + f.file, f.line, true
 	}
 }
