@@ -189,6 +189,9 @@ void fixalloc_free(fixalloc *f, void *p);
 typedef struct rt_spin { _Atomic uint32_t v; } rt_spin;
 void spin_lock(rt_spin *l);
 void spin_unlock(rt_spin *l);
+// An rt_mutex that m->rtlocks does not count (lock.c).
+void rt_lock_nocount(rt_mutex *mu);
+void rt_unlock_nocount(rt_mutex *mu);
 
 // ---- Go execution trace (tracev2.c, runtime/trace) ----
 // Only in the trace build of the runtime core (RT_TRACE=1, build/lib/tracev2),
@@ -480,6 +483,7 @@ struct rt_m {
   rt_m *idlelink;
   int64_t id;
   volatile int32_t locks;   // >0: runtime critical section, no async stop (only this thread and its signal handler touch it)
+  int32_t rtlocks;          // rt_mutexes held (lock.c): no wait for a concurrent GC cycle while > 0
   trace_why wake;           // why this M was woken (set by the waker, MARMOT_TRACE)
   trace_why wake_next;      // why the M this thread wakes next is woken
   bool spinning;            // looking for work

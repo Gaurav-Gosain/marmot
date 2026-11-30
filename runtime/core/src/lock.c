@@ -41,9 +41,26 @@ INLINE void unlock_word(_Atomic uint32_t *v) {
 }
 
 // rt_mutex: a waiting M stays stoppable for GC (no m->locks), so a waiter
-// sleeping in the kernel does not block stop-the-world.
-RT_API void rt_lock(rt_mutex *m) { lock_word((_Atomic uint32_t *)&m->state); }
-RT_API void rt_unlock(rt_mutex *m) { unlock_word((_Atomic uint32_t *)&m->state); }
+// sleeping in the kernel does not block stop-the-world. m->rtlocks counts the
+// rt_mutexes the M holds: an allocation that holds one must not wait for a
+// concurrent GC cycle (gc.c), since a waiter on its mutex sleeps with its P
+// and the cycle may need that P to finish. A mutex is released on the M that
+// took it, even when a goroutine parks with it (the unlock runs on g0).
+RT_API void rt_lock(rt_mutex *mu) {
+  lock_word((_Atomic uint32_t *)&mu->state);
+  rt_m *m = getm();
+  if (m) m->rtlocks++;
+}
+RT_API void rt_unlock(rt_mutex *mu) {
+  rt_m *m = getm();
+  if (m) m->rtlocks--;
+  unlock_word((_Atomic uint32_t *)&mu->state);
+}
+
+// The same, not counted, for a mutex held across a syscall or a stop of the
+// world, whose holder may change M before it releases it (gc_mu).
+void rt_lock_nocount(rt_mutex *mu) { lock_word((_Atomic uint32_t *)&mu->state); }
+void rt_unlock_nocount(rt_mutex *mu) { unlock_word((_Atomic uint32_t *)&mu->state); }
 
 void spin_lock(rt_spin *l) {
   rt_m *m = getm();

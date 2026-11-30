@@ -38,6 +38,7 @@ static int64_t pace_last_end;     // end of the last cycle
 static bool pace_adapt = true;
 static int32_t pace_percent;      // the percent the last goal used
 uint64_t gc_pace_waits;           // allocations that reached the goal during a mark (tests, trace)
+uint64_t gc_lock_skips;  // allocations that did not wait for a concurrent cycle: their M held an rt_mutex
 
 // ---- registered roots ----
 
@@ -1601,6 +1602,18 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
   sysmon_start();
 #endif
   uint64_t gen = atomic_load(&num_gc);
+  // An allocation whose M holds an rt_mutex does not start or wait for a
+  // concurrent cycle: a waiter on that mutex sleeps with its P, and the
+  // cycle's goroutine may need that P to come back from its concurrent mark
+  // (semacquire1 allocated a sudog under its root lock and the cycle never
+  // ended). It allocates past the goal; a later allocation starts the cycle.
+  if (!forced && gc_conc) {
+    rt_m *lm = getm();
+    if (lm && lm->rtlocks > 0) {
+      __atomic_fetch_add(&gc_lock_skips, 1, __ATOMIC_RELAXED);
+      return;
+    }
+  }
   // A cycle marking beside the program is under way: allocation goes on
   // until the goal, then waits for the cycle on gc_mu.
   if (!forced && atomic_load(&gc_cycle)) {
@@ -1610,14 +1623,18 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
   if (gc_conc) {
     // gc_mu blocks the thread: a waiter keeps no P, or the collector could
     // find none free when it comes back from its concurrent mark.
+    if (UNLIKELY(gc_verify)) {
+      rt_m *vm = getm();
+      if (vm && vm->rtlocks > 0) rt_throw("gc: a wait for a concurrent cycle with an rt_mutex held");
+    }
     rt_entersyscall();
-    rt_lock(&gc_mu);
+    rt_lock_nocount(&gc_mu);
     rt_exitsyscall();
   } else {
-    rt_lock(&gc_mu);
+    rt_lock_nocount(&gc_mu);
   }
   if (!forced && (atomic_load(&num_gc) != gen || atomic_load(&heap_live) < gc_trigger)) {
-    rt_unlock(&gc_mu);
+    rt_unlock_nocount(&gc_mu);
     return;
   }
   // Helper threads are created before the world stops: pthread_create
@@ -1763,7 +1780,7 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
     spin_unlock(&fin_lock);
   }
   start_the_world();
-  rt_unlock(&gc_mu);
+  rt_unlock_nocount(&gc_mu);
   if (wake) rt_ready(fing);
 }
 
@@ -1816,11 +1833,11 @@ RT_API void rt_gc_stats(rt_memstats *out) {
 }
 
 RT_API int32_t rt_gc_set_percent(int32_t percent) {
-  rt_lock(&gc_mu);
+  rt_lock_nocount(&gc_mu);
   int32_t old = gc_percent;
   gc_percent = percent < 0 ? -1 : percent;
   set_goal(atomic_load(&heap_live));
-  rt_unlock(&gc_mu);
+  rt_unlock_nocount(&gc_mu);
   return old;
 }
 
