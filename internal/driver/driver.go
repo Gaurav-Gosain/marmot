@@ -595,6 +595,7 @@ func (b *build) run1() (string, error) {
 	b.logf("linked %s", out)
 	b.saveStamp(stamp, out)
 	b.startTier1()
+	b.stdAuto()
 	return out, nil
 }
 

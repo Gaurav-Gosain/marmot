@@ -33,6 +33,37 @@ import (
 var stdSkip = regexp.MustCompile(`(^|/)(internal|vendor)(/|$)|^cmd/|^syscall/js$|^plugin$|^runtime/(cgo|race|msan|asan)$|^testing/|^log/syslog$`)
 
 func cmdInstallStd(args []string) int {
+	rc := installStd(args)
+	// A run for the host target that ends well marks the toolchain as
+	// installed, so the automatic background run (driver stdauto.go) does
+	// not start it again. A failed or killed automatic run keeps the "wait"
+	// its starter wrote.
+	if rc == 0 && !hasTarget(args) {
+		if root, err := driver.FindRoot(); err == nil {
+			m := driver.StdAutoMarker(root)
+			werr := os.MkdirAll(filepath.Dir(m), 0o755)
+			if werr == nil {
+				werr = driver.WriteStdAutoMarker(m, true)
+			}
+			if werr != nil {
+				fmt.Fprintln(os.Stderr, "marmot: install-std:", werr)
+			}
+		}
+	}
+	return rc
+}
+
+// hasTarget reports whether install-std's arguments name a target.
+func hasTarget(args []string) bool {
+	for _, a := range args {
+		if a := strings.TrimLeft(a, "-"); a == "target" || strings.HasPrefix(a, "target=") {
+			return true
+		}
+	}
+	return false
+}
+
+func installStd(args []string) int {
 	target := ""
 	for i := 0; i < len(args); i++ {
 		switch a := strings.TrimLeft(args[i], "-"); {

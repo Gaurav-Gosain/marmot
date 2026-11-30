@@ -370,6 +370,9 @@ var noCodeEffect = map[string]bool{
 	// install-std's facts file (stdfacts.go): the build only writes it.
 	// Keyed, the all-std program's modules got keys no program computes.
 	StdFactsEnv: true,
+	// Automatic background install-std (stdauto.go): no generated code
+	// reads it.
+	"MARMOT_STD_AUTO": true,
 }
 
 func init() {

@@ -39,6 +39,24 @@ func TestTrimKeepsSysroots(t *testing.T) {
 	}
 }
 
+// Trimming keeps the automatic install-std's marker (driver stdauto.go):
+// without it every later build would start the run again.
+func TestTrimKeepsStdAutoMarker(t *testing.T) {
+	root := t.TempDir()
+	obj := oldEntry(t, root, "backend/a.o", 2<<20)
+	marker := oldEntry(t, root, "stdauto/std-x-linux-amd64", 8)
+	t.Setenv("MARMOT_CACHE_MAX_MB", "1")
+	if _, _, err := TrimCache(root, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(obj); err == nil {
+		t.Error("an old cache file over the cap stayed")
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Error("trimming removed the stdauto marker")
+	}
+}
+
 // oldEntry writes a cache file of n bytes last used two days ago.
 func oldEntry(t *testing.T, root, rel string, n int) string {
 	t.Helper()

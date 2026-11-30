@@ -161,6 +161,12 @@ func cacheEntries(dir string) ([]cacheEntry, int64) {
 			if p == filepath.Join(dir, buildsDir) {
 				return filepath.SkipDir // registrations of running builds, not entries
 			}
+			if p == filepath.Join(dir, "stdauto") {
+				// The automatic install-std's marker and lock (driver
+				// stdauto.go): small old files that would go first, and
+				// without the marker every build starts the run again.
+				return filepath.SkipDir
+			}
 			if p == filepath.Join(dir, "sysroot") {
 				// Installed by marmot sysroot add, not a cache: its files
 				// keep the packages' old times and would go first.
