@@ -47,7 +47,9 @@ bool preempt_trap(void *ctx) {
 #else
 
 #include <signal.h>
+#if RT_OS_LINUX
 #include <ucontext.h>
+#endif
 #if RT_OS_DARWIN
 #include <mach-o/getsect.h>
 #include <mach-o/ldsyms.h>
