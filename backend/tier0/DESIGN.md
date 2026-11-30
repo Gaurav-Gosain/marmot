@@ -164,6 +164,10 @@ iteration, one more at loop entry. Only the emit order changes (`emitOrder` in M
 `MARMOT_TIER0_ROTFIX` (on by default, =0 off): a moved header whose body is the false edge (a
 bounds check, the panic on the true edge) branches back on the inverted condition. With =0, it
 branches to the panic and jumps back to the body.
+`MARMOT_TIER0_LOOPALIGN=N` (default off; N a power of two from 8 to 64) starts the body of a rotated
+loop at an N-byte boundary when its only predecessor is the header. No block falls through into
+it, so the padding (nops: multi-byte on x86-64) never runs. On the Mac, iface's ROTATE loss
+(1.132 s against 0.998 s) went away with 16 (0.992 s): the loss was the loop's placement.
 
 `MARMOT_TIER0_LEAFREGS` (x86-64, on by default, =0 off) makes r10 a fifth caller saved register for
 values. Move cycles then go through xchg between general registers, or else the 8-byte temporary

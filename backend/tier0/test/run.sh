@@ -39,6 +39,15 @@ if [ "$(uname)" = Darwin ]; then echo "rotate: ok"; else
   case "$b1" in *sum*|*nest*|*far*|*chk*) echo "rotate: backward jmp left: $b1 (before: $b0)"; exit 1;; esac
   case "$b0" in *sum*) echo "rotate: ok (backward jmp: $b0-> $b1)";; *) echo "rotate: no backward jmp before: $b0"; exit 1;; esac
 fi
+# Rotated loop bodies aligned (MARMOT_TIER0_LOOPALIGN=16): same results; on x86-64 every backward
+# conditional branch of the rotated functions targets a 16-byte boundary.
+MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=1 MARMOT_TIER0_ROTFIX=1 MARMOT_TIER0_LOOPALIGN=16 "$T0" "$src/rotate.mlir" rotal.o > /dev/null
+"$L/clang" -O1 -w "$src/rotate_main.c" rotal.o -o rotal && ./rotal
+if [ "$(uname)" = Darwin ]; then echo "loopalign: ok"; else
+  al=$("$L/llvm-objdump" -d --no-show-raw-insn rotal.o | awk '/^[0-9a-f]+ <.*>:$/ { f = $2 } $2 ~ /^j/ && $2 != "jmp" { a = strtonum("0x" substr($1, 1, length($1) - 1)); t = strtonum($3); if (t < a && f ~ /<(sum|nest|far|chk)>:/) { n++; if (t % 16) bad++ } } END { printf "%d %d", n, bad }')
+  set -- $al
+  [ "$1" -gt 0 ] && [ "$2" = 0 ] && echo "loopalign: ok ($1 backward branches to 16-byte boundaries)" || { echo "loopalign: $al (backward branches, misaligned)"; exit 1; }
+fi
 # r10 for values, move cycles by xchg or the temporary slot, unused parameters without a
 # register (MARMOT_TIER0_LEAFREGS=1, MIR, x86-64): same results; the leaf five needs fewer
 # callee saved registers.

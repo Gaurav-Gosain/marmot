@@ -87,6 +87,24 @@ bool rotFixOn() {
   return on;
 }
 
+unsigned loopAlign() {
+  static const unsigned n = [] {
+    const char *e = getenv("MARMOT_TIER0_LOOPALIGN");
+    unsigned v = e ? unsigned(atoi(e)) : 0;
+    return v >= 8 && v <= 64 && !(v & (v - 1)) ? v : 0u;
+  }();
+  return n;
+}
+
+std::vector<char> alignedBodies(const Func &f, const std::vector<uint32_t> &loopBody) {
+  std::vector<char> out(f.blocks.size(), 0);
+  for (uint32_t h = 0; h < loopBody.size(); h++) {
+    uint32_t b = loopBody[h];
+    if (b < out.size() && f.blocks[b].preds.size() == 1 && f.blocks[b].preds[0] == h) out[b] = 1;
+  }
+  return out;
+}
+
 std::vector<uint32_t> emitOrder(const Func &f, bool rotate, std::vector<uint32_t> *loopBody) {
   const uint32_t nb = uint32_t(f.blocks.size());
   if (loopBody) loopBody->assign(nb, ~0u);

@@ -1402,10 +1402,18 @@ void Emitter::run() {
   if (opStatsOn) ob["prologue"] += here() - was;
   blockStart.assign(f.blocks.size(), 0);
   const std::vector<uint32_t> order = emitOrder(f, rotateOn(false), &loopBody);
+  const unsigned la = loopAlign();
+  const std::vector<char> padBody = la ? alignedBodies(f, loopBody) : std::vector<char>();
   for (size_t k = 0; k < order.size(); k++) {
     const uint32_t b = order[k];
     const BB &bl = f.blocks[b];
     if (bl.dead) continue;
+    if (la && padBody[b]) {
+      // nop padding (alignedBodies: it never runs; nops keep it safe if a
+      // later change lets the entry fall into the body).
+      w.setAlign(Sect::Text, unsigned(__builtin_ctz(la)));
+      while (here() % la) e(0xd503201f);
+    }
     blockStart[b] = here();
     curBlock = b;
     size_t n = k + 1;

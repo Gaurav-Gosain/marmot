@@ -97,6 +97,14 @@ bool rotateOn(bool dflt);
 // On by default, MARMOT_TIER0_ROTFIX=0 off: see the emitters' CondBr.
 bool rotFixOn();
 
+// MARMOT_TIER0_LOOPALIGN=N (opt-in; N a power of two from 8 to 64, else off):
+// the body of a rotated loop starts at an N-byte boundary when its only
+// predecessor is the header. The header branches back to it, and no block
+// falls through into it, so the padding never runs.
+unsigned loopAlign();
+// Per block: whether it is such a body (loopBody as emitOrder filled it).
+std::vector<char> alignedBodies(const Func &f, const std::vector<uint32_t> &loopBody);
+
 // loopBody, when given, gets one entry per block: the body of a rotated loop
 // header (emitted after its latch), ~0u for every other block.
 std::vector<uint32_t> emitOrder(const Func &f, bool rotate, std::vector<uint32_t> *loopBody = nullptr);

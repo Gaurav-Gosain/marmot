@@ -12,6 +12,8 @@
 #include "DivConst.h"
 #include "DivConstCheck.h"
 
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 namespace marmot {
@@ -147,6 +149,13 @@ private:
     int label;
   };
   std::vector<Jump> jumps;
+  // LOOPALIGN padding before a loop body: where it starts and how long it is
+  // with every jump long. relax shrinks jumps and then sets each pad's length
+  // again, so the body stays aligned.
+  struct Pad {
+    uint64_t at, len;
+  };
+  std::vector<Pad> pads;
   std::vector<int64_t> labels;
   int epiLabel = -1;
 
@@ -1564,6 +1573,19 @@ void Emitter::emit(uint32_t i) {
   }
 }
 
+// n bytes of x86-64 multi-byte nops.
+void nops(std::vector<uint8_t> &out, uint64_t n) {
+  static const uint8_t t[9][9] = {
+      {0x90}, {0x66, 0x90}, {0x0F, 0x1F, 0x00}, {0x0F, 0x1F, 0x40, 0x00}, {0x0F, 0x1F, 0x44, 0x00, 0x00},
+      {0x66, 0x0F, 0x1F, 0x44, 0x00, 0x00}, {0x0F, 0x1F, 0x80, 0x00, 0x00, 0x00, 0x00},
+      {0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00}, {0x66, 0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00}};
+  while (n) {
+    unsigned k = unsigned(std::min<uint64_t>(n, 9));
+    out.insert(out.end(), t[k - 1], t[k - 1] + k);
+    n -= k;
+  }
+}
+
 void Emitter::relax(size_t relocFrom, std::vector<ModuleGen::Row> &rows) {
   if (jumps.empty()) return;
   const uint64_t start = fnStart;
@@ -1574,12 +1596,21 @@ void Emitter::relax(size_t relocFrom, std::vector<ModuleGen::Row> &rows) {
   auto target = [&](const Jump &j) -> uint64_t {
     return j.block >= 0 ? blockStart[size_t(j.block)] : uint64_t(labels[size_t(j.label)]);
   };
+  // Which jumps get the short form, with every pad at its first length. A pad
+  // changes by less than la when jumps shrink, so a jump is short only when
+  // it stays in range with each pad between it and its target grown or shrunk
+  // by la - 1.
+  const uint64_t la = pads.empty() ? 1 : loopAlign();
+  auto padsBelow = [&](uint64_t p) {
+    return int64_t(std::lower_bound(pads.begin(), pads.end(), p, [](const Pad &d, uint64_t q) { return d.at < q; }) -
+                   pads.begin());
+  };
   std::vector<char> isShort(n, 0);
   std::vector<uint64_t> saved(n + 1, 0);
   auto prefix = [&] {
     for (size_t k = 0; k < n; k++) saved[k + 1] = saved[k] + (isShort[k] ? longLen(jumps[k]) - 2 : 0);
   };
-  auto newPos = [&](uint64_t p) {
+  auto basePos = [&](uint64_t p) {
     size_t k = size_t(std::lower_bound(jumps.begin(), jumps.end(), p, [](const Jump &j, uint64_t q) { return j.at < q; }) -
                       jumps.begin());
     return p - saved[k];
@@ -1591,25 +1622,64 @@ void Emitter::relax(size_t relocFrom, std::vector<ModuleGen::Row> &rows) {
       if (isShort[k]) continue;
       const Jump &j = jumps[k];
       uint64_t t = target(j);
-      int64_t from = int64_t(newPos(j.at)) + 2;
-      int64_t to = int64_t(newPos(t)) - (t > j.at ? int64_t(longLen(j) - 2) : 0);
-      if (to - from >= -128 && to - from <= 127) {
+      int64_t from = int64_t(basePos(j.at)) + 2;
+      int64_t to = int64_t(basePos(t)) - (t > j.at ? int64_t(longLen(j) - 2) : 0);
+      int64_t slack = int64_t(la - 1) * std::abs(padsBelow(std::max(t, j.at) + 1) - padsBelow(std::min(t, j.at)));
+      if (to - from >= -128 + slack && to - from <= 127 - slack) {
         isShort[k] = 1;
         changed = true;
       }
     }
   }
-  prefix();
+  // The final layout: jumps and pads in address order (a pad before a jump at
+  // the same offset, since a pad of length 0 precedes its block), each pad's
+  // length set from where it now starts.
+  struct Item {
+    uint64_t at, oldLen, newLen;
+    int64_t jump;  // index into jumps, -1 for a pad
+    int64_t after; // the shift of every offset past this item
+  };
+  std::vector<Item> items;
+  items.reserve(n + pads.size());
+  for (size_t k = 0, p = 0; k < n || p < pads.size();) {
+    if (p < pads.size() && (k == n || pads[p].at <= jumps[k].at)) {
+      items.push_back({pads[p].at, pads[p].len, 0, -1, 0});
+      p++;
+    } else {
+      items.push_back({jumps[k].at, longLen(jumps[k]), isShort[k] ? 2 : longLen(jumps[k]), int64_t(k), 0});
+      k++;
+    }
+  }
+  int64_t shift = 0;
+  for (Item &it : items) {
+    if (it.jump < 0) it.newLen = (la - (uint64_t(int64_t(it.at) + shift) - start) % la) % la;
+    shift += int64_t(it.newLen) - int64_t(it.oldLen);
+    it.after = shift;
+  }
+  // An offset moves by the shift of the items before it, a pad at the same
+  // offset included.
+  auto newPos = [&](uint64_t p) {
+    size_t k = size_t(std::lower_bound(items.begin(), items.end(), p,
+                                       [](const Item &it, uint64_t q) { return it.at < q || (it.at == q && it.jump < 0); }) -
+                      items.begin());
+    return uint64_t(int64_t(p) + (k ? items[k - 1].after : 0));
+  };
   std::vector<uint8_t> &text = w.bytes(Sect::Text);
   std::vector<uint8_t> out;
   out.reserve(text.size() - start);
   uint64_t at = start;
-  for (size_t k = 0; k < n; k++) {
-    const Jump &j = jumps[k];
-    out.insert(out.end(), text.begin() + int64_t(at), text.begin() + int64_t(j.at));
+  for (const Item &it : items) {
+    out.insert(out.end(), text.begin() + int64_t(at), text.begin() + int64_t(it.at));
+    at = it.at + it.oldLen;
+    if (it.jump < 0) {
+      nops(out, it.newLen);
+      continue;
+    }
+    const Jump &j = jumps[size_t(it.jump)];
     int64_t from = int64_t(start + out.size());
     int64_t to = int64_t(newPos(target(j)));
-    if (isShort[k]) {
+    if (it.newLen == 2) {
+      if (to - (from + 2) < -128 || to - (from + 2) > 127) unsupported("mir: short jump out of range");
       out.push_back(j.cond ? uint8_t(0x70 | j.cc) : 0xEB);
       out.push_back(uint8_t(int8_t(to - (from + 2))));
     } else {
@@ -1619,10 +1689,9 @@ void Emitter::relax(size_t relocFrom, std::vector<ModuleGen::Row> &rows) {
       } else {
         out.push_back(0xE9);
       }
-      int32_t rel = int32_t(to - (from + int64_t(longLen(j))));
+      int32_t rel = int32_t(to - (from + int64_t(it.newLen)));
       for (int b = 0; b < 4; b++) out.push_back(uint8_t(uint32_t(rel) >> (8 * b)));
     }
-    at = j.at + longLen(j);
   }
   out.insert(out.end(), text.begin() + int64_t(at), text.end());
   text.resize(start);
@@ -1690,10 +1759,24 @@ void Emitter::run() {
   blockStart.assign(f.blocks.size(), 0);
   emitted.assign(f.blocks.size(), 0);
   const std::vector<uint32_t> order = emitOrder(f, rotateOn(true), &loopBody);
+  const unsigned la = loopAlign();
+  const std::vector<char> padBody = la ? alignedBodies(f, loopBody) : std::vector<char>();
   for (size_t k = 0; k < order.size(); k++) {
     const uint32_t b = order[k];
     const BB &bl = f.blocks[b];
     if (bl.dead) continue;
+    if (la && padBody[b]) {
+      // Multi-byte nop padding (alignedBodies: it never runs; nops keep it
+      // safe if a later change lets the entry fall into the body). ELF puts
+      // each function in a section of its own, which takes the alignment, so
+      // the offset counts from the function's start.
+      w.setAlign(Sect::Text, unsigned(__builtin_ctz(la)));
+      const uint64_t p0 = a.here();
+      std::vector<uint8_t> np;
+      nops(np, (la - (p0 - fnStart) % la) % la);
+      for (uint8_t c : np) a.u8(c);
+      pads.push_back({p0, a.here() - p0});
+    }
     blockStart[b] = a.here();
     emitted[b] = 1;
     curBlock = b;
