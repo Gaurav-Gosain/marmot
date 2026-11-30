@@ -98,11 +98,12 @@ func FindRoot() (string, error) {
 
 type build struct {
 	cfg        Config
-	closers    []func() error // files opened for this build (the allocation report)
-	keepLocals bool           // link without -x (the first link of a pc table build)
-	lastOutput string         // combined output of the last tool run (run)
-	modKeys    []string       // per module: a key of its text, or ""
-	stream     *backendStream // backend compiling modules as they are written
+	closers    []func() error   // files opened for this build (the allocation report)
+	keepLocals bool             // link without -x (the first link of a pc table build)
+	asmFuncs   []loader.AsmFunc // functions only in Go assembly (named when the link fails on one)
+	lastOutput string           // combined output of the last tool run (run)
+	modKeys    []string         // per module: a key of its text, or ""
+	stream     *backendStream   // backend compiling modules as they are written
 	work       string
 	start      time.Time
 	goos       string // target
@@ -319,6 +320,7 @@ func (b *build) run1() (string, error) {
 		return "", err
 	}
 	b.logf("loaded %d packages", len(lp.All))
+	b.asmFuncs = loader.AsmFuncs(lp.All)
 	if len(lp.Packages) != 1 {
 		return "", fmt.Errorf("build of %d packages is not supported; name one main package", len(lp.Packages))
 	}
@@ -590,7 +592,7 @@ func (b *build) run1() (string, error) {
 		objs = append(objs, obj)
 	}
 	if err := b.link(objs, out); err != nil {
-		return "", err
+		return "", asmLinkError(err, b.asmFuncs)
 	}
 	b.logf("linked %s", out)
 	b.saveStamp(stamp, out)
