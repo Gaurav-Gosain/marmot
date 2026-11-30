@@ -2068,7 +2068,14 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     const char *v = getenv(n);
     return v && *v && *v != '0';
   };
-  static const bool noVerify = on("MARMOT_REPARSE_NOVERIFY"), noFast = on("MARMOT_REPARSE_NOFAST");
+  // NOFAST is on by default (MARMOT_REPARSE_NOFAST=0 turns it off): the
+  // tier0 reader gives up on almost every -release module, and its retries
+  // were 15-20 s of parse CPU on a cold tuios -release, with the same
+  // binaries. NOVERIFY stays opt-in: the verify guards against a bad parse.
+  static const bool noVerify = on("MARMOT_REPARSE_NOVERIFY"), noFast = [] {
+    const char *v = getenv("MARMOT_REPARSE_NOFAST");
+    return !v || !*v || strcmp(v, "0") != 0;
+  }();
   std::vector<ParseHints> parseSeen(mods.size()); // what module i's parses showed
   // MARMOT_REPARSE_BC=1: the first parse of module i also writes the module
   // as MLIR bytecode (in memory, this build only), and a reparse reads that

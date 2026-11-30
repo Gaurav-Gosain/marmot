@@ -55,6 +55,7 @@ MARMOT_ENV_KEY(MARMOT_LOOPNF_ALIGN)
 // Reparses skip verify and failed tier0 reader tries (WholeProgram.cpp ensureParsed).
 // Keyed until the identity job and the flip.
 MARMOT_ENV_KEY(MARMOT_REPARSE_NOVERIFY)
+// On by default; =0 turns it off.
 MARMOT_ENV_KEY(MARMOT_REPARSE_NOFAST)
 // Reparses read the bytecode of the first parse (WholeProgram.cpp ensureParsed); =check compares.
 MARMOT_ENV_KEY(MARMOT_REPARSE_BC)
