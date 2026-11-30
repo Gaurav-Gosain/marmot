@@ -1,0 +1,559 @@
+package ssacheck
+
+// Frontend escape analysis (internal/codegen/escape.go): a heap Alloc, a MakeClosure, or a
+// call whose result the frame can hold (a closure constructor, a slot constructor) goes to
+// the stack when no pointer to it can outlive the function. The rule checked is the use
+// table of verify/lean/Escape.lean, written for SSA, with the extensions the frontend's
+// switches turn on (Env). This file shares no code with escape.go; it computes its own
+// callee summaries.
+//
+//	derive    FieldAddr, IndexAddr, Field, Index, Extract (with pointer words, under Ext),
+//	          Slice, ChangeType, SliceToArrayPointer, Convert to a pointer shape, Phi (not for
+//	          an allocation in a loop), string +, ssa:wrapnilchk, the result of append and
+//	          the unsafe builtins on t (Ext), a call's result when t leaves the callee only
+//	          through its results (Ext)
+//	harmless  a load through t, a store into t, comparisons and other operators, the
+//	          builtins len, cap, copy, min, max, clear, print, println, calling t itself,
+//	          an argument of a callee whose summary says it does not escape (Summaries),
+//	          a defer outside a loop on the same terms
+//	escape    everything else: stored as a value, returned, any other call argument, a go
+//	          statement, an interface box, a channel operation
+//
+// Trusted (Env): which body links for a function, whether two functions are compiled
+// together, the escape tags of functions compiled elsewhere, and //go:noescape on body-less
+// functions. They are the contracts of code this compile does not analyze, as go.noescape
+// on declarations is for go-escape (Escape.lean's trusted clause).
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// Env is the frontend's configuration and the facts it trusts.
+type Env struct {
+	Summaries bool // MARMOT_ESCAPE_SUMMARY: callee summaries and closure constructors
+	XPkg      bool // MARMOT_XPKG_ESCAPE: summaries of callees in other packages
+	Ext       bool // MARMOT_ESCAPE_EXT: the extended rules
+	Devirt1   bool // MARMOT_DEVIRT1: one-type interface receivers
+	CtorSlot  bool // MARMOT_CTORSLOT: slot constructors
+	// Unchecked: with one of these on, Escape skips the function and counts it.
+	StackBox, ByValue bool
+
+	Sizes          types.Sizes
+	BodyLinks      func(fn *ssa.Function) bool       // the SSA body of fn is the code that links
+	SameUnit       func(from, fn *ssa.Function) bool // from may look into fn's body
+	ImportTag      func(fn *ssa.Function) (uint64, bool)
+	NoEscapePragma func(fn *ssa.Function) bool // body-less fn with //go:noescape
+}
+
+// Escape checks the stack decisions of fn. It returns the number of decisions checked (-1
+// when the configuration has rules the checker does not implement) and a reason for each
+// rejected one.
+func Escape(fn *ssa.Function, stack map[ssa.Value]bool, env *Env) (int, []string) {
+	if env.StackBox || env.ByValue {
+		return -1, nil
+	}
+	c := &esc{env: env, done: map[sumKey]bool{}, running: map[sumKey]bool{}}
+	var bad []string
+	n := 0
+	for _, b := range fn.Blocks {
+		for _, instr := range b.Instrs {
+			v, ok := instr.(ssa.Value)
+			if !ok || !stack[v] {
+				continue
+			}
+			n++
+			loop := onCycle(b)
+			switch x := v.(type) {
+			case *ssa.Alloc:
+				if !x.Heap {
+					continue // a frame variable already
+				}
+			case *ssa.MakeClosure:
+			case *ssa.Call:
+				if why := c.ctorRoot(fn, x); why != "" {
+					bad = append(bad, fmt.Sprintf("%s: call %s on the stack: %s", fn, x.Name(), why))
+					continue
+				}
+			default:
+				bad = append(bad, fmt.Sprintf("%s: %T %s on the stack: not a kind of allocation the rules move", fn, v, v.Name()))
+				continue
+			}
+			if why := c.leaks(v, loop, false); why != "" {
+				bad = append(bad, fmt.Sprintf("%s: %s (%s) on the stack, but %s", fn, v.Name(), v, why))
+			}
+		}
+	}
+	if len(stack) > n {
+		bad = append(bad, fmt.Sprintf("%s: %d stack decisions name values that are not instructions of the function", fn, len(stack)-n))
+	}
+	return n, bad
+}
+
+// onCycle reports whether b can reach itself.
+func onCycle(b *ssa.BasicBlock) bool { return reaches(b.Succs, b, nil) }
+
+// reaches reports whether some block in from reaches to without passing avoid.
+func reaches(from []*ssa.BasicBlock, to, avoid *ssa.BasicBlock) bool {
+	seen := map[*ssa.BasicBlock]bool{}
+	work := slices.Clone(from)
+	for len(work) > 0 {
+		x := work[len(work)-1]
+		work = work[:len(work)-1]
+		if x == to {
+			return true
+		}
+		if x == avoid || seen[x] {
+			continue
+		}
+		seen[x] = true
+		work = append(work, x.Succs...)
+	}
+	return false
+}
+
+func pointerShaped(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		return true
+	case *types.Basic:
+		return u.Kind() == types.UnsafePointer
+	}
+	return false
+}
+
+func isString(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsString != 0
+}
+
+func isInteger(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsInteger != 0
+}
+
+// noPtr reports whether values of t hold no pointer word.
+func noPtr(t types.Type) bool { return firstPtr(t, map[types.Type]bool{}) == "" }
+
+type sumKey struct {
+	fn  *ssa.Function
+	v   int // parameter i, or -1-i for free variable i
+	ret bool
+}
+
+type esc struct {
+	env     *Env
+	done    map[sumKey]bool // summaries that did not depend on a recursive assumption
+	running map[sumKey]bool
+	cycle   bool // the current summary used a recursive assumption
+}
+
+// summary reports whether v, a parameter or free variable of k.fn, may escape k.fn; with
+// k.ret, leaving through the results does not count. A summary that is being computed is
+// assumed to escape.
+func (c *esc) summary(k sumKey, v ssa.Value) bool {
+	if r, ok := c.done[k]; ok {
+		return r
+	}
+	if c.running[k] {
+		c.cycle = true
+		return true
+	}
+	c.running[k] = true
+	outer := c.cycle
+	c.cycle = false
+	r := c.leaks(v, false, k.ret) != ""
+	delete(c.running, k)
+	if !c.cycle {
+		c.done[k] = r
+	}
+	c.cycle = c.cycle || outer
+	return r
+}
+
+func (c *esc) paramEscapes(fn *ssa.Function, i int) bool {
+	if len(fn.Blocks) == 0 {
+		return !c.env.Ext || c.env.NoEscapePragma == nil || !c.env.NoEscapePragma(fn)
+	}
+	if i >= len(fn.Params) {
+		return true
+	}
+	return c.summary(sumKey{fn, i, false}, fn.Params[i])
+}
+
+// paramOnlyToResult: parameter i leaves fn only through its results.
+func (c *esc) paramOnlyToResult(fn *ssa.Function, i int) bool {
+	if len(fn.Blocks) == 0 || i >= len(fn.Params) {
+		return false
+	}
+	return !c.summary(sumKey{fn, i, true}, fn.Params[i])
+}
+
+func (c *esc) freeVarEscapes(fn *ssa.Function, i int) bool {
+	if !c.env.Summaries || i >= len(fn.FreeVars) {
+		return true
+	}
+	return c.summary(sumKey{fn, -1 - i, false}, fn.FreeVars[i])
+}
+
+func pkgOf(fn *ssa.Function) *ssa.Package {
+	if fn.Pkg == nil && fn.Origin() != nil {
+		return fn.Origin().Pkg
+	}
+	return fn.Pkg
+}
+
+// allowed: an analysis of code in from may use callee's summaries.
+func (c *esc) allowed(from, callee *ssa.Function) bool {
+	if !c.env.Summaries {
+		return false
+	}
+	if c.env.XPkg {
+		return true
+	}
+	a, b := pkgOf(from), pkgOf(callee)
+	return a != nil && a == b
+}
+
+func (c *esc) sameUnit(from, fn *ssa.Function) bool {
+	return c.env.SameUnit == nil || c.env.SameUnit(from, fn)
+}
+
+func (c *esc) bodyLinks(fn *ssa.Function) bool {
+	return c.env.BodyLinks != nil && c.env.BodyLinks(fn)
+}
+
+// leaks follows the uses of root; "" when nothing outlives the function (with ret, leaving
+// through the function's results does not count).
+func (c *esc) leaks(root ssa.Value, inCycle, ret bool) string {
+	seen := map[ssa.Value]bool{}
+	return c.leaksFrom(root, seen, inCycle, ret)
+}
+
+func (c *esc) leaksFrom(t ssa.Value, seen map[ssa.Value]bool, inCycle, ret bool) string {
+	if seen[t] {
+		return ""
+	}
+	seen[t] = true
+	refs := t.Referrers()
+	if refs == nil {
+		return fmt.Sprintf("%s has no referrer list", t.Name())
+	}
+	for _, r := range *refs {
+		if why := c.use(r, t, seen, inCycle, ret); why != "" {
+			return fmt.Sprintf("%s reaches %q: %s", t.Name(), r, why)
+		}
+	}
+	return ""
+}
+
+// use applies the table to one use of the tainted value t by instruction r.
+func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCycle, ret bool) string {
+	env := c.env
+	derive := func(v ssa.Value) string {
+		if why := c.leaksFrom(v, seen, inCycle, ret); why != "" {
+			return "then " + why
+		}
+		return ""
+	}
+	switch x := r.(type) {
+	case *ssa.DebugRef:
+		return ""
+	case *ssa.UnOp:
+		if x.Op == token.ARROW {
+			return "channel receive"
+		}
+		return "" // a load through t, or an operator
+	case *ssa.Store:
+		if x.Val == t {
+			return "stored as a value"
+		}
+		return ""
+	case *ssa.Field, *ssa.Index, *ssa.Extract:
+		if env.Ext && noPtr(x.(ssa.Value).Type()) {
+			return ""
+		}
+		return derive(x.(ssa.Value))
+	case *ssa.FieldAddr, *ssa.IndexAddr, *ssa.Slice, *ssa.ChangeType, *ssa.SliceToArrayPointer:
+		return derive(x.(ssa.Value))
+	case *ssa.Convert:
+		if env.Ext && (isString(t.Type()) || isString(x.Type())) {
+			return "" // string and byte or rune slice conversions copy
+		}
+		if env.Ext && noPtr(t.Type()) {
+			return ""
+		}
+		if !pointerShaped(x.Type()) {
+			if env.Ext && isInteger(x.Type()) && numberOnly(x, 0) {
+				return ""
+			}
+			return "converted to a non-pointer"
+		}
+		return derive(x)
+	case *ssa.Range:
+		if env.Ext && isString(t.Type()) {
+			return ""
+		}
+		return "ranged over"
+	case *ssa.Lookup:
+		if !env.Ext {
+			return "a map or string lookup"
+		}
+		if x.X == t && isString(t.Type()) && !noPtr(x.Type()) {
+			return derive(x)
+		}
+		return ""
+	case *ssa.Phi:
+		if inCycle {
+			return "a phi, for an allocation in a loop"
+		}
+		return derive(x)
+	case *ssa.BinOp:
+		if x.Op == token.ADD && isString(x.Type()) {
+			return derive(x) // the runtime may return an operand of a concatenation itself
+		}
+		return ""
+	case *ssa.Return:
+		if ret {
+			return ""
+		}
+		return "returned"
+	case *ssa.MakeInterface:
+		if env.CtorSlot && ret && isDirectIface(x.X.Type()) {
+			return derive(x)
+		}
+		return "put in an interface"
+	case *ssa.ChangeInterface:
+		if env.CtorSlot && ret {
+			return derive(x)
+		}
+		return "an interface conversion"
+	case *ssa.TypeAssert:
+		return "a type assertion"
+	case *ssa.Call:
+		return c.call(&x.Call, t, x, seen, inCycle, ret)
+	case *ssa.Defer:
+		if onCycle(x.Block()) {
+			return "deferred in a loop"
+		}
+		return c.call(&x.Call, t, nil, map[ssa.Value]bool{}, false, false)
+	case *ssa.MakeClosure:
+		fn, ok := x.Fn.(*ssa.Function)
+		if !ok || !c.sameUnit(x.Parent(), fn) {
+			return "captured by a closure of unknown code"
+		}
+		byRef := false
+		for i, b := range x.Bindings {
+			if b == t {
+				byRef = true
+				if c.freeVarEscapes(fn, i) {
+					return fmt.Sprintf("captured by %s, whose free variable %d escapes", fn, i)
+				}
+			}
+		}
+		if byRef {
+			return derive(x)
+		}
+		return ""
+	}
+	return "an instruction the rule does not allow"
+}
+
+// isDirectIface: values of t are stored in an interface's data word directly.
+func isDirectIface(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Pointer, *types.Chan, *types.Map, *types.Signature:
+		return true
+	case *types.Basic:
+		return u.Kind() == types.UnsafePointer
+	case *types.Struct:
+		return u.NumFields() == 1 && isDirectIface(u.Field(0).Type())
+	case *types.Array:
+		return u.Len() == 1 && isDirectIface(u.Elem())
+	}
+	return false
+}
+
+// numberOnly: integer v (an address as a number) is only compared or combined into other
+// such numbers, never converted back, stored, passed or returned.
+func numberOnly(v ssa.Value, depth int) bool {
+	if depth > 8 {
+		return false
+	}
+	for _, r := range *v.Referrers() {
+		switch x := r.(type) {
+		case *ssa.DebugRef:
+		case *ssa.BinOp:
+			switch x.Op {
+			case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+			default:
+				if !numberOnly(x, depth+1) {
+					return false
+				}
+			}
+		case *ssa.Convert:
+			if !isInteger(x.Type()) || !numberOnly(x, depth+1) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// call: t is used by call c; res is the call's value (nil for defer).
+func (c *esc) call(cc *ssa.CallCommon, t ssa.Value, res ssa.Value, seen map[ssa.Value]bool, inCycle, ret bool) string {
+	env := c.env
+	from := t.Parent()
+	if res != nil {
+		from = res.Parent()
+	}
+	viaResult := func(callee *ssa.Function, first int, args []ssa.Value) string {
+		toResult := false
+		for i, a := range args {
+			if a != t || !c.paramEscapes(callee, first+i) {
+				continue
+			}
+			if res == nil || !env.Ext || !c.paramOnlyToResult(callee, first+i) {
+				return fmt.Sprintf("argument %d of %s, which may escape", first+i, callee)
+			}
+			toResult = true
+		}
+		if toResult {
+			if why := c.leaksFrom(res, seen, inCycle, ret); why != "" {
+				return "through the result of " + callee.String() + ": " + why
+			}
+		}
+		return ""
+	}
+	if cc.IsInvoke() {
+		m := c.invokeCallee(from, cc)
+		if m == nil || !c.allowed(from, m) || (!env.Ext && m.Signature.Variadic()) {
+			return "an interface call of unknown code"
+		}
+		if cc.Value == t {
+			if !env.CtorSlot {
+				return "the receiver of an interface call"
+			}
+			if why := viaResult(m, 0, []ssa.Value{t}); why != "" {
+				return why
+			}
+		}
+		return viaResult(m, 1, cc.Args)
+	}
+	if !slices.Contains(cc.Args, t) {
+		return "" // calling t itself, or t is not an operand of the call
+	}
+	switch fn := cc.Value.(type) {
+	case *ssa.Builtin:
+		switch fn.Name() {
+		case "len", "cap", "print", "println", "copy", "min", "max", "clear":
+			return ""
+		case "ssa:wrapnilchk":
+			if res != nil {
+				return c.leaksFrom(res, seen, inCycle, ret)
+			}
+		case "append":
+			if !env.Ext {
+				return "an argument of append"
+			}
+			if cc.Args[0] != t {
+				if _, isSlice := t.Type().Underlying().(*types.Slice); isSlice || isString(t.Type()) {
+					return "" // the elements are copied
+				}
+				return "appended as an element"
+			}
+			if res == nil {
+				return "an argument of a deferred append"
+			}
+			return c.leaksFrom(res, seen, inCycle, ret)
+		case "SliceData", "StringData", "String", "Slice", "Add":
+			if res == nil || !env.Ext {
+				return "an argument of unsafe." + fn.Name()
+			}
+			return c.leaksFrom(res, seen, inCycle, ret)
+		}
+		return "an argument of builtin " + fn.Name()
+	case *ssa.Function:
+		if !c.sameUnit(from, fn) {
+			tag, ok := uint64(0), false
+			if env.ImportTag != nil {
+				tag, ok = env.ImportTag(fn)
+			}
+			if !ok || !c.allowed(from, fn) || (!env.Ext && fn.Signature.Variadic()) {
+				return "an argument of " + fn.String() + ", compiled elsewhere without a tag"
+			}
+			toResult := false
+			for i, a := range cc.Args {
+				if a != t || tag&(1<<i) == 0 {
+					continue
+				}
+				if res == nil || !env.Ext || tag&(1<<(32+i)) == 0 {
+					return fmt.Sprintf("argument %d of %s, which its tag says may escape", i, fn)
+				}
+				toResult = true
+			}
+			if toResult {
+				return c.leaksFrom(res, seen, inCycle, ret)
+			}
+			return ""
+		}
+		if (!env.Ext && fn.Signature.Variadic()) || !c.allowed(from, fn) {
+			return "an argument of " + fn.String()
+		}
+		return viaResult(fn, 0, cc.Args)
+	}
+	if g := c.returnedClosure(cc.Value, t); g != nil {
+		return viaResult(g, 0, cc.Args)
+	}
+	return "an argument of a call of unknown code"
+}
+
+// returnedClosure: fv is the result of a static call whose callee returns only closures of
+// one function g, and summaries may look into both.
+func (c *esc) returnedClosure(fv, t ssa.Value) *ssa.Function {
+	call, ok := fv.(*ssa.Call)
+	if !c.env.Summaries || !ok {
+		return nil
+	}
+	f := call.Call.StaticCallee()
+	if f == nil || call.Call.IsInvoke() || !c.sameUnit(call.Parent(), f) || len(f.Blocks) == 0 || !c.allowed(t.Parent(), f) {
+		return nil
+	}
+	var g *ssa.Function
+	for _, b := range f.Blocks {
+		r, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
+		if !ok {
+			continue
+		}
+		if len(r.Results) != 1 {
+			return nil
+		}
+		v := r.Results[0]
+		for {
+			ct, ok := v.(*ssa.ChangeType)
+			if !ok {
+				break
+			}
+			v = ct.X
+		}
+		mc, ok := v.(*ssa.MakeClosure)
+		if !ok {
+			return nil
+		}
+		fn, ok := mc.Fn.(*ssa.Function)
+		if !ok || (g != nil && fn != g) {
+			return nil
+		}
+		g = fn
+	}
+	if g == nil || len(g.Blocks) == 0 || !c.sameUnit(call.Parent(), g) {
+		return nil
+	}
+	return g
+}

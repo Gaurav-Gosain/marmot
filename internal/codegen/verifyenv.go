@@ -1,0 +1,32 @@
+package codegen
+
+import (
+	"golang.org/x/tools/go/ssa"
+
+	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
+)
+
+// verifyEnv is what the escape checker (verify/ssacheck, MARMOT_VERIFY=escape) needs from
+// this compile: the switches in force and the facts the analysis trusts. The checker has
+// its own rules and summaries; only these inputs are shared.
+func (p *Program) verifyEnv() *ssacheck.Env {
+	p.verifyOnce.Do(func() {
+		p.verifyEnvV = &ssacheck.Env{
+			Summaries: optEscSummary,
+			XPkg:      optXPkgEscape,
+			Ext:       optEscapeExt,
+			Devirt1:   optDevirt1,
+			CtorSlot:  optCtorSlot,
+			StackBox:  optStackBox,
+			ByValue:   optByValue,
+			Sizes:     p.opts.Sizes,
+			BodyLinks: p.bodyLinks,
+			SameUnit:  p.sameUnit,
+			ImportTag: p.importTag,
+			NoEscapePragma: func(fn *ssa.Function) bool {
+				return p.pragmas[fn]&pragmaNoescape != 0
+			},
+		}
+	})
+	return p.verifyEnvV
+}

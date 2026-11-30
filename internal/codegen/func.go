@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
+	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -39,6 +40,7 @@ type funcGen struct {
 	fvValue           map[ssa.Value]bool              // free variables captured by value
 	open              *openDefers                     // open-coded defers, nil if not used
 	stackOK           map[ssa.Value]bool
+	bigTemps          []string                          // copies made by tempFor (MARMOT_VERIFY=bigval)
 	region            string                            // region clone: the rt_region parameter
 	ctorSlot          string                            // slot clone (ctorslot.go): the slot parameter
 	ctorSites         map[ssa.Value]bool                // slot clone: the instructions that build the object in the slot
@@ -217,6 +219,17 @@ func (f *funcGen) gen(sym string, shared bool) {
 	f.findAppendElems()
 	f.findAppendMake()
 	f.stackOK = f.m.p.stackAllocs(fn)
+	if ssacheck.On("escape") {
+		n, bad := ssacheck.Escape(fn, f.stackOK, f.m.p.verifyEnv())
+		if n < 0 {
+			f.m.vc.EscapeSkipped.Add(1)
+		} else {
+			f.m.vc.Escape.Add(int64(n))
+		}
+		if len(bad) > 0 {
+			f.fail(fn.Pos(), "internal error: MARMOT_VERIFY=escape rejects a stack decision: %s", strings.Join(bad, "; "))
+		}
+	}
 	f.findRegionCalls()
 	f.findFrameRegionCalls()
 	f.findReusableAppends()
@@ -292,6 +305,20 @@ func (f *funcGen) gen(sym string, shared bool) {
 			for _, pl := range f.regionFree[instr] {
 				f.emit("llvm.call @rt_region_free(%s) : (%s) -> ()", f.gcv(pl.r), tP)
 			}
+		}
+	}
+	if ssacheck.On("bigval") {
+		var params []string
+		for i, p := range fn.Params {
+			if f.tm.isBig(p.Type()) {
+				params = append(params, argNames[i])
+			}
+		}
+		text := f.pro.String() + f.body.String() + f.cold.String()
+		n, bad := ssacheck.BigVal(sym, text, f.bigTemps, params)
+		f.m.vc.Bigval.Add(int64(n))
+		if len(bad) > 0 {
+			f.fail(fn.Pos(), "internal error: MARMOT_VERIFY=bigval rejects: %s", strings.Join(bad, "; "))
 		}
 	}
 	out := &f.m.defs

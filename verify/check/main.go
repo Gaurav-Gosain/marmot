@@ -36,6 +36,7 @@ func main() {
 	gcbin := flag.String("gcbin", "", "a marmot -work directory: check the type descriptors of the linked program (nopcln.exe) against its MLIR")
 	goos := flag.String("goos", runtime.GOOS, "-gcdata, -gcsites: the GOOS the MLIR was built for")
 	goarch := flag.String("goarch", runtime.GOARCH, "-gcdata, -gcsites: the GOARCH the MLIR was built for (wasm: 4-byte pointers, one bitmap bit per 4 bytes)")
+	escape := flag.Bool("escape", false, "-before and -after are the MLIR before and after go-escape: check its stack decisions and go.noescape summaries")
 	flag.Parse()
 	if *gcdata != "" || *gcsites != "" || *gcbin != "" {
 		m, err := modelFor(*goarch)
@@ -131,6 +132,21 @@ func main() {
 	if *before == "" || *after == "" {
 		flag.Usage()
 		os.Exit(2)
+	}
+	if *escape {
+		r, err := CheckEscape(*before, *after)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "check:", err)
+			os.Exit(2)
+		}
+		for _, b := range r.Bad {
+			fmt.Println("REJECT", b)
+		}
+		fmt.Printf("check: %d stack allocations, %d go.noescape summaries checked, %d declaration contracts trusted, %d rejected\n", r.Stack, r.Summaries, r.Trusted, len(r.Bad))
+		if len(r.Bad) > 0 {
+			os.Exit(1)
+		}
+		return
 	}
 	rs, err := CheckFiles(*before, *after)
 	if err == nil && *report != "" {

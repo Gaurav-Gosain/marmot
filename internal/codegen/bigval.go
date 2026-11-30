@@ -6,6 +6,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
+	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 )
 
 // Big struct and array values (over bigValueSize bytes) are kept in memory.
@@ -23,6 +24,14 @@ const maxStackVar = 64 << 10
 // slot. tuios: eventHub.publish copied a subscriber's filter to the heap
 // on every iteration (70 MB of a 50 MB flood).
 func (f *funcGen) tempFor(t types.Type) string {
+	v := f.tempFor1(t)
+	if ssacheck.On("bigval") {
+		f.bigTemps = append(f.bigTemps, v)
+	}
+	return v
+}
+
+func (f *funcGen) tempFor1(t types.Type) string {
 	size := f.m.p.opts.Sizes.Sizeof(t)
 	if size > maxStackVar {
 		return f.newObject(t)

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
+	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -43,7 +44,14 @@ func (m *moduleGen) noptrSectionOf(t types.Type, sym string, zero bool) string {
 	if !m.p.opts.NoptrSections || hasPointers(t) || m.pkg != nil && runtimePkg(m.pkg.Pkg.Path()) {
 		return ""
 	}
-	return noptrSectionName(m.p.opts.GOOS, sym, zero)
+	sec := noptrSectionName(m.p.opts.GOOS, sym, zero)
+	if sec != "" && ssacheck.On("noptr") {
+		m.vc.Noptr.Add(1)
+		if why := ssacheck.Noptr(t); why != "" {
+			m.errorf(fmt.Errorf("internal error: %s: MARMOT_VERIFY=noptr: %s", sym, why))
+		}
+	}
+	return sec
 }
 
 // runtimePkg: the runtime's own Go code may keep a heap address in a

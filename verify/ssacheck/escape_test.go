@@ -1,0 +1,224 @@
+package ssacheck
+
+import (
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"strings"
+	"testing"
+
+	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/ssa/ssautil"
+)
+
+func buildSSA(t *testing.T, src string) *ssa.Package {
+	t.Helper()
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "p.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, _, err := ssautil.BuildPackage(&types.Config{Importer: importer.Default()}, fset,
+		types.NewPackage("p", "p"), []*ast.File{f}, ssa.SanityCheckFunctions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg
+}
+
+// allocsOf marks every heap Alloc and MakeClosure of fn (and of its anonymous functions) as
+// a stack decision: the checker must then accept exactly the ones that do not escape.
+func allocsOf(fn *ssa.Function) map[ssa.Value]bool {
+	m := map[ssa.Value]bool{}
+	for _, b := range fn.Blocks {
+		for _, in := range b.Instrs {
+			switch x := in.(type) {
+			case *ssa.Alloc:
+				if x.Heap {
+					m[x] = true
+				}
+			case *ssa.MakeClosure:
+				m[x] = true
+			}
+		}
+	}
+	return m
+}
+
+const escSrc = `package p
+
+type F func(F)
+
+var keep F
+var g *int
+
+func ok() int {
+	x := 3
+	p := &x
+	*p = 4
+	return x + len([]int{x})
+}
+
+func stored() { x := 1; g = &x }
+
+func returned() *int { x := 1; return &x }
+
+func passed() { x := 1; use(&x) }
+
+func use(p *int) {}
+
+func passedKept() { x := 1; keepInt(&x) }
+
+func keepInt(p *int) { g = p }
+
+func selfArg(k int) {
+	n := k
+	h := F(func(x F) { keep = x; n++ })
+	h(h)
+}
+
+func called(k int) int {
+	n := k
+	h := func() int { return n }
+	return h()
+}
+
+func loopPhi(m int) int {
+	var last *int
+	s := 0
+	for i := 0; i < m; i++ {
+		v := i
+		p := &v
+		if i > 0 {
+			s += *last
+		}
+		last = p
+	}
+	return s
+}
+`
+
+func TestEscapeChecker(t *testing.T) {
+	pkg := buildSSA(t, escSrc)
+	for _, c := range []struct {
+		fn     string
+		reject bool
+	}{
+		{"ok", false},
+		{"stored", true},
+		{"returned", true},
+		{"passed", true},
+		// The closure is called with itself as the argument and the callee keeps it.
+		{"selfArg", true},
+		// Calling a closure does not leak it; but n is captured, which escapes by default.
+		{"called", true},
+		{"loopPhi", true},
+	} {
+		fn := pkg.Func(c.fn)
+		if fn == nil {
+			t.Fatalf("no function %s", c.fn)
+		}
+		stack := allocsOf(fn)
+		if len(stack) == 0 {
+			t.Fatalf("%s: no allocation to decide", c.fn)
+		}
+		n, bad := Escape(fn, stack, &Env{})
+		if n != len(stack) {
+			t.Errorf("%s: checked %d of %d decisions", c.fn, n, len(stack))
+		}
+		if got := len(bad) > 0; got != c.reject {
+			t.Errorf("%s: rejected=%v, want %v: %v", c.fn, got, c.reject, bad)
+		}
+	}
+}
+
+// Under the extended rules (callee summaries, main's defaults) a callee that does not keep
+// its argument lets the argument stay; one that keeps it does not. The self-argument case is
+// rejected under both.
+func TestEscapeCheckerExtended(t *testing.T) {
+	pkg := buildSSA(t, escSrc)
+	env := &Env{Summaries: true, XPkg: true, Ext: true, Devirt1: true, CtorSlot: true,
+		BodyLinks: func(*ssa.Function) bool { return true }}
+	for _, c := range []struct {
+		fn     string
+		reject bool
+	}{
+		{"ok", false},
+		{"stored", true},
+		{"returned", true},
+		{"passed", false}, // use does not keep p
+		{"passedKept", true},
+		{"selfArg", true},
+		{"called", false}, // the closure only reads n
+		{"loopPhi", true},
+	} {
+		fn := pkg.Func(c.fn)
+		if fn == nil {
+			t.Fatalf("no function %s", c.fn)
+		}
+		stack := allocsOf(fn)
+		n, bad := Escape(fn, stack, env)
+		if n != len(stack) {
+			t.Errorf("%s: checked %d of %d decisions", c.fn, n, len(stack))
+		}
+		if got := len(bad) > 0; got != c.reject {
+			t.Errorf("%s: rejected=%v, want %v: %v", c.fn, got, c.reject, bad)
+		}
+	}
+	// Unimplemented switches: the function is skipped, not passed.
+	if n, _ := Escape(pkg.Func("stored"), allocsOf(pkg.Func("stored")), &Env{StackBox: true}); n != -1 {
+		t.Fatalf("want a skip under StackBox, got %d", n)
+	}
+}
+
+// The closure itself (not what it captures) may stay on the stack when it is only called.
+func TestEscapeClosureCalled(t *testing.T) {
+	pkg := buildSSA(t, escSrc)
+	fn := pkg.Func("called")
+	stack := map[ssa.Value]bool{}
+	for _, b := range fn.Blocks {
+		for _, in := range b.Instrs {
+			if mc, ok := in.(*ssa.MakeClosure); ok {
+				stack[mc] = true
+			}
+		}
+	}
+	if _, bad := Escape(fn, stack, &Env{}); len(bad) != 0 {
+		t.Fatalf("want the called closure accepted, got %v", bad)
+	}
+	fn = pkg.Func("selfArg")
+	stack = map[ssa.Value]bool{}
+	for _, b := range fn.Blocks {
+		for _, in := range b.Instrs {
+			if mc, ok := in.(*ssa.MakeClosure); ok {
+				stack[mc] = true
+			}
+		}
+	}
+	if _, bad := Escape(fn, stack, &Env{}); len(bad) != 1 || !strings.Contains(bad[0], "argument") {
+		t.Fatalf("want the self-argument closure rejected as an argument, got %v", bad)
+	}
+}
+
+func TestNoptr(t *testing.T) {
+	str := types.Typ[types.String]
+	i64 := types.Typ[types.Int64]
+	for _, c := range []struct {
+		t    types.Type
+		want bool // holds a pointer
+	}{
+		{i64, false},
+		{types.NewArray(i64, 4), false},
+		{types.NewArray(str, 0), false},
+		{types.NewArray(str, 2), true},
+		{types.NewStruct([]*types.Var{types.NewField(0, nil, "a", i64, false), types.NewField(0, nil, "b", types.NewSlice(i64), false)}, nil), true},
+		{types.Typ[types.UnsafePointer], true},
+		{types.Typ[types.Uintptr], false},
+	} {
+		if got := Noptr(c.t) != ""; got != c.want {
+			t.Errorf("%s: holds a pointer=%v, want %v", c.t, got, c.want)
+		}
+	}
+}

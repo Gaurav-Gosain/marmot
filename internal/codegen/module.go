@@ -9,11 +9,13 @@ import (
 	"sync"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
+	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 	"golang.org/x/tools/go/ssa"
 )
 
 // moduleGen builds the MLIR module for one package. Not safe for concurrent use.
 type moduleGen struct {
+	vc  ssacheck.Counts // decisions checked under MARMOT_VERIFY
 	p   *Program
 	pkg *ssa.Package // nil for the entry module
 	// laterPart is set for the parts of a package after the first: the
@@ -272,6 +274,9 @@ func (m *moduleGen) drain() {
 }
 
 func (m *moduleGen) finish(name string) (Module, error) {
+	if ssacheck.Any() {
+		ssacheck.Log(name, &m.vc)
+	}
 	if len(m.errs) > 0 {
 		var sb []string
 		for _, e := range m.errs {

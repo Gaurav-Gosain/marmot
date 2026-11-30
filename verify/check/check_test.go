@@ -55,7 +55,9 @@ func TestN2Accepted(t *testing.T) {
 
 func TestParseSkipsComments(t *testing.T) {
 	fns, err := Parse(strings.NewReader("llvm.func @f() {\n^bb1:  // 2 preds: ^bb0\n  llvm.return\n}\n"))
-	if err != nil || len(fns) != 1 || len(fns[0].Blocks) != 2 {
+	// The label before the first op names the entry block: one block, not an empty entry
+	// plus ^bb1.
+	if err != nil || len(fns) != 1 || len(fns[0].Blocks) != 1 || fns[0].Blocks[0].Name != "bb1" {
 		t.Fatalf("got %v %v", fns, err)
 	}
 }

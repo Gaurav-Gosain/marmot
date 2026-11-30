@@ -27,7 +27,7 @@ Tools:
 | V | Rule V, Versioning.cpp, Affine.cpp | affine checked values over the iteration space, wrapping words as Ints; loop bodies as instruction lists (`RuleV.lean`) | the precondition (term and lo/hi bounds, max < min) implies every check passes in every iteration; the versioned loop equals the original, panics included | Lean (`stay_sound`, `nil_sound`, `versioned_eq`) | none yet |
 | P | Rule P clause 5 (independence) | iterations as lists of steps with read and write sets (`RuleP.lean`) | every interleaving of the iterations' steps ends with the sequential loop's memory; same-base windows with the clause 5 inequalities are disjoint | Lean (`schedule_eq`, `windows_disjoint`) | none yet |
 | R | Rule P clause 3 (reductions) | folds over lists (`RuleR.lean`) | chunk partials from the identity combined in any order give the serial result, for add, sub, xor, or, and, smin, smax, umin, umax on words; binary64 add is not associative | Lean (`split_eq`, `*_ok`); the float fact by `native_decide` (trusts Lean's compiler and the FPU) | float min and max reductions are not covered: tests/run/audit/minmax_nan_payload shows slices.Min/Max over NaNs of different payloads returning a different NaN than gc (the Go spec only says the result is a NaN; observable through math.Float64bits) |
-| Escape | go-escape use rules (Escape.cpp) | provenance semantics: each instruction kind of the use table, any execution path (`Escape.lean`) | if the taint closure reaches no store value, sink or non-noescape call, no memory cell and no sink ever holds the allocation's address | Lean (`no_escape`) | none; the go.noescape callee contract is assumed; the cycle (slot reuse) rule and size limits are not proved |
+| Escape | go-escape use rules (Escape.cpp) | provenance semantics: each instruction kind of the use table, any execution path (`Escape.lean`) | if the taint closure reaches no store value, sink or non-noescape call, no memory cell and no sink ever holds the allocation's address | Lean (`no_escape`) | certificate checking on every compile in the gate: `verify/check -escape` (go-escape) and `verify/ssacheck` (the frontend analysis, same table for SSA), see Per-compile checkers; the go.noescape contract of declarations is assumed; the cycle (slot reuse) rule is checked, not proved |
 | Region | region inference (region.go) | one-object pointers; the call's block with region allocations; may/must sets (`Region.lean`) | from a fresh state, every name holding a region pointer is confined, every memory cell holding one is inside a region object, no sink receives one | Lean (`confined`, `init_inv`) | none; the noescape callee contract and the pass's last-use computation are assumed |
 | Region (no-scan) | frame regions (frameregion.go), allocated noscan | as Region, plus Z (names defined only by pure) and the noscan call contract ncallOK | every pointer cell of a region object points to a holder (region object or frame object), so the collector loses nothing the region refers to; the counterexample pattern is shown to break NS and to be rejected by the rule | Lean (`confined_ns`, `init_ns`, 2 non-vacuity examples) | the callee contract (a call writes into region cells only holder pointers, which frameregionwrite.go violates) |
 | Defer | open-coded defers (opendefer.go) | paths in an acyclic region with a topological numbering; the runner as single steps over a pending bitmask (`Defer.lean`) | defers along any path have increasing numbers (descending = LIFO); under any interruptions the runner makes exactly the pending calls, each once, highest first | Lean (`path_increasing`, `runner_order`, `runner_once`) | none; the reverse postorder numbering and the runtime's re-entry on panic/Goexit are assumed |
@@ -87,6 +87,30 @@ needs `span` = hi - lo whenever ScalarEvolution proves it a constant, and for pa
 different accesses on one base `dlo`, `dhi` (offsets relative to the first access's lo).
 The report has all three now; the checker uses them. Since then par.go has 30 loops, 0 problems,
 0 claims not re-checkable.
+
+## Per-compile checkers
+
+These checkers re-check the decisions of a pass on real compiler output. Each one shares no
+code with the pass it checks, and fails on a change it cannot account for. They show that the
+decisions on the checked compiles are instances of the stated rule. They do not show that the
+pass is right on other inputs.
+
+| Pass | Checker | Ties | Change detector |
+| --- | --- | --- | --- |
+| go-bce | `verify/check -report` (corpus.sh) | B1, B2, B3, N1, N2 (Bend), B4 (Lean) | checks in the input against the output |
+| go-escape | `verify/check -escape` (corpus.sh) | Escape.lean `no_escape`; the cycle rule is checked, not proved | the stack attribute and go.noescape, input against output; the summaries as a self-consistent claim set |
+| frontend escape analysis (escape.go, with the default switches) | `verify/ssacheck`, MARMOT_VERIFY=escape | Escape.lean, use table for SSA | every stack decision of a function |
+| pointer-free sections (noptr.go) | `verify/ssacheck`, MARMOT_VERIFY=noptr | gc layout | every variable put in such a section |
+| big values (bigval.go) | `verify/ssacheck`, MARMOT_VERIFY=bigval | none needed | every copy the load path makes, and every big parameter |
+
+The frontend checkers run inside the compiler (`MARMOT_VERIFY=all`), on the SSA the decision
+was made on, and only read: the output is the same with them on or off. They trust what the
+frontend knows about code it does not analyze: which body links for a function, the escape
+tags of packages compiled elsewhere, and `//go:noescape` on body-less functions.
+
+`verify/check/gate.sh` runs all of them over tests/run and tests/world (the host gate:
+`at.sh REV vcheck`). Cost on the Linux host, -j 4: go-escape and go-bce about 13 minutes,
+the frontend checkers (dev and release builds) about 40 minutes. The run passes 4 GB of anonymous memory at -j 4 (tests/world release builds), so it runs as a job that is not freezable, or with CORPUS_J=2.
 
 ## Certificate checking (go-bce)
 

@@ -1,0 +1,323 @@
+package ssacheck
+
+// Big values (internal/codegen bigval.go): a struct or array value over 256 bytes has as its
+// register form a pointer to a copy that nothing writes after it is made. Copies are made
+// only where needed (a load from memory), so a write through that pointer would change
+// every SSA value sharing the copy. The check reads the function's MLIR, as emitted:
+//
+//	roots     each temp the load path made (the copy), with one allowed write: the
+//	          memmove that fills it; each big-typed parameter, with none (the caller's copy)
+//	derive    llvm.getelementptr, go.index, llvm.select, successor operands to block
+//	          arguments (phis of big values)
+//	harmless  llvm.load through it, the source of a memmove, comparisons, an argument of a
+//	          Go function, a func value or an interface method (whose own big parameters
+//	          are checked as roots in their bodies)
+//	reject    any other write (store into it, memset, a second memmove into it), the pointer
+//	          stored as a value, returned, or passed to runtime or C code, any other use
+//
+// Calls to runtime functions are rejected unless listed in readOnlyRuntime, with the
+// argument positions they only read.
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// readOnlyRuntime: runtime entry points that only read through the listed argument
+// positions (nil: every position).
+var readOnlyRuntime = map[string][]int{
+	// typeequal(t, p, q) compares *p and *q (lib/src/runtime/alg.go): loads only.
+	"runtime.typeequal": {1, 2},
+}
+
+var (
+	reBVOp    = regexp.MustCompile(`^\s*(?:((?:%[\w.$-]+)(?:\s*,\s*%[\w.$-]+)*)\s*=\s*)?"?([a-z_][\w.]*)"?(.*)$`)
+	reBVValue = regexp.MustCompile(`%[\w.$-]+`)
+	reBVLabel = regexp.MustCompile(`^\s*\^([\w.$-]+)(?:\((.*)\))?:`)
+	reBVArg   = regexp.MustCompile(`(%[\w.$-]+)\s*:`)
+	reBVCall  = regexp.MustCompile(`^\s*@("(?:[^"\\]|\\.)*"|[\w.$-]+)\(`)
+)
+
+type bvOp struct {
+	results  []string
+	name     string
+	text     string
+	operands []string // the op's own operands, in order
+	succs    []bvSucc
+}
+
+type bvSucc struct {
+	block    string
+	operands []string
+}
+
+// BigVal checks one function's MLIR text (prologue, body and cold code, without the header).
+// temps are the copies made in it, params the big-typed parameters. It returns the number of
+// roots checked and the reasons for each rejected one.
+func BigVal(fn, text string, temps, params []string) (int, []string) {
+	ops, blockArgs, err := bvParse(text)
+	if err != nil {
+		return 0, []string{fmt.Sprintf("%s: %v", fn, err)}
+	}
+	uses := map[string][]*bvOp{}
+	for _, op := range ops {
+		seen := map[string]bool{}
+		add := func(v string) {
+			if !seen[v] {
+				seen[v] = true
+				uses[v] = append(uses[v], op)
+			}
+		}
+		for _, v := range op.operands {
+			add(v)
+		}
+		for _, s := range op.succs {
+			for _, v := range s.operands {
+				add(v)
+			}
+		}
+	}
+	var bad []string
+	check := func(root string, writes int) {
+		if why := bvFollow(root, writes, uses, blockArgs); why != "" {
+			bad = append(bad, fmt.Sprintf("%s: big value %s: %s", fn, root, why))
+		}
+	}
+	for _, t := range temps {
+		check(t, 1)
+	}
+	for _, p := range params {
+		check(p, 0)
+	}
+	return len(temps) + len(params), bad
+}
+
+func bvFollow(root string, writes int, uses map[string][]*bvOp, blockArgs map[string][]string) string {
+	seen := map[string]bool{root: true}
+	work := []string{root}
+	derive := func(v string) {
+		if !seen[v] {
+			seen[v] = true
+			work = append(work, v)
+		}
+	}
+	for len(work) > 0 {
+		v := work[len(work)-1]
+		work = work[:len(work)-1]
+		for _, op := range uses[v] {
+			pos := -1
+			for i, o := range op.operands {
+				if o == v {
+					pos = i
+					break
+				}
+			}
+			switch op.name {
+			case "llvm.load", "llvm.icmp", "go.nil_check":
+			case "llvm.getelementptr", "go.index", "llvm.select":
+				for _, r := range op.results {
+					derive(r)
+				}
+			case "llvm.intr.memmove", "llvm.intr.memcpy":
+				if pos == 0 {
+					if v != root || writes == 0 {
+						return "written by " + op.name
+					}
+					writes--
+				}
+			case "llvm.store":
+				if pos == 0 {
+					return "its pointer is stored as a value"
+				}
+				return "stored into"
+			case "llvm.br", "llvm.cond_br", "llvm.switch":
+				if pos >= 0 {
+					return "a branch condition"
+				}
+				for _, s := range op.succs {
+					for j, o := range s.operands {
+						if o == v {
+							args := blockArgs[s.block]
+							if j >= len(args) {
+								return "a successor operand without a block argument"
+							}
+							derive(args[j])
+						}
+					}
+				}
+			case "go.iface_call":
+				// An interface method: Go code, whose big parameters are roots in its own body.
+				if pos == 0 {
+					return "the receiver word of an interface call"
+				}
+			case "llvm.call":
+				m := reBVCall.FindStringSubmatch(op.text)
+				if m == nil {
+					// A func value or method value: the target is Go code marmot compiles,
+					// whose big parameters are checked as roots in its own body. The callee
+					// operand itself is not a big value.
+					if pos == 0 {
+						return "the callee of an indirect call"
+					}
+					continue
+				}
+				callee := strings.Trim(m[1], `"`)
+				if isGoFunc(callee) {
+					continue
+				}
+				ro, ok := readOnlyRuntime[callee]
+				if !ok {
+					return "an argument of runtime or C function " + callee
+				}
+				if ro != nil {
+					for i, o := range op.operands {
+						if o == v && !containsInt(ro, i) {
+							return fmt.Sprintf("argument %d of %s, which may write it", i, callee)
+						}
+					}
+				}
+			default:
+				return "used by " + op.name
+			}
+		}
+	}
+	return ""
+}
+
+// isGoFunc: a symbol of Go code marmot compiles (package-qualified), not the runtime's.
+func isGoFunc(s string) bool {
+	if !strings.Contains(s, ".") || strings.HasPrefix(s, "rt_") || strings.HasPrefix(s, "llvm.") {
+		return false
+	}
+	return !strings.HasPrefix(s, "runtime.") && !strings.HasPrefix(s, "internal/runtime/")
+}
+
+func containsInt(l []int, x int) bool {
+	for _, y := range l {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
+
+// bvParse reads the ops of a function body: one op per line, nested regions skipped (their
+// lines count as uses of any value they name, through the op that opens them).
+func bvParse(text string) ([]*bvOp, map[string][]string, error) {
+	var ops []*bvOp
+	blockArgs := map[string][]string{}
+	depth := 0
+	var region *bvOp
+	for line := range strings.SplitSeq(text, "\n") {
+		t := strings.TrimSpace(line)
+		if i := strings.Index(t, "  // "); i >= 0 {
+			t = strings.TrimSpace(t[:i])
+		}
+		if t == "" || strings.HasPrefix(t, "//") {
+			continue
+		}
+		if depth > 0 {
+			depth += strings.Count(t, "{") - strings.Count(t, "}")
+			if region != nil {
+				region.operands = append(region.operands, reBVValue.FindAllString(t, -1)...)
+			}
+			continue
+		}
+		if m := reBVLabel.FindStringSubmatch(t); m != nil && strings.HasPrefix(t, "^") {
+			for _, a := range reBVArg.FindAllStringSubmatch(m[2], -1) {
+				blockArgs[m[1]] = append(blockArgs[m[1]], a[1])
+			}
+			continue
+		}
+		m := reBVOp.FindStringSubmatch(t)
+		if m == nil {
+			return nil, nil, fmt.Errorf("cannot read %q", t)
+		}
+		op := &bvOp{name: m[2], text: m[3]}
+		if m[1] != "" {
+			for r := range strings.SplitSeq(m[1], ",") {
+				op.results = append(op.results, strings.TrimSpace(r))
+			}
+		}
+		body := op.text
+		if strings.Contains(body, "^") {
+			op.succs, body = bvSuccessors(body)
+		}
+		if i := typeColonAt(body); i >= 0 {
+			body = body[:i]
+		}
+		op.operands = reBVValue.FindAllString(body, -1)
+		ops = append(ops, op)
+		region = nil
+		if strings.HasSuffix(t, "{") && !strings.HasSuffix(t, "}") {
+			depth += strings.Count(t, "{") - strings.Count(t, "}")
+			region = op
+		}
+	}
+	return ops, blockArgs, nil
+}
+
+// typeColonAt finds the " : " that starts an op's type list, outside brackets and quotes.
+func typeColonAt(s string) int {
+	depth, inq := 0, false
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '"':
+			inq = !inq
+		case inq:
+		case c == '(' || c == '[' || c == '{' || c == '<':
+			depth++
+		case c == ')' || c == ']' || c == '}' || c == '>':
+			depth--
+		case c == ':' && depth == 0 && i > 0 && s[i-1] == ' ' && i+1 < len(s) && s[i+1] == ' ':
+			return i
+		}
+	}
+	return -1
+}
+
+func bvSuccessors(text string) ([]bvSucc, string) {
+	var out []bvSucc
+	var rest strings.Builder
+	inq := false
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if c == '"' {
+			inq = !inq
+		}
+		if inq || c != '^' {
+			rest.WriteByte(c)
+			continue
+		}
+		j := i + 1
+		for j < len(text) && (text[j] == '_' || text[j] == '.' || text[j] == '$' || text[j] == '-' ||
+			text[j] >= '0' && text[j] <= '9' || text[j] >= 'a' && text[j] <= 'z' || text[j] >= 'A' && text[j] <= 'Z') {
+			j++
+		}
+		s := bvSucc{block: text[i+1 : j]}
+		if j < len(text) && text[j] == '(' {
+			depth, k := 0, j
+			for ; k < len(text); k++ {
+				switch text[k] {
+				case '(', '<', '[', '{':
+					depth++
+				case ')', '>', ']', '}':
+					depth--
+				}
+				if depth == 0 {
+					break
+				}
+			}
+			ops := text[j+1 : min(k, len(text))]
+			if c := typeColonAt(ops); c >= 0 {
+				ops = ops[:c]
+			}
+			s.operands = reBVValue.FindAllString(ops, -1)
+			j = k + 1
+		}
+		out = append(out, s)
+		i = j - 1
+	}
+	return out, rest.String()
+}

@@ -1,0 +1,73 @@
+#!/bin/sh
+# ssacheck.sh: build every program in the given directories (default tests/run/core) with the
+# frontend's in-process checkers on (MARMOT_VERIFY=all, verify/ssacheck): each stack decision
+# of the frontend escape analysis and each variable put in a pointer-free section is
+# re-checked on the SSA it was made on. A rejected decision fails that build.
+#   verify/check/ssacheck.sh [dir ...]
+# Builds run in the modes of SSACHECK_MODES (default "dev release"), with -nocache, so every
+# package is compiled and checked. Exit 1 if a checker rejects a decision, a program that
+# builds without the checkers does not build with them, or none was checked; 2 on a setup error.
+# Environment: CORPUS_BIN (directory holding marmot; default build/bin), CORPUS_J (programs
+# at once, default 4), SSACHECK_MODES.
+set -u
+export MARMOT_OUTPUT=plain
+cd "$(dirname "$0")/../.." || exit 2
+R=$(pwd)
+BIN=${CORPUS_BIN:-$R/build/bin}
+
+# -one WORKDIR MODE NAME DIR TARGET: prints "ok NAME MODE", "nobuild NAME MODE" or "reject NAME MODE: WHY"
+if [ "${1:-}" = -one ]; then
+	W=$2 mode=$3 name=$4 dir=$5 target=$6
+	case $mode in dev) f="" ;; release) f="-release" ;; *) f="-O $mode" ;; esac
+	log="$W/$name.$mode.log"
+	# shellcheck disable=SC2086 # f is one flag or none
+	if (cd "$dir" && MARMOT_VERIFY=all MARMOT_VERIFY_LOG="$W/vlog" "$BIN/marmot" build $f -nocache -o "$W/$name.$mode.exe" "$target" >"$log" 2>&1); then
+		echo "ok $name $mode"
+		rm -f "$log" "$W/$name.$mode.exe"
+	elif grep -q MARMOT_VERIFY "$log"; then
+		printf 'reject %s %s: %s\n' "$name" "$mode" "$(grep -m 3 MARMOT_VERIFY "$log" | cut -c1-400)"
+	elif (cd "$dir" && "$BIN/marmot" build $f -nocache -o "$W/$name.$mode.exe" "$target" >/dev/null 2>&1); then
+		echo "reject $name $mode: builds without MARMOT_VERIFY, fails with it (log $log)"
+	else
+		echo "nobuild $name $mode"
+		rm -f "$log"
+	fi
+	rm -f "$W/$name.$mode.exe"
+	exit 0
+fi
+
+[ -x "$BIN/marmot" ] || { echo "ssacheck: no marmot in $BIN"; exit 2; }
+mkdir -p .work/verify
+W=$(mktemp -d "$R/.work/verify/ssacheck.XXXXXX") || exit 2
+trap 'rm -rf "$W"; exit 130' INT TERM HUP
+for dir in "${@:-tests/run/core}"; do
+	for mode in ${SSACHECK_MODES:-dev release}; do
+		if [ -f "$dir/go.mod" ]; then
+			printf '%s %s %s .\n' "$mode" "$(basename "$dir")" "$R/$dir"
+			continue
+		fi
+		for f in $(find "$dir" -name vendor -prune -o -name testdata -prune -o -name '*.go' -print | sort); do
+			p=$(echo "${f#"$dir"/}" | sed 's/\.go$//; s|/|_|g')
+			printf '%s %s %s %s\n' "$mode" "$p" "$R/$(dirname "$f")" "$(basename "$f")"
+		done
+	done
+done >"$W/list"
+xargs -P "${CORPUS_J:-4}" -n 4 sh "$R/verify/check/ssacheck.sh" -one "$W" <"$W/list" >"$W/results"
+st=0 n=0 nob=0
+while read -r kind name mode rest; do
+	case $kind in
+	ok) n=$((n + 1)) ;;
+	nobuild) nob=$((nob + 1)) ;;
+	*) echo "$name $mode $rest"; st=1 ;;
+	esac
+done <"$W/results"
+[ "$n" -gt 0 ] || { echo "ssacheck: no program checked"; st=2; }
+sums=$(awk '{for (i = 3; i <= NF; i++) { split($i, a, "="); s[a[1]] += a[2] }} END {for (k in s) printf "%s=%d ", k, s[k]}' "$W/vlog" 2>/dev/null)
+# A checker that checked nothing over the whole corpus did not run (MARMOT_VERIFY lost on the
+# way, or a hook removed): that is a failure, not "0 rejects".
+for k in escape noptr bigval; do
+	case " $sums" in *" $k="[1-9]*) ;; *) echo "ssacheck: the $k checker checked nothing"; st=2 ;; esac
+done
+echo "ssacheck: $n builds checked ($sums), $nob not built, status $st"
+if [ "$st" = 0 ]; then rm -rf "$W"; else echo "ssacheck: work dir kept in $W"; fi
+exit $st

@@ -205,6 +205,10 @@ func build1(cfg Config) (*build, error) {
 		return nil, err
 	}
 	b := &build{cfg: cfg}
+	if os.Getenv("MARMOT_VERIFY") != "" && !cfg.NoCache && cfg.Stderr != nil {
+		// The checkers run while packages compile; cached packages are not checked.
+		fmt.Fprintln(cfg.Stderr, "marmot: MARMOT_VERIFY checks only the packages this build compiles. Add -nocache to check every package.")
+	}
 	out, err := b.run1()
 	if errors.Is(err, errIncrementalMiss) {
 		// The program flags changed, or a cached module was removed.

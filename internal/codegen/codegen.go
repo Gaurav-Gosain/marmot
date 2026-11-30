@@ -19,6 +19,7 @@ import (
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
 	"github.com/Gaurav-Gosain/marmot/internal/target"
+	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -108,6 +109,8 @@ func (e *Error) Error() string {
 // Program holds whole-program state shared by all module generators.
 // After NewProgram it is read only, so modules can be generated in parallel.
 type Program struct {
+	verifyOnce sync.Once                // verifyEnv
+	verifyEnvV *ssacheck.Env            // what MARMOT_VERIFY=escape needs (verifyenv.go)
 	importTags map[*ssa.Package]EscTags // escape tags of every package (esctags.go)
 	wrDone     map[wrKey]bool           // paramWritten summaries (roconv.go); guarded by escMu
 	opts       Options
