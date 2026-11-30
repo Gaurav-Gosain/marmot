@@ -30,6 +30,11 @@ import (
 // package) and function name.
 type asmJump struct{ pkg, name string }
 
+// jumpOps are the plain jump instructions of the Go assemblers that a stub
+// starts with: JMP (amd64, 386, riscv64, loong64, mips), B (arm64, arm) and
+// BR (ppc64, s390x). x/sys/unix on linux/arm64 writes "B syscall·Syscall(SB)".
+var jumpOps = map[string]bool{"JMP": true, "B": true, "BR": true}
+
 // rawStubs are x/sys/unix linux functions written as raw system calls in
 // assembly: each calls the package syscall function and drops the error.
 var rawStubs = map[string]string{
@@ -108,7 +113,7 @@ func asmJumps(p *packages.Package) map[string]asmJump {
 			fn := text
 			text = ""
 			fields := strings.Fields(line)
-			if len(fields) != 2 || fields[0] != "JMP" || !strings.HasSuffix(fields[1], "(SB)") {
+			if len(fields) != 2 || !jumpOps[fields[0]] || !strings.HasSuffix(fields[1], "(SB)") {
 				continue
 			}
 			target := strings.TrimSuffix(fields[1], "(SB)")

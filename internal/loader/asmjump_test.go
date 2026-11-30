@@ -29,8 +29,8 @@ func TestAsmJump(t *testing.T) {
 		}
 	}
 	write("go.mod", "module asmj\n\ngo 1.24\n")
-	write("a/a.go", "package a\n\nimport _ \"asmj/b\"\n\nfunc Double(x int) int { return 2 * x }\n\nfunc Twice(x int) int\n\nfunc twice2(x int) int\n\nfunc Raw(x int) int\n\nfunc Hidden(x int) int\n\nfunc Far(x int) int\n")
-	write("a/stub.s", "#include \"textflag.h\"\n\n// Go functions.\nTEXT ·Twice(SB),NOSPLIT,$0-16\n\tJMP\t·Double(SB)\n\nTEXT ·twice2(SB),NOSPLIT,$0-16\n\tJMP\tasmj∕b·Double(SB) // another package\n\nTEXT ·Hidden(SB),NOSPLIT,$0-16\n\tJMP\tasmj∕b·half(SB)\n\nTEXT ·Far(SB),NOSPLIT,$0-16\n\tJMP\tasmj∕c·Double(SB)\n\nTEXT ·Raw(SB),NOSPLIT,$0-16\n\tMOVQ\tx+0(FP), AX\n\tRET\n")
+	write("a/a.go", "package a\n\nimport _ \"asmj/b\"\n\nfunc Double(x int) int { return 2 * x }\n\nfunc Twice(x int) int\n\nfunc twice2(x int) int\n\nfunc Raw(x int) int\n\nfunc Hidden(x int) int\n\nfunc Far(x int) int\n\nfunc Arm(x int) int\n\nfunc Ppc(x int) int\n\nfunc Call(x int) int\n")
+	write("a/stub.s", "#include \"textflag.h\"\n\n// Go functions.\nTEXT ·Twice(SB),NOSPLIT,$0-16\n\tJMP\t·Double(SB)\n\nTEXT ·twice2(SB),NOSPLIT,$0-16\n\tJMP\tasmj∕b·Double(SB) // another package\n\nTEXT ·Hidden(SB),NOSPLIT,$0-16\n\tJMP\tasmj∕b·half(SB)\n\nTEXT ·Far(SB),NOSPLIT,$0-16\n\tJMP\tasmj∕c·Double(SB)\n\nTEXT ·Raw(SB),NOSPLIT,$0-16\n\tMOVQ\tx+0(FP), AX\n\tRET\n\n// arm64 (x/sys/unix asm_linux_arm64.s) and ppc64 jumps; BL is a call.\nTEXT ·Arm(SB),NOSPLIT,$0-16\n\tB\t·Double(SB)\n\nTEXT ·Ppc(SB),NOSPLIT,$0-16\n\tBR\t·Double(SB)\n\nTEXT ·Call(SB),NOSPLIT,$0-16\n\tBL\t·Double(SB)\n\tRET\n")
 	write("b/b.go", "package b\n\nfunc Double(x int) int { return x + x }\n\nfunc half(x int) int { return x / 2 }\n")
 	write("main.go", "package main\n\nimport (\n\t\"asmj/a\"\n\t_ \"asmj/b\"\n)\n\nfunc main() { println(a.Twice(1)) }\n")
 	for _, incr := range []bool{false, true} {
@@ -53,7 +53,7 @@ func TestAsmJump(t *testing.T) {
 			t.Fatalf("incremental=%v: asmj/a not loaded", incr)
 		}
 		sp := lp.SSAPkgs[pa.Types]
-		for name, want := range map[string]bool{"Twice": true, "twice2": true, "Hidden": false, "Far": false, "Raw": false} {
+		for name, want := range map[string]bool{"Twice": true, "twice2": true, "Hidden": false, "Far": false, "Raw": false, "Arm": true, "Ppc": true, "Call": false} {
 			fn := sp.Func(name)
 			if fn == nil {
 				t.Fatalf("incremental=%v: %s missing", incr, name)
