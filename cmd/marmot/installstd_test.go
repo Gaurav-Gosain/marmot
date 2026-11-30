@@ -134,6 +134,43 @@ func TestInstallStdHits(t *testing.T) {
 	if compiled > 2 {
 		t.Errorf("MARMOT_TIER1=0: compiled %d of %s objects after install-std, want at most 2", compiled, m[4])
 	}
+	// A program with ke=true rc=true (text/template) links the tier 1 objects
+	// of the all-std program.
+	src2 := filepath.Join(dir, "tmpl")
+	if err := os.MkdirAll(src2, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"go.mod":  "module example.com/tmpl\n\ngo 1.27\n",
+		"main.go": "package main\n\nimport (\n\t\"os\"\n\t\"text/template\"\n)\n\nfunc main() { template.Must(template.New(\"t\").Parse(\"{{.}}\\n\")).Execute(os.Stdout, \"ok\") }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(src2, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n2, total2, out2 := tier1Objects(t, run, src2, filepath.Join(dir, "tmpl1"))
+	if !strings.Contains(out2, "program flags ke=true rc=true") {
+		t.Errorf("text/template program: the program flags are not ke=true rc=true:\n%s", out2)
+	}
+	t.Logf("text/template program, MARMOT_TIER1=sync: %d tier 1 objects of %d", n2, total2)
+	if total2 < 10 || n2 < total2-2 {
+		t.Errorf("text/template program: %d tier 1 objects of %d after install-std, want all but the main package and the entry", n2, total2)
+	}
+}
+
+// tier1Objects builds the program in src with MARMOT_TIER1=sync and -v and
+// returns the backend's tier 1 object count, the object count and the output.
+func tier1Objects(t *testing.T, run func(string, []string, ...string) string, src, out string) (int, int, string) {
+	t.Helper()
+	o := run(src, []string{"MARMOT_TIER1=sync"}, "build", "-v", "-o", out, ".")
+	t1 := regexp.MustCompile(`tier0: .* (\d+) tier 1 objects`).FindStringSubmatch(o)
+	m := backendLine.FindStringSubmatch(o)
+	if t1 == nil || m == nil {
+		t.Fatalf("no tier0 or backend cache line with MARMOT_TIER1=sync:\n%s", o)
+	}
+	n, _ := strconv.Atoi(t1[1])
+	total, _ := strconv.Atoi(m[4])
+	return n, total, o
 }
 
 var backendLine = regexp.MustCompile(`cache (\d+) hits (\d+) misses, compiled (\d+) of (\d+) objects`)

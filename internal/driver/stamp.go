@@ -367,6 +367,9 @@ var noCodeEffect = map[string]bool{
 	"MARMOT_OUTPUT": true, "MARMOT_DAEMON": true, "MARMOT_SLOTS": true, "MARMOT_SLOTS_DIR": true,
 	// Only the link step reads it (pcln.go); the executable stamp has it.
 	"MARMOT_DWARF": true,
+	// install-std's facts file (stdfacts.go): the build only writes it.
+	// Keyed, the all-std program's modules got keys no program computes.
+	StdFactsEnv: true,
 }
 
 func init() {
