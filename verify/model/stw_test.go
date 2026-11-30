@@ -17,6 +17,11 @@ package model
 // Check: from every reachable state the final state (every goroutine done, the world
 // running) is still reachable. A reachable state from which it is not is a deadlock or
 // a lost wake-up; the test prints the shortest trace to it.
+//
+// Scope: the default collection (one stop). The concurrent cycle of MARMOT_GC_CONC=1
+// (gc_collect_body: two stops, the gc_mu wait as a syscall, the retries after a signal stop,
+// the parallel mark beside the program) is not modeled. The model was last read against the code
+// at e4a12d87 (pins.txt).
 
 import (
 	"fmt"
