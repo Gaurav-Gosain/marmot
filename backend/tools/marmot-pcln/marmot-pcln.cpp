@@ -111,7 +111,8 @@ size_t closing(const std::string &s, size_t i) {
 // runtime.FuncForPC, tracebacks and profiles show (tools match these names):
 //   main.plain$fv                       main.plain (a func value wrapper is
 //                                       named for the wrapped function)
-//   main.adder$1, main.f$1$2            main.adder.func1, main.f.func1.func2
+//   main.adder$1, main.f$1$2            main.adder.func1, main.f.func1.2 (a closure
+//                                       in a closure is numbered, as gc's)
 //   main.Gen$1[int], main.Gen[int]      main.Gen[...].func1, main.Gen[...]
 //   (*p.T).Get$bound, (p.T).Val$bound   p.(*T).Get-fm, p.T.Val-fm
 //   (*p.T).Get$thunk$fv                 p.(*T).Get (method expression)
@@ -193,7 +194,9 @@ std::string gcName(const std::string &sym) {
       size_t e = s.find_first_of(".$[(", i + 1);
       std::string w = s.substr(i + 1, e == std::string::npos ? std::string::npos : e - i - 1);
       if (!w.empty() && std::all_of(w.begin(), w.end(), ::isdigit))
-        clos += ".func" + w;
+        // gc names only the outermost closure of a function funcN; a
+        // closure inside it is .N (main.f.func1.2).
+        clos += (clos.find(".func") == std::string::npos ? ".func" : ".") + w;
       else if (w == "bound")
         fm = true;
       else if (w != "fv" && w != "thunk" && w != "ifn" && w != "tfn")

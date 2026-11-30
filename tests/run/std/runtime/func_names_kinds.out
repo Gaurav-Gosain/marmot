@@ -15,6 +15,6 @@ main.(*G[...]).M-fm
 main.(*G[...]).M
 main.init.func1
 main.nested.func1
-main.nested.func1.func1
+main.nested.func1.1
 main.main
 main.main.func3
