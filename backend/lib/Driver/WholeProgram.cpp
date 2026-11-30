@@ -2280,7 +2280,14 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
   // Phase 1c: go passes, lowering, translation, summary, bitcode (cached).
   jobCost = kCompileCost;
   std::atomic<unsigned> noHashChecked{0};
-  const bool noHash = wpo && on("MARMOT_WPO_NOHASH");
+  // On by default (MARMOT_WPO_NOHASH=0 turns it off): the summaries of
+  // -release keep no body hashes, which took most of phase 1c (bodyHash 62
+  // to 76 s CPU of 98 to 118 s on a cold tuios -release), with the same
+  // binaries.
+  const bool noHash = wpo && [] {
+    const char *v = getenv("MARMOT_WPO_NOHASH");
+    return !v || !*v || strcmp(v, "0") != 0;
+  }();
   // MARMOT_WPO_NOHASH=check also makes the full summary and fails the build
   // unless the hashless one is that summary without its H lines.
   const bool noHashCheck = [] {

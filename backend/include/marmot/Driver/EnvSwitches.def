@@ -57,7 +57,7 @@ MARMOT_ENV_KEY(MARMOT_LOOPNF_ALIGN)
 MARMOT_ENV_KEY(MARMOT_REPARSE_NOVERIFY)
 MARMOT_ENV_KEY(MARMOT_REPARSE_NOFAST)
 // -release summaries without body hashes, cached apart as "sumnh" (WholeProgram.cpp).
-// Keyed until the flip (the driver's package keys hold it too, writeNoFlags).
+// On by default; =0 turns it off (the driver's package keys hold it too, writeNoFlags).
 MARMOT_ENV_KEY(MARMOT_WPO_NOHASH)
 
 MARMOT_ENV_OWN(MARMOT_PARKCLEAR)
