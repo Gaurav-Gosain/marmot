@@ -27,6 +27,8 @@ type rtMemstats struct {
 	lastLive     uint64 // heap marked live by the last collection
 	heapReleased uint64 // part of heapSys returned to the OS
 	numForcedGC  uint64 // collections forced by runtime.GC or debug.FreeOSMemory
+	heapGoal     uint64 // the heap size the next cycle aims at (max uint64 with GOGC=off)
+	gcPercent    int64  // GOGC, -1 for off
 }
 
 // Allocation kinds for rt_alloc.

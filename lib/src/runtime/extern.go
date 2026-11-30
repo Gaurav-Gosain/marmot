@@ -551,6 +551,7 @@ func ReadMemStats(m *MemStats) {
 	m.HeapObjects = s.mallocs - s.frees
 	m.NumGC = uint32(s.numGC)
 	m.PauseTotalNs = s.pauseTotalNs
+	m.NextGC = s.heapGoal
 	m.EnableGC = true
 }
 

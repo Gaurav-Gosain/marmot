@@ -273,8 +273,22 @@ func godebugNotify(env string) {
 	}
 }
 
+// godebugMetrics holds the counters internal/godebug registers, read by
+// runtime/metrics as /godebug/non-default-behavior/NAME:events.
+var (
+	godebugMetricsMu mutex
+	godebugMetrics   map[string]func() uint64
+)
+
 //go:linkname godebug_registerMetric internal/godebug.registerMetric
-func godebug_registerMetric(name string, read func() uint64) {}
+func godebug_registerMetric(name string, read func() uint64) {
+	lock(&godebugMetricsMu)
+	if godebugMetrics == nil {
+		godebugMetrics = map[string]func() uint64{}
+	}
+	godebugMetrics[name] = read
+	unlock(&godebugMetricsMu)
+}
 
 //go:linkname godebug_setNewIncNonDefault internal/godebug.setNewIncNonDefault
 func godebug_setNewIncNonDefault(newIncNonDefault func(string) func()) {}

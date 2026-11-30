@@ -1840,6 +1840,8 @@ RT_API void rt_gc_stats(rt_memstats *out) {
   out->last_live = last_live;
   out->heap_released = heap_released;
   out->num_forced_gc = atomic_load(&num_forced_gc);
+  out->heap_goal = __atomic_load_n(&next_gc, __ATOMIC_RELAXED);
+  out->gc_percent = __atomic_load_n(&gc_percent, __ATOMIC_RELAXED);
 }
 
 RT_API int32_t rt_gc_set_percent(int32_t percent) {

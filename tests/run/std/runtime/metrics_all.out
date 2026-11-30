@@ -1,0 +1,8 @@
+listed metrics: true with another kind: 0
+client_golang MemStats metrics listed with another kind: 0
+core MemStats metrics listed: true
+memory classes add up to total: true
+/gc/heap/allocs-by-size:bytes buckets valid: true
+/gc/heap/frees-by-size:bytes buckets valid: true
+gogc: 50 memory limit is 1<<40: true goal > 0: true
+forced >= 1: true forced + automatic = total: true
