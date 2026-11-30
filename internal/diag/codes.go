@@ -212,13 +212,15 @@ var codeTable = []CodeInfo{
 		Text:  "The program compiled but did not link: a function has no body (no assembly or runtime overlay provides it), or a symbol is missing from the runtime library.",
 		Fix:   "If the function comes from the standard library, marmot does not support it yet; report it. For your own code, give the function a body.",
 		match: lazy(`(Undefined symbols|undefined reference|undefined symbol|missing function body|ld: |linker command failed)`)},
-	{Code: CodeUnsupported, Title: "not supported by marmot",
-		Text:  "The program uses a feature marmot does not support yet (for example cgo, plugins, or a body-less function without an overlay).",
-		match: lazy(`(not supported|unsupported|cgo)`)},
 	{Code: CodeInternal, Title: "internal compiler error",
 		Text:  "marmot failed on a valid program. This is a bug in marmot, not in your code. The report bundle has what is needed to reproduce it.",
 		Fix:   "Report the bug with the bundle. As a workaround try -O 0, or MARMOT_TIER0=0.",
 		match: lazy(`(marmot-backend failed|internal error|marmot-backend timed out|LLVM ERROR|Assertion .* failed|^panic: |marmot-pcln|dsymutil failed|clang failed|failed: signal)`)},
+	{Code: CodeUnsupported, Title: "not supported by marmot",
+		Text: "The program uses a feature marmot does not support yet (for example plugins, or a body-less function without an overlay).",
+		// After CodeInternal: an internal error whose text holds
+		// "unsupported" (an LLVM "unsupported relocation") is internal.
+		match: lazy(`(not supported|unsupported)`)},
 	{Code: CodePanic, Title: "runtime panic",
 		Text: "The program panicked and no deferred recover stopped it. The trace lists the goroutine's frames, innermost first."},
 	{Code: CodeFatal, Title: "fatal runtime error",

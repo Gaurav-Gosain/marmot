@@ -53,6 +53,11 @@ func TestClassify(t *testing.T) {
 		"missing return":                                      CodeMissingReturn,
 		"x.f undefined (type T has no field or method f)":     CodeNoFieldMethod,
 		"marmot-backend failed: signal: abort trap\nLLVM ERR": CodeInternal,
+		"LLVM ERROR: unsupported relocation type":             CodeInternal,
+		"internal error: no lowering for builtin x in cgo":    CodeInternal,
+		"p.go:1:1: p.f: internal error: no lowering for x":    CodeInternal,
+		"plugin mode is not supported":                        CodeUnsupported,
+		"cgo: no C target for plan9/386":                      CodeOther,
 		"something new":                                       CodeOther,
 	} {
 		if got := Classify(msg); got != want {

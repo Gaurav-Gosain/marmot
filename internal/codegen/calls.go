@@ -338,7 +338,7 @@ func (f *funcGen) builtin(b *ssa.Builtin, args []ssa.Value, instr ssa.Instructio
 		f.rtcall("unsafeslice", f.typeDesc(et), p, n)
 		return f.build(tSlice, p, n, n)
 	}
-	f.fail(token.NoPos, "builtin %s is not supported yet", b.Name())
+	f.fail(token.NoPos, "internal error: no lowering for builtin %s", b.Name())
 	return ""
 }
 
@@ -392,7 +392,7 @@ func (f *funcGen) lenCap(name string, x ssa.Value) string {
 		}
 		return f.rtcall("chanlen", f.value(x))
 	}
-	f.fail(token.NoPos, "%s of %v", name, t)
+	f.fail(token.NoPos, "internal error: no lowering for %s of %v", name, t)
 	return ""
 }
 

@@ -587,7 +587,7 @@ func (f *funcGen) constant(c constant.Value, t types.Type) string {
 			return f.op("llvm.inttoptr %s : i64 to %s", n, tP)
 		}
 	}
-	f.fail(token.NoPos, "unsupported constant %v of type %v", c, t)
+	f.fail(token.NoPos, "internal error: no lowering for constant %v of type %v", c, t)
 	return ""
 }
 
@@ -755,7 +755,7 @@ func (f *funcGen) instr(instr ssa.Instruction) {
 	case *ssa.Next:
 		f.next(v)
 	default:
-		f.fail(instr.Pos(), "unsupported instruction %T: %v", instr, instr)
+		f.fail(instr.Pos(), "internal error: no lowering for instruction %T: %v", instr, instr)
 	}
 }
 
@@ -1014,7 +1014,7 @@ func (f *funcGen) unop(v *ssa.UnOp) string {
 	case token.ARROW:
 		return f.recv(v)
 	}
-	f.fail(v.Pos(), "unsupported unary op %s on %v", v.Op, t)
+	f.fail(v.Pos(), "internal error: no lowering for unary op %s on %v", v.Op, t)
 	return ""
 }
 

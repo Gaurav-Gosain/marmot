@@ -221,7 +221,7 @@ func (f *funcGen) clear(x ssa.Value) {
 		zero := f.constInt(0, mlir.I8)
 		f.emit("\"llvm.intr.memset\"(%s, %s, %s) <{isVolatile = false}> : (%s, i8, i64) -> ()", p, zero, size, f.pty(p))
 	default:
-		f.fail(x.Pos(), "clear of %v", x.Type())
+		f.fail(x.Pos(), "internal error: no lowering for clear of %v", x.Type())
 	}
 }
 
@@ -244,7 +244,7 @@ func (f *funcGen) rangeStmt(v *ssa.Range) {
 		f.vals[v] = slot
 		_ = u
 	default:
-		f.fail(v.Pos(), "range over %v", v.X.Type())
+		f.fail(v.Pos(), "internal error: no lowering for range over %v", v.X.Type())
 	}
 }
 

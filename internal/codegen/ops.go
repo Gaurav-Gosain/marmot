@@ -94,7 +94,7 @@ func (f *funcGen) binop(op token.Token, X, Y ssa.Value, t types.Type) string {
 			return f.op("llvm.or %s, %s : i1", x, y)
 		}
 	}
-	f.fail(token.NoPos, "unsupported binary op %s on %v", op, t)
+	f.fail(token.NoPos, "internal error: no lowering for binary op %s on %v", op, t)
 	return ""
 }
 
@@ -198,7 +198,7 @@ func (f *funcGen) equal(x, y string, t types.Type) string {
 		}
 		return res
 	}
-	f.fail(token.NoPos, "unsupported comparison of %v", t)
+	f.fail(token.NoPos, "internal error: no lowering for comparison of %v", t)
 	return ""
 }
 
@@ -390,7 +390,7 @@ func (f *funcGen) complexOp(op token.Token, x, y, vt string) string {
 		}
 		return f.rtcall("complex128div", x, y)
 	}
-	f.fail(token.NoPos, "unsupported complex op %s", op)
+	f.fail(token.NoPos, "internal error: no lowering for complex op %s", op)
 	return ""
 }
 
@@ -565,7 +565,7 @@ func (f *funcGen) convert(x string, from, to types.Type) string {
 	case ft == tP && tt == tP:
 		return x
 	}
-	f.fail(token.NoPos, "unsupported conversion from %v to %v", from, to)
+	f.fail(token.NoPos, "internal error: no lowering for conversion from %v to %v", from, to)
 	return ""
 }
 
