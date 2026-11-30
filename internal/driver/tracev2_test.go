@@ -17,7 +17,8 @@ import (
 // profile.go keeps the file of before the tracer byte for byte, so the two
 // copies must not drift.
 func TestProfileTwins(t *testing.T) {
-	stubs := []string{"StartTrace", "StopTrace", "ReadTrace", "traceClockUnitsPerSecond", "traceAdvance", "traceClockNow"}
+	stubs := []string{"StartTrace", "StopTrace", "ReadTrace", "traceClockUnitsPerSecond", "traceAdvance", "traceClockNow",
+		"trace_userTaskCreate", "trace_userTaskEnd", "trace_userRegion", "trace_userLog"}
 	dir := filepath.Join("..", "..", "lib", "src", "runtime")
 	off, offImports := profileDecls(t, filepath.Join(dir, "profile.go"))
 	on, onImports := profileDecls(t, filepath.Join(dir, "profile_tracev2.go"))
