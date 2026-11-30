@@ -617,9 +617,14 @@ void Emitter::binop(const Inst &in) {
   // Immediate forms: add/sub of 12 bits (either sign, shifted by 12 when
   // the low bits are zero), logical immediates.
   if (ck && (in.op == Op::Add || in.op == Op::Sub)) {
-    int64_t v = in.w < 64 ? int64_t(k << (64 - in.w)) >> (64 - in.w) : int64_t(k);  // as the width sees it
-    if (in.op == Op::Sub) v = -v;
-    uint64_t m = v < 0 ? uint64_t(-v) : uint64_t(v);
+    // In uint64 arithmetic: negating -2^63 in int64 overflows (undefined),
+    // and clang folded the magnitude of 1<<63 to 0, so x - (1<<63) became
+    // add #0 (protowire.ConsumeVarint). Unsigned negation wraps, and
+    // -2^63 keeps the magnitude 2^63, which takes the register form.
+    uint64_t u = in.w < 64 ? uint64_t(int64_t(k << (64 - in.w)) >> (64 - in.w)) : k;  // as the width sees it
+    if (in.op == Op::Sub) u = 0 - u;
+    int64_t v = int64_t(u);
+    uint64_t m = v < 0 ? 0 - u : u;
     bool lo = m < 4096, hi = (m & 0xFFF) == 0 && m < (uint64_t(1) << 24);
     if (lo || hi) {
       unsigned a = gp(in.a, S0);
