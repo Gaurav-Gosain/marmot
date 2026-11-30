@@ -209,9 +209,22 @@ static void sigurg(int sig, siginfo_t *info, void *ctx) {
       }
     }
     atomic_store_explicit(&m->sigurg_why, why, memory_order_relaxed);
+    // No stop of the world waits: a preemption sysmon asked for (preempt.c).
+    if (why == 1 && preempt_on) preempt_signal(m, ctx);
   }
   errno = saved;
 }
+
+#if RT_ARCH_ARM64
+// SIGTRAP: the brk at the end of the preemption stub (preempt.c), or any
+// other trap, which keeps the default action.
+static void sigtrap(int sig, siginfo_t *info, void *ctx) {
+  (void)info;
+  if (preempt_trap(ctx)) return;
+  signal(sig, SIG_DFL);
+  raise(sig);
+}
+#endif
 
 void signal_preempt(rt_m *m) {
   if (m->thread) pthread_kill((pthread_t)m->thread, SIGURG);
@@ -325,6 +338,10 @@ void signal_init(void) {
     if (sigaction(sig, NULL, &old) == 0 && old.sa_handler == SIG_IGN) sig_ignored |= 1ull << sig;
   }
   install(SIGURG, sigurg, 0);
+  preempt_init();
+#if RT_ARCH_ARM64
+  if (preempt_on) install(SIGTRAP, sigtrap, 0);
+#endif
   install(SIGSEGV, sigfault, SA_ONSTACK);
   install(SIGBUS, sigfault, SA_ONSTACK);
   sigpipe_default();

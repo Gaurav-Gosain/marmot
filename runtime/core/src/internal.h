@@ -394,6 +394,7 @@ struct rt_g {
   _Atomic uint32_t status;
   bool system;            // runtime goroutine, not counted, not in deadlock check
   bool preempt;           // yield at the next scheduling point
+  bool async_parked;      // parked by asynchronous preemption (preempt.c), between calls
   int64_t id;
   void (*fn)(void *);
   void *arg;              // GC root until the goroutine starts
@@ -460,6 +461,7 @@ struct rt_p {
   _Atomic uint32_t schedtick;
   uint32_t sysmon_schedtick;
   int64_t sysmon_schedwhen;
+  int64_t preempt_sent;          // when sysmon last sent this P's M a preemption signal (preempt.c)
   _Atomic int64_t ngo;           // goroutines started minus exited on this P (relaxed, owner writes)
   int64_t goidnext, goidend;     // cached block of goroutine ids
   rt_g *gfree;                   // local free goroutines (no stacks)
@@ -528,6 +530,7 @@ struct rt_m {
   // goroutine stack).
   _Atomic uint32_t nsigurg, nsigstop;
   _Atomic int32_t sigurg_why;
+  _Atomic uint32_t preempt_req;  // sysmon asks the next SIGURG to preempt (preempt.c)
 #if RT_TRACE
   tv2buf *tv2b;              // tracev2: the open batch
   uint64_t tv2_ts;           // tracev2: the time of its last event
@@ -627,6 +630,13 @@ void signal_init_thread(rt_m *m);
 // profiling is on (linux).
 void prof_thread_start(rt_m *m);
 void signal_preempt(rt_m *m);
+// preempt.c: asynchronous preemption (MARMOT_ASYNCPREEMPT=1).
+extern bool preempt_on;
+void preempt_init(void);
+void preempt_sysmon(int64_t now);
+bool preempt_signal(rt_m *m, void *ctx);
+bool preempt_trap(void *ctx);
+bool sched_any_async_parked(void);
 void signal_raise_sigpipe(void);
 // Ready the goroutine in rt_signal_recv if signals are pending (sysmon).
 bool signal_deliver(void);

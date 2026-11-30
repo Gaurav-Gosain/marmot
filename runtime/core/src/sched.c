@@ -2244,6 +2244,7 @@ static void sysmon(void *arg) {
     if (atomic_load(&sched.gcwaiting)) continue;
     int64_t now = os_nanotime();
     int got = retake(now);
+    preempt_sysmon(now);
     if (atomic_load(&netpoll_waiters) > 0 && !atomic_load(&netpoll_blocked) &&
         now - atomic_load(&netpoll_last) > 10000000 && netpoll_h(0) > 0)
       got++;
@@ -2691,6 +2692,26 @@ void sched_scan_roots(void (*scan)(uintptr_t lo, uintptr_t hi)) {
     }
   }
   gc_root_goroutine(NULL);
+}
+
+// World stopped: a goroutine parked by asynchronous preemption, between two
+// calls of its code (preempt.c). Like a thread stopped by signal there, it
+// may hold the GC flag or skipped cards in registers.
+bool sched_any_async_parked(void) {
+  uint32_t n = __atomic_load_n(&nallg, __ATOMIC_ACQUIRE);
+  for (uint32_t c = 0; c * GCHUNK < n; c++) {
+    gchunk *ch = gchunks[c];
+    for (uint32_t w = 0; w < GCHUNK / 64; w++) {
+      uint64_t bits = atomic_load_explicit(&ch->live[w], memory_order_relaxed);
+      while (bits) {
+        uint32_t b = (uint32_t)__builtin_ctzll(bits);
+        bits &= bits - 1;
+        rt_g *g = ch->g[w * 64 + b];
+        if (g && g->async_parked) return true;
+      }
+    }
+  }
+  return false;
 }
 
 bool sched_any_sigstop(void) {

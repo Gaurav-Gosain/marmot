@@ -118,4 +118,107 @@ PUBFUNC(rt_longjmp)
   csinc w0, w1, wzr, ne
   ret
 
+
+// void rt_async_preempt(void): asynchronous preemption (preempt.c). The
+// SIGURG handler made the thread return here with sp = S and every other
+// register as the interrupted code had them (x30 too). S+0 holds the
+// interrupted x29, S+8 its pc, S+16 its sp. Saves x0 to x30, nzcv, fpsr,
+// fpcr and q0 to q31, calls rt_preempt_park, restores them, sets sp back to S
+// and executes brk: the SIGTRAP handler (preempt_trap) loads pc and sp from
+// the header, and the kernel restores every other register as they are.
+FUNC(rt_async_preempt)
+  sub sp, sp, #784
+  stp x0, x1, [sp, #0]
+  stp x2, x3, [sp, #16]
+  stp x4, x5, [sp, #32]
+  stp x6, x7, [sp, #48]
+  stp x8, x9, [sp, #64]
+  stp x10, x11, [sp, #80]
+  stp x12, x13, [sp, #96]
+  stp x14, x15, [sp, #112]
+  stp x16, x17, [sp, #128]
+#if defined(__APPLE__)
+  str x19, [sp, #152]           // x18 is the platform register: left alone
+#else
+  stp x18, x19, [sp, #144]
+#endif
+  stp x20, x21, [sp, #160]
+  stp x22, x23, [sp, #176]
+  stp x24, x25, [sp, #192]
+  stp x26, x27, [sp, #208]
+  stp x28, x29, [sp, #224]
+  str x30, [sp, #240]
+  mrs x0, nzcv
+  mrs x1, fpsr
+  stp x0, x1, [sp, #248]
+  mrs x0, fpcr
+  str x0, [sp, #264]
+  stp q0, q1, [sp, #272]
+  stp q2, q3, [sp, #304]
+  stp q4, q5, [sp, #336]
+  stp q6, q7, [sp, #368]
+  stp q8, q9, [sp, #400]
+  stp q10, q11, [sp, #432]
+  stp q12, q13, [sp, #464]
+  stp q14, q15, [sp, #496]
+  stp q16, q17, [sp, #528]
+  stp q18, q19, [sp, #560]
+  stp q20, q21, [sp, #592]
+  stp q22, q23, [sp, #624]
+  stp q24, q25, [sp, #656]
+  stp q26, q27, [sp, #688]
+  stp q28, q29, [sp, #720]
+  stp q30, q31, [sp, #752]
+  add x29, sp, #784             // the frame record at S, for stack walks
+  bl SYM(rt_preempt_park)
+  ldp q0, q1, [sp, #272]
+  ldp q2, q3, [sp, #304]
+  ldp q4, q5, [sp, #336]
+  ldp q6, q7, [sp, #368]
+  ldp q8, q9, [sp, #400]
+  ldp q10, q11, [sp, #432]
+  ldp q12, q13, [sp, #464]
+  ldp q14, q15, [sp, #496]
+  ldp q16, q17, [sp, #528]
+  ldp q18, q19, [sp, #560]
+  ldp q20, q21, [sp, #592]
+  ldp q22, q23, [sp, #624]
+  ldp q24, q25, [sp, #656]
+  ldp q26, q27, [sp, #688]
+  ldp q28, q29, [sp, #720]
+  ldp q30, q31, [sp, #752]
+  ldr x0, [sp, #264]
+  msr fpcr, x0
+  ldp x0, x1, [sp, #248]
+  msr nzcv, x0
+  msr fpsr, x1
+  ldp x0, x1, [sp, #0]
+  ldp x2, x3, [sp, #16]
+  ldp x4, x5, [sp, #32]
+  ldp x6, x7, [sp, #48]
+  ldp x8, x9, [sp, #64]
+  ldp x10, x11, [sp, #80]
+  ldp x12, x13, [sp, #96]
+  ldp x14, x15, [sp, #112]
+  ldp x16, x17, [sp, #128]
+#if defined(__APPLE__)
+  ldr x19, [sp, #152]
+#else
+  ldp x18, x19, [sp, #144]
+#endif
+  ldp x20, x21, [sp, #160]
+  ldp x22, x23, [sp, #176]
+  ldp x24, x25, [sp, #192]
+  ldp x26, x27, [sp, #208]
+  ldp x28, x29, [sp, #224]
+  ldr x30, [sp, #240]
+  add sp, sp, #784              // sp = S; add does not set the flags
+#if defined(__APPLE__)
+  .globl SYM(rt_async_preempt_brk) %% .private_extern SYM(rt_async_preempt_brk)
+#else
+  .globl rt_async_preempt_brk ; .hidden rt_async_preempt_brk
+#endif
+SYM(rt_async_preempt_brk):
+  brk #0x6d71
+
 #endif

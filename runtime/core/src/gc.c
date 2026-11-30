@@ -1180,6 +1180,9 @@ static uintptr_t sg_gcache, sg_gwait, sg_next, sg_link;
 // First stops of a concurrent cycle retried because a thread was stopped by
 // signal between calls, and cycles that marked with the world stopped for it.
 uint64_t gc_sigstop_retries, gc_sigstop_fallbacks;
+// Cycles that marked with the world stopped for a goroutine parked by
+// asynchronous preemption (preempt.c).
+uint64_t gc_async_fallbacks;
 static bool sg_set;
 
 RT_API void rt_gc_sudogs(uintptr_t gcache, uintptr_t gwaiting, uintptr_t snext, uintptr_t swaitlink) {
@@ -1681,6 +1684,13 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
       c0 = os_nanotime();
       TV2_STW_KIND(TV2_STR_STW_SWEEPTERM);
       stop_the_world();
+    }
+    // A goroutine parked by asynchronous preemption is stopped between
+    // calls too, and stays parked: this cycle marks with the world stopped.
+    if (conc && preempt_on && sched_any_async_parked()) {
+      start_the_world();
+      gc_async_fallbacks++;
+      conc = false;
     }
   }
   if (conc) {

@@ -100,4 +100,86 @@ PUBFUNC(rt_longjmp)
   movq 48(%rdi), %rsp
   jmpq *56(%rdi)
 
+
+// void rt_async_preempt(void): asynchronous preemption (preempt.c). The
+// SIGURG handler made the thread return here with rsp = S and every other
+// register, and the flags, as the interrupted code had them. S+0 holds the
+// interrupted rbp, S+8 its rip, S+16 its rsp; S is 16 byte aligned and below
+// the interrupted red zone. Saves the flags, the general registers and the
+// vector state (xsave with every enabled feature, or fxsave), calls
+// rt_preempt_park, restores them, and resumes with iretq, which loads rip,
+// rflags and rsp at once without touching the interrupted stack.
+FUNC(rt_async_preempt)
+  pushfq
+  pushq %rax
+  pushq %rcx
+  pushq %rdx
+  pushq %rbx
+  pushq %rsi
+  pushq %rdi
+  pushq %rbp
+  pushq %r8
+  pushq %r9
+  pushq %r10
+  pushq %r11
+  pushq %r12
+  pushq %r13
+  pushq %r14
+  pushq %r15
+  movq %rsp, %rbx               // S - 128: the saved registers
+  leaq 128(%rbx), %rbp          // the frame record at S, for stack walks
+  subq SYM(rt_preempt_xsize)(%rip), %rsp
+  andq $-64, %rsp
+  cmpq $0, SYM(rt_preempt_xsave)(%rip)
+  je 1f
+  xorl %eax, %eax               // xrstor needs a clean header
+  movq %rax, 512(%rsp)
+  movq %rax, 520(%rsp)
+  movq %rax, 528(%rsp)
+  movq %rax, 536(%rsp)
+  movq %rax, 544(%rsp)
+  movq %rax, 552(%rsp)
+  movq %rax, 560(%rsp)
+  movq %rax, 568(%rsp)
+  movl $-1, %eax
+  movl $-1, %edx
+  xsave64 (%rsp)
+  jmp 2f
+1:
+  fxsave64 (%rsp)
+2:
+  call SYM(rt_preempt_park)
+  cmpq $0, SYM(rt_preempt_xsave)(%rip)
+  je 3f
+  movl $-1, %eax
+  movl $-1, %edx
+  xrstor64 (%rsp)
+  jmp 4f
+3:
+  fxrstor64 (%rsp)
+4:
+  movq %rbx, %rsp
+  popq %r15
+  popq %r14
+  popq %r13
+  popq %r12
+  popq %r11
+  popq %r10
+  popq %r9
+  popq %r8
+  popq %rbp
+  popq %rdi
+  popq %rsi
+  popq %rbx
+  popq %rdx
+  popq %rcx
+  popq %rax
+  // rsp = S - 8: the saved rflags. The iretq frame: rip, cs, rflags, rsp, ss.
+  pushq SYM(rt_preempt_ss)(%rip)
+  pushq 32(%rsp)                // S + 16: the interrupted rsp
+  pushq 16(%rsp)                // S - 8: the saved rflags
+  pushq SYM(rt_preempt_cs)(%rip)
+  pushq 48(%rsp)                // S + 8: the interrupted rip
+  iretq
+
 #endif
