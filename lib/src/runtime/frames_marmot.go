@@ -123,12 +123,25 @@ type frameCursor struct {
 	// The last logical frame decoded (kept or elided): the callee of the
 	// next one, for the wrapper rule.
 	innerPanic bool
+	sawMain    bool // runtime.main was shown
+	lastMain   bool // the last frame shown is main.main
+	done       bool // runtime.goexit was shown: nothing is above it
+	pendGoexit bool // runtime.main was injected; runtime.goexit comes next
+	goexit     pcInfo
+	goexitPC   uintptr
 }
 
 // next returns the next frame to show and the physical return address it
 // came from; last reports that it is the outermost logical frame of that
 // address.
 func (c *frameCursor) next() (f pcInfo, pc uintptr, last, ok bool) {
+	if c.pendGoexit {
+		c.pendGoexit, c.done = false, true
+		return c.goexit, c.goexitPC, true, true
+	}
+	if c.done {
+		return pcInfo{}, 0, false, false
+	}
 	for {
 		if c.j >= c.n {
 			if c.i >= len(c.pcs) {
@@ -157,9 +170,24 @@ func (c *frameCursor) next() (f pcInfo, pc uintptr, last, ok bool) {
 			}
 		case frameMachinery, frameDrop:
 			continue
-		case frameMain, frameGoexit:
+		case frameMain:
 			mapEntry(&f, kind)
+			c.sawMain = true
+		case frameGoexit:
+			mapEntry(&f, kind)
+			if !c.sawMain && c.lastMain {
+				// marmot_main was inlined into gstart (-release): gc shows
+				// runtime.main below main.main.
+				c.goexit, c.goexitPC, c.pendGoexit = f, c.pc, true
+				m := f
+				m.name, m.file = "main", "proc.go"
+				c.sawMain = true
+				return m, c.pc, false, true
+			}
+			c.done = true
+			return f, c.pc, true, true
 		}
+		c.lastMain = f.namePrefix == "main." && f.name == "main"
 		return f, c.pc, c.j == c.n, true
 	}
 }
@@ -221,4 +249,16 @@ func showFrame(f *pcInfo, first bool) (string, bool) {
 		}
 	}
 	return f.namePrefix + f.name, true
+}
+
+// entryName returns the gc name of a C entry frame (runtime.main or
+// runtime.goexit), or "" for any other frame.
+func entryName(f *pcInfo) string {
+	switch frameKindOf(f) {
+	case frameMain:
+		return "runtime.main"
+	case frameGoexit:
+		return "runtime.goexit"
+	}
+	return ""
 }

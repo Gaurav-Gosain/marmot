@@ -266,6 +266,9 @@ func FuncForPC(pc uintptr) *Func {
 		}
 	}
 	inner := fr[0]
+	if s := entryName(&inner); s != "" {
+		return &Func{entry: fr[n-1].entry, name: s}
+	}
 	return &Func{entry: fr[n-1].entry, name: inner.namePrefix + inner.name}
 }
 
