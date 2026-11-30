@@ -97,3 +97,19 @@ for s in $SEEDS; do
   cmp -s ref.txt t0.txt && echo "abi seed $s: ok" || { echo "abi seed $s: differs"; diff ref.txt t0.txt | head; exit 1; }
 done
 "$L/clang++" -std=c++17 -O2 -I"$src/.." "$src/limm_test.cpp" -o limm && ./limm > /dev/null && echo "limm: ok"
+# Division by constants (MARMOT_TIER0_DIVCONST=1, x86-64): the same results as div and idiv for every
+# function of divconst.mlir; with the switch, no div or idiv is left (it fails before the lowering).
+# divconst_test checks the model of the sequences (DivConst.h) against the hardware divide.
+for v in 0 1; do
+  MARMOT_TIER0_DIVCONST=$v "$T0" "$src/divconst.mlir" dv$v.o > /dev/null
+  "$L/clang" -O1 -w "$src/divconst_main.c" dv$v.o -o dvm$v
+  ./dvm$v > dvm$v.txt || { echo "divconst $v: wrong results"; head dvm$v.txt; exit 1; }
+done
+if [ "$(uname)" != Darwin ]; then
+  n0=$("$L/llvm-objdump" -d --no-show-raw-insn dv0.o | grep -cE '[[:space:]]i?div[bwlq]?[[:space:]]' || true)
+  n1=$("$L/llvm-objdump" -d --no-show-raw-insn dv1.o | grep -cE '[[:space:]]i?div[bwlq]?[[:space:]]' || true)
+  [ "$n0" -gt 0 ] && [ "$n1" = 0 ] || { echo "divconst: $n0 -> $n1 div instructions (want some -> 0)"; exit 1; }
+fi
+"$L/clang++" -std=c++17 -O2 -I"$src/.." "$src/divconst_test.cpp" -o dct
+./dct > dct.txt || { echo "divconst model:"; cat dct.txt; exit 1; }
+echo "divconst: ok ($(cat dct.txt | sed 's/divconst: //'); div instructions ${n0:-?} -> ${n1:-?})"

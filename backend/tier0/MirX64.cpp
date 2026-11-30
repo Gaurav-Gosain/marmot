@@ -9,6 +9,7 @@
 #include "Abi.h"
 #include "MirEmit.h"
 #include "X64.h"
+#include "DivConst.h"
 
 #include <cstring>
 
@@ -29,6 +30,17 @@ namespace X = marmot::tier0::x64;
 // call in SysV).
 constexpr unsigned S0 = X::RAX, S1 = X::RCX, S2 = X::RDX, MV = X::R11, CY = X::R10;
 constexpr unsigned F0 = 13, FM = 14, FC = 15;
+
+// MARMOT_TIER0_DIVCONST=1: division and remainder by a constant > 1 without
+// div or idiv (shifts for powers of two, else a multiply by the magic
+// number; DivConst.h holds the numbers and a model the unit test checks).
+bool divConstOn() {
+  static const bool on = [] {
+    const char *e = getenv("MARMOT_TIER0_DIVCONST");
+    return e && *e == '1';
+  }();
+  return on;
+}
 
 bool leafRegsOn() {
   static const bool on = [] {
@@ -300,6 +312,7 @@ private:
   void epilogue();
   void emit(uint32_t i);
   void binop(const Inst &in);
+  unsigned divConst(bool sgn, bool rem, uint64_t d);
   void cmpFlags(const Inst &c);
   void fminmax(const Inst &in, bool max, bool num);
   void call(const Inst &in);
@@ -573,6 +586,24 @@ void Emitter::binop(const Inst &in) {
   }
   case Op::UDiv: case Op::URem: case Op::SDiv: case Op::SRem: {
     bool sgn = in.op == Op::SDiv || in.op == Op::SRem;
+    if (uint64_t bits; divConstOn() && in.w >= 8 && konst(in.b, bits)) {
+      // The divisor as the 64-bit value the widened operands divide by.
+      uint64_t dv = bits;
+      if (in.w < 64) {
+        uint64_t m = (1ull << in.w) - 1;
+        dv &= m;
+        if (sgn && (dv >> (in.w - 1) & 1)) dv |= ~m;
+      }
+      if (sgn ? divconst::lowersS(int64_t(dv)) : divconst::lowersU(dv)) {
+        bool rem = in.op == Op::URem || in.op == Op::SRem;
+        unsigned x = sgn ? gpSigned(in.a, in.w, S1) : gp(in.a, S1);
+        if (x != S1) a.mov(S1, x);
+        d = divConst(sgn, rem, dv);
+        norm(d, in.w);
+        finG(in.dst, d);
+        return;
+      }
+    }
     unsigned y = sgn ? gpSigned(in.b, in.w, S1) : gp(in.b, S1);
     unsigned x = sgn ? gpSigned(in.a, in.w, S0) : gp(in.a, S0);
     if (x != S0) a.mov(S0, x);
@@ -599,6 +630,91 @@ void Emitter::binop(const Inst &in) {
   }
   norm(d, in.w);
   finG(in.dst, d);
+}
+
+// Division by the constant d > 1 of the 64-bit dividend in S1 (widened by
+// the caller): the quotient, or with rem the remainder, in the returned
+// register. The steps are those divconst::udiv, urem, sdiv and srem model
+// (DivConst.h), which test/divconst_test.cpp checks against div and idiv.
+// Shifts use S0 only; the multiplies use rax and rdx as div did.
+unsigned Emitter::divConst(bool sgn, bool rem, uint64_t d) {
+  namespace dc = divconst;
+  // r = x - q * d, with q in qr: d goes in the other scratch register.
+  auto fromQuot = [&](unsigned qr) {
+    unsigned t = qr == S0 ? S2 : S0;
+    a.movImm(t, d);
+    a.imul(qr, t);
+    a.mov(t, S1);
+    a.sub(t, qr);
+    return t;
+  };
+  if (dc::pow2(d)) {
+    unsigned k = dc::log2u(d);
+    a.mov(S0, S1);
+    if (!sgn) {
+      if (!rem) {
+        a.shiftImm(5, S0, uint8_t(k)); // shr
+      } else if (k <= 31) {
+        a.andImm(S0, int32_t((1ull << k) - 1));
+      } else {
+        a.movImm(S2, d - 1);
+        a.and_(S0, S2);
+      }
+      return S0;
+    }
+    a.shiftImm(7, S0, 63);             // sar: 0 or -1
+    a.shiftImm(5, S0, uint8_t(64 - k)); // shr: 0 or 2^k - 1
+    a.add(S0, S1);
+    a.shiftImm(7, S0, uint8_t(k));      // sar
+    if (!rem) return S0;
+    a.shiftImm(4, S0, uint8_t(k));      // shl: q * 2^k
+    a.mov(S2, S1);
+    a.sub(S2, S0);
+    return S2;
+  }
+  if (!sgn && d >> 63) {
+    // The quotient is 0 or 1.
+    a.movImm(S0, d);
+    if (!rem) {
+      a.xor_(S2, S2);
+      a.cmp(S1, S0);
+      a.setcc(X::AE, S2);
+      return S2;
+    }
+    a.mov(S2, S1);
+    a.sub(S2, S0);
+    a.cmp(S1, S0);
+    a.cmov(X::B, S2, S1); // x < d: the remainder is x
+    return S2;
+  }
+  unsigned q;
+  if (!sgn) {
+    dc::MagicU m = dc::magicU(d);
+    a.movImm(S0, m.m);
+    a.mulRdx(S1); // rdx = high half of x * m
+    if (!m.add) {
+      if (m.s) a.shiftImm(5, S2, uint8_t(m.s));
+      q = S2;
+    } else {
+      a.mov(S0, S1);
+      a.sub(S0, S2);
+      a.shiftImm(5, S0, 1);
+      a.add(S0, S2);
+      if (m.s > 1) a.shiftImm(5, S0, uint8_t(m.s - 1));
+      q = S0;
+    }
+  } else {
+    dc::MagicS m = dc::magicS(int64_t(d));
+    a.movImm(S0, uint64_t(m.m));
+    a.imulRdx(S1); // rdx = high half of x * m, signed
+    if (m.add) a.add(S2, S1);
+    if (m.s) a.shiftImm(7, S2, uint8_t(m.s));
+    a.mov(S0, S1);
+    a.shiftImm(5, S0, 63); // the sign bit: +1 for a negative dividend
+    a.add(S2, S0);
+    q = S2;
+  }
+  return rem ? fromQuot(q) : q;
 }
 
 // llvm.maximum / minimum (NaN propagates, -0 < +0) and maxnum / minnum (a
