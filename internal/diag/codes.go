@@ -38,6 +38,7 @@ const (
 	CodeShadow        = "M0028"
 	CodeUnknownField  = "M0029"
 	CodeC             = "M0030" // an error in C code (cgo preamble or C files), from clang
+	CodeSetup         = "M0031" // a sysroot or runtime library the build needs is not installed
 
 	// marmot check findings, one code per check family.
 	CodeVet        = "M0100"
@@ -208,6 +209,10 @@ var codeTable = []CodeInfo{
 		Text:  "The command line is not one marmot understands: an unknown command or flag, a missing argument or flag value, a flag value that is not valid, or no buildable main package named.",
 		Fix:   "Follow the help lines: the closest command or flag when one is close, and the command that prints the usage (marmot --help, or marmot CMD -h).",
 		match: lazy(`(is not a main package|is not supported; name one main package|^bad -|^unsupported -target|no packages matched|^flag provided but not defined)`)},
+	{Code: CodeSetup, Title: "build setup incomplete",
+		Text:  "The build needs a file that is not installed: the C headers and libraries of the target (a sysroot) for cgo or a cross build, the musl sysroot for -static, or a runtime library built for the target or mode (-race, the trace build).",
+		Fix:   "Run the command the error names: marmot sysroot add TARGET (add -libc musl for -static), marmot runtime add TARGET, or the make command for the runtime library. MARMOT_SYSROOT points at a copy of the target's root instead.",
+		match: lazy(`(run marmot sysroot add|needs the musl sysroot|needs the target's C headers|no C target for|^no (musl )?sysroot for|is missing; run make -C runtime/core|run marmot runtime add)`)},
 	{Code: CodeLink, Title: "link error",
 		Text:  "The program compiled but did not link: a function has no body (no assembly or runtime overlay provides it), or a symbol is missing from the runtime library.",
 		Fix:   "If the function comes from the standard library, marmot does not support it yet; report it. For your own code, give the function a body.",

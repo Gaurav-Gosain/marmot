@@ -57,8 +57,12 @@ func TestClassify(t *testing.T) {
 		"internal error: no lowering for builtin x in cgo":    CodeInternal,
 		"p.go:1:1: p.f: internal error: no lowering for x":    CodeInternal,
 		"plugin mode is not supported":                        CodeUnsupported,
-		"cgo: no C target for plan9/386":                      CodeOther,
-		"something new":                                       CodeOther,
+		"cgo: no C target for plan9/386":                      CodeSetup,
+		"cgo: cross compiling C for linux/arm64 needs its headers: run marmot sysroot add linux/arm64 (or set MARMOT_SYSROOT to a copy of the target's root)": CodeSetup,
+		"cgo: -static needs the musl sysroot: run marmot sysroot add -libc musl linux/amd64":                                                                  CodeSetup,
+		"-race: /x/race.o is missing; run make -C runtime/core race":                                                                                          CodeSetup,
+		"no sysroot for linux/riscv64 (supported: linux/amd64, linux/arm64)":                                                                                  CodeSetup,
+		"something new": CodeOther,
 	} {
 		if got := Classify(msg); got != want {
 			t.Errorf("Classify(%q) = %s, want %s", msg, got, want)
