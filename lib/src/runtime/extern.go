@@ -802,3 +802,37 @@ func (p *Pinner) Unpin() {
 	}
 	p.refs = nil
 }
+
+// runtimeMain stands for gc's runtime.main where marmot has no frame of its
+// own (-release inlines marmot_main into gstart): Caller returns a pc in it
+// for that frame, so FuncForPC names it runtime.main (frameKindOf). It is
+// never called.
+//
+//go:noinline
+func runtimeMain() {
+	for {
+		Gosched()
+	}
+}
+
+var runtimeMainEntry uintptr
+
+// runtimeMainPC returns a pc inside runtimeMain.
+func runtimeMainPC() uintptr {
+	if runtimeMainEntry == 0 {
+		f := runtimeMain
+		pc := **(**uintptr)(unsafe.Pointer(&f))
+		// A func value may point at a wrapper ($fv): use the function itself
+		// when the table knows it.
+		if t := pclntab(); t != nil {
+			if info, ok := t.lookup(pc); ok && info.name != "runtimeMain" {
+				pc = 0
+			}
+		}
+		runtimeMainEntry = pc
+	}
+	if runtimeMainEntry == 0 {
+		return 0
+	}
+	return runtimeMainEntry + 1
+}

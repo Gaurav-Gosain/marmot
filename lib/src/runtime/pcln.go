@@ -332,7 +332,9 @@ func (t *pclnTable) frames(pc uintptr, out []pcInfo) int {
 // inlined there. The result is one past the start of a code range whose
 // innermost inlined call is that frame's (for the function itself, a range
 // no inlined call covers), so that the result minus one is inside it too.
-// It reports false when there is none (then the caller keeps its pc).
+// When all of the frame's code here is code inlined into it, the result is
+// in the binary's out-of-line copy of that function, if it has one. It
+// reports false when there is none (then the caller keeps its pc).
 func (t *pclnTable) homePC(at uintptr, j int) (uintptr, bool) {
 	if t.ninl == 0 || j == 0 || at < t.base || at-t.base >= 1<<32 {
 		return 0, false
@@ -350,8 +352,55 @@ func (t *pclnTable) homePC(at uintptr, j int) (uintptr, bool) {
 	for i := 0; i < j && target != 0; i++ {
 		target = t.inlNodeAt(nodes, target-1).parent
 	}
+	if o, ok := t.ownCode(k, target); ok {
+		return t.base + uintptr(o), true
+	}
+	if target == 0 {
+		return 0, false
+	}
+	// The out-of-line copy: the function with the node's name.
+	nd := t.inlNodeAt(nodes, target-1)
+	pre, name := t.record(nd.nameRec, t.pkgOff, t.npkgs)
+	if homeCache.t == t && homeCache.rec == nd.nameRec {
+		return homeCache.pc, homeCache.pc != 0
+	}
+	homeCache.t, homeCache.rec, homeCache.pc = t, nd.nameRec, 0
+	for x := uint32(0); x < t.nfuncs; x++ {
+		if x == k {
+			continue
+		}
+		if p, n := t.funcName(x); n == name && p == pre {
+			if o, ok := t.ownCode(x, 0); ok {
+				homeCache.pc = t.base + uintptr(o)
+				return homeCache.pc, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// homeCache holds the last out-of-line lookup of homePC (testify's Called
+// asks for the same caller on every call).
+var homeCache struct {
+	t   *pclnTable
+	rec uint32
+	pc  uintptr
+}
+
+// ownCode returns one past the start of a code range of function k whose
+// innermost inlined call is node (1-based), or, for node 0, a range no
+// inlined call covers; the range has at least 2 bytes.
+func (t *pclnTable) ownCode(k, node uint32) (uint32, bool) {
+	start := t.funcStart(k)
+	end := t.textEnd
+	if k+1 < t.nfuncs {
+		end = t.funcStart(k + 1)
+	}
 	tree, ok := t.inlineTree(k)
 	if !ok {
+		if node == 0 && end >= start+2 {
+			return start + 1, true
+		}
 		return 0, false
 	}
 	n, i := t.uvarint(tree)
@@ -361,7 +410,6 @@ func (t *pclnTable) homePC(at uintptr, j int) (uintptr, bool) {
 		}
 	}
 	nr, i := t.uvarint(i)
-	start := t.funcStart(k)
 	pos, prevEnd := start, start
 	for x := uint32(0); x < nr; x++ {
 		var gap, l, nd uint32
@@ -370,22 +418,16 @@ func (t *pclnTable) homePC(at uintptr, j int) (uintptr, bool) {
 		nd, i = t.uvarint(i)
 		lo := pos + gap*t.quantum
 		hi := lo + l*t.quantum
-		if target == 0 && lo >= prevEnd+2 {
-			return t.base + uintptr(prevEnd) + 1, true
+		if node == 0 && lo >= prevEnd+2 {
+			return prevEnd + 1, true
 		}
-		if target != 0 && nd == target && hi >= lo+2 {
-			return t.base + uintptr(lo) + 1, true
+		if node != 0 && nd == node && hi >= lo+2 {
+			return lo + 1, true
 		}
 		prevEnd, pos = hi, hi
 	}
-	if target == 0 {
-		end := t.textEnd
-		if k+1 < t.nfuncs {
-			end = t.funcStart(k + 1)
-		}
-		if end >= prevEnd+2 {
-			return t.base + uintptr(prevEnd) + 1, true
-		}
+	if node == 0 && end >= prevEnd+2 {
+		return prevEnd + 1, true
 	}
 	return 0, false
 }

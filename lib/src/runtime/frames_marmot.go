@@ -28,6 +28,9 @@ func hasThunk(s string) bool {
 }
 
 func frameKindOf(f *pcInfo) int {
+	if f.namePrefix == "runtime." && f.name == "runtimeMain" {
+		return frameMain
+	}
 	if f.line == 0 && f.file == "" {
 		if f.namePrefix == "" {
 			switch f.name {
@@ -182,7 +185,11 @@ func (c *frameCursor) next() (f pcInfo, pc uintptr, last, ok bool) {
 				m := f
 				m.name, m.file = "main", "proc.go"
 				c.sawMain = true
-				return m, c.pc, false, true
+				pc := runtimeMainPC()
+				if pc == 0 {
+					pc = c.pc
+				}
+				return m, pc, false, true
 			}
 			c.done = true
 			return f, c.pc, true, true

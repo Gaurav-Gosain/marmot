@@ -30,6 +30,11 @@ var initf = func() int { return 2 }
 func init() { _ = initf }
 func init() {}
 
+// gc names the inner closure main.nested.func1.1, but main.nested.func1.func1
+// when it inlines nested into main (closureName, #60324); marmot names it
+// as gc does without inlining.
+//
+//go:noinline
 func nested() func() func() int {
 	return func() func() int { return func() int { return 1 } }
 }
