@@ -176,6 +176,9 @@ the magic number (Granlund and Montgomery), and unsigned divisors of 2^63 and mo
 A remainder is x - q * d. The operands arrive widened to 64 bits, so the 64-bit forms serve every
 width. DivConst.h holds the magic numbers and a model of the steps. test/divconst_test.cpp checks
 the model against div and idiv for every divisor from 2 to 65536 and for random pairs.
+DivConstCheck.h checks each magic number against the conditions under which
+verify/lean/DivConst.lean proves the steps exact for every dividend. The emitter checks them per
+constant and keeps the divide when one fails.
 
 `MARMOT_TIER0_MIR_BISECT=LO-HI` limits MIR to the functions whose name hash (FNV-1a mod 4096)
 falls in the range, to find a miscompiled function; `TIER0_MIR_WHY=1` prints why a function

@@ -110,6 +110,8 @@ if [ "$(uname)" != Darwin ]; then
   n1=$("$L/llvm-objdump" -d --no-show-raw-insn dv1.o | grep -cE '[[:space:]]i?div[bwlq]?[[:space:]]' || true)
   [ "$n0" -gt 0 ] && [ "$n1" = 0 ] || { echo "divconst: $n0 -> $n1 div instructions (want some -> 0)"; exit 1; }
 fi
+"$L/clang++" -std=c++17 -O2 -I"$src/.." "$src/divconstcheck_test.cpp" -o dcc
+./dcc > dcc.txt || { echo "divconst proof conditions:"; tail dcc.txt; exit 1; }
 "$L/clang++" -std=c++17 -O2 -I"$src/.." "$src/divconst_test.cpp" -o dct
 ./dct > dct.txt || { echo "divconst model:"; cat dct.txt; exit 1; }
 echo "divconst: ok ($(cat dct.txt | sed 's/divconst: //'); div instructions ${n0:-?} -> ${n1:-?})"

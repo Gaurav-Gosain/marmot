@@ -10,6 +10,7 @@
 #include "MirEmit.h"
 #include "X64.h"
 #include "DivConst.h"
+#include "DivConstCheck.h"
 
 #include <cstring>
 
@@ -40,6 +41,28 @@ bool divConstOn() {
     return e && *e == '1';
   }();
   return on;
+}
+
+// Whether the magic number of d meets the conditions under which
+// verify/lean/DivConst.lean proves the emitted steps exact for every dividend
+// (DivConstCheck.h, exact 256-bit arithmetic, independent of magicU and
+// magicS). Powers of two and the unsigned compare form are proved for all d.
+// A false result keeps div or idiv (logged under TIER0_MIR_WHY).
+static bool divConstProved(bool sgn, uint64_t d) {
+  namespace dc = divconst;
+  if (dc::pow2(d) || (!sgn && d >> 63)) return true;
+  bool ok;
+  if (sgn) {
+    dc::MagicS m = dc::magicS(int64_t(d));
+    ok = divcheck::okS(int64_t(d), m.m, m.s);
+  } else {
+    dc::MagicU m = dc::magicU(d);
+    ok = divcheck::okU(d, m.m, m.s, m.add);
+  }
+  if (!ok && getenv("TIER0_MIR_WHY"))
+    fprintf(stderr, "mir: divconst: no proved magic for %s %llu, kept the divide\n", sgn ? "signed" : "unsigned",
+            (unsigned long long)d);
+  return ok;
 }
 
 bool leafRegsOn() {
@@ -594,7 +617,7 @@ void Emitter::binop(const Inst &in) {
         dv &= m;
         if (sgn && (dv >> (in.w - 1) & 1)) dv |= ~m;
       }
-      if (sgn ? divconst::lowersS(int64_t(dv)) : divconst::lowersU(dv)) {
+      if ((sgn ? divconst::lowersS(int64_t(dv)) : divconst::lowersU(dv)) && divConstProved(sgn, dv)) {
         bool rem = in.op == Op::URem || in.op == Op::SRem;
         unsigned x = sgn ? gpSigned(in.a, in.w, S1) : gp(in.a, S1);
         if (x != S1) a.mov(S1, x);
