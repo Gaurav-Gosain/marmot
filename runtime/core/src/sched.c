@@ -2284,7 +2284,8 @@ static void tv2_statuses(rt_m *self) {
   for (int32_t i = 0; i < na; i++) {
     rt_p *p = sched.allp[i];
     p->tv2_seq = 0;
-    if (atomic_load(&p->status) == P_DEAD) continue;
+    // A dead P (GOMAXPROCS lowered) is idle in the trace: GOMAXPROCS may
+    // bring it back in this generation, and its ProcStart needs a status.
     tv2_ev(self, TV2_EV_PROC_STATUS, 2, (uint64_t)p->id, p == self->p ? TV2_P_RUNNING : TV2_P_IDLE, 0, 0);
   }
   uint32_t total = __atomic_load_n(&nallg, __ATOMIC_ACQUIRE);
