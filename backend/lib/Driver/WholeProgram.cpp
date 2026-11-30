@@ -434,7 +434,9 @@ std::string bodyHash(Function &f, ModuleSlotTracker &mst) {
 }
 
 // hashMs (MARMOT_MEMLOG): the time of the body hashes is added to it.
-std::string summarize(Module &m, StringRef pkg, double *hashMs = nullptr) {
+// noHash: no H lines (-release with MARMOT_WPO_NOHASH=1: only the dev import
+// key reads the body hashes).
+std::string summarize(Module &m, StringRef pkg, double *hashMs = nullptr, bool noHash = false) {
   std::string out;
   raw_string_ostream os(out);
   ModuleSlotTracker mst(&m, /*ShouldInitializeAllMetadata=*/false);
@@ -464,7 +466,7 @@ std::string summarize(Module &m, StringRef pkg, double *hashMs = nullptr) {
        << (importable ? 'i' : '-')
        << (gv.hasLinkOnceLinkage() || gv.hasWeakLinkage() ? 'o' : '-') << "\t"
        << qualifyRaw(gv) << "\n";
-    if (importable) {
+    if (importable && !noHash) {
       auto h0 = std::chrono::steady_clock::now();
       os << "H\t" << bodyHash(cast<Function>(gv), mst) << "\n";
       if (hashMs)
@@ -2277,12 +2279,28 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
 
   // Phase 1c: go passes, lowering, translation, summary, bitcode (cached).
   jobCost = kCompileCost;
+  std::atomic<unsigned> noHashChecked{0};
+  const bool noHash = wpo && on("MARMOT_WPO_NOHASH");
+  // MARMOT_WPO_NOHASH=check also makes the full summary and fails the build
+  // unless the hashless one is that summary without its H lines.
+  const bool noHashCheck = [] {
+    const char *v = getenv("MARMOT_WPO_NOHASH");
+    return v && !strcmp(v, "check");
+  }() && noHash;
   parallel([&](unsigned i, raw_ostream &es, PhaseTimes &t) {
     ModuleInfo &m = mods[i];
     m.declTable = restrictTable(table, m);
     m.keyB = hashHex(m.mlirHash + "|bc|" + m.declTable + "|" + fp);
     auto bc = cache.get(m.keyB, "bc");
-    auto sum = bc ? cache.get(m.keyB, "sum") : std::nullopt;
+    // With MARMOT_WPO_NOHASH=1 the summary has no body hashes and is cached
+    // as "sumnh", which a dev build never reads (keyB has no wpo bit, and a
+    // dev importer keyed by empty hashes would miss a callee edit). A full
+    // "sum" is a superset, so it serves too.
+    std::optional<std::string> sum;
+    if (bc && noHash)
+      sum = cache.get(m.keyB, "sumnh");
+    if (bc && !sum)
+      sum = cache.get(m.keyB, "sum");
     if (bc && sum) {
       m.bitcode = std::move(*bc);
       loadSummary(*sum, i, m);
@@ -2308,7 +2326,20 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     if (!lm)
       return;
     auto t0 = std::chrono::steady_clock::now();
-    std::string summary = summarize(*lm, pkg, &t.detail.hash);
+    std::string summary = summarize(*lm, pkg, &t.detail.hash, noHash);
+    if (noHashCheck) {
+      std::string full = summarize(*lm, pkg), stripped;
+      SmallVector<StringRef, 0> lines;
+      StringRef(full).split(lines, '\n', -1, false);
+      for (StringRef l : lines)
+        if (!l.starts_with("H\t"))
+          stripped += (l + "\n").str();
+      if (stripped != summary) {
+        es << jobs[i].in << ": MARMOT_WPO_NOHASH=check: the summary without hashes differs\n";
+        return;
+      }
+      ++noHashChecked;
+    }
     loadSummary(summary, i, m);
     double t1 = msSince(t0);
     {
@@ -2317,7 +2348,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     }
     double t2 = msSince(t0);
     cache.put(m.keyB, "bc", m.bitcode);
-    cache.put(m.keyB, "sum", summary);
+    cache.put(m.keyB, noHash ? "sumnh" : "sum", summary);
     m.ok = true;
     t.write += msSince(t0);
     t.detail.sum += t1 - t.detail.hash;
@@ -2326,6 +2357,12 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
   });
   if (!ok)
     return false;
+  // The driver shows backend output only on failure: the count goes to the
+  // memlog (MARMOT_MEMLOG).
+  if (noHashCheck && memLog) {
+    *memLog << "memlog nohash-check " << noHashChecked.load() << " summaries checked\n";
+    memLog->flush();
+  }
 
   // -prepare-only with -wpo: the program dependent part is not cacheable
   // ahead of time; phase 1 (escape rounds, bitcode, summaries) is done.
