@@ -346,7 +346,11 @@ func writeNoFlags(w io.Writer) {
 	}
 }
 
+//go:generate go run genenv.go
+
 // noCodeEffect are MARMOT_* variables that do not change generated code.
+// The backend's MARMOT_ENV_NOKEY switches are added from the generated
+// backendNoKey (TestNoCodeEffectBackendSwitches checks both lists).
 var noCodeEffect = map[string]bool{
 	"MARMOT_ROOT": true, "MARMOT_MAX_JOBS": true, "MARMOT_CACHE_MAX_MB": true,
 	"MARMOT_GOCACHE": true, "MARMOT_TOOL_TIMEOUT": true, "MARMOT_MAX_MEM_MB": true,
@@ -363,4 +367,10 @@ var noCodeEffect = map[string]bool{
 	"MARMOT_OUTPUT": true, "MARMOT_DAEMON": true, "MARMOT_SLOTS": true, "MARMOT_SLOTS_DIR": true,
 	// Only the link step reads it (pcln.go); the executable stamp has it.
 	"MARMOT_DWARF": true,
+}
+
+func init() {
+	for _, k := range backendNoKey {
+		noCodeEffect[k] = true
+	}
 }
