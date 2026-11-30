@@ -875,6 +875,27 @@ func toolTimeout() time.Duration {
 	return 10 * time.Minute
 }
 
+// toolTimeoutFor is the deadline of a run of the tool at path: none (0) for
+// marmot-backend unless MARMOT_TOOL_TIMEOUT is set. The backend limits
+// itself per job in CPU time (Watchdog.cpp) and dies with marmot; a flat
+// deadline for the whole batch killed slow but healthy builds (a cold
+// tuios -release takes 330 s of backend at two jobs, more on a busy
+// machine).
+func toolTimeoutFor(path string) time.Duration {
+	if filepath.Base(path) == "marmot-backend" && os.Getenv("MARMOT_TOOL_TIMEOUT") == "" {
+		return 0
+	}
+	return toolTimeout()
+}
+
+// toolContext is a context with the deadline of toolTimeoutFor(path).
+func toolContext(path string) (context.Context, context.CancelFunc) {
+	if d := toolTimeoutFor(path); d > 0 {
+		return context.WithTimeout(context.Background(), d)
+	}
+	return context.WithCancel(context.Background())
+}
+
 // backendArgs are the marmot-backend arguments for a batch of jobs read
 // from the file batch ("-": stdin).
 func (b *build) backendArgs(emitKind, batch string) []string {
@@ -995,7 +1016,7 @@ func (b *build) run(name string, args ...string) error {
 	if b.cfg.PrintCmd {
 		fmt.Fprintln(b.cfg.Stderr, name+" "+strings.Join(args, " "))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), toolTimeout())
+	ctx, cancel := toolContext(name)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	var outBuf bytes.Buffer
@@ -1011,7 +1032,7 @@ func (b *build) run(name string, args ...string) error {
 	killGroup(cmd.Process.Pid) // stragglers in the tool's group
 	outb := outBuf.Bytes()
 	if ctx.Err() == context.DeadlineExceeded {
-		return fmt.Errorf("%s timed out after %v", filepath.Base(name), toolTimeout())
+		return fmt.Errorf("%s timed out after %v", filepath.Base(name), toolTimeoutFor(name))
 	}
 	b.lastOutput = string(outb)
 	if err != nil {

@@ -44,7 +44,7 @@ func (b *build) startStream(n int) (*backendStream, error) {
 	for i := range s.objs {
 		s.objs[i] = filepath.Join(b.work, fmt.Sprintf("m%03d.o", i))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), toolTimeout())
+	ctx, cancel := toolContext(backend)
 	s.cancel = cancel
 	s.cmd = exec.CommandContext(ctx, backend, args...)
 	s.cmd.Stdout = &s.out

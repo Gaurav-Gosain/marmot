@@ -13,6 +13,9 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <vector>
+#include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #if defined(__APPLE__)
@@ -21,6 +24,8 @@
 #include <sys/sysctl.h>
 #elif defined(__linux__)
 #include <csignal>
+#include <pthread.h>
+#include <time.h>
 #include <fstream>
 #include <sys/prctl.h>
 #endif
@@ -31,6 +36,50 @@ namespace {
 
 std::mutex mu;
 std::multiset<std::string> inFlight;
+// The jobs in flight with their start and input size: the time limit is
+// per job (MARMOT_MAX_SECONDS plus a second per 256 KB of the job's input),
+// so a large program with many jobs never passes it and one stuck job does.
+// The limits count CPU time, of the job's thread for a job and of the
+// process between jobs: wall time runs on while a job is frozen (remote.sh
+// freezes jobs during a bench) or waits for a core, CPU time does not.
+// "Stuck" counts the watchdog's own 200 ms ticks, which stop while the
+// process is frozen.
+struct Job {
+  std::string input;
+  uint64_t bytes;
+#if defined(__APPLE__)
+  mach_port_t thread = MACH_PORT_NULL;
+#elif defined(__linux__)
+  clockid_t clock{};
+  bool haveClock = false;
+#endif
+  double startCpu = 0; // the thread's CPU at the start: pool threads run many jobs
+  double lastCpu = 0;
+  uint64_t lastMoveTick = 0;
+};
+std::vector<Job> jobs;
+uint64_t bytesBegun = 0; // input of every job begun (the limit between jobs)
+std::atomic<uint64_t> tick{0};
+
+double jobCpu(const Job &j) {
+#if defined(__APPLE__)
+  thread_basic_info_data_t info;
+  mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+  if (j.thread == MACH_PORT_NULL ||
+      thread_info(j.thread, THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info), &count) != KERN_SUCCESS)
+    return -1;
+  return info.user_time.seconds + info.system_time.seconds +
+         (info.user_time.microseconds + info.system_time.microseconds) / 1e6;
+#elif defined(__linux__)
+  timespec ts;
+  if (!j.haveClock || clock_gettime(j.clock, &ts) != 0)
+    return -1;
+  return ts.tv_sec + ts.tv_nsec / 1e9;
+#else
+  (void)j;
+  return -1;
+#endif
+}
 
 uint64_t envLimit(const char *name, uint64_t def) {
   const char *v = std::getenv(name);
@@ -140,18 +189,168 @@ void watchdogRequest(bool active) {
 }
 
 void watchdogBegin(const std::string &input) {
-  std::lock_guard<std::mutex> lock(mu);
-  inFlight.insert(input);
+  struct stat st;
+  uint64_t bytes = ::stat(input.c_str(), &st) == 0 ? uint64_t(st.st_size) : 0;
+  Job j;
+  j.input = input;
+  j.bytes = bytes;
+#if defined(__APPLE__)
+  j.thread = mach_thread_self();
+#elif defined(__linux__)
+  j.haveClock = pthread_getcpuclockid(pthread_self(), &j.clock) == 0;
+#endif
+  j.startCpu = j.lastCpu = jobCpu(j);
+  j.lastMoveTick = tick.load();
+  {
+    std::lock_guard<std::mutex> lock(mu);
+    inFlight.insert(input);
+    jobs.push_back(j);
+    bytesBegun += bytes;
+  }
+  // MARMOT_DEBUG_WATCHDOG_SPIN=<text>:<ms>: the job of an input whose path
+  // contains text spins (uses CPU) for ms first, and
+  // MARMOT_DEBUG_WATCHDOG_SLEEP=<text>:<ms> sleeps (driver/watchdog-per-job.mlir).
+  auto hook = [](const char *env) {
+    const char *v = std::getenv(env);
+    std::string s = v ? v : "";
+    size_t c = s.rfind(':');
+    if (c == std::string::npos)
+      return std::pair<std::string, unsigned>{"", 0};
+    return std::pair<std::string, unsigned>{s.substr(0, c), unsigned(std::atoi(s.c_str() + c + 1))};
+  };
+  static const std::pair<std::string, unsigned> spin = hook("MARMOT_DEBUG_WATCHDOG_SPIN"),
+                                                sleep = hook("MARMOT_DEBUG_WATCHDOG_SLEEP");
+  if (spin.second && input.find(spin.first) != std::string::npos) {
+    auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(spin.second);
+    volatile uint64_t x = 0;
+    while (std::chrono::steady_clock::now() < until)
+      x = x + 1;
+  }
+  if (sleep.second && input.find(sleep.first) != std::string::npos)
+    std::this_thread::sleep_for(std::chrono::milliseconds(sleep.second));
 }
 
 void watchdogEnd(const std::string &input) {
-  std::lock_guard<std::mutex> lock(mu);
-  auto it = inFlight.find(input);
-  if (it != inFlight.end())
-    inFlight.erase(it);
+  {
+    std::lock_guard<std::mutex> lock(mu);
+    auto it = inFlight.find(input);
+    if (it != inFlight.end())
+      inFlight.erase(it);
+    for (size_t k = 0; k < jobs.size(); ++k)
+      if (jobs[k].input == input) {
+#if defined(__APPLE__)
+        if (jobs[k].thread != MACH_PORT_NULL)
+          mach_port_deallocate(mach_task_self(), jobs[k].thread);
+#endif
+        jobs.erase(jobs.begin() + k);
+        break;
+      }
+  }
 }
 
 
+
+namespace {
+// The per-job limit in CPU seconds: MARMOT_MAX_SECONDS plus 8 s per MB of
+// the job's input. The largest job of a cold tuios -release (a 75.5 MB
+// module, translation with body hashes) used 120.7 s of CPU, 1.6 s per MB;
+// the limit is 5 times that.
+uint64_t jobLimit(uint64_t maxSec, uint64_t bytes) { return maxSec + bytes * 8 / (1 << 20); }
+
+// Between jobs (whole-program phases, links): MARMOT_MAX_SECONDS plus 1 s
+// per MB of all input begun, in process CPU time.
+uint64_t gapLimit(uint64_t maxSec, uint64_t bytes) { return maxSec + bytes / (1 << 20); }
+
+// Ten minutes of watchdog ticks (200 ms each).
+constexpr uint64_t kStuckTicks = 10 * 60 * 5;
+
+[[noreturn]] void dieTime(const char *what, const std::string &input, double secs, uint64_t limit) {
+  std::fprintf(stderr,
+               "marmot-backend: time limit exceeded: %.0f s of CPU > %llu s (MARMOT_MAX_SECONDS, scaled by "
+               "the input size) %s %s\n",
+               secs, (unsigned long long)limit, what, input.c_str());
+  std::fprintf(stderr,
+               "marmot-backend: to allow more, set MARMOT_MAX_SECONDS to a higher value (for example "
+               "MARMOT_MAX_SECONDS=%llu), or set MARMOT_MAX_SECONDS=0 to remove the limit.\n",
+               (unsigned long long)(limit * 2));
+  std::fflush(stderr);
+  _exit(3);
+}
+
+[[noreturn]] void dieStuck(const std::string &where) {
+  std::fprintf(stderr,
+               "marmot-backend: no progress for 10 minutes (%s used no CPU); the backend is stuck. "
+               "Set MARMOT_MAX_SECONDS=0 to remove the check.\n",
+               where.c_str());
+  std::fflush(stderr);
+  _exit(3);
+}
+
+double processCpu() {
+  struct rusage ru;
+  if (getrusage(RUSAGE_SELF, &ru) != 0)
+    return 0;
+  return ru.ru_utime.tv_sec + ru.ru_stime.tv_sec + (ru.ru_utime.tv_usec + ru.ru_stime.tv_usec) / 1e6;
+}
+
+// One check of a batch (not --serve): each job against its CPU limit and
+// for CPU that does not move; between jobs, the process.
+void checkBatch(uint64_t maxSec) {
+  uint64_t t = ++tick;
+  static double gapStartCpu = -1, gapLastCpu = 0;
+  static uint64_t gapLastMoveTick = 0;
+  std::string over, stuck;
+  double overCpu = 0;
+  uint64_t overLimit = 0;
+  bool idle;
+  uint64_t begun;
+  {
+    std::lock_guard<std::mutex> lock(mu);
+    idle = jobs.empty();
+    begun = bytesBegun;
+    for (Job &j : jobs) {
+      double cpu = jobCpu(j);
+      if (cpu < 0)
+        continue;
+      uint64_t limit = jobLimit(maxSec, j.bytes);
+      if (cpu - j.startCpu > double(limit) && over.empty()) {
+        over = j.input;
+        overCpu = cpu - j.startCpu;
+        overLimit = limit;
+      }
+      if (cpu > j.lastCpu + 0.5) {
+        j.lastCpu = cpu;
+        j.lastMoveTick = t;
+      } else if (t - j.lastMoveTick > kStuckTicks && stuck.empty()) {
+        stuck = "the job of " + j.input;
+      }
+    }
+  }
+  if (!over.empty())
+    dieTime("while compiling", over, overCpu, overLimit);
+  if (!stuck.empty())
+    dieStuck(stuck);
+  if (!idle) {
+    gapStartCpu = -1;
+    return;
+  }
+  double cpu = processCpu();
+  if (gapStartCpu < 0) {
+    gapStartCpu = gapLastCpu = cpu;
+    gapLastMoveTick = t;
+    return;
+  }
+  uint64_t limit = gapLimit(maxSec, begun);
+  if (cpu - gapStartCpu > double(limit))
+    dieTime("between jobs", "(no module)", cpu - gapStartCpu, limit);
+  if (cpu > gapLastCpu + 0.5) {
+    gapLastCpu = cpu;
+    gapLastMoveTick = t;
+  } else if (t - gapLastMoveTick > kStuckTicks) {
+    dieStuck("the process, between jobs,");
+  }
+}
+} // namespace
 
 void startWatchdog(bool background) {
 #if defined(__EMSCRIPTEN__)
@@ -173,7 +372,6 @@ void startWatchdog(bool background) {
   if (!background)
     prctl(PR_SET_PDEATHSIG, SIGKILL);
 #endif
-  auto start = std::chrono::steady_clock::now();
   std::thread([=] {
     for (;;) {
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -193,16 +391,20 @@ void startWatchdog(bool background) {
           die("memory", mb, maxMB, "MB", "MARMOT_MAX_MEM_MB");
       }
       int64_t rs = requestStart.load();
-      if (maxSec && rs != 0) {
-        auto from = rs < 0 ? start
-                           : std::chrono::steady_clock::time_point(
-                                 std::chrono::steady_clock::duration(rs));
-        auto secs = std::chrono::duration_cast<std::chrono::seconds>(
-                        std::chrono::steady_clock::now() - from)
-                        .count();
+      auto now = std::chrono::steady_clock::now();
+      if (maxSec && rs > 0) {
+        // --serve: one request at a time, limited as a whole.
+        auto from = std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(rs));
+        auto secs = std::chrono::duration_cast<std::chrono::seconds>(now - from).count();
         uint64_t limit = maxSec + (scaled ? extraSec.load() : 0);
         if ((uint64_t)secs > limit)
           die("time", secs, limit, "s", "MARMOT_MAX_SECONDS");
+      } else if (maxSec && rs < 0) {
+        // A batch: limits per job and between jobs (checkBatch). Before, one
+        // wall-clock limit covered the whole process (300 s plus 1 s per
+        // 10 MB of all input), and a cold tuios -release, 330 s of backend
+        // at two jobs, ran 5% from it.
+        checkBatch(maxSec);
       }
     }
   }).detach();

@@ -12,8 +12,12 @@ namespace marmot {
 //  - resident plus compressed (macOS phys_footprint) or swapped (Linux)
 //    memory passes MARMOT_MAX_MEM_MB (default: a quarter of the machine's
 //    memory, at least 3072 and at most 8192),
-//  - wall time passes MARMOT_MAX_SECONDS (default 300, plus what
-//    watchdogAddTime added for the size of the input),
+//  - in a batch, one job uses more CPU time than MARMOT_MAX_SECONDS
+//    (default 300) plus 8 s per MB of its input, or the process uses more
+//    than MARMOT_MAX_SECONDS plus 1 s per MB of all input between jobs, or
+//    a job (or the process between jobs) uses no CPU for 10 minutes; in
+//    --serve, one request takes longer than MARMOT_MAX_SECONDS plus what
+//    watchdogAddTime added,
 // and that exits quietly with status 3 when the parent process dies. A limit
 // of 0 turns that check off. background (the tier 1 runner, which outlives
 // the build that starts it): the memory limit only.
