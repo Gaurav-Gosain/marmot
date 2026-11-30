@@ -315,6 +315,34 @@ uint64_t tv2_stack_start(rt_g *g) {
   return g->fn ? tv2_stack_id(&pc, 1) : 0;
 }
 
+// ---- GC cycles ----
+//
+// GCBegin, GCEnd and GCActive carry a sequence number that grows by one
+// with each of them, as gc's seqGC. A cycle begins and ends with the world
+// stopped, and a generation switch stops the world too, so the switch sees
+// a cycle with its event or neither.
+
+static uint64_t gc_seq;
+static bool gc_running;
+
+void tv2_gc_begin(rt_m *m, void *fp) {
+  if (gc_running) return;
+  gc_running = true;
+  if (tv2_active() && m->curg && m->p)
+    tv2_ev(m, TV2_EV_GC_BEGIN, 2, ++gc_seq, tv2_stack_here(m->curg, fp), 0, 0);
+}
+
+void tv2_gc_end(rt_m *m) {
+  if (!gc_running) return;
+  gc_running = false;
+  if (tv2_active() && m->curg && m->p) tv2_ev(m, TV2_EV_GC_END, 1, ++gc_seq, 0, 0, 0);
+}
+
+// At the start of a generation (the world stopped, tracing on).
+void tv2_gc_active(rt_m *m) {
+  if (gc_running) tv2_ev(m, TV2_EV_GC_ACTIVE, 1, ++gc_seq, 0, 0, 0);
+}
+
 // ---- user annotations (runtime/trace tasks, regions and logs) ----
 //
 // The strings of the annotations (task types, region names, log keys and

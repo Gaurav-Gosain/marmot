@@ -70,6 +70,7 @@ const (
 	traceStrWait         = 1 // + the WAIT_* reason
 	traceStrGosched      = 64
 	traceStrYield        = 65
+	traceStrSTW          = 66 // TV2_STR_STW_*: the kinds of stop the world, in traceSTWKinds order
 	traceStrFirstFree    = 128
 	traceStrUser         = 1 << 30 // TV2_STR_USER: the annotation strings of the core
 	traceFrames          = 32      // TV2_FRAMES
@@ -245,6 +246,16 @@ func traceAdvance(stopTrace bool) {
 	<-tracer.sem
 }
 
+// traceSTWKinds are the names of TV2_STR_STW_OTHER and on, as gc names them.
+var traceSTWKinds = [...]string{
+	"unknown",
+	"GC sweep termination",
+	"GC mark termination",
+	"GOMAXPROCS",
+	"read mem stats",
+	"all goroutines stack trace",
+}
+
 //go:linkname traceClockUnitsPerSecond runtime/trace.runtime_traceClockUnitsPerSecond
 func traceClockUnitsPerSecond() uint64 { return traceClockPerSecond }
 
@@ -312,6 +323,9 @@ func traceGeneration(out *rtTv2Out) [][]byte {
 	}
 	addString(traceStrGosched, "runtime.Gosched")
 	addString(traceStrYield, "preempted")
+	for i, k := range traceSTWKinds {
+		addString(traceStrSTW+uint64(i), k)
+	}
 	for i, ns := int32(0), rt_tv2_nstrs(gen); i < ns; i++ {
 		var k int32
 		p := rt_tv2_str(gen, i, &k)

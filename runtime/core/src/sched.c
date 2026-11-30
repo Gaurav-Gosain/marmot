@@ -729,6 +729,20 @@ void stop_the_world(void) {
   rt_lock(&worldsema);
   rt_m *m = getm();
   m->locks++;
+#if RT_TRACE
+  // After worldsema: no generation switch until start_the_world.
+  if (m->curg) {
+    rt_g *tg = m->curg;
+    tg->tv2_stw = false;
+    if (tg->tv2_stwk != TV2_STW_SKIP && tv2_active() && m->p &&
+        atomic_load(&m->p->status) == P_RUNNING) {
+      tv2_ev(m, TV2_EV_STW_BEGIN, 2, tg->tv2_stwk ? tg->tv2_stwk : TV2_STR_STW_OTHER,
+             tv2_stack_here(tg, __builtin_frame_address(0)), 0, 0);
+      tg->tv2_stw = true;
+    }
+    tg->tv2_stwk = 0;
+  }
+#endif
   spin_lock(&sched.lock);
   noteclear(&sched.stopnote);
   int32_t n = atomic_load(&sched.nallp);
@@ -823,6 +837,12 @@ void start_the_world(void) {
         !runqempty(sched.allp[i]))
       work = true;
   spin_unlock(&sched.lock);
+#if RT_TRACE
+  if (m->curg && m->curg->tv2_stw) {
+    m->curg->tv2_stw = false;
+    if (tv2_active()) tv2_ev(m, TV2_EV_STW_END, 0, 0, 0, 0, 0);
+  }
+#endif
   m->locks--;
   rt_unlock(&worldsema);
   // Wake a thread only for queued work: a spinning thread holds a P, and on
@@ -1658,6 +1678,7 @@ static int32_t gstack_walk(rt_g *g, uintptr_t first, uintptr_t fp, uintptr_t *pc
 // frames.
 RT_API intptr_t rt_gstacks(rt_gstack *out, intptr_t n) {
   rt_g *self = getm()->curg;
+  TV2_STW_KIND(TV2_STR_STW_STACKS);
   stop_the_world();
   intptr_t k = 0;
   uint32_t total = __atomic_load_n(&nallg, __ATOMIC_ACQUIRE);
@@ -1721,6 +1742,7 @@ RT_API int32_t rt_gomaxprocs(int32_t n) {
 #endif
   if (n < 1 || n == old) return old;
   if (n > 256) n = 256;
+  TV2_STW_KIND(TV2_STR_STW_GOMAXPROCS);
   stop_the_world();
   spin_lock(&sched.lock);
   int32_t na = atomic_load(&sched.nallp);
@@ -2291,6 +2313,7 @@ RT_API int32_t rt_tv2_switch(int32_t mode, rt_tv2_out *out) {
   out->bufs = NULL;
   out->gen = 0;
   rt_m *self = getm();
+  TV2_STW_KIND(TV2_STW_SKIP);
   stop_the_world();
   spin_lock(&tv2_plock);
   int32_t r = 0;
@@ -2316,6 +2339,7 @@ RT_API int32_t rt_tv2_switch(int32_t mode, rt_tv2_out *out) {
       tv2_clock_snapshot();
       atomic_store(&tv2_on, 1);
       tv2_statuses(self);
+      tv2_gc_active(self);
     }
   }
   spin_unlock(&tv2_plock);

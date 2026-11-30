@@ -1643,6 +1643,7 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
     // First stop: roots into the mark stack, the barrier on. Marking then
     // runs beside the program, this goroutine off its P as in a syscall.
     c0 = os_nanotime();
+    TV2_STW_KIND(TV2_STR_STW_SWEEPTERM);
     stop_the_world();
     // Compiled code may keep rt_gc_marking in a register between calls, so
     // marking starts only when no thread was stopped by signal between two
@@ -1661,6 +1662,7 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
       os_usleep(20u << (2 * tries));  // 20, 80, 320 us
       rt_exitsyscall();
       c0 = os_nanotime();
+      TV2_STW_KIND(TV2_STR_STW_SWEEPTERM);
       stop_the_world();
     }
   }
@@ -1675,6 +1677,7 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
     cards_clear();
     __atomic_store_n(&rt_gc_marking, 1, __ATOMIC_SEQ_CST);
     atomic_store(&gc_cycle, 1);
+    TV2_GC_BEGIN();
     scan_roots();
     start_the_world();
     int64_t c1 = os_nanotime();
@@ -1688,7 +1691,9 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
   // The (second) stop: everything marked from all roots again, which
   // finds what changed in root memory while marking ran beside the program.
   int64_t t0 = os_nanotime();
+  TV2_STW_KIND(conc ? TV2_STR_STW_MARKTERM : TV2_STR_STW_SWEEPTERM);
   stop_the_world();
+  TV2_GC_BEGIN();  // a cycle that marks with the world stopped begins here
   m = getm();
   m->stop_sp = sp;
   m->stop_hi = m->curg->stack_hi;
@@ -1739,6 +1744,7 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
       w->cap = 0;
     }
   }
+  TV2_GC_END();
   atomic_fetch_add(&num_gc, 1);
   int64_t t4 = os_nanotime();
   pause_total_ns += (uint64_t)(t4 - t0 + pause1);
@@ -1790,6 +1796,7 @@ void gc_parallel_enable(void) {
 RT_API void rt_gc_stats(rt_memstats *out) {
   uint64_t pm = 0, pb = 0, pf = 0;
   if (getm() && getm()->p) {
+    TV2_STW_KIND(TV2_STR_STW_MEMSTATS);
     stop_the_world();
     mcache_pending(&pm, &pb, &pf);
     start_the_world();
