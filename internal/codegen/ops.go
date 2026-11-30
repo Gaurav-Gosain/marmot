@@ -133,6 +133,10 @@ func (f *funcGen) cmpNil(op token.Token, x string, t types.Type) string {
 	return f.op("llvm.icmp %q %s, %s : %s", pred, f.gcv(p), n, tP)
 }
 
+// maxUnrolledEq is the longest array whose == compares element by element
+// inline; longer arrays call the runtime's typeequal.
+const maxUnrolledEq = 64
+
 // equal returns x == y for comparable type t, as i1.
 func (f *funcGen) equal(x, y string, t types.Type) string {
 	vt := f.tm.valType(t)
@@ -180,10 +184,13 @@ func (f *funcGen) equal(x, y string, t types.Type) string {
 		}
 		return res
 	case *types.Array:
-		res := f.op("llvm.mlir.constant(true) : i1")
-		if u.Len() > 64 {
-			f.fail(token.NoPos, "comparison of large arrays (%v) is not supported yet", t)
+		if u.Len() > maxUnrolledEq {
+			// A long array that still fits in registers (at most
+			// bigValueSize bytes, so [128]uint16 but not [129]uint16):
+			// compare it in memory like a big one instead of unrolling.
+			return f.rtcall("typeequal", f.typeDesc(t), f.spill(x, t), f.spill(y, t))
 		}
+		res := f.op("llvm.mlir.constant(true) : i1")
 		for i := 0; i < int(u.Len()); i++ {
 			a := f.extract(x, vt, i, u.Elem())
 			b := f.extract(y, vt, i, u.Elem())

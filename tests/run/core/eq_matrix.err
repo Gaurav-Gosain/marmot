@@ -1,0 +1,1180 @@
+bool 0 true false true false true false
+bool 1 true false true false true false
+bool 1 0 false true false true false true
+bool 1 0 false true false true false true
+bool 2 true false true false true false
+bool 2 1 false true false true false true
+bool 2 1 false true false true false true
+bool 3 true false true false true false
+bool 3 2 false true false true false true
+bool 3 1 false true false true false true
+bool 8 true false true false true false
+bool 8 7 false true false true false true
+bool 8 4 false true false true false true
+bool 16 true false true false true false
+bool 16 15 false true false true false true
+bool 16 8 false true false true false true
+bool 32 true false true false true false
+bool 32 31 false true false true false true
+bool 32 16 false true false true false true
+bool 63 true false true false true false
+bool 63 62 false true false true false true
+bool 63 31 false true false true false true
+bool 64 true false true false true false
+bool 64 63 false true false true false true
+bool 64 32 false true false true false true
+bool 65 true false true false true false
+bool 65 64 false true false true false true
+bool 65 32 false true false true false true
+bool 100 true false true false true false
+bool 100 99 false true false true false true
+bool 100 50 false true false true false true
+bool 128 true false true false true false
+bool 128 127 false true false true false true
+bool 128 64 false true false true false true
+bool 129 true false true false true false
+bool 129 128 false true false true false true
+bool 129 64 false true false true false true
+bool 256 true false true false true false
+bool 256 255 false true false true false true
+bool 256 128 false true false true false true
+bool 257 true false true false true false
+bool 257 256 false true false true false true
+bool 257 128 false true false true false true
+bool 600 true false true false true false
+bool 600 599 false true false true false true
+bool 600 300 false true false true false true
+int8 0 true false true false true false
+int8 1 true false true false true false
+int8 1 0 false true false true false true
+int8 1 0 false true false true false true
+int8 2 true false true false true false
+int8 2 1 false true false true false true
+int8 2 1 false true false true false true
+int8 3 true false true false true false
+int8 3 2 false true false true false true
+int8 3 1 false true false true false true
+int8 8 true false true false true false
+int8 8 7 false true false true false true
+int8 8 4 false true false true false true
+int8 16 true false true false true false
+int8 16 15 false true false true false true
+int8 16 8 false true false true false true
+int8 32 true false true false true false
+int8 32 31 false true false true false true
+int8 32 16 false true false true false true
+int8 63 true false true false true false
+int8 63 62 false true false true false true
+int8 63 31 false true false true false true
+int8 64 true false true false true false
+int8 64 63 false true false true false true
+int8 64 32 false true false true false true
+int8 65 true false true false true false
+int8 65 64 false true false true false true
+int8 65 32 false true false true false true
+int8 100 true false true false true false
+int8 100 99 false true false true false true
+int8 100 50 false true false true false true
+int8 128 true false true false true false
+int8 128 127 false true false true false true
+int8 128 64 false true false true false true
+int8 129 true false true false true false
+int8 129 128 false true false true false true
+int8 129 64 false true false true false true
+int8 256 true false true false true false
+int8 256 255 false true false true false true
+int8 256 128 false true false true false true
+int8 257 true false true false true false
+int8 257 256 false true false true false true
+int8 257 128 false true false true false true
+int8 600 true false true false true false
+int8 600 599 false true false true false true
+int8 600 300 false true false true false true
+uint8 0 true false true false true false
+uint8 1 true false true false true false
+uint8 1 0 false true false true false true
+uint8 1 0 false true false true false true
+uint8 2 true false true false true false
+uint8 2 1 false true false true false true
+uint8 2 1 false true false true false true
+uint8 3 true false true false true false
+uint8 3 2 false true false true false true
+uint8 3 1 false true false true false true
+uint8 8 true false true false true false
+uint8 8 7 false true false true false true
+uint8 8 4 false true false true false true
+uint8 16 true false true false true false
+uint8 16 15 false true false true false true
+uint8 16 8 false true false true false true
+uint8 32 true false true false true false
+uint8 32 31 false true false true false true
+uint8 32 16 false true false true false true
+uint8 63 true false true false true false
+uint8 63 62 false true false true false true
+uint8 63 31 false true false true false true
+uint8 64 true false true false true false
+uint8 64 63 false true false true false true
+uint8 64 32 false true false true false true
+uint8 65 true false true false true false
+uint8 65 64 false true false true false true
+uint8 65 32 false true false true false true
+uint8 100 true false true false true false
+uint8 100 99 false true false true false true
+uint8 100 50 false true false true false true
+uint8 128 true false true false true false
+uint8 128 127 false true false true false true
+uint8 128 64 false true false true false true
+uint8 129 true false true false true false
+uint8 129 128 false true false true false true
+uint8 129 64 false true false true false true
+uint8 256 true false true false true false
+uint8 256 255 false true false true false true
+uint8 256 128 false true false true false true
+uint8 257 true false true false true false
+uint8 257 256 false true false true false true
+uint8 257 128 false true false true false true
+uint8 600 true false true false true false
+uint8 600 599 false true false true false true
+uint8 600 300 false true false true false true
+int16 0 true false true false true false
+int16 1 true false true false true false
+int16 1 0 false true false true false true
+int16 1 0 false true false true false true
+int16 2 true false true false true false
+int16 2 1 false true false true false true
+int16 2 1 false true false true false true
+int16 3 true false true false true false
+int16 3 2 false true false true false true
+int16 3 1 false true false true false true
+int16 8 true false true false true false
+int16 8 7 false true false true false true
+int16 8 4 false true false true false true
+int16 16 true false true false true false
+int16 16 15 false true false true false true
+int16 16 8 false true false true false true
+int16 32 true false true false true false
+int16 32 31 false true false true false true
+int16 32 16 false true false true false true
+int16 63 true false true false true false
+int16 63 62 false true false true false true
+int16 63 31 false true false true false true
+int16 64 true false true false true false
+int16 64 63 false true false true false true
+int16 64 32 false true false true false true
+int16 65 true false true false true false
+int16 65 64 false true false true false true
+int16 65 32 false true false true false true
+int16 100 true false true false true false
+int16 100 99 false true false true false true
+int16 100 50 false true false true false true
+int16 128 true false true false true false
+int16 128 127 false true false true false true
+int16 128 64 false true false true false true
+int16 129 true false true false true false
+int16 129 128 false true false true false true
+int16 129 64 false true false true false true
+int16 256 true false true false true false
+int16 256 255 false true false true false true
+int16 256 128 false true false true false true
+int16 257 true false true false true false
+int16 257 256 false true false true false true
+int16 257 128 false true false true false true
+int16 600 true false true false true false
+int16 600 599 false true false true false true
+int16 600 300 false true false true false true
+uint16 0 true false true false true false
+uint16 1 true false true false true false
+uint16 1 0 false true false true false true
+uint16 1 0 false true false true false true
+uint16 2 true false true false true false
+uint16 2 1 false true false true false true
+uint16 2 1 false true false true false true
+uint16 3 true false true false true false
+uint16 3 2 false true false true false true
+uint16 3 1 false true false true false true
+uint16 8 true false true false true false
+uint16 8 7 false true false true false true
+uint16 8 4 false true false true false true
+uint16 16 true false true false true false
+uint16 16 15 false true false true false true
+uint16 16 8 false true false true false true
+uint16 32 true false true false true false
+uint16 32 31 false true false true false true
+uint16 32 16 false true false true false true
+uint16 63 true false true false true false
+uint16 63 62 false true false true false true
+uint16 63 31 false true false true false true
+uint16 64 true false true false true false
+uint16 64 63 false true false true false true
+uint16 64 32 false true false true false true
+uint16 65 true false true false true false
+uint16 65 64 false true false true false true
+uint16 65 32 false true false true false true
+uint16 100 true false true false true false
+uint16 100 99 false true false true false true
+uint16 100 50 false true false true false true
+uint16 128 true false true false true false
+uint16 128 127 false true false true false true
+uint16 128 64 false true false true false true
+uint16 129 true false true false true false
+uint16 129 128 false true false true false true
+uint16 129 64 false true false true false true
+uint16 256 true false true false true false
+uint16 256 255 false true false true false true
+uint16 256 128 false true false true false true
+uint16 257 true false true false true false
+uint16 257 256 false true false true false true
+uint16 257 128 false true false true false true
+uint16 600 true false true false true false
+uint16 600 599 false true false true false true
+uint16 600 300 false true false true false true
+int32 0 true false true false true false
+int32 1 true false true false true false
+int32 1 0 false true false true false true
+int32 1 0 false true false true false true
+int32 2 true false true false true false
+int32 2 1 false true false true false true
+int32 2 1 false true false true false true
+int32 3 true false true false true false
+int32 3 2 false true false true false true
+int32 3 1 false true false true false true
+int32 8 true false true false true false
+int32 8 7 false true false true false true
+int32 8 4 false true false true false true
+int32 16 true false true false true false
+int32 16 15 false true false true false true
+int32 16 8 false true false true false true
+int32 32 true false true false true false
+int32 32 31 false true false true false true
+int32 32 16 false true false true false true
+int32 63 true false true false true false
+int32 63 62 false true false true false true
+int32 63 31 false true false true false true
+int32 64 true false true false true false
+int32 64 63 false true false true false true
+int32 64 32 false true false true false true
+int32 65 true false true false true false
+int32 65 64 false true false true false true
+int32 65 32 false true false true false true
+int32 100 true false true false true false
+int32 100 99 false true false true false true
+int32 100 50 false true false true false true
+int32 128 true false true false true false
+int32 128 127 false true false true false true
+int32 128 64 false true false true false true
+int32 129 true false true false true false
+int32 129 128 false true false true false true
+int32 129 64 false true false true false true
+int32 256 true false true false true false
+int32 256 255 false true false true false true
+int32 256 128 false true false true false true
+int32 257 true false true false true false
+int32 257 256 false true false true false true
+int32 257 128 false true false true false true
+int32 600 true false true false true false
+int32 600 599 false true false true false true
+int32 600 300 false true false true false true
+uint32 0 true false true false true false
+uint32 1 true false true false true false
+uint32 1 0 false true false true false true
+uint32 1 0 false true false true false true
+uint32 2 true false true false true false
+uint32 2 1 false true false true false true
+uint32 2 1 false true false true false true
+uint32 3 true false true false true false
+uint32 3 2 false true false true false true
+uint32 3 1 false true false true false true
+uint32 8 true false true false true false
+uint32 8 7 false true false true false true
+uint32 8 4 false true false true false true
+uint32 16 true false true false true false
+uint32 16 15 false true false true false true
+uint32 16 8 false true false true false true
+uint32 32 true false true false true false
+uint32 32 31 false true false true false true
+uint32 32 16 false true false true false true
+uint32 63 true false true false true false
+uint32 63 62 false true false true false true
+uint32 63 31 false true false true false true
+uint32 64 true false true false true false
+uint32 64 63 false true false true false true
+uint32 64 32 false true false true false true
+uint32 65 true false true false true false
+uint32 65 64 false true false true false true
+uint32 65 32 false true false true false true
+uint32 100 true false true false true false
+uint32 100 99 false true false true false true
+uint32 100 50 false true false true false true
+uint32 128 true false true false true false
+uint32 128 127 false true false true false true
+uint32 128 64 false true false true false true
+uint32 129 true false true false true false
+uint32 129 128 false true false true false true
+uint32 129 64 false true false true false true
+uint32 256 true false true false true false
+uint32 256 255 false true false true false true
+uint32 256 128 false true false true false true
+uint32 257 true false true false true false
+uint32 257 256 false true false true false true
+uint32 257 128 false true false true false true
+uint32 600 true false true false true false
+uint32 600 599 false true false true false true
+uint32 600 300 false true false true false true
+int64 0 true false true false true false
+int64 1 true false true false true false
+int64 1 0 false true false true false true
+int64 1 0 false true false true false true
+int64 2 true false true false true false
+int64 2 1 false true false true false true
+int64 2 1 false true false true false true
+int64 3 true false true false true false
+int64 3 2 false true false true false true
+int64 3 1 false true false true false true
+int64 8 true false true false true false
+int64 8 7 false true false true false true
+int64 8 4 false true false true false true
+int64 16 true false true false true false
+int64 16 15 false true false true false true
+int64 16 8 false true false true false true
+int64 32 true false true false true false
+int64 32 31 false true false true false true
+int64 32 16 false true false true false true
+int64 63 true false true false true false
+int64 63 62 false true false true false true
+int64 63 31 false true false true false true
+int64 64 true false true false true false
+int64 64 63 false true false true false true
+int64 64 32 false true false true false true
+int64 65 true false true false true false
+int64 65 64 false true false true false true
+int64 65 32 false true false true false true
+int64 100 true false true false true false
+int64 100 99 false true false true false true
+int64 100 50 false true false true false true
+int64 128 true false true false true false
+int64 128 127 false true false true false true
+int64 128 64 false true false true false true
+int64 129 true false true false true false
+int64 129 128 false true false true false true
+int64 129 64 false true false true false true
+int64 256 true false true false true false
+int64 256 255 false true false true false true
+int64 256 128 false true false true false true
+int64 257 true false true false true false
+int64 257 256 false true false true false true
+int64 257 128 false true false true false true
+int64 600 true false true false true false
+int64 600 599 false true false true false true
+int64 600 300 false true false true false true
+uint64 0 true false true false true false
+uint64 1 true false true false true false
+uint64 1 0 false true false true false true
+uint64 1 0 false true false true false true
+uint64 2 true false true false true false
+uint64 2 1 false true false true false true
+uint64 2 1 false true false true false true
+uint64 3 true false true false true false
+uint64 3 2 false true false true false true
+uint64 3 1 false true false true false true
+uint64 8 true false true false true false
+uint64 8 7 false true false true false true
+uint64 8 4 false true false true false true
+uint64 16 true false true false true false
+uint64 16 15 false true false true false true
+uint64 16 8 false true false true false true
+uint64 32 true false true false true false
+uint64 32 31 false true false true false true
+uint64 32 16 false true false true false true
+uint64 63 true false true false true false
+uint64 63 62 false true false true false true
+uint64 63 31 false true false true false true
+uint64 64 true false true false true false
+uint64 64 63 false true false true false true
+uint64 64 32 false true false true false true
+uint64 65 true false true false true false
+uint64 65 64 false true false true false true
+uint64 65 32 false true false true false true
+uint64 100 true false true false true false
+uint64 100 99 false true false true false true
+uint64 100 50 false true false true false true
+uint64 128 true false true false true false
+uint64 128 127 false true false true false true
+uint64 128 64 false true false true false true
+uint64 129 true false true false true false
+uint64 129 128 false true false true false true
+uint64 129 64 false true false true false true
+uint64 256 true false true false true false
+uint64 256 255 false true false true false true
+uint64 256 128 false true false true false true
+uint64 257 true false true false true false
+uint64 257 256 false true false true false true
+uint64 257 128 false true false true false true
+uint64 600 true false true false true false
+uint64 600 599 false true false true false true
+uint64 600 300 false true false true false true
+int 0 true false true false true false
+int 1 true false true false true false
+int 1 0 false true false true false true
+int 1 0 false true false true false true
+int 2 true false true false true false
+int 2 1 false true false true false true
+int 2 1 false true false true false true
+int 3 true false true false true false
+int 3 2 false true false true false true
+int 3 1 false true false true false true
+int 8 true false true false true false
+int 8 7 false true false true false true
+int 8 4 false true false true false true
+int 16 true false true false true false
+int 16 15 false true false true false true
+int 16 8 false true false true false true
+int 32 true false true false true false
+int 32 31 false true false true false true
+int 32 16 false true false true false true
+int 63 true false true false true false
+int 63 62 false true false true false true
+int 63 31 false true false true false true
+int 64 true false true false true false
+int 64 63 false true false true false true
+int 64 32 false true false true false true
+int 65 true false true false true false
+int 65 64 false true false true false true
+int 65 32 false true false true false true
+int 100 true false true false true false
+int 100 99 false true false true false true
+int 100 50 false true false true false true
+int 128 true false true false true false
+int 128 127 false true false true false true
+int 128 64 false true false true false true
+int 129 true false true false true false
+int 129 128 false true false true false true
+int 129 64 false true false true false true
+int 256 true false true false true false
+int 256 255 false true false true false true
+int 256 128 false true false true false true
+int 257 true false true false true false
+int 257 256 false true false true false true
+int 257 128 false true false true false true
+int 600 true false true false true false
+int 600 599 false true false true false true
+int 600 300 false true false true false true
+uint 0 true false true false true false
+uint 1 true false true false true false
+uint 1 0 false true false true false true
+uint 1 0 false true false true false true
+uint 2 true false true false true false
+uint 2 1 false true false true false true
+uint 2 1 false true false true false true
+uint 3 true false true false true false
+uint 3 2 false true false true false true
+uint 3 1 false true false true false true
+uint 8 true false true false true false
+uint 8 7 false true false true false true
+uint 8 4 false true false true false true
+uint 16 true false true false true false
+uint 16 15 false true false true false true
+uint 16 8 false true false true false true
+uint 32 true false true false true false
+uint 32 31 false true false true false true
+uint 32 16 false true false true false true
+uint 63 true false true false true false
+uint 63 62 false true false true false true
+uint 63 31 false true false true false true
+uint 64 true false true false true false
+uint 64 63 false true false true false true
+uint 64 32 false true false true false true
+uint 65 true false true false true false
+uint 65 64 false true false true false true
+uint 65 32 false true false true false true
+uint 100 true false true false true false
+uint 100 99 false true false true false true
+uint 100 50 false true false true false true
+uint 128 true false true false true false
+uint 128 127 false true false true false true
+uint 128 64 false true false true false true
+uint 129 true false true false true false
+uint 129 128 false true false true false true
+uint 129 64 false true false true false true
+uint 256 true false true false true false
+uint 256 255 false true false true false true
+uint 256 128 false true false true false true
+uint 257 true false true false true false
+uint 257 256 false true false true false true
+uint 257 128 false true false true false true
+uint 600 true false true false true false
+uint 600 599 false true false true false true
+uint 600 300 false true false true false true
+uintptr 0 true false true false true false
+uintptr 1 true false true false true false
+uintptr 1 0 false true false true false true
+uintptr 1 0 false true false true false true
+uintptr 2 true false true false true false
+uintptr 2 1 false true false true false true
+uintptr 2 1 false true false true false true
+uintptr 3 true false true false true false
+uintptr 3 2 false true false true false true
+uintptr 3 1 false true false true false true
+uintptr 8 true false true false true false
+uintptr 8 7 false true false true false true
+uintptr 8 4 false true false true false true
+uintptr 16 true false true false true false
+uintptr 16 15 false true false true false true
+uintptr 16 8 false true false true false true
+uintptr 32 true false true false true false
+uintptr 32 31 false true false true false true
+uintptr 32 16 false true false true false true
+uintptr 63 true false true false true false
+uintptr 63 62 false true false true false true
+uintptr 63 31 false true false true false true
+uintptr 64 true false true false true false
+uintptr 64 63 false true false true false true
+uintptr 64 32 false true false true false true
+uintptr 65 true false true false true false
+uintptr 65 64 false true false true false true
+uintptr 65 32 false true false true false true
+uintptr 100 true false true false true false
+uintptr 100 99 false true false true false true
+uintptr 100 50 false true false true false true
+uintptr 128 true false true false true false
+uintptr 128 127 false true false true false true
+uintptr 128 64 false true false true false true
+uintptr 129 true false true false true false
+uintptr 129 128 false true false true false true
+uintptr 129 64 false true false true false true
+uintptr 256 true false true false true false
+uintptr 256 255 false true false true false true
+uintptr 256 128 false true false true false true
+uintptr 257 true false true false true false
+uintptr 257 256 false true false true false true
+uintptr 257 128 false true false true false true
+uintptr 600 true false true false true false
+uintptr 600 599 false true false true false true
+uintptr 600 300 false true false true false true
+float32 0 true false true false true false
+float32 1 true false true false true false
+float32 1 0 false true false true false true
+float32 1 0 false true false true false true
+float32 1 nan false true false true true
+float32 2 true false true false true false
+float32 2 1 false true false true false true
+float32 2 1 false true false true false true
+float32 2 nan false true false true true
+float32 3 true false true false true false
+float32 3 2 false true false true false true
+float32 3 1 false true false true false true
+float32 3 nan false true false true true
+float32 8 true false true false true false
+float32 8 7 false true false true false true
+float32 8 4 false true false true false true
+float32 8 nan false true false true true
+float32 16 true false true false true false
+float32 16 15 false true false true false true
+float32 16 8 false true false true false true
+float32 16 nan false true false true true
+float32 32 true false true false true false
+float32 32 31 false true false true false true
+float32 32 16 false true false true false true
+float32 32 nan false true false true true
+float32 63 true false true false true false
+float32 63 62 false true false true false true
+float32 63 31 false true false true false true
+float32 63 nan false true false true true
+float32 64 true false true false true false
+float32 64 63 false true false true false true
+float32 64 32 false true false true false true
+float32 64 nan false true false true true
+float32 65 true false true false true false
+float32 65 64 false true false true false true
+float32 65 32 false true false true false true
+float32 65 nan false true false true true
+float32 100 true false true false true false
+float32 100 99 false true false true false true
+float32 100 50 false true false true false true
+float32 100 nan false true false true true
+float32 128 true false true false true false
+float32 128 127 false true false true false true
+float32 128 64 false true false true false true
+float32 128 nan false true false true true
+float32 129 true false true false true false
+float32 129 128 false true false true false true
+float32 129 64 false true false true false true
+float32 129 nan false true false true true
+float32 256 true false true false true false
+float32 256 255 false true false true false true
+float32 256 128 false true false true false true
+float32 256 nan false true false true true
+float32 257 true false true false true false
+float32 257 256 false true false true false true
+float32 257 128 false true false true false true
+float32 257 nan false true false true true
+float32 600 true false true false true false
+float32 600 599 false true false true false true
+float32 600 300 false true false true false true
+float32 600 nan false true false true true
+float64 0 true false true false true false
+float64 1 true false true false true false
+float64 1 0 false true false true false true
+float64 1 0 false true false true false true
+float64 1 nan false true false true true
+float64 2 true false true false true false
+float64 2 1 false true false true false true
+float64 2 1 false true false true false true
+float64 2 nan false true false true true
+float64 3 true false true false true false
+float64 3 2 false true false true false true
+float64 3 1 false true false true false true
+float64 3 nan false true false true true
+float64 8 true false true false true false
+float64 8 7 false true false true false true
+float64 8 4 false true false true false true
+float64 8 nan false true false true true
+float64 16 true false true false true false
+float64 16 15 false true false true false true
+float64 16 8 false true false true false true
+float64 16 nan false true false true true
+float64 32 true false true false true false
+float64 32 31 false true false true false true
+float64 32 16 false true false true false true
+float64 32 nan false true false true true
+float64 63 true false true false true false
+float64 63 62 false true false true false true
+float64 63 31 false true false true false true
+float64 63 nan false true false true true
+float64 64 true false true false true false
+float64 64 63 false true false true false true
+float64 64 32 false true false true false true
+float64 64 nan false true false true true
+float64 65 true false true false true false
+float64 65 64 false true false true false true
+float64 65 32 false true false true false true
+float64 65 nan false true false true true
+float64 100 true false true false true false
+float64 100 99 false true false true false true
+float64 100 50 false true false true false true
+float64 100 nan false true false true true
+float64 128 true false true false true false
+float64 128 127 false true false true false true
+float64 128 64 false true false true false true
+float64 128 nan false true false true true
+float64 129 true false true false true false
+float64 129 128 false true false true false true
+float64 129 64 false true false true false true
+float64 129 nan false true false true true
+float64 256 true false true false true false
+float64 256 255 false true false true false true
+float64 256 128 false true false true false true
+float64 256 nan false true false true true
+float64 257 true false true false true false
+float64 257 256 false true false true false true
+float64 257 128 false true false true false true
+float64 257 nan false true false true true
+float64 600 true false true false true false
+float64 600 599 false true false true false true
+float64 600 300 false true false true false true
+float64 600 nan false true false true true
+complex64 0 true false true false true false
+complex64 1 true false true false true false
+complex64 1 0 false true false true false true
+complex64 1 0 false true false true false true
+complex64 1 nan false true false true true
+complex64 2 true false true false true false
+complex64 2 1 false true false true false true
+complex64 2 1 false true false true false true
+complex64 2 nan false true false true true
+complex64 3 true false true false true false
+complex64 3 2 false true false true false true
+complex64 3 1 false true false true false true
+complex64 3 nan false true false true true
+complex64 8 true false true false true false
+complex64 8 7 false true false true false true
+complex64 8 4 false true false true false true
+complex64 8 nan false true false true true
+complex64 16 true false true false true false
+complex64 16 15 false true false true false true
+complex64 16 8 false true false true false true
+complex64 16 nan false true false true true
+complex64 32 true false true false true false
+complex64 32 31 false true false true false true
+complex64 32 16 false true false true false true
+complex64 32 nan false true false true true
+complex64 63 true false true false true false
+complex64 63 62 false true false true false true
+complex64 63 31 false true false true false true
+complex64 63 nan false true false true true
+complex64 64 true false true false true false
+complex64 64 63 false true false true false true
+complex64 64 32 false true false true false true
+complex64 64 nan false true false true true
+complex64 65 true false true false true false
+complex64 65 64 false true false true false true
+complex64 65 32 false true false true false true
+complex64 65 nan false true false true true
+complex64 100 true false true false true false
+complex64 100 99 false true false true false true
+complex64 100 50 false true false true false true
+complex64 100 nan false true false true true
+complex64 128 true false true false true false
+complex64 128 127 false true false true false true
+complex64 128 64 false true false true false true
+complex64 128 nan false true false true true
+complex64 129 true false true false true false
+complex64 129 128 false true false true false true
+complex64 129 64 false true false true false true
+complex64 129 nan false true false true true
+complex64 256 true false true false true false
+complex64 256 255 false true false true false true
+complex64 256 128 false true false true false true
+complex64 256 nan false true false true true
+complex64 257 true false true false true false
+complex64 257 256 false true false true false true
+complex64 257 128 false true false true false true
+complex64 257 nan false true false true true
+complex64 600 true false true false true false
+complex64 600 599 false true false true false true
+complex64 600 300 false true false true false true
+complex64 600 nan false true false true true
+complex128 0 true false true false true false
+complex128 1 true false true false true false
+complex128 1 0 false true false true false true
+complex128 1 0 false true false true false true
+complex128 1 nan false true false true true
+complex128 2 true false true false true false
+complex128 2 1 false true false true false true
+complex128 2 1 false true false true false true
+complex128 2 nan false true false true true
+complex128 3 true false true false true false
+complex128 3 2 false true false true false true
+complex128 3 1 false true false true false true
+complex128 3 nan false true false true true
+complex128 8 true false true false true false
+complex128 8 7 false true false true false true
+complex128 8 4 false true false true false true
+complex128 8 nan false true false true true
+complex128 16 true false true false true false
+complex128 16 15 false true false true false true
+complex128 16 8 false true false true false true
+complex128 16 nan false true false true true
+complex128 32 true false true false true false
+complex128 32 31 false true false true false true
+complex128 32 16 false true false true false true
+complex128 32 nan false true false true true
+complex128 63 true false true false true false
+complex128 63 62 false true false true false true
+complex128 63 31 false true false true false true
+complex128 63 nan false true false true true
+complex128 64 true false true false true false
+complex128 64 63 false true false true false true
+complex128 64 32 false true false true false true
+complex128 64 nan false true false true true
+complex128 65 true false true false true false
+complex128 65 64 false true false true false true
+complex128 65 32 false true false true false true
+complex128 65 nan false true false true true
+complex128 100 true false true false true false
+complex128 100 99 false true false true false true
+complex128 100 50 false true false true false true
+complex128 100 nan false true false true true
+complex128 128 true false true false true false
+complex128 128 127 false true false true false true
+complex128 128 64 false true false true false true
+complex128 128 nan false true false true true
+complex128 129 true false true false true false
+complex128 129 128 false true false true false true
+complex128 129 64 false true false true false true
+complex128 129 nan false true false true true
+complex128 256 true false true false true false
+complex128 256 255 false true false true false true
+complex128 256 128 false true false true false true
+complex128 256 nan false true false true true
+complex128 257 true false true false true false
+complex128 257 256 false true false true false true
+complex128 257 128 false true false true false true
+complex128 257 nan false true false true true
+complex128 600 true false true false true false
+complex128 600 599 false true false true false true
+complex128 600 300 false true false true false true
+complex128 600 nan false true false true true
+string 0 true false true false true false
+string 1 true false true false true false
+string 1 0 false true false true false true
+string 1 0 false true false true false true
+string 2 true false true false true false
+string 2 1 false true false true false true
+string 2 1 false true false true false true
+string 3 true false true false true false
+string 3 2 false true false true false true
+string 3 1 false true false true false true
+string 8 true false true false true false
+string 8 7 false true false true false true
+string 8 4 false true false true false true
+string 16 true false true false true false
+string 16 15 false true false true false true
+string 16 8 false true false true false true
+string 32 true false true false true false
+string 32 31 false true false true false true
+string 32 16 false true false true false true
+string 63 true false true false true false
+string 63 62 false true false true false true
+string 63 31 false true false true false true
+string 64 true false true false true false
+string 64 63 false true false true false true
+string 64 32 false true false true false true
+string 65 true false true false true false
+string 65 64 false true false true false true
+string 65 32 false true false true false true
+string 100 true false true false true false
+string 100 99 false true false true false true
+string 100 50 false true false true false true
+string 128 true false true false true false
+string 128 127 false true false true false true
+string 128 64 false true false true false true
+string 129 true false true false true false
+string 129 128 false true false true false true
+string 129 64 false true false true false true
+string 256 true false true false true false
+string 256 255 false true false true false true
+string 256 128 false true false true false true
+string 257 true false true false true false
+string 257 256 false true false true false true
+string 257 128 false true false true false true
+string 600 true false true false true false
+string 600 599 false true false true false true
+string 600 300 false true false true false true
+pointer 0 true false true false true false
+pointer 1 true false true false true false
+pointer 1 0 false true false true false true
+pointer 1 0 false true false true false true
+pointer 2 true false true false true false
+pointer 2 1 false true false true false true
+pointer 2 1 false true false true false true
+pointer 3 true false true false true false
+pointer 3 2 false true false true false true
+pointer 3 1 false true false true false true
+pointer 8 true false true false true false
+pointer 8 7 false true false true false true
+pointer 8 4 false true false true false true
+pointer 16 true false true false true false
+pointer 16 15 false true false true false true
+pointer 16 8 false true false true false true
+pointer 32 true false true false true false
+pointer 32 31 false true false true false true
+pointer 32 16 false true false true false true
+pointer 63 true false true false true false
+pointer 63 62 false true false true false true
+pointer 63 31 false true false true false true
+pointer 64 true false true false true false
+pointer 64 63 false true false true false true
+pointer 64 32 false true false true false true
+pointer 65 true false true false true false
+pointer 65 64 false true false true false true
+pointer 65 32 false true false true false true
+pointer 100 true false true false true false
+pointer 100 99 false true false true false true
+pointer 100 50 false true false true false true
+pointer 128 true false true false true false
+pointer 128 127 false true false true false true
+pointer 128 64 false true false true false true
+pointer 129 true false true false true false
+pointer 129 128 false true false true false true
+pointer 129 64 false true false true false true
+pointer 256 true false true false true false
+pointer 256 255 false true false true false true
+pointer 256 128 false true false true false true
+pointer 257 true false true false true false
+pointer 257 256 false true false true false true
+pointer 257 128 false true false true false true
+pointer 600 true false true false true false
+pointer 600 599 false true false true false true
+pointer 600 300 false true false true false true
+chan 0 true false true false true false
+chan 1 true false true false true false
+chan 1 0 false true false true false true
+chan 1 0 false true false true false true
+chan 2 true false true false true false
+chan 2 1 false true false true false true
+chan 2 1 false true false true false true
+chan 3 true false true false true false
+chan 3 2 false true false true false true
+chan 3 1 false true false true false true
+chan 8 true false true false true false
+chan 8 7 false true false true false true
+chan 8 4 false true false true false true
+chan 16 true false true false true false
+chan 16 15 false true false true false true
+chan 16 8 false true false true false true
+chan 32 true false true false true false
+chan 32 31 false true false true false true
+chan 32 16 false true false true false true
+chan 63 true false true false true false
+chan 63 62 false true false true false true
+chan 63 31 false true false true false true
+chan 64 true false true false true false
+chan 64 63 false true false true false true
+chan 64 32 false true false true false true
+chan 65 true false true false true false
+chan 65 64 false true false true false true
+chan 65 32 false true false true false true
+chan 100 true false true false true false
+chan 100 99 false true false true false true
+chan 100 50 false true false true false true
+chan 128 true false true false true false
+chan 128 127 false true false true false true
+chan 128 64 false true false true false true
+chan 129 true false true false true false
+chan 129 128 false true false true false true
+chan 129 64 false true false true false true
+chan 256 true false true false true false
+chan 256 255 false true false true false true
+chan 256 128 false true false true false true
+chan 257 true false true false true false
+chan 257 256 false true false true false true
+chan 257 128 false true false true false true
+chan 600 true false true false true false
+chan 600 599 false true false true false true
+chan 600 300 false true false true false true
+any 0 true false true false true false
+any 1 true false true false true false
+any 1 0 false true false true false true
+any 1 0 false true false true false true
+any 2 true false true false true false
+any 2 1 false true false true false true
+any 2 1 false true false true false true
+any 3 true false true false true false
+any 3 2 false true false true false true
+any 3 1 false true false true false true
+any 8 true false true false true false
+any 8 7 false true false true false true
+any 8 4 false true false true false true
+any 16 true false true false true false
+any 16 15 false true false true false true
+any 16 8 false true false true false true
+any 32 true false true false true false
+any 32 31 false true false true false true
+any 32 16 false true false true false true
+any 63 true false true false true false
+any 63 62 false true false true false true
+any 63 31 false true false true false true
+any 64 true false true false true false
+any 64 63 false true false true false true
+any 64 32 false true false true false true
+any 65 true false true false true false
+any 65 64 false true false true false true
+any 65 32 false true false true false true
+any 100 true false true false true false
+any 100 99 false true false true false true
+any 100 50 false true false true false true
+any 128 true false true false true false
+any 128 127 false true false true false true
+any 128 64 false true false true false true
+any 129 true false true false true false
+any 129 128 false true false true false true
+any 129 64 false true false true false true
+any 256 true false true false true false
+any 256 255 false true false true false true
+any 256 128 false true false true false true
+any 257 true false true false true false
+any 257 256 false true false true false true
+any 257 128 false true false true false true
+any 600 true false true false true false
+any 600 599 false true false true false true
+any 600 300 false true false true false true
+error 0 true false true false true false
+error 1 true false true false true false
+error 1 0 false true false true false true
+error 1 0 false true false true false true
+error 2 true false true false true false
+error 2 1 false true false true false true
+error 2 1 false true false true false true
+error 3 true false true false true false
+error 3 2 false true false true false true
+error 3 1 false true false true false true
+error 8 true false true false true false
+error 8 7 false true false true false true
+error 8 4 false true false true false true
+error 16 true false true false true false
+error 16 15 false true false true false true
+error 16 8 false true false true false true
+error 32 true false true false true false
+error 32 31 false true false true false true
+error 32 16 false true false true false true
+error 63 true false true false true false
+error 63 62 false true false true false true
+error 63 31 false true false true false true
+error 64 true false true false true false
+error 64 63 false true false true false true
+error 64 32 false true false true false true
+error 65 true false true false true false
+error 65 64 false true false true false true
+error 65 32 false true false true false true
+error 100 true false true false true false
+error 100 99 false true false true false true
+error 100 50 false true false true false true
+error 128 true false true false true false
+error 128 127 false true false true false true
+error 128 64 false true false true false true
+error 129 true false true false true false
+error 129 128 false true false true false true
+error 129 64 false true false true false true
+error 256 true false true false true false
+error 256 255 false true false true false true
+error 256 128 false true false true false true
+error 257 true false true false true false
+error 257 256 false true false true false true
+error 257 128 false true false true false true
+error 600 true false true false true false
+error 600 599 false true false true false true
+error 600 300 false true false true false true
+pair 0 true false true false true false
+pair 1 true false true false true false
+pair 1 0 false true false true false true
+pair 1 0 false true false true false true
+pair 2 true false true false true false
+pair 2 1 false true false true false true
+pair 2 1 false true false true false true
+pair 3 true false true false true false
+pair 3 2 false true false true false true
+pair 3 1 false true false true false true
+pair 8 true false true false true false
+pair 8 7 false true false true false true
+pair 8 4 false true false true false true
+pair 16 true false true false true false
+pair 16 15 false true false true false true
+pair 16 8 false true false true false true
+pair 32 true false true false true false
+pair 32 31 false true false true false true
+pair 32 16 false true false true false true
+pair 63 true false true false true false
+pair 63 62 false true false true false true
+pair 63 31 false true false true false true
+pair 64 true false true false true false
+pair 64 63 false true false true false true
+pair 64 32 false true false true false true
+pair 65 true false true false true false
+pair 65 64 false true false true false true
+pair 65 32 false true false true false true
+pair 100 true false true false true false
+pair 100 99 false true false true false true
+pair 100 50 false true false true false true
+pair 128 true false true false true false
+pair 128 127 false true false true false true
+pair 128 64 false true false true false true
+pair 129 true false true false true false
+pair 129 128 false true false true false true
+pair 129 64 false true false true false true
+pair 256 true false true false true false
+pair 256 255 false true false true false true
+pair 256 128 false true false true false true
+pair 257 true false true false true false
+pair 257 256 false true false true false true
+pair 257 128 false true false true false true
+pair 600 true false true false true false
+pair 600 599 false true false true false true
+pair 600 300 false true false true false true
+mixed 0 true false true false true false
+mixed 1 true false true false true false
+mixed 1 0 false true false true false true
+mixed 1 0 false true false true false true
+mixed 2 true false true false true false
+mixed 2 1 false true false true false true
+mixed 2 1 false true false true false true
+mixed 3 true false true false true false
+mixed 3 2 false true false true false true
+mixed 3 1 false true false true false true
+mixed 8 true false true false true false
+mixed 8 7 false true false true false true
+mixed 8 4 false true false true false true
+mixed 16 true false true false true false
+mixed 16 15 false true false true false true
+mixed 16 8 false true false true false true
+mixed 32 true false true false true false
+mixed 32 31 false true false true false true
+mixed 32 16 false true false true false true
+mixed 63 true false true false true false
+mixed 63 62 false true false true false true
+mixed 63 31 false true false true false true
+mixed 64 true false true false true false
+mixed 64 63 false true false true false true
+mixed 64 32 false true false true false true
+mixed 65 true false true false true false
+mixed 65 64 false true false true false true
+mixed 65 32 false true false true false true
+mixed 100 true false true false true false
+mixed 100 99 false true false true false true
+mixed 100 50 false true false true false true
+mixed 128 true false true false true false
+mixed 128 127 false true false true false true
+mixed 128 64 false true false true false true
+mixed 129 true false true false true false
+mixed 129 128 false true false true false true
+mixed 129 64 false true false true false true
+mixed 256 true false true false true false
+mixed 256 255 false true false true false true
+mixed 256 128 false true false true false true
+mixed 257 true false true false true false
+mixed 257 256 false true false true false true
+mixed 257 128 false true false true false true
+mixed 600 true false true false true false
+mixed 600 599 false true false true false true
+mixed 600 300 false true false true false true
+arr3 0 true false true false true false
+arr3 1 true false true false true false
+arr3 1 0 false true false true false true
+arr3 1 0 false true false true false true
+arr3 2 true false true false true false
+arr3 2 1 false true false true false true
+arr3 2 1 false true false true false true
+arr3 3 true false true false true false
+arr3 3 2 false true false true false true
+arr3 3 1 false true false true false true
+arr3 8 true false true false true false
+arr3 8 7 false true false true false true
+arr3 8 4 false true false true false true
+arr3 16 true false true false true false
+arr3 16 15 false true false true false true
+arr3 16 8 false true false true false true
+arr3 32 true false true false true false
+arr3 32 31 false true false true false true
+arr3 32 16 false true false true false true
+arr3 63 true false true false true false
+arr3 63 62 false true false true false true
+arr3 63 31 false true false true false true
+arr3 64 true false true false true false
+arr3 64 63 false true false true false true
+arr3 64 32 false true false true false true
+arr3 65 true false true false true false
+arr3 65 64 false true false true false true
+arr3 65 32 false true false true false true
+arr3 100 true false true false true false
+arr3 100 99 false true false true false true
+arr3 100 50 false true false true false true
+arr3 128 true false true false true false
+arr3 128 127 false true false true false true
+arr3 128 64 false true false true false true
+arr3 129 true false true false true false
+arr3 129 128 false true false true false true
+arr3 129 64 false true false true false true
+arr3 256 true false true false true false
+arr3 256 255 false true false true false true
+arr3 256 128 false true false true false true
+arr3 257 true false true false true false
+arr3 257 256 false true false true false true
+arr3 257 128 false true false true false true
+arr3 600 true false true false true false
+arr3 600 599 false true false true false true
+arr3 600 300 false true false true false true
+empty 0 true false true false true false
+empty 1 true false true false true false
+empty 2 true false true false true false
+empty 3 true false true false true false
+empty 8 true false true false true false
+empty 16 true false true false true false
+empty 32 true false true false true false
+empty 63 true false true false true false
+empty 64 true false true false true false
+empty 65 true false true false true false
+empty 100 true false true false true false
+empty 128 true false true false true false
+empty 129 true false true false true false
+empty 256 true false true false true false
+empty 257 true false true false true false
+empty 600 true false true false true false
