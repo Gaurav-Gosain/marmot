@@ -17,19 +17,19 @@ model/explore_test.go lib/src/runtime/explore.go exploreArrive 8fc4ce3f34c22bdc
 model/explore_test.go lib/src/runtime/explore.go exploreReady 508c01dbd6031665
 
 model/mark_test.go runtime/core/src/gc.c drain_parallel 6e2a6ad87a3e1f1a
-model/mark_test.go runtime/core/src/gc.c mark_parallel 33d400917d1ff52b stale
-model/mark_test.go runtime/core/src/gc.c gc_helper dd36f93a8500ebdb stale
+model/mark_test.go runtime/core/src/gc.c mark_parallel 33d400917d1ff52b
+model/mark_test.go runtime/core/src/gc.c gc_helper dd36f93a8500ebdb
 model/mark_test.go runtime/core/src/gc.c helpers_start b0b66d7b3f81399f
 model/mark_test.go runtime/core/src/gc.c share da157ef56035c826
 model/mark_test.go runtime/core/src/gc.c helpers_wait d80cf9b4f7511f1f
 
-model/ring_test.go lib/src/runtime/chanring.go ringPush 7befa4d3e8131767 stale
-model/ring_test.go lib/src/runtime/chanring.go ringPop 20918b2ebcb760ec stale
+model/ring_test.go lib/src/runtime/chanring.go ringPush 7befa4d3e8131767
+model/ring_test.go lib/src/runtime/chanring.go ringPop 20918b2ebcb760ec
 
 model/runq_test.go runtime/core/src/sched.c runqput e9550a68ce9a8e3c
 model/runq_test.go runtime/core/src/sched.c runqputslow 722953a71fc757e5
 model/runq_test.go runtime/core/src/sched.c runqget 2afa88cb88bbe1b4
-model/runq_test.go runtime/core/src/sched.c runqgrab 9087ac3aad5d072c stale
+model/runq_test.go runtime/core/src/sched.c runqgrab 9087ac3aad5d072c
 model/runq_test.go runtime/core/src/sched.c runqsteal 557465bcae36e8b9
 
 model/stw_test.go runtime/core/src/sched.c stop_the_world 2f13b77baa7d4438 pp
@@ -56,9 +56,9 @@ model/timer_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526 
 model/timer_test.go runtime/core/src/sched.c findrunnable 93cdcf9cd9ad94d6 stale
 model/timer_test.go runtime/core/src/sched.c wakep cc864a32203c9a5f
 
-model/wake_test.go lib/src/runtime/chanring.go chansendBuf 3311795b475cc1d1 stale
-model/wake_test.go lib/src/runtime/chanring.go chanrecvBuf c58e0b2820da208a stale
-model/wake_test.go lib/src/runtime/chanring.go closechanBuf 7a615ec9a11453ac stale
+model/wake_test.go lib/src/runtime/chanring.go chansendBuf 3311795b475cc1d1
+model/wake_test.go lib/src/runtime/chanring.go chanrecvBuf c58e0b2820da208a
+model/wake_test.go lib/src/runtime/chanring.go closechanBuf 7a615ec9a11453ac
 model/wake_test.go lib/src/runtime/chanring.go notifyOne 4fa473e773009247
 
 lean/MapMatch.lean lib/src/runtime/map.go matchH2 d5aa702fb9baee67
@@ -66,4 +66,4 @@ lean/MapMatch.lean lib/src/runtime/map.go matchEmpty f3a1aa9b3956c8dc
 lean/MapMatch.lean lib/src/runtime/map.go matchFull c725b3c6f996619d
 
 lean/SliceGrow.lean lib/src/runtime/slice.go nextslicecap f28e2c5a6f36f2d9
-lean/SliceGrow.lean lib/src/runtime/slice.go growslice 01989626a590fa16 stale
+lean/SliceGrow.lean lib/src/runtime/slice.go growslice 01989626a590fa16
