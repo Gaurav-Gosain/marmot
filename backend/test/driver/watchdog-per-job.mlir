@@ -6,6 +6,8 @@
 // and a cold tuios -release ran 5% from the default limit.
 // RUN: rm -rf %t.d && mkdir -p %t.d && cp %s %t.d/a.mlir && cp %s %t.d/b.mlir && cp %s %t.d/c.mlir
 // RUN: printf '%t.d/a.mlir %t.a.o\n%t.d/b.mlir %t.b.o\n%t.d/c.mlir %t.c.o\n' > %t.jobs
+// The spin hook spins for CPU time, so a loaded machine does not let the
+// 2.5 s job pass with less CPU than the limit.
 // RUN: env MARMOT_MAX_SECONDS=1 MARMOT_DEBUG_WATCHDOG_SPIN=.mlir:700 %backend -O2 -j 1 -batch %t.jobs -cache-dir %t.c1
 // RUN: env MARMOT_MAX_SECONDS=1 MARMOT_DEBUG_WATCHDOG_SLEEP=b.mlir:2500 %backend -O2 -j 1 -batch %t.jobs -cache-dir %t.c2
 // RUN: not env MARMOT_MAX_SECONDS=1 MARMOT_DEBUG_WATCHDOG_SPIN=b.mlir:2500 %backend -O2 -j 1 -batch %t.jobs -cache-dir %t.c3 2>&1 | %FileCheck %s

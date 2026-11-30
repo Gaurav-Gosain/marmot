@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 #include <sys/resource.h>
+#include <time.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -221,9 +222,17 @@ void watchdogBegin(const std::string &input) {
   static const std::pair<std::string, unsigned> spin = hook("MARMOT_DEBUG_WATCHDOG_SPIN"),
                                                 sleep = hook("MARMOT_DEBUG_WATCHDOG_SLEEP");
   if (spin.second && input.find(spin.first) != std::string::npos) {
-    auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(spin.second);
+    // Until the thread has used ms of CPU, not ms of wall time: on a loaded
+    // machine a wall-time spin got less CPU than the limit and passed
+    // (watchdog-per-job.mlir failed under load).
+    auto cpu = [] {
+      timespec ts;
+      clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+      return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+    };
+    double until = cpu() + spin.second;
     volatile uint64_t x = 0;
-    while (std::chrono::steady_clock::now() < until)
+    while (cpu() < until)
       x = x + 1;
   }
   if (sleep.second && input.find(sleep.first) != std::string::npos)
