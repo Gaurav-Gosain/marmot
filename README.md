@@ -16,9 +16,16 @@ macOS on Apple Silicon or Linux on x86-64.
 
 ```sh
 git clone https://github.com/Gaurav-Gosain/marmot && cd marmot
-make && make install           # installs to ~/.marmot, links ~/.local/bin/marmot
-marmot doctor                  # checks the installation
+make LLVM_RELEASE=1 && make LLVM_RELEASE=1 install   # installs to ~/.marmot, links ~/.local/bin/marmot
+marmot doctor                                        # checks the installation
 ```
+
+`LLVM_RELEASE=1` downloads the official LLVM 22.1.8 release once (about 2 GB, into
+`~/.cache/marmot/llvm`), checks it against `scripts/llvm-release.sha256`, and builds against it.
+Use it on Linux, where the system LLVM is often another version or has no MLIR. To use an
+LLVM 22 that you have with MLIR, run `make LLVM_PREFIX=/path/to/llvm` instead. Homebrew's
+`llvm@22` on macOS works with a plain `make`. If no usable LLVM is found, make stops before
+CMake and says what to do.
 
 Then, inside any Go module:
 

@@ -18,11 +18,21 @@ frontend:
 check-tool:
 	go build -o build/bin/marmot-check ./cmd/marmot-check
 
+# check-llvm.sh stops with what to do when there is no LLVM 22 with MLIR, before CMake does.
 backend:
+	./scripts/check-llvm.sh
 	./backend/build.sh
 
+# The runtime's bitcode is linked into programs, so it is compiled with the backend's LLVM:
+# the release with LLVM_RELEASE=1, else LLVM_PREFIX when it is set. A newer clang writes
+# bitcode that LLVM 22 cannot read.
+ifeq ($(LLVM_RELEASE),1)
+RT_LLVM = $(shell ./scripts/llvm-release.sh)
+else ifneq ($(LLVM_PREFIX),)
+RT_LLVM = $(LLVM_PREFIX)
+endif
 rtcore:
-	$(MAKE) -C runtime/core
+	$(MAKE) -C runtime/core $(if $(RT_LLVM),LLVM=$(RT_LLVM))
 
 # Slow tests (several minutes each) run only with MARMOT_TEST_SLOW=1: make test MARMOT_TEST_SLOW=1.
 test: all

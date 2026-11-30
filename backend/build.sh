@@ -14,7 +14,14 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 if [ "${LLVM_RELEASE:-}" = 1 ] && [ -z "${LLVM_PREFIX:-}${LLVM_DIR:-}${MLIR_DIR:-}" ]; then
   LLVM_PREFIX=$("$ROOT/scripts/llvm-release.sh")
 fi
-LLVM_PREFIX=${LLVM_PREFIX:-/opt/homebrew/opt/llvm@22}
+# Defaults as scripts/check-llvm.sh (make runs it first): Homebrew's llvm@22 on macOS, the
+# apt.llvm.org layout on Linux.
+if [ -z "${LLVM_PREFIX:-}" ]; then
+  case $(uname -s) in
+  Darwin) LLVM_PREFIX=/opt/homebrew/opt/llvm@22 ;;
+  *) LLVM_PREFIX=/usr/lib/llvm-22 ;;
+  esac
+fi
 LLVM_DIR=${LLVM_DIR:-$LLVM_PREFIX/lib/cmake/llvm}
 MLIR_DIR=${MLIR_DIR:-$LLVM_PREFIX/lib/cmake/mlir}
 BUILD=${BACKEND_BUILD_DIR:-$ROOT/build/backend}

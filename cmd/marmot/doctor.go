@@ -80,7 +80,12 @@ func cmdDoctor(args []string) int {
 				continue // the host's own runtime is build/lib/librtcore.a, checked above
 			}
 			if _, err := os.Stat(filepath.Join(root, "build/lib", t, "librtcore.a")); err != nil {
-				add("target "+t, "warn", "no runtime for -target "+strings.Replace(t, "-", "/", 1), "build it with make -C runtime/core GOOS=... GOARCH=..., or skip if you do not cross compile")
+				target := strings.Replace(t, "-", "/", 1)
+				fix := "run marmot sysroot add " + target + " (it builds the runtime too), or skip this if you do not cross compile"
+				if strings.HasPrefix(t, "darwin-") {
+					fix = "build it with make -C runtime/core GOOS=darwin GOARCH=amd64 on a Mac, or skip this if you do not cross compile"
+				}
+				add("target "+t, "warn", "no runtime for -target "+target, fix)
 			}
 		}
 	}

@@ -53,7 +53,7 @@ Every test compares stdout, stderr (up to the first panic line) and exit status 
 | cgo: C calls and //export, structs, errno, callbacks from C threads, pointer check | works | 15 of 15 Cross builds need the target's C headers (MARMOT_SYSROOT); the standard library is built without cgo. |
 | Race detector (-race) | works | 348 of 362 Opt-in, native linux/amd64 only. docs/usage.md lists the races not found yet. |
 | plugin package | missing | non-goal for v1 |
-| DWARF debug info | missing | non-goal for v1 |
+| DWARF debug info | works, partly | Linux, opt-in: `MARMOT_DWARF=1` writes DWARF line tables and function entries from the pc table, so gdb and lldb stop at file:line and `perf report` shows function names and lines. There is no variable or type information, so Delve does not work. macOS and wasm binaries have no DWARF. |
 | Windows | missing | non-goal for v1 |
 
 ## Standard library
@@ -285,7 +285,7 @@ Stress modes used by the conformance runner: `gcstress` (`MARMOT_GCSTRESS=1`), `
 - Slice growth capacities and map iteration order are not guaranteed to equal gc's.
 - Evaluation order: variables are read after the calls of the same expression; open cases are tracked in `tests/run/audit/evalorder_gaps`.
 - Unexported methods of embedded types from different packages with the same name: see `world/audit_unexported` under open failures.
-- Plugins, DWARF and Windows are not supported. The race detector (`-race`) is opt-in.
+- Plugins and Windows are not supported. DWARF is line tables only (Linux, `MARMOT_DWARF=1`). The race detector (`-race`) is opt-in.
 - `reflect`: see the open failures below for the current gaps.
 
 ## Open failures
