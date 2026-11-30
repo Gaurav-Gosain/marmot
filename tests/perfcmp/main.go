@@ -257,6 +257,7 @@ func main() {
 		atExit(release)
 		giveBack = release
 	}
+	waitSwap(os.Stdout)
 	// Time every mode, then time again the modes whose try was too noisy or too loaded to
 	// judge, with the same binaries, up to -retries more times. Only a conclusive try decides
 	// a mode; see outcome.verdict.
