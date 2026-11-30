@@ -1851,7 +1851,22 @@ RT_API void rt_exitsyscall(void) {
                                                     memory_order_relaxed)) {
     __atomic_store_n(&p->m, m, __ATOMIC_RELAXED);  // ours again (m->p, m->mcache still point at it)
 #if RT_TRACE
-    if (tv2_active()) tv2_ev(m, TV2_EV_GO_SYSCALL_END, 0, 0, 0, 0, 0);
+    if (tv2_active()) {
+      uint64_t self = tv2_mid(m);
+      if (p->tv2_sysm != self) {
+        // The P left this M in the syscall (sysmon took it) and another M
+        // took it into its own syscall; this M won it back first. In the
+        // trace it steals the P from that M, starts it, and its goroutine
+        // leaves the syscall without its old P.
+        tv2_ev(m, TV2_EV_PROC_STEAL, 3, (uint64_t)p->id, ++p->tv2_seq, p->tv2_sysm, 0);
+        tv2_ev(m, TV2_EV_PROC_START, 2, (uint64_t)p->id, ++p->tv2_seq, 0, 0);
+        tv2_ev(m, TV2_EV_GO_SYSCALL_END_BLOCKED, 0, 0, 0, 0, 0);
+        tv2_ev(m, TV2_EV_GO_START, 2, (uint64_t)g->id, ++g->tv2_seq, 0, 0);
+        p->tv2_sysm = self;
+      } else {
+        tv2_ev(m, TV2_EV_GO_SYSCALL_END, 0, 0, 0, 0, 0);
+      }
+    }
 #endif
     atomic_store_explicit(&g->status, G_RUNNING, memory_order_release);
 #if RT_TRACE
