@@ -341,6 +341,11 @@ func (b *build) run1() (string, error) {
 	var keepExported, reflectCall bool
 	if b.incr {
 		keepExported, reflectCall = b.checkProgFlags(lp)
+		if f := os.Getenv(StdFactsEnv); f != "" {
+			if err := writeStdFacts(f, lp); err != nil {
+				return "", err
+			}
+		}
 	}
 	files := map[*types.Package][]*ast.File{}
 	var ssaPkgs []*ssa.Package
@@ -964,7 +969,7 @@ func (b *build) logBackendTimes() {
 		return
 	}
 	for l := range strings.SplitSeq(b.lastOutput, "\n") {
-		if strings.HasPrefix(l, "sum of jobs") || strings.HasPrefix(l, "batch:") || strings.HasPrefix(l, "startup") {
+		if strings.HasPrefix(l, "sum of jobs") || strings.HasPrefix(l, "batch:") || strings.HasPrefix(l, "startup") || strings.HasPrefix(l, "tier0:") {
 			b.logf("backend: %s", strings.Join(strings.Fields(l), " "))
 		}
 	}
