@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -37,6 +38,10 @@ type Toolchain struct {
 	// Env holds extra KEY=VALUE variables for the build command only.
 	Env   []string
 	Flags string // human readable description of the flags, recorded in the results file
+	// Tier1 builds link the -O 2 standard library objects of marmot install-std (run once per
+	// bench run) and the program's own code at tier0: dev builds as they run once std is
+	// installed. Only warm builds are timed (a cold build bypasses the cache).
+	Tier1 bool
 }
 
 func marmotBin(root string) string {
@@ -96,6 +101,8 @@ func toolchains() []Toolchain {
 			Clean: tgClean},
 		{Name: "marmot-dev", Flags: "marmot build (dev mode, default flags)", Build: marmotMode(false),
 			Clean: func(string, string) string { return "" }},
+		{Name: "marmot-dev-warm", Flags: "marmot build (dev mode) with the -O 2 std of marmot install-std (MARMOT_TIER1=1), the program at tier0", Build: marmotMode(false),
+			Tier1: true, Clean: func(string, string) string { return "" }},
 		{Name: "marmot-release", Flags: "marmot build -release (default flags until -release exists)", Build: marmotMode(true),
 			Clean: func(string, string) string { return "" }},
 		{Name: "marmot-release-loops", Flags: `marmot build -release with MARMOT_BACKEND_FLAGS="-par -type-alias"`, Build: marmotMode(true),
@@ -387,6 +394,9 @@ func measure(p Program, t Toolchain) Result {
 	os.Remove(out)
 	// marmot builds with its default job count (one per CPU), as go build uses every core.
 	env := append(append(os.Environ(), "GOCACHE="+gocacheDir(), "MARMOT_CACHE_MAX_MB=512"), append(tier1Off(), t.Env...)...)
+	if t.Tier1 {
+		return measureTier1(p, t, r, out, env)
+	}
 
 	if *sizeOnly || *rssOnly {
 		c := exec.Command(t.Build(root, p.Pkg, out, len(t.Env) > 0)[0], t.Build(root, p.Pkg, out, len(t.Env) > 0)[1:]...)
@@ -996,4 +1006,96 @@ func tier1Off() []string {
 		return nil
 	}
 	return []string{"MARMOT_TIER1=0"}
+}
+
+// tier1Env is env for the builds of a Tier1 toolchain: tier 1 on, and a cache large enough to
+// keep the install-std objects (os/exec uses the last value of a repeated variable).
+func tier1Env(env []string) []string {
+	return append(append([]string(nil), env...), "MARMOT_TIER1=1", "MARMOT_CACHE_MAX_MB=4096")
+}
+
+var (
+	installStdOnce sync.Once
+	installStdErr  error
+)
+
+// installStd runs marmot install-std once per bench run, into the cache of the marmot root the
+// bench uses (the snapshot's).
+func installStd(env []string) error {
+	installStdOnce.Do(func() {
+		c := exec.Command(marmotBin(root), "install-std")
+		c.Dir, c.Env = root, env
+		if o, err := runGroup(c, 30*time.Minute); err != nil {
+			installStdErr = fmt.Errorf("install-std: %v: %s", err, o)
+		}
+	})
+	return installStdErr
+}
+
+// tier1Status is the status of a Tier1 row: "no_tier1" when the timed binary equals the
+// binary of the tier0 prep build, so no -O 2 object was linked.
+func tier1Status(prepSHA, sha string) string {
+	if prepSHA != "" && prepSHA == sha {
+		return "no_tier1"
+	}
+	return "ok"
+}
+
+// measureTier1 measures a Tier1 toolchain. A MARMOT_TIER1=0 build first caches the program's
+// tier0 objects, so the timed MARMOT_TIER1=1 builds compile nothing, spool nothing for the
+// background runner and link the program at tier0 with std at -O 2.
+func measureTier1(p Program, t Toolchain, r Result, out string, env []string) Result {
+	env = tier1Env(env)
+	if err := installStd(env); err != nil {
+		r.Status, r.Error = "build_failed", trunc(err.Error())
+		return r
+	}
+	prep := out + ".tier0"
+	c := exec.Command(t.Build(root, p.Pkg, prep, false)[0], t.Build(root, p.Pkg, prep, false)[1:]...)
+	c.Dir, c.Env = root, append(append([]string(nil), env...), "MARMOT_TIER1=0")
+	if o, err := runGroup(c, 10*time.Minute); err != nil {
+		r.Status, r.Error = "build_failed", trunc(fmt.Sprintf("tier0 prep: %v: %s", err, o))
+		return r
+	}
+	prepSHA := fileSHA(prep)
+	os.Remove(prep)
+	argv := t.Build(root, p.Pkg, out, false)
+	st, err := timeBuild(argv, "", *warmRuns, 1, env)
+	if err != nil {
+		r.Status, r.Error = "build_failed", trunc(err.Error())
+		return r
+	}
+	r.BuildWarm = st
+	fi, err := os.Stat(out)
+	if err != nil {
+		r.Status, r.Error = "build_failed", "no output binary"
+		return r
+	}
+	r.Size, r.BinSHA256, r.SizeStripped = fi.Size(), fileSHA(out), strippedSize(out)
+	if s := tier1Status(prepSHA, r.BinSHA256); s != "ok" {
+		r.Status, r.Error = s, "the binary equals the tier0 build: no -O 2 std object linked (install-std keys)"
+		return r
+	}
+	got, err := runOnce(out)
+	if err != nil {
+		r.Status, r.Error = "run_failed", trunc(err.Error()+"\n"+got)
+		return r
+	}
+	want, _ := os.ReadFile(filepath.Join(root, "bench", "expected", p.Name+".txt"))
+	m := string(want) == got
+	r.OutputMatch = &m
+	if !m {
+		r.Status, r.Error = "mismatch", trunc("got:\n"+got+"\nwant:\n"+string(want))
+		return r
+	}
+	var rss []int64
+	r.Run, rss, err = timeRuns(func() *exec.Cmd { return exec.Command(out) }, "", *runRuns, 1, os.Environ(), time.Duration(*timeoutSec)*time.Second, true)
+	if err != nil {
+		r.Status, r.Error = "run_failed", trunc(err.Error())
+		return r
+	}
+	r.RSS = medianInt(rss)
+	r.Instructions, r.Cycles, r.Footprint = counters(out)
+	r.Status = "ok"
+	return r
 }

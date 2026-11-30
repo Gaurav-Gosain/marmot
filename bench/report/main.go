@@ -196,7 +196,7 @@ func generate(paths []string) {
 		}
 		return progs[i] < progs[j]
 	})
-	order := []string{"go", "go-strip", "tinygo-O2", "tinygo-Oz", "marmot-dev", "marmot-release", "marmot-release-loops", "marmot-release-loops-all", "marmot-release-spec", "marmot-O2", "marmot-Oz"}
+	order := []string{"go", "go-strip", "tinygo-O2", "tinygo-Oz", "marmot-dev", "marmot-dev-warm", "marmot-release", "marmot-release-loops", "marmot-release-loops-all", "marmot-release-spec", "marmot-O2", "marmot-Oz"}
 	sort.SliceStable(tools, func(i, j int) bool { return rank(order, tools[i]) < rank(order, tools[j]) })
 
 	ms := f64
@@ -488,7 +488,7 @@ func fmtBytes(v float64) string {
 
 var palette = map[string]string{
 	"tinygo-O2": "#e07b00", "tinygo-Oz": "#e07b00",
-	"marmot-O2": "#1a73e8", "marmot-Oz": "#1a73e8", "marmot-dev": "#34a853", "marmot-release": "#1a73e8",
+	"marmot-O2": "#1a73e8", "marmot-Oz": "#1a73e8", "marmot-dev": "#34a853", "marmot-dev-warm": "#34a853", "marmot-release": "#1a73e8",
 	"go-strip": "#6b7280", "go": "#6b7280",
 }
 
@@ -859,7 +859,7 @@ func writeTargets(f File, idx map[string]Result, progs []string) {
 	os.WriteFile(filepath.Join(root, ".work", "failed"+sfx+".tsv"), []byte(fails.String()), 0o644)
 	// Toolchain comparison and best and worst programs.
 	w("\n## Toolchains\n\n| Toolchain | Geomean wall speedup | Geomean CPU speedup | Programs |\n|---|---|---|---|\n")
-	for _, t := range []string{"marmot-dev", "marmot-release", "marmot-release-loops", "marmot-release-loops-all", "marmot-release-spec", "marmot-O2", "tinygo-O2"} {
+	for _, t := range []string{"marmot-dev", "marmot-dev-warm", "marmot-release", "marmot-release-loops", "marmot-release-loops-all", "marmot-release-spec", "marmot-O2", "tinygo-O2"} {
 		if !seen[t] {
 			continue
 		}
