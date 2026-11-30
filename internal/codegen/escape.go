@@ -4,6 +4,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -327,9 +328,11 @@ func (p *Program) callLeaksF(q *escQuery, c *ssa.CallCommon, v ssa.Value, res ss
 		}
 		return false
 	}
-	if c.Value == v {
+	if c.Value == v && !slices.Contains(c.Args, v) {
 		return false // calling the closure itself
 	}
+	// v as an argument too (h(h)): the callee checks below see it as an argument
+	// (tests/run/core/closure_selfarg.go).
 	switch fn := c.Value.(type) {
 	case *ssa.Builtin:
 		switch fn.Name() {
