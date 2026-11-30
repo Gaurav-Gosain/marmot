@@ -62,8 +62,8 @@ model/gcconc_test.go runtime/core/src/sched.c retake d666b0c20c28aade pp
 model/gcconc_test.go runtime/core/src/sched.c handoffp 3442e99b807a6b47
 
 model/timer_test.go runtime/core/src/timer.c timer_add 82106e558c0ffb91
-model/timer_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526 stale
-model/timer_test.go runtime/core/src/sched.c findrunnable 93cdcf9cd9ad94d6 stale
+model/timer_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526
+model/timer_test.go runtime/core/src/sched.c findrunnable 93cdcf9cd9ad94d6
 model/timer_test.go runtime/core/src/sched.c wakep cc864a32203c9a5f
 
 model/wake_test.go lib/src/runtime/chanring.go chansendBuf 3311795b475cc1d1

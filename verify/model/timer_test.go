@@ -1,12 +1,22 @@
 package model
 
 // timer: the timer wake path of runtime/core (timer.c timer_add, sched.c sched_timer_added,
-// the stop loop of findrunnable that elects a timer M, wakep). One M (M1) has given up its
-// P and runs the stop loop; a goroutine on another P adds the first timer. A spinner started
-// by wakep runs findrunnable: the timer check at the top, then the stop loop like M1.
+// findrunnable: the timer check at its top and the stop loop that elects a timer M, wakep), as
+// read against the code at e4a12d87. One M (M1) has given up its P and runs the stop loop; a
+// goroutine G on another P adds the first timer. Time is abstract: the timer becomes due at
+// any step after it is added.
 //
-// Checked: from every reachable state some M eventually runs the timers (a timer M that
-// sleeps with a timeout fires at the deadline; an M woken by notewakeup checks timers).
+// Rules of the code. Only an M with a P runs timers (the check at the top of findrunnable). In
+// the stop loop an M without a P takes an idle P when the timer is due, else it becomes the
+// timer M and sleeps until the deadline, else it sleeps without a timeout; woken, it takes an
+// idle P and checks at the top, or loops. sched_timer_added wakes the timer M for an earlier
+// timer; with no timer M it calls wakep, except when this M is about to park its goroutine
+// with nothing else to run (it then waits for the timer itself). After the add, G either parks
+// (its M runs findrunnable with its P) or runs on and never schedules again (the worst case:
+// a goroutine without calls).
+//
+// Checked: from every reachable state some M can still run the timer. Mutants: no wakep when
+// there is no timer M, and the wakep skip without the park condition, both lose the timer.
 
 import (
 	"fmt"
@@ -14,121 +24,130 @@ import (
 )
 
 const (
-	// M1 and spinner stop loop
-	sLock    = iota // spin_lock; next := timer_next_when; elect timer M if next != MAX
-	sSleep          // notetsleep(timeout): -1 if not the timer M
-	sAwake          // woken: check timers
-	sFired          // ran the timers
-	sForever        // asleep with no timeout and nobody will wake it (only an end state)
-	// spinner only
-	spTop // findrunnable top: timer check
-	// adder
-	aStore  // update_next: timer_next_when = when (under tlock)
-	aNotify // sched_timer_added: lock; if timer_m && when < timer_until: wake; else if none: wakep
-	aDone
+	tLock   = iota // stop loop under sched.lock: take an idle P if due, elect the timer M, or plain sleep
+	tSleep         // notetsleep: until the deadline if timer M, else until woken
+	tAwake         // woken: take an idle P and go to the top, or loop
+	tTop           // findrunnable top with a P: run the timer if due, else give the P back
+	tFired         // ran the timer
+	tNone          // no such M (the spinner before wakep starts it)
+	gStore         // G: timer_add, update_next
+	gNotify        // G: sched_timer_added
+	gPark          // G parked: its M runs findrunnable with its P
+	gBusy          // G runs on and never schedules
 )
 
+type tmM struct {
+	pc       int
+	timer    bool // the timer M (sleeps until the deadline)
+	notified bool
+}
+
 type tmstate struct {
-	m1, sp     int // M1 and spinner program counters (sp -1: no spinner)
-	m1Timer    bool
-	spTimer    bool
-	timerM     int // 0 none, 1 M1, 2 spinner
-	until      int // timer_until (0 means far / none)
-	next       int // timer_next_when (0 means INT64_MAX)
-	adder      int
-	idleP      int
-	nmspin     int
-	fired      bool
-	m1Notified bool
-	spNotified bool
-	noWakep    bool // mutant: no wakep when there is no timer M
+	ms      [3]tmM // M1, the spinner, G's M after G parks
+	g       int
+	added   bool
+	due     bool
+	timerM  int // index of the timer M, -1 none
+	idleP   int
+	nmspin  int
+	fired   bool
+	noWakep bool // mutant: no wakep when there is no timer M
+	selfAll bool // mutant: the wakep skip also when G runs on
 }
 
 func (s tmstate) moves() []tmstate {
 	var out []tmstate
-	// M1 and the spinner run the same stop loop
-	step := func(pc *int, isTimer *bool, notified *bool, id int) {
+	for i := range s.ms {
+		m := s.ms[i]
 		t := s
-		var tp *int
-		var ttimer, tnot *bool
-		if id == 1 {
-			tp, ttimer, tnot = &t.m1, &t.m1Timer, &t.m1Notified
-		} else {
-			tp, ttimer, tnot = &t.sp, &t.spTimer, &t.spNotified
-		}
-		switch *pc {
-		case spTop: // timers_check if timer_next_when <= now (the timer is due once added)
-			if s.next != 0 {
-				t.fired = true
-				*tp = sFired
-			} else {
-				*tp = sLock
+		tm := &t.ms[i]
+		switch m.pc {
+		case tLock:
+			switch {
+			case s.added && s.due:
+				if s.idleP > 0 {
+					t.idleP--
+					tm.pc = tTop
+				} else {
+					tm.pc = tSleep // no idle P: the Ps check timers when they schedule
+				}
+			case s.added && s.timerM < 0:
+				t.timerM = i
+				tm.timer = true
+				tm.pc = tSleep
+			default:
+				tm.pc = tSleep
 			}
 			out = append(out, t)
-		case sLock:
-			if s.next != 0 && s.timerM == 0 {
-				t.timerM = id
-				t.until = s.next
-				*ttimer = true
-			}
-			*tp = sSleep
-			out = append(out, t)
-		case sSleep:
-			if *notified { // notewakeup
-				*tp = sAwake
-				*tnot = false
-				out = append(out, t)
-			} else if *isTimer { // timeout at the deadline
-				*tp = sAwake
+		case tSleep:
+			if m.notified || (m.timer && s.due) {
+				tm.notified = false
+				if m.timer {
+					tm.timer = false
+					t.timerM = -1
+				}
+				tm.pc = tAwake
 				out = append(out, t)
 			}
-		case sAwake:
-			if s.next != 0 {
-				t.fired = true
-				*tp = sFired
-			} else {
-				*tp = sLock // loop
-			}
-			out = append(out, t)
-		}
-	}
-	step(&s.m1, &s.m1Timer, &s.m1Notified, 1)
-	if s.sp >= 0 {
-		step(&s.sp, &s.spTimer, &s.spNotified, 2)
-	}
-	switch s.adder {
-	case aStore:
-		t := s
-		t.next = 1
-		t.adder = aNotify
-		out = append(out, t)
-	case aNotify:
-		t := s
-		when := 1
-		if s.timerM != 0 && (s.until == 0 || when < s.until) {
-			if s.timerM == 1 {
-				t.m1Notified = true
-			} else {
-				t.spNotified = true
-			}
-			t.timerM = 0
-		} else if s.timerM == 0 { // wakep
-			if s.idleP > 0 && s.nmspin == 0 && s.sp < 0 && !s.noWakep {
+		case tAwake:
+			if s.idleP > 0 {
 				t.idleP--
-				t.nmspin = 1
-				t.sp = spTop
+				tm.pc = tTop
+			} else {
+				tm.pc = tLock
 			}
+			out = append(out, t)
+		case tTop:
+			if s.added && s.due {
+				t.fired = true
+				tm.pc = tFired
+			} else {
+				t.idleP++ // nothing to run: the P goes idle, the M enters the stop loop
+				tm.pc = tLock
+			}
+			out = append(out, t)
 		}
-		t.adder = aDone
+	}
+	if s.added && !s.due {
+		t := s
+		t.due = true
 		out = append(out, t)
+	}
+	switch s.g {
+	case gStore:
+		t := s
+		t.added = true
+		t.g = gNotify
+		out = append(out, t)
+	case gNotify:
+		for _, park := range []bool{true, false} {
+			t := s
+			self := park || s.selfAll
+			if s.timerM < 0 && !self && !s.noWakep {
+				// wakep: an idle P and no spinning M start a spinner at the top
+				if s.idleP > 0 && s.nmspin == 0 && s.ms[1].pc == tNone {
+					t.idleP--
+					t.nmspin = 1
+					t.ms[1].pc = tTop
+				}
+			}
+			if park {
+				t.g = gPark
+				t.ms[2].pc = tTop // G's M schedules with G's P
+			} else {
+				t.g = gBusy
+			}
+			out = append(out, t)
+		}
 	}
 	return out
 }
 
-func timerCheck(m1Start int) (int, string) { return timerRun(m1Start, false) }
-
-func timerRun(m1Start int, noWakep bool) (int, string) {
-	s0 := tmstate{m1: m1Start, sp: -1, idleP: 1, adder: aStore, noWakep: noWakep}
+func timerRun(m1Start int, noWakep, selfAll bool) (int, string) {
+	s0 := tmstate{g: gStore, timerM: -1, idleP: 1, noWakep: noWakep, selfAll: selfAll}
+	s0.ms[0].pc = m1Start
+	s0.ms[1].pc = tNone
+	s0.ms[2].pc = tNone
 	seen := map[tmstate]bool{}
 	succ := map[tmstate][]tmstate{}
 	stack := []tmstate{s0}
@@ -170,8 +189,8 @@ func timerRun(m1Start int, noWakep bool) (int, string) {
 }
 
 func TestTimerWake(t *testing.T) {
-	for _, start := range []int{sLock, sSleep} {
-		n, err := timerCheck(start)
+	for _, start := range []int{tLock, tSleep} {
+		n, err := timerRun(start, false, false)
 		t.Logf("M1 starts at %d: %d states", start, n)
 		if err != "" {
 			t.Fatal(err)
@@ -180,9 +199,14 @@ func TestTimerWake(t *testing.T) {
 }
 
 func TestTimerMutantCaught(t *testing.T) {
-	if _, err := timerRun(sSleep, true); err == "" {
-		t.Fatal("dropping wakep when no timer M exists lost no timer")
-	} else {
-		t.Log("caught:", err)
+	for _, c := range []struct {
+		name             string
+		noWakep, selfAll bool
+	}{{"no wakep when there is no timer M", true, false}, {"the wakep skip without the park condition", false, true}} {
+		if _, err := timerRun(tSleep, c.noWakep, c.selfAll); err == "" {
+			t.Errorf("%s lost no timer", c.name)
+		} else {
+			t.Logf("%s: caught: %s", c.name, err)
+		}
 	}
 }
