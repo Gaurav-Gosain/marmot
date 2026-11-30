@@ -1,0 +1,3 @@
+caller 1: log.(*Logger).output
+caller 2: log.(*Logger).Print
+caller 3: main.main line 29

@@ -1,0 +1,6 @@
+runtime/debug.Stack
+main.main.func1.1
+panic
+main.panicker
+main.main.func1
+main.main
