@@ -170,27 +170,25 @@ func Caller(skip int) (pc uintptr, file string, line int, ok bool) {
 	if skip < 0 {
 		return 0, "", 0, false
 	}
-	// skip counts logical frames: walk physical frames and expand the
-	// inlined calls of each.
-	var rpc [64]uintptr
+	// skip counts logical frames as gc shows them (frames_marmot.go): walk
+	// physical frames, expand the inlined calls of each, elide wrappers.
+	var rpc [128]uintptr
 	n := callers(getcallerfp(), 0, rpc[:])
-	var fr [maxInlineDepth]pcInfo
-	for _, p := range rpc[:n] {
-		k := pcFrames(p-1, fr[:])
-		if k == 0 {
-			if skip == 0 {
-				return p, "", 0, false
-			}
+	c := frameCursor{pcs: rpc[:n]}
+	for {
+		f, p, _, more := c.next()
+		if !more {
+			return 0, "", 0, false
+		}
+		if skip > 0 {
 			skip--
 			continue
 		}
-		if skip < k {
-			f := fr[skip]
-			return p, f.filePrefix + f.file, f.line, true
+		if f.line == 0 && f.file == "" {
+			return p, "", 0, false
 		}
-		skip -= k
+		return p, f.filePrefix + f.file, f.line, true
 	}
-	return 0, "", 0, false
 }
 
 // Callers fills pc with the return program counters of function
@@ -203,7 +201,44 @@ func Callers(skip int, pc []uintptr) int {
 	if skip > 0 {
 		skip--
 	}
-	return callers(getcallerfp(), skip, pc)
+	// skip counts logical frames with gc's elision, decoding only the
+	// skipped frames; the rest are physical return addresses, less those
+	// whose every logical frame is elided. When skip ends inside the inlined
+	// frames of one address, that address comes first and the goroutine
+	// records how many of its frames CallersFrames leaves out.
+	var buf [128]uintptr
+	k := callers(getcallerfp(), 0, buf[:])
+	c := frameCursor{pcs: buf[:k]}
+	for ; skip > 0; skip-- {
+		if _, _, _, ok := c.next(); !ok {
+			return 0
+		}
+	}
+	g := getg()
+	g.callersTrimPC, g.callersTrimN = 0, 0
+	n := 0
+	if c.j > 0 && c.j < c.n && n < len(pc) {
+		pc[n] = c.pc
+		n++
+		g.callersTrimPC, g.callersTrimN = c.pc, int32(c.j)
+		// The rest of this address's frames decide the callee of the next.
+		for _, f := range c.fr[c.j:c.n] {
+			c.innerPanic = panicEntry(&f, frameKindOf(&f))
+		}
+	}
+	inner := c.innerPanic
+	for _, p := range c.pcs[c.i:] {
+		if n >= len(pc) {
+			break
+		}
+		shown, out := physicalShown(p, inner)
+		inner = out
+		if shown {
+			pc[n] = p
+			n++
+		}
+	}
+	return n
 }
 
 // Func represents a function in the running binary.
@@ -274,7 +309,11 @@ type Frame struct {
 // PC values returned by Callers.
 type Frames struct {
 	callers []uintptr
-	pending []Frame // logical frames of the current pc not returned yet
+	cur     frameCursor
+	started bool
+	trim    int // logical frames of callers[0] Callers left out
+	peek    Frame
+	peeked  bool
 }
 
 // CallersFrames takes a slice of PCs returned by Callers.
@@ -282,39 +321,47 @@ func CallersFrames(callers []uintptr) *Frames {
 	return &Frames{callers: callers}
 }
 
-// Next returns a Frame and whether there are more frames.
-func (ci *Frames) Next() (frame Frame, more bool) {
-	if len(ci.pending) == 0 {
-		if len(ci.callers) == 0 {
-			return Frame{}, false
-		}
-		pc := ci.callers[0]
-		ci.callers = ci.callers[1:]
-		var fr [maxInlineDepth]pcInfo
-		n := pcFrames(pc-1, fr[:])
-		if n == 0 {
-			// Outside the pc table: C library code has a symbol name.
-			ci.pending = append(ci.pending, Frame{PC: pc, Function: cSymbol(pc - 1)})
-		}
-		for i, info := range fr[:n] {
-			f := Frame{
-				PC:       pc,
-				Function: info.namePrefix + info.name,
-				File:     info.filePrefix + info.file,
-				Line:     info.line,
-			}
-			if i == n-1 {
-				// The physical function; inlined frames have no entry
-				// (as in gc).
-				f.Entry = info.entry
-				f.Func = &Func{entry: info.entry, name: f.Function}
-			}
-			ci.pending = append(ci.pending, f)
+// fill decodes the next frame to return into ci.peek.
+func (ci *Frames) fill() bool {
+	if !ci.started {
+		ci.started = true
+		ci.cur.pcs = ci.callers
+		if g := getg(); len(ci.callers) > 0 && g.callersTrimN > 0 && g.callersTrimPC == ci.callers[0] {
+			ci.trim = int(g.callersTrimN)
 		}
 	}
-	frame = ci.pending[0]
-	ci.pending = ci.pending[1:]
-	return frame, len(ci.pending) > 0 || len(ci.callers) > 0
+	for {
+		info, pc, last, ok := ci.cur.next()
+		if !ok {
+			return false
+		}
+		if ci.trim > 0 && ci.cur.i == 1 && ci.cur.j <= ci.trim {
+			continue
+		}
+		f := Frame{
+			PC:       pc,
+			Function: info.namePrefix + info.name,
+			File:     info.filePrefix + info.file,
+			Line:     info.line,
+		}
+		if last && info.entry != 0 {
+			// The physical function; inlined frames have no entry (as in gc).
+			f.Entry = info.entry
+			f.Func = &Func{entry: info.entry, name: f.Function}
+		}
+		ci.peek, ci.peeked = f, true
+		return true
+	}
+}
+
+// Next returns a Frame and whether there are more frames.
+func (ci *Frames) Next() (frame Frame, more bool) {
+	if !ci.peeked && !ci.fill() {
+		return Frame{}, false
+	}
+	frame = ci.peek
+	ci.peeked = false
+	return frame, ci.fill()
 }
 
 // Stack formats a stack trace of the calling goroutine into buf and
@@ -344,20 +391,24 @@ func Stack(buf []byte, all bool) int {
 	return n
 }
 
-// stackFrames writes the Go frames of pcs (return addresses), as Stack
-// prints them; frames of the C core are left out.
+// stackFrames writes the frames of pcs as Stack prints them, with gc's
+// rules (frames_marmot.go, showFrame).
 func stackFrames(buf []byte, pcs []uintptr) int {
 	n := 0
-	var fr [maxInlineDepth]pcInfo
-	for _, pc := range pcs {
-		for _, info := range fr[:pcFrames(pc-1, fr[:])] {
-			if info.line == 0 && info.file == "" {
-				continue
-			}
-			n += copy(buf[n:], info.namePrefix+info.name+"(...)\n\t"+info.filePrefix+info.file+":"+itoa(int64(info.line))+"\n")
+	c := frameCursor{pcs: pcs}
+	first := true
+	for {
+		info, _, _, ok := c.next()
+		if !ok {
+			return n
 		}
+		name, show := showFrame(&info, first)
+		if !show {
+			continue
+		}
+		first = false
+		n += copy(buf[n:], name+"(...)\n\t"+info.filePrefix+info.file+":"+itoa(int64(info.line))+"\n")
 	}
-	return n
 }
 
 // gstackRec is rt_gstack (sched.c).
@@ -390,22 +441,26 @@ func gstatusName(s int32, reason uint8) string {
 }
 
 // printTraceback prints the frames above fp, as in a fatal panic, without
-// allocating. Leading runtime frames (the panic machinery) are skipped.
+// allocating, with gc's rules (showFrame): the panic machinery and the
+// runtime's own frames are left out, runtime.gopanic prints as panic.
 func printTraceback(fp uintptr) {
 	var pcs [100]uintptr
 	k := callers(fp, 0, pcs[:])
-	leading := true
-	var fr [maxInlineDepth]pcInfo
-	for _, pc := range pcs[:k] {
-		nf := pcFrames(pc-1, fr[:])
-		for _, info := range fr[:nf] {
-			if info.line == 0 && info.file == "" || leading && info.namePrefix == "runtime." {
-				// C frames of the runtime core and the panic machinery.
-				continue
-			}
-			leading = false
-			printFrame(info, pc)
+	c := frameCursor{pcs: pcs[:k]}
+	first := true
+	for {
+		info, pc, _, ok := c.next()
+		if !ok {
+			return
 		}
+		if _, show := showFrame(&info, first); !show {
+			continue
+		}
+		first = false
+		if info.namePrefix == "runtime." && info.name == "gopanic" {
+			info.namePrefix, info.name = "", "panic"
+		}
+		printFrame(info, pc)
 	}
 }
 

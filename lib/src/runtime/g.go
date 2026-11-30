@@ -24,6 +24,12 @@ type g struct {
 	// rand is the state of the per-goroutine random generator.
 	rand uint64
 
+	// The address and the number of its logical frames that the last
+	// runtime.Callers left out (skip ended inside its inlined frames); read by
+	// CallersFrames (frames_marmot.go).
+	callersTrimPC uintptr
+	callersTrimN  int32
+
 	// Defer and panic state. See panic.go.
 	_defer *_defer
 	_panic *_panic
