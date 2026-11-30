@@ -42,6 +42,7 @@ Tools:
 | Timer | timer wake path (timer.c timer_add, sched.c sched_timer_added, the stop loop's timer M, wakep) (`model/timer_test.go`) | one M in the stop loop, one goroutine adding the first timer, wakep's spinner; time abstracted to "due" | the timer is always eventually run by some M; without the wakep fallback it is lost | Go test (model check) | transcription by hand; pinned: `model/pins.txt` (TestPins), 2 of 4 marked stale; the netpoll wake path is not modeled |
 | Sink | allocation sinking (allocsink.go) | CFG walks (`bend/sink.bend`, an instance of T3) | b dominates d, d dominates every use, d != b: on every walk at a use, b does not occur after the last d, so each use sees the object of the same execution of b; the at-most-one-d-per-b condition is the pass's own inLoopWithout check | Bend 2 | allocsink.go read against the conditions (useDominator, def dominates d, d != b, inLoopWithout) |
 | Poly | Rule P clause 2 (polynomial inductions) | Nat and Int arithmetic (`Poly.lean`) | closed form equals the serial recurrence; halving in 64 bits is exact mod 2^N; halving after truncating to N bits is wrong | Lean | the counterexample reproduces on real output: `testdata/progs/polyinduct16.go` |
+| DivConst | tier0 division by constants (backend/tier0/DivConst.h, MirX64.cpp Emitter::divConst, MARMOT_TIER0_DIVCONST=1) | 64-bit words as Nats and Ints; mulhu, mulhs, the shifts as floor division (`DivConst.lean`) | for every dividend: the unsigned magic sequence with and without the add fixup, d >= 2^63 as a compare, powers of two, remainders; the signed magic sequence (h += x for a negative multiplier, then the sign bit) equals Go's truncating division, signed powers of two 2^1 to 2^62; every intermediate value is a word | Lean (`udiv_magic`, `udiv_magic_add`, `udiv_big`, `sdiv_magic`, `sdiv_pow2`, `urem_eq`, `srem_eq`) | `backend/tier0/DivConstCheck.h`: Emitter::divConst lowers a divisor only when okU or okS (the exact conditions UOk and SOk, in 256-bit integers, nothing shared with the magic number code) holds, and keeps the divide otherwise; `divconstcheck_test.cpp` checks 2052158 magic numbers and rejects all 5130395 mutants |
 
 Not proved yet: N1 (it is a fact about the runtime and LLVM: allocation results, `alloca`
 and global addresses are never null), Rule P rows and run time range checks, Rule V loaded
@@ -104,6 +105,7 @@ inputs.
 - `bend/word.bend`: words, signed compare, wrapping +1.
 - `bend/b2.bend`, `bend/b3.bend`: go-bce rules.
 - `lean/RuleV.lean`, `lean/RuleP.lean`, `lean/RuleR.lean`, `lean/Poly.lean`: loop rules.
+- `lean/DivConst.lean`: tier0 division by constants.
 - `check/`: the go-bce certificate checker and `corpus.sh`.
 - `testdata/progs/`: programs generated from the proofs' side conditions, with expected
   output from stock Go; `progs.sh` runs them under marmot (dev, go dialect, -par).
