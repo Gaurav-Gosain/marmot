@@ -48,7 +48,8 @@ import (
 //	                     method's summaries (devirt1.go); on by default, =0
 //	                     turns it off
 //	MARMOT_CTORSLOT      a constructor whose result stays in the caller builds it
-//	                     in a slot of the caller's frame (ctorslot.go)
+//	                     in a slot of the caller's frame (ctorslot.go); on by
+//	                     default, =0 turns it off
 //	MARMOT_DEADINIT      drop initializers of package variables nothing reads
 //	                     (only computations that cannot panic; spec audit)
 //
@@ -85,7 +86,7 @@ var (
 	optDeadInit     = lifetimeOn("MARMOT_DEADINIT")
 	optROConv       = lifetimeOn("MARMOT_ROCONV")
 	optDevirt1      = lifetimeDefault("MARMOT_DEVIRT1")
-	optCtorSlot     = lifetimeOn("MARMOT_CTORSLOT")
+	optCtorSlot     = lifetimeDefault("MARMOT_CTORSLOT")
 )
 
 // LifetimeEnv lists the switch variables (for cache keys).

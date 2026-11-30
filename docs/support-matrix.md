@@ -252,7 +252,7 @@ Vendored at a pinned version under `tests/world` (see `tests/world/README.md`), 
 | Defer record elision (panics.go) | MARMOT_DEFERELIDE (=0 turns it off) | on |
 | append(s, make([]T, n)...) without the temporary (memory.go) | MARMOT_APPENDMAKE (=0 turns it off) | on |
 | Interface calls with one dynamic type use that method's summaries (devirt1.go) | MARMOT_DEVIRT1 (=0 turns it off) | on |
-| Constructor results in a slot of the caller's frame (ctorslot.go) | MARMOT_CTORSLOT | off |
+| Constructor results in a slot of the caller's frame (ctorslot.go) | MARMOT_CTORSLOT (=0 turns it off) | on |
 | Dead initializer removal (staticinit.go) | MARMOT_DEADINIT | off |
 | Build info for runtime/debug.ReadBuildInfo and go version -m (buildinfo.go) | MARMOT_BUILDINFO (=0 turns it off) | on |
 | Allocation without zeroing (rtcore rt_alloc_nozero, 569d095; poison fill c8e0a15) | callers only | on |
