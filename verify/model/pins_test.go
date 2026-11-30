@@ -546,6 +546,7 @@ var coverExempt = map[string]string{
 	"model/stw_test.go notetsleep": "abstracted: the timeout is a nondeterministic step",
 	"model/stw_test.go startm":     "abstracted: an M without a P is anonymous and always available",
 	"model/stw_test.go sysmon":     "abstracted: retake is pinned; sysmon's loop is a free trigger of it",
+	"model/gcconc_test.go sysmon":  "abstracted: retake is pinned; sysmon's loop is a free trigger of it",
 }
 
 func TestPinsCover(t *testing.T) {

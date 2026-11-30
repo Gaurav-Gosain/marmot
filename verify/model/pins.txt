@@ -51,6 +51,16 @@ model/stw_test.go runtime/core/src/lock.c rt_unlock b2ba80c53eeb3bb1
 model/stw_test.go runtime/core/src/lock.c rt_lock_nocount ce74c0c4945712f0
 model/stw_test.go runtime/core/src/lock.c rt_unlock_nocount 34f1add44a1a03d4
 
+model/gcconc_test.go runtime/core/src/gc.c gc_collect_body b7fb45a50c3fd246 pp
+model/gcconc_test.go runtime/core/src/lock.c rt_lock 610b06d489616b74
+model/gcconc_test.go runtime/core/src/lock.c rt_unlock b2ba80c53eeb3bb1
+model/gcconc_test.go runtime/core/src/lock.c rt_lock_nocount ce74c0c4945712f0
+model/gcconc_test.go runtime/core/src/lock.c rt_unlock_nocount 34f1add44a1a03d4
+model/gcconc_test.go runtime/core/src/sched.c rt_entersyscall 4662d52145cccbda pp
+model/gcconc_test.go runtime/core/src/sched.c rt_exitsyscall cfb2c5ca873ad0fe pp
+model/gcconc_test.go runtime/core/src/sched.c retake d666b0c20c28aade pp
+model/gcconc_test.go runtime/core/src/sched.c handoffp 3442e99b807a6b47
+
 model/timer_test.go runtime/core/src/timer.c timer_add 82106e558c0ffb91
 model/timer_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526 stale
 model/timer_test.go runtime/core/src/sched.c findrunnable 93cdcf9cd9ad94d6 stale
