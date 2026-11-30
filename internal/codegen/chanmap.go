@@ -228,7 +228,8 @@ func (f *funcGen) clear(x ssa.Value) {
 // ---- range over strings and maps ----
 
 // rangeStmt creates the iterator state for a Range. For strings it is a
-// stack slot {string, next index}; for maps it is a runtime hiter.
+// stack slot {string, next index}; for maps it is a runtime hiter before
+// its first entry (mapiterstart): each Next advances it, then reads it.
 func (f *funcGen) rangeStmt(v *ssa.Range) {
 	x := f.value(v.X)
 	switch u := v.X.Type().Underlying().(type) {
@@ -240,7 +241,7 @@ func (f *funcGen) rangeStmt(v *ssa.Range) {
 	case *types.Map:
 		ht := f.hiterType()
 		slot := f.zeroSlot(ht)
-		f.rtcall("mapiterinit", f.typeDesc(v.X.Type()), x, slot)
+		f.rtcall("mapiterstart", f.typeDesc(v.X.Type()), x, slot)
 		f.vals[v] = slot
 		_ = u
 	default:
@@ -324,6 +325,11 @@ func (f *funcGen) next(v *ssa.Next) {
 	if keyIdx < 0 || elemIdx < 0 {
 		f.fail(v.Pos(), "runtime.hiter needs key and elem fields")
 	}
+	// Advance first, then read: the body runs with the iterator on the
+	// entry it produced, so a delete there of an entry not yet produced
+	// takes it out of the iteration (an iterator advanced before the body
+	// would read the cleared slot of that entry).
+	f.rtcall("mapiternext", it)
 	hmt := f.tm.memType(ht)
 	at1 := f.gep(it, hmt, 0, keyIdx)
 	kp := f.op("llvm.load %s {alignment = 8 : i64} : %s -> %s", at1, f.pty(at1), tP)
@@ -346,7 +352,6 @@ func (f *funcGen) next(v *ssa.Next) {
 	} else {
 		e = f.load(ep, mt.Elem())
 	}
-	f.rtcall("mapiternext", it)
 	tr := f.op("llvm.mlir.constant(true) : i1")
 	res := f.build(rt, tr, k, e)
 	f.emit("llvm.br %s(%s : %s)", done, res, rt)

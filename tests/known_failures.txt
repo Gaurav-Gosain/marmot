@@ -15,5 +15,3 @@ run/std/runtime/callers_bottom  # frames below main.main are marmot_main/gstart,
 run/std/runtime/callers_panicstack  # debug.Stack in a recovering defer: no panic( frame, closure names func1.func1, extra $thunk frame
 run/std/runtime/callers_inline@release  # FuncForPC of runtime.Caller(1) in an inlined method names the inlined callee
 world/panicnil_go117  # GODEBUG defaults from the go.mod go version (panicnil=1 for go 1.17) are not applied
-run/core/map_range_delete  # a range over a map that deletes entries yields nil values and keys twice (bbolt crash)
-run/core/map_range_fuzz  # seeded range with delete and insert: wrong values, deleted entries produced, keys twice

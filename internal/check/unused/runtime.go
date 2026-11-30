@@ -85,6 +85,7 @@ var runtimeFuncs = map[string]bool{
 	"mapassign_fast64ptr":     true,
 	"mapassign_faststr":       true,
 	"mapiterinit":             true,
+	"mapiterstart":            true,
 	"mapdelete":               true,
 	"mapdelete_fast32":        true,
 	"mapdelete_fast64":        true,

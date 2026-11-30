@@ -921,8 +921,21 @@ func mapclear(t *maptype, m *hmap) {
 	m.seed = uintptr(cheaprand64())
 }
 
-// mapiterinit starts an iteration over m. it must be zeroed.
+// mapiterinit starts an iteration over m and advances it to the first
+// entry. it must be zeroed.
 func mapiterinit(t *maptype, m *hmap, it *hiter) {
+	mapiterstart(t, m, it)
+	mapiternext(it)
+}
+
+// mapiterstart starts an iteration over m before its first entry: the
+// first mapiternext gives the first entry. A compiled range calls
+// mapiternext at the head of each round, then reads it.key and it.elem, so
+// the body runs with the iterator on the entry it produced: a delete in the
+// body of an entry not yet produced takes it out of the iteration (the Go
+// spec), where an iterator already advanced to it would read a cleared slot
+// (a nil element, key zero, a key twice). it must be zeroed.
+func mapiterstart(t *maptype, m *hmap, it *hiter) {
 	if raceenabled && m != nil {
 		raceReadAddr(unsafe.Pointer(m))
 	}
@@ -946,7 +959,6 @@ func mapiterinit(t *maptype, m *hmap, it *hiter) {
 	it.start = fmix64(uint64(m.seed) ^ uint64(seq)*0x9e3779b97f4a7c15)
 	it.i = 0
 	it.clearSeq = m.clearSeq
-	mapiternext(it)
 }
 
 // mapiternext advances it to the next entry; it.key is nil at the end.
