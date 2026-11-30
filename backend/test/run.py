@@ -52,7 +52,11 @@ def marmot_root():
 
 
 MARMOT_ROOT_DIR = marmot_root()
-TIMEOUT = 300  # seconds per RUN line (marmot build -nocache waits for build slots under load)
+# seconds per RUN line (marmot build -nocache waits for build slots under load).
+# MARMOT_TEST_TIMEOUT=N sets it, 0 none: a freezable queue job must not keep a
+# wall timer, or a bench freeze kills its tests (watchdog-per-job timed out
+# while frozen).
+TIMEOUT = int(os.environ.get("MARMOT_TEST_TIMEOUT", "300")) or None
 JOBS = 4
 
 def llvm_tool(name):
