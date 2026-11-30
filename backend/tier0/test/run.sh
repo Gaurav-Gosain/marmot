@@ -48,6 +48,19 @@ if [ "$(uname)" = Darwin ]; then echo "loopalign: ok"; else
   set -- $al
   [ "$1" -gt 0 ] && [ "$2" = 0 ] && echo "loopalign: ok ($1 backward branches to 16-byte boundaries)" || { echo "loopalign: $al (backward branches, misaligned)"; exit 1; }
 fi
+# Loop inversion (MARMOT_TIER0_LOOPINV=1 on rotated loops, alone and with LOOPALIGN=16, whose padding the
+# entry then runs): same results; on x86-64 sum has no jmp left, and the rotated functions have fewer.
+for v in inv invla; do
+  la=0; [ $v = invla ] && la=16
+  MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=1 MARMOT_TIER0_ROTFIX=1 MARMOT_TIER0_LOOPINV=1 MARMOT_TIER0_LOOPALIGN=$la "$T0" "$src/rotate.mlir" rot$v.o > /dev/null
+  "$L/clang" -O1 -w "$src/rotate_main.c" rot$v.o -o rot$v && ./rot$v || { echo "loopinv: $v: wrong results"; exit 1; }
+done
+if [ "$(uname)" = Darwin ]; then echo "loopinv: ok"; else
+  nj() { "$L/llvm-objdump" -d --no-show-raw-insn "$1" | awk -v want="$2" '/^[0-9a-f]+ <.*>:$/ { f = $2 } $2 == "jmp" && f ~ want { n++ } END { print n + 0 }'; }
+  s1=$(nj rot1.o '<sum>'); si=$(nj rotinv.o '<sum>'); a1=$(nj rot1.o '<(sum|nest|far|chk)>'); ai=$(nj rotinv.o '<(sum|nest|far|chk)>')
+  [ "$s1" -gt 0 ] && [ "$si" = 0 ] && [ "$ai" -lt "$a1" ] && echo "loopinv: ok (jmp in rotated functions: $a1 -> $ai)" ||
+    { echo "loopinv: jmp in sum $s1 -> $si, in rotated functions $a1 -> $ai"; exit 1; }
+fi
 # r10 for values, move cycles by xchg or the temporary slot, unused parameters without a
 # register (MARMOT_TIER0_LEAFREGS=1, MIR, x86-64): same results; the leaf five needs fewer
 # callee saved registers.

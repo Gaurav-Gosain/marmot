@@ -99,11 +99,28 @@ bool rotFixOn();
 
 // MARMOT_TIER0_LOOPALIGN=N (opt-in; N a power of two from 8 to 64, else off):
 // the body of a rotated loop starts at an N-byte boundary when its only
-// predecessor is the header. The header branches back to it, and no block
-// falls through into it, so the padding never runs.
+// predecessor is the header. The padding is nops: it runs only when
+// MARMOT_TIER0_LOOPINV copies the header into the entry, which then falls
+// into the body.
 unsigned loopAlign();
 // Per block: whether it is such a body (loopBody as emitOrder filled it).
 std::vector<char> alignedBodies(const Func &f, const std::vector<uint32_t> &loopBody);
+
+// MARMOT_TIER0_LOOPINV=1 (opt-in): an entry edge into a rotated header H
+// (a Br from a block P that the body follows in the emit order) gets a copy
+// of H's code in place of the jump to H, so the entry falls into the body or
+// branches to the exit. After P's edge moves the machine is in H's entry
+// state, and the copy runs the same instructions with the same registers as
+// H, so it is the jump. Only the pc rows (H's lines again) and the branch
+// layout differ. invHeaders gives, per block, the number of live
+// instructions of such a header that the copy may take (0: none): a rotated
+// header of at most 16 of them, with no call (a call's return address would
+// need a stack map of its own).
+bool loopInvOn();
+std::vector<uint16_t> invHeaders(const Func &f, const std::vector<uint32_t> &loopBody);
+// The copies' budget in instructions for one function: a tenth of its live
+// instructions, at least one header's worth.
+uint32_t invBudget(const Func &f);
 
 // loopBody, when given, gets one entry per block: the body of a rotated loop
 // header (emitted after its latch), ~0u for every other block.

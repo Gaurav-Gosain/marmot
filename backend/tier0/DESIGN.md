@@ -168,6 +168,12 @@ branches to the panic and jumps back to the body.
 loop at an N-byte boundary when its only predecessor is the header. No block falls through into
 it, so the padding (nops: multi-byte on x86-64) never runs. On the Mac, iface's ROTATE loss
 (1.132 s against 0.998 s) went away with 16 (0.992 s): the loss was the loop's placement.
+`MARMOT_TIER0_LOOPINV=1` (default off) removes the entry jump of a rotated loop. A block that
+jumps to the header and is followed by the body gets the edge moves and a copy of the header's code
+in place of the jump. It falls into the body or branches to the exit, and runs the LOOPALIGN
+padding as nops. After the edge moves the machine is in the header's entry state, and the copy
+uses the same registers, so it is the jump. The header has at most 16 instructions and no call.
+The copies of a function take at most a tenth of its instructions (at least 16).
 
 `MARMOT_TIER0_LEAFREGS` (x86-64, on by default, =0 off) makes r10 a fifth caller saved register for
 values. Move cycles then go through xchg between general registers, or else the 8-byte temporary

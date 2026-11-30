@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 
 namespace marmot {
 namespace tier0 {
@@ -140,6 +141,7 @@ private:
   std::vector<uint64_t> blockStart;
   std::vector<char> emitted;
   uint32_t nextBlock = 0, curBlock = 0;
+  bool inCopy = false;  // emitting a LOOPINV copy of a header (falls into the body)
   std::vector<uint32_t> loopBody;  // emitOrder: the body of each rotated header
   struct Jump {
     uint64_t at;
@@ -1518,7 +1520,7 @@ void Emitter::emit(uint32_t i) {
     // panic on the true edge): branch back to the body on the inverted
     // condition and jump to the true edge, not the other way round
     // (MARMOT_TIER0_ROTFIX=0 turns it off).
-    const bool bodyFalse = rotFixOn() && !fargs && fb == loopBody[curBlock];
+    const bool bodyFalse = !inCopy && rotFixOn() && !fargs && fb == loopBody[curBlock];
     if (!targs && !fargs && t == nextBlock) {
       jccTo(X::CC(cc ^ 1), fb);
     } else if (!targs && !bodyFalse) {
@@ -1761,6 +1763,33 @@ void Emitter::run() {
   const std::vector<uint32_t> order = emitOrder(f, rotateOn(true), &loopBody);
   const unsigned la = loopAlign();
   const std::vector<char> padBody = la ? alignedBodies(f, loopBody) : std::vector<char>();
+  // MARMOT_TIER0_LOOPINV (invHeaders in MirEmit): a Br into a rotated header
+  // that the body follows gets the edge moves and a copy of the header's code
+  // (curBlock the header for its CondBr) in place of the jump.
+  const std::vector<uint16_t> inv = loopInvOn() ? invHeaders(f, loopBody) : std::vector<uint16_t>();
+  uint32_t budget = inv.empty() ? 0 : invBudget(f);
+  std::function<void(uint32_t)> insts = [&](uint32_t b) {
+    const BB &bl = f.blocks[b];
+    for (uint32_t i = bl.begin; i < bl.end; i++) {
+      const Inst &in = f.insts[i];
+      if (in.dead || al.fused[i]) continue;
+      if (in.src) row(in.src->getLoc());
+      was = a.here();
+      const uint32_t h = in.op == Op::Br ? f.edges[in.extra].block : ~0u;
+      if (h != ~0u && !inv.empty() && inv[h] && h != nextBlock && loopBody[h] == nextBlock && inv[h] <= budget) {
+        budget -= inv[h];
+        edgeMoves(in.extra);
+        curBlock = h;
+        inCopy = true;
+        insts(h);
+        inCopy = false;
+        curBlock = b;
+        continue;
+      }
+      emit(i);
+      if (opStatsOn) ob[std::string("mir.") + std::to_string(unsigned(in.op))] += a.here() - was;
+    }
+  };
   for (size_t k = 0; k < order.size(); k++) {
     const uint32_t b = order[k];
     const BB &bl = f.blocks[b];
@@ -1783,14 +1812,7 @@ void Emitter::run() {
     size_t n = k + 1;
     while (n < order.size() && f.blocks[order[n]].dead) n++;
     nextBlock = n < order.size() ? order[n] : uint32_t(f.blocks.size());
-    for (uint32_t i = bl.begin; i < bl.end; i++) {
-      const Inst &in = f.insts[i];
-      if (in.dead || al.fused[i]) continue;
-      if (in.src) row(in.src->getLoc());
-      was = a.here();
-      emit(i);
-      if (opStatsOn) ob[std::string("mir.") + std::to_string(unsigned(in.op))] += a.here() - was;
-    }
+    insts(b);
   }
   if (opStatsOn) {
     std::lock_guard<std::mutex> l(opBytesMu);

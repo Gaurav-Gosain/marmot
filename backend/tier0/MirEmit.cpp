@@ -105,6 +105,40 @@ std::vector<char> alignedBodies(const Func &f, const std::vector<uint32_t> &loop
   return out;
 }
 
+bool loopInvOn() {
+  static const bool on = [] {
+    const char *e = getenv("MARMOT_TIER0_LOOPINV");
+    return e && *e == '1';
+  }();
+  return on;
+}
+
+std::vector<uint16_t> invHeaders(const Func &f, const std::vector<uint32_t> &loopBody) {
+  std::vector<uint16_t> out(f.blocks.size(), 0);
+  for (uint32_t h = 0; h < loopBody.size() && h < out.size(); h++) {
+    if (loopBody[h] == ~0u) continue;
+    const BB &bl = f.blocks[h];
+    unsigned n = 0;
+    bool ok = !bl.dead;
+    for (uint32_t i = bl.begin; ok && i < bl.end; i++) {
+      const Inst &in = f.insts[i];
+      if (in.dead) continue;
+      n++;
+      if (in.op == Op::Call || in.op == Op::MemCall) ok = false;
+    }
+    if (ok && n > 0 && n <= 16 && f.insts[bl.end - 1].op == Op::CondBr) out[h] = uint16_t(n);
+  }
+  return out;
+}
+
+uint32_t invBudget(const Func &f) {
+  uint32_t n = 0;
+  for (const BB &bl : f.blocks)
+    if (!bl.dead)
+      for (uint32_t i = bl.begin; i < bl.end; i++) n += !f.insts[i].dead;
+  return std::max<uint32_t>(n / 10, 16);
+}
+
 std::vector<uint32_t> emitOrder(const Func &f, bool rotate, std::vector<uint32_t> *loopBody) {
   const uint32_t nb = uint32_t(f.blocks.size());
   if (loopBody) loopBody->assign(nb, ~0u);
