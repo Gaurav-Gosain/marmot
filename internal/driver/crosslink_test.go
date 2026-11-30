@@ -68,15 +68,15 @@ func TestRuntimeMissing(t *testing.T) {
 		static bool
 		want   string
 	}{
-		{"linux/arm64", true, "make -C runtime/core GOOS=linux GOARCH=arm64 LIBC=musl"},
-		{"linux/amd64", true, "make -C runtime/core GOOS=linux GOARCH=amd64 LIBC=musl"},
-		{other, false, "make -C runtime/core GOOS=" + oos + " GOARCH=" + oarch},
-		{"wasip1/wasm", false, "make -C runtime/core GOOS=wasip1 GOARCH=wasm"},
-		{host, false, "make rtcore"},
+		{"linux/arm64", true, "marmot runtime add -libc musl linux/arm64"},
+		{"linux/amd64", true, "marmot runtime add -libc musl linux/amd64"},
+		{other, false, "marmot runtime add " + oos + "/" + oarch},
+		{"wasip1/wasm", false, "marmot runtime add wasip1/wasm"},
+		{host, false, "marmot runtime add " + host},
 	} {
 		// Dir has no Go package: an error from a later step would be another one.
 		_, err := Build(Config{Root: root, Dir: t.TempDir(), Static: c.static, Target: c.target, Emit: "exe", Patterns: []string{"."}, Stderr: io.Discard})
-		if err == nil || !strings.Contains(err.Error(), "librtcore.a is missing; run \""+c.want+"\" in "+root) {
+		if err == nil || !strings.Contains(err.Error(), "librtcore.a is missing; run "+c.want) {
 			t.Errorf("%s static=%v: got %v, want the command %q", c.target, c.static, err, c.want)
 		}
 	}

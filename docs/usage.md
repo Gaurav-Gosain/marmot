@@ -20,7 +20,8 @@ marmot follows the `go` command where it can. Run it inside a Go module.
 | `marmot size BINARY` | Size by section, package and function; `-why FUNC` shows a chain of calls from `main` to a function. |
 | `marmot bench [package]` | Run benchmarks several times; `-vs go` compares with `go test`, `-compare FILE` with a saved run. |
 | `marmot prof PROFILE` | Read a pprof profile: top functions, call tree (`-tree`), annotated source (`-list`). |
-| `marmot sysroot add linux/arm64` | Fetch the C headers of a target, to cross compile cgo packages. |
+| `marmot sysroot add linux/arm64` | Fetch the C headers of a target and build marmot's runtime for it, to cross compile. |
+| `marmot runtime add linux/arm64` | Build marmot's runtime for a target again (`sysroot add` does it for you). |
 | `marmot cgo show main.go` | List a file's C functions with their prototypes and call paths, its C types and exports. |
 | `marmot bind HEADER` | Generate Go bindings (a plain cgo file) from a C header; see [Bindings from C headers](#bindings-from-c-headers). |
 | `marmot doctor` | Check the installation and the environment and say what to fix. |
@@ -352,23 +353,27 @@ A fast call is a direct call (2 ns on Linux): the C function calls nothing, so i
 call back into Go. `-go` prints the file's Go code as marmot compiles it, with the declarations
 of its C calls; `-c` prints its C wrappers; `-json` the report.
 
-Cross compiling a cgo package needs the target's C headers. `marmot sysroot add linux/arm64`
-(or `linux/amd64`) fetches them once: the glibc and kernel headers of Debian stable, checked
-against Debian's package index, into marmot's cache (about 20 MB). After that `marmot build
--target linux/arm64 .` compiles the C of cgo packages for the target with nothing else
-installed. `marmot sysroot list` shows what is there and `marmot sysroot remove` deletes one.
+A cross build needs one setup step per target. `marmot sysroot add linux/arm64` (or
+`linux/amd64`) fetches the target's C headers once: the glibc and kernel headers of Debian
+stable, checked against Debian's package index, into marmot's cache (about 20 MB). Then it
+builds marmot's C runtime for the target into `build/lib` with clang and make. After that
+`marmot build -target linux/arm64 .` compiles the program and the C of its cgo packages for
+the target with nothing else installed. `marmot sysroot list` shows the sysroots, `marmot
+runtime list` shows the runtimes, and `marmot sysroot remove` deletes a sysroot. If the
+runtime build fails, correct the problem and run `marmot runtime add linux/arm64`.
 `MARMOT_SYSROOT` points at another sysroot instead (a copy of the target's `usr/include` and
 `usr/lib`).
 
 `-static` links a fully static Linux executable, with musl in place of glibc:
 
 ```sh
-marmot sysroot add -libc musl linux/amd64     # builds musl 1.2.5 from source with clang, once
-marmot build -static -target linux/amd64 -o app .
+marmot sysroot add -libc musl linux/arm64     # builds musl 1.2.5 and the runtime with clang, once
+marmot build -static -target linux/arm64 -o app .
 ```
 
 The musl sysroot is musl compiled from its release source (checked against its SHA256) with
-the kernel headers of the glibc sysroot, which is added first when missing. The executable
+the kernel headers of the glibc sysroot, which is added first when missing. The command then
+builds the runtime for musl (`marmot runtime add -libc musl linux/arm64` does only that step). The executable
 needs no C library on the target machine, cgo packages included; their C is compiled against
 musl. It links with `ld.lld` (`lld` from Homebrew on macOS). `-static` is for Linux targets
 only.

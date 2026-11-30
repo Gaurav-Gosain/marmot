@@ -1081,7 +1081,10 @@ func (b *build) checkRuntime() error {
 		return nil
 	}
 	if rt := b.rtLib("librtcore.a"); !fileExists(rt) {
-		return fmt.Errorf("%s is missing; run %q in %s", rt, b.rtMake(), b.cfg.Root)
+		if b.cfg.Race || (b.traceV2() && !b.cfg.Static && !b.cross()) {
+			return fmt.Errorf("%s is missing; run %q in %s", rt, b.rtMake(), b.cfg.Root)
+		}
+		return fmt.Errorf("%s is missing; run %s", rt, b.runtimeAddCommand())
 	}
 	return nil
 }

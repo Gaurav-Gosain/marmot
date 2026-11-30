@@ -15,6 +15,9 @@ func sessionAttr() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setsid: tr
 
 func killPG(pid int) { _ = syscall.Kill(-pid, syscall.SIGKILL) } // fails only when the group has exited
 
+// lockWait takes an exclusive flock on f, waiting for the holder.
+func lockWait(f *os.File) { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_EX) }
+
 // tryLock takes an exclusive flock on f without waiting.
 func tryLock(f *os.File) bool {
 	return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil

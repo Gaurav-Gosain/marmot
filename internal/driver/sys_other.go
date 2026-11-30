@@ -14,3 +14,4 @@ func groupAttr() *syscall.SysProcAttr   { return nil }
 func sessionAttr() *syscall.SysProcAttr { return nil }
 func killPG(int)                        {}
 func tryLock(*os.File) bool             { return true }
+func lockWait(*os.File)                 {}

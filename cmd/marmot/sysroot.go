@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
@@ -82,6 +83,17 @@ func cmdSysroot(args []string) int {
 			return 1
 		}
 		fmt.Printf("%s: %s in %s\n", m.Target, describe(m), sysroot.Dir(root, goos, goarch))
+		// The runtime of the target, so a cross build needs no other step.
+		// The host's glibc runtime is the one native builds link already.
+		rgoarch := strings.TrimSuffix(goarch, "-musl")
+		if musl || goos != runtime.GOOS || rgoarch != runtime.GOARCH {
+			dir, err := driver.RuntimeAdd(root, goos, rgoarch, musl, log)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "marmot sysroot: the sysroot is installed, but the runtime build failed: %v\nRun marmot runtime add %s%s/%s again after you correct the problem.\n", err, map[bool]string{true: "-libc musl "}[musl], goos, rgoarch)
+				return 1
+			}
+			fmt.Printf("%s/%s%s: runtime in %s\n", goos, rgoarch, map[bool]string{true: " musl"}[musl], dir)
+		}
 	case "remove":
 		goos, goarch, ok := target()
 		if !ok {

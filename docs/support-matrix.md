@@ -266,7 +266,7 @@ Stress modes used by the conformance runner: `gcstress` (`MARMOT_GCSTRESS=1`), `
 | --- | --- | --- |
 | darwin/arm64 | primary | all tiers above |
 | linux/amd64 | built and run natively on a Linux test host (scripts/linux/at.sh) | 748 of 755 conformance tests pass (tree `7b2c578`) |
-| linux/arm64 | not tested | |
+| linux/arm64 | cross-built from linux/amd64: `marmot sysroot add -libc musl linux/arm64` once, then `marmot build -static -target linux/arm64`. A tuios built this way (`-release -static`) runs on an emulated aarch64 guest. | no tests run on arm64 in CI |
 
 ## Tools
 
