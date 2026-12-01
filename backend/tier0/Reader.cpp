@@ -17,6 +17,7 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSwitch.h"
 
+#include <cstdint>
 #include <thread>
 
 using namespace mlir;
@@ -173,12 +174,14 @@ private:
     if (*p == '0' && p + 1 < end && (p[1] == 'x' || p[1] == 'X')) fail("hex integer");
     uint64_t v = 0;
     while (p < end && isdigit(*p)) {
-      uint64_t nv = v * 10 + uint64_t(*p - '0');
-      if (nv / 10 != v) fail("integer overflow");
-      v = nv;
+      uint64_t d = uint64_t(*p - '0');
+      if (v > (UINT64_MAX - d) / 10) fail("integer overflow");
+      v = v * 10 + d;
       ++p;
     }
-    return neg ? -int64_t(v) : int64_t(v);
+    // Negate in uint64_t: -9223372036854775808 (INT64_MIN) is common, and
+    // negating it as int64_t overflows.
+    return int64_t(neg ? 0 - v : v);
   }
   // A string literal with its quotes; escapes are kept (callers that need
   // the value give it to the MLIR attribute parser).
