@@ -355,13 +355,43 @@ static void runqput(rt_p *p, rt_g *g, bool next) {
   }
 }
 
+// runnext runs first. Two goroutines that wake each other (a channel
+// ping-pong) then keep the queue from running: at GOMAXPROCS=1 the timer
+// goroutine waited there forever and no timer fired (testify's
+// EventuallyWithT tests hung). As in gc, a chain of runnext picks shares one
+// time slice: once the queue holds others, the chain may go on for
+// RUNNEXT_SLICE, then the queue head runs. gc ends the chain by preempting it
+// after 10 ms; a time bound here also holds without async preemption and
+// when a preemption signal lands in the runtime's channel code, where a
+// ping-pong spends its time. The clock is read only for a runnext pick while
+// others wait. Only the P's owner takes from runnext and the queue head
+// (stealers use runqsteal), so chain_since needs no atomics.
+#define RUNNEXT_SLICE 10000000  // ns
 static rt_g *runqget(rt_p *p) {
   rt_g *next = atomic_load(&p->runnext);
-  if (next && atomic_compare_exchange_strong(&p->runnext, &next, NULL)) return next;
+  if (next) {
+    bool others = atomic_load_explicit(&p->runqtail, memory_order_relaxed) !=
+                  atomic_load_explicit(&p->runqhead, memory_order_acquire);
+    bool take = true;
+    if (others) {
+      int64_t now = os_nanotime();
+      if (!p->chain_since) p->chain_since = now;
+      else if (now - p->chain_since >= RUNNEXT_SLICE) take = false;
+    } else {
+      p->chain_since = 0;
+    }
+    if (take && atomic_compare_exchange_strong(&p->runnext, &next, NULL)) return next;
+  }
+  p->chain_since = 0;
   for (;;) {
     uint32_t h = atomic_load_explicit(&p->runqhead, memory_order_acquire);
     uint32_t t = atomic_load_explicit(&p->runqtail, memory_order_relaxed);
-    if (t == h) return NULL;
+    if (t == h) {
+      // The queue emptied (a stealer took it): runnext after all.
+      next = atomic_load(&p->runnext);
+      if (next && atomic_compare_exchange_strong(&p->runnext, &next, NULL)) return next;
+      return NULL;
+    }
     rt_g *g = atomic_load_explicit(&p->runq[h % RUNQ_SIZE], memory_order_relaxed);
     if (atomic_compare_exchange_strong_explicit(&p->runqhead, &h, h + 1, memory_order_release,
                                                 memory_order_relaxed))

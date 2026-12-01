@@ -451,6 +451,7 @@ struct rt_p {
   _Atomic uint32_t runqhead;
   _Atomic uint32_t runqtail;
   rt_g *_Atomic runnext;
+  int64_t chain_since;   // first runnext pick of the current chain while others waited, 0: none (runqget)
   rt_g *_Atomic runq[RUNQ_SIZE];  // relaxed atomics: stealers read slots racily
   mcache *mcache;
   _Atomic uint32_t syscalltick;  // incremented on each syscall entry
