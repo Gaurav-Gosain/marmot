@@ -47,6 +47,7 @@ type outcome struct {
 	stdout, stderr string
 	exit           int
 	timedOut       bool
+	livelock       bool // killed at its CPU time bound
 }
 
 var (
@@ -60,6 +61,7 @@ var (
 	flKeep    = flag.Bool("keep", false, "keep the per-test work directory")
 	flTimeout = flag.Duration("timeout", 20*time.Second, "run timeout per test")
 	flBuildTO = flag.Duration("build-timeout", 300*time.Second, "compile timeout per test")
+	flCPUMult = flag.Int("cpu-mult", 4, "a test run that uses more CPU time than this multiple of its run timeout is killed as a livelock (0: no bound)")
 	flNoWrite = flag.Bool("nowrite", false, "do not write results.json and RESULTS.md")
 	flMatrix  = flag.Bool("matrix", false, "run every program at -O0, -O2 and -Oz (plus any -bflags variations); results are named NAME@CONFIG")
 	flBFlags  = flag.String("bflags", "", "with -matrix: extra configs as label=FLAGS pairs separated by ';', run at -O2 with MARMOT_BACKEND_FLAGS=FLAGS")
@@ -325,8 +327,23 @@ func loadKnown(path string) map[string]bool {
 
 // execute runs a command with a timeout and captures output.
 func execute(timeout time.Duration, dir string, env []string, name string, args ...string) (outcome, error) {
+	return executeCPU(timeout, 0, dir, env, name, args...)
+}
+
+// executeCPU is execute with a bound on the CPU time of the command (0: none).
+// The wall timeout alone misses a livelock in a job the host freezes and
+// thaws (the wall clock runs while frozen, so such jobs raise or drop it), and
+// a test spinning on all its Ps costs CPU time at a multiple of the wall
+// time. The bound is RLIMIT_CPU, set by a shell that then execs the command,
+// so the kernel kills it; outcome.livelock reports a run that used the bound.
+func executeCPU(timeout, cpu time.Duration, dir string, env []string, name string, args ...string) (outcome, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	if cpu > 0 {
+		secs := int64((cpu + time.Second - 1) / time.Second)
+		args = append([]string{"-c", `ulimit -t "$1" 2>/dev/null; shift; exec "$@"`, "sh", fmt.Sprint(secs), name}, args...)
+		name = "/bin/sh"
+	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
@@ -336,6 +353,11 @@ func execute(timeout time.Duration, dir string, env []string, name string, args 
 	cmd.Stdout, cmd.Stderr = &so, &se
 	err := cmd.Run()
 	o := outcome{stdout: so.String(), stderr: se.String()}
+	if cpu > 0 && cmd.ProcessState != nil && cmd.ProcessState.UserTime()+cmd.ProcessState.SystemTime() >= cpu-time.Second {
+		o.livelock = true
+		o.exit = -1
+		return o, nil
+	}
 	if ctx.Err() == context.DeadlineExceeded {
 		o.timedOut = true
 		o.exit = -1
@@ -517,9 +539,13 @@ func runOne(root, testsDir, work, marmot, name string, cfg config) result {
 	if strings.HasPrefix(*flTarget, "wasip1/") {
 		run, runArgs = "node", []string{filepath.Join(testsDir, "wasm", "run.mjs"), exe}
 	}
-	ro, err := execute(rto, tdir, runEnv, run, runArgs...)
+	ro, err := executeCPU(rto, rto*time.Duration(*flCPUMult), tdir, runEnv, run, runArgs...)
 	if err != nil {
 		r.Reason, r.Detail = "crash", err.Error()
+		return r
+	}
+	if ro.livelock {
+		r.Reason = fmt.Sprintf("livelock (CPU time above %d times the %s run timeout)", *flCPUMult, rto)
 		return r
 	}
 	if ro.timedOut {
