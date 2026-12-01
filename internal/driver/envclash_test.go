@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// sharedEnv are the MARMOT_ variables both the Go side (internal, cmd, verify) and the
-// backend (EnvSwitches.def) read, with one meaning on both sides. A name read on both sides
+// sharedEnv are the MARMOT_ names both the Go side (internal, cmd, verify) and the backend
+// (EnvSwitches.def) use, with one meaning on both sides. A name read on both sides
 // must be on this list: two switches with one name and two meanings clash silently (the
 // per-compile checkers used MARMOT_VERIFY, which the backend reads as "verify tier0
 // batches", so turning on the checkers also turned on the MLIR verifier).
@@ -22,6 +22,10 @@ var sharedEnv = []string{
 	"MARMOT_LOOPNF_ALIGN",
 	"MARMOT_MAX_JOBS", // one job limit for both
 	"MARMOT_PCLN_VERSION",
+	// The driver keys, lists or tests these backend switches (stamp.go, its tests).
+	"MARMOT_ESCAPE_ROUNDS", "MARMOT_MAX_MEM_MB", "MARMOT_MAX_SECONDS", "MARMOT_MEMLOG",
+	"MARMOT_PCLN_SYMFUNCS", "MARMOT_REPARSE_NOFAST", "MARMOT_REPARSE_NOVERIFY",
+	"MARMOT_SPLIT_NAMEHASH",
 }
 
 func TestEnvNoClash(t *testing.T) {
@@ -34,7 +38,8 @@ func TestEnvNoClash(t *testing.T) {
 	for _, m := range regexp.MustCompile(`MARMOT_ENV_(?:KEY|OWN|NOKEY)\((MARMOT_[A-Z0-9_]+)\)`).FindAllStringSubmatch(string(def), -1) {
 		backend[m[1]] = true
 	}
-	read := regexp.MustCompile(`(?:Getenv|LookupEnv)\("(MARMOT_[A-Z0-9_]+)"\)`)
+	// Every string literal, not only Getenv calls: a name behind a constant clashes too.
+	read := regexp.MustCompile(`"(MARMOT_[A-Z0-9_]+)"`)
 	both := map[string]bool{}
 	for _, dir := range []string{"internal", "cmd", "verify"} {
 		filepath.WalkDir(filepath.Join(root, dir), func(p string, d fs.DirEntry, err error) error {
@@ -44,7 +49,8 @@ func TestEnvNoClash(t *testing.T) {
 			if d.IsDir() && d.Name() == "testdata" {
 				return filepath.SkipDir
 			}
-			if d.IsDir() || !strings.HasSuffix(p, ".go") {
+			// envswitches_gen.go is the backend's own list.
+			if d.IsDir() || !strings.HasSuffix(p, ".go") || d.Name() == "envswitches_gen.go" {
 				return nil
 			}
 			src, err := os.ReadFile(p)
@@ -70,7 +76,7 @@ func TestEnvNoClash(t *testing.T) {
 	}
 	for _, n := range got {
 		if !shared[n] {
-			t.Errorf("%s is read by the Go side and by the backend (EnvSwitches.def): give one side another name, or add it to sharedEnv if both mean the same", n)
+			t.Errorf("%s is used by the Go side and by the backend (EnvSwitches.def): give one side another name, or add it to sharedEnv if both mean the same", n)
 		}
 	}
 }

@@ -106,7 +106,9 @@ pass is right on other inputs.
 
 The frontend checkers run inside the compiler, on by default in -release builds
 (`MARMOT_PASSCHECK=0` turns them off, `MARMOT_PASSCHECK=all` turns them on in other builds), on the SSA the decision
-was made on, and only read: the output is the same with them on or off. They trust what the
+was made on, and only read: the output is the same with them on or off. A build checks only
+the packages it compiles: a -release build with a warm cache checks only what changed, and
+-nocache checks every package. They trust what the
 frontend knows about code it does not analyze: which body links for a function, the escape
 tags of packages compiled elsewhere, and `//go:noescape` on body-less functions.
 

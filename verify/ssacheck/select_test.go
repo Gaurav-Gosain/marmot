@@ -27,9 +27,15 @@ func TestSelect(t *testing.T) {
 	}
 }
 
+func TestUnknown(t *testing.T) {
+	if u := Unknown("escape, escpe,0"); len(u) != 1 || u[0] != "escpe" {
+		t.Fatalf("got %v", u)
+	}
+}
+
 func TestRejectText(t *testing.T) {
 	r := Reject("escape", "main.f: t0 on the stack, but t0 is returned")
-	for _, w := range []string{"internal error", "escape checker", "main.f", "please report it", "MARMOT_PASSCHECK=0"} {
+	for _, w := range []string{"internal error", "escape checker", "main.f", "Report it", "MARMOT_PASSCHECK=0"} {
 		if !strings.Contains(r, w) {
 			t.Errorf("reject text misses %q: %s", w, r)
 		}

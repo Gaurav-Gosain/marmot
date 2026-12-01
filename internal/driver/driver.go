@@ -25,6 +25,7 @@ import (
 	"github.com/Gaurav-Gosain/marmot/internal/loader"
 	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 	"github.com/Gaurav-Gosain/marmot/internal/specialize"
+	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
 )
@@ -211,6 +212,11 @@ func build1(cfg Config) (*build, error) {
 		return nil, err
 	}
 	b := &build{cfg: cfg}
+	if v, set := os.LookupEnv("MARMOT_PASSCHECK"); set && cfg.Stderr != nil {
+		if u := ssacheck.Unknown(v); len(u) > 0 {
+			fmt.Fprintf(cfg.Stderr, "marmot: MARMOT_PASSCHECK names unknown checkers: %s. The known values are %s.\n", strings.Join(u, ", "), strings.Join(ssacheck.Known, ", "))
+		}
+	}
 	if verifyNote(cfg) {
 		// The checkers run while packages compile; cached packages are not checked.
 		fmt.Fprintln(cfg.Stderr, "marmot: MARMOT_PASSCHECK checks only the packages this build compiles. Add -nocache to check every package.")

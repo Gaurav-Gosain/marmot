@@ -21,6 +21,7 @@ package ssacheck
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 )
@@ -49,6 +50,20 @@ func Select(v string, set, release bool) Set {
 	return s
 }
 
+// Known are the values Select understands.
+var Known = []string{"escape", "noptr", "bigval", "all", "0"}
+
+// Unknown returns the names in value v of EnvVar that Select does not know.
+func Unknown(v string) []string {
+	var out []string
+	for w := range strings.SplitSeq(v, ",") {
+		if w = strings.TrimSpace(w); w != "" && !slices.Contains(Known, w) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
 // FromEnv is Select with the value of EnvVar.
 func FromEnv(release bool) Set {
 	v, set := os.LookupEnv(EnvVar)
@@ -65,7 +80,7 @@ func (s Set) Any() bool { return len(s.m) > 0 }
 // compiler bug, and how to build anyway.
 func Reject(checker, why string) string {
 	return fmt.Sprintf("internal error: the %s checker rejects a decision of the compiler: %s. "+
-		"This is a compiler bug; please report it. %s=0 turns the checkers off", checker, why, EnvVar)
+		"This is a compiler bug. Report it, or set %s=0 to build without the checkers", checker, why, EnvVar)
 }
 
 // Counts holds the decisions checked in one module. Safe for concurrent use.
