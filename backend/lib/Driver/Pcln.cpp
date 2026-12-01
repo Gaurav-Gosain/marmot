@@ -14,6 +14,7 @@
 #include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #ifdef __APPLE__
@@ -353,6 +354,51 @@ bool makeFragment(MemoryBufferRef object, unsigned version, std::string &out,
         return it->second;
       },
       elfObject, nullptr, elfObject && symFuncsOn() ? &symbols : nullptr);
+  // The table finds a fragment's functions in the linked binary by name, and
+  // DWARF names a function by its linkage name. The -release split renames
+  // locals it turns into hidden externals (main.f becomes main.f.g1a2b3c4d)
+  // but leaves the subprogram's linkage name alone, so those functions were
+  // not found and lost their lines (darwin, where the table is built from
+  // fragments). Name each function by the object's symbol at its start.
+  if (!elfObject && (*objOr)->isRelocatableObject()) {
+    bool macho = isa<MachOObjectFile>(&**objOr);
+    std::map<uint64_t, std::string> at;
+    for (const SymbolRef &sym : (*objOr)->symbols()) {
+      auto type = sym.getType();
+      auto addr = sym.getAddress();
+      auto name = sym.getName();
+      if (!type || !addr || !name) {
+        consumeError(type.takeError());
+        consumeError(addr.takeError());
+        consumeError(name.takeError());
+        continue;
+      }
+      StringRef n = *name;
+      if (*type != SymbolRef::ST_Function || n.starts_with("ltmp") || n.starts_with("l_") ||
+          n.starts_with(".L"))
+        continue;
+      if (macho && n.starts_with("_"))
+        n = n.drop_front();
+      if (!n.empty())
+        at.try_emplace(*addr, n.str());
+    }
+    // Only the split's suffix, ".g" and 8 hex digits: LLVM's own clones
+    // (main.f.specialized.1, main.f.cold.1, .part.N) keep the Go name DWARF
+    // gives them.
+    auto splitRename = [](StringRef sym, StringRef name) {
+      if (sym.size() != name.size() + 10 || !sym.starts_with(name) || sym.substr(name.size(), 2) != ".g")
+        return false;
+      for (char c : sym.substr(name.size() + 2))
+        if (!isxdigit((unsigned char)c) || isupper((unsigned char)c))
+          return false;
+      return true;
+    };
+    for (Raw &r : raws) {
+      auto it = at.find(r.lo);
+      if (it != at.end() && splitRename(it->second, r.f.name))
+        r.f.name = it->second;
+    }
+  }
   raw_string_ostream os(out);
   for (const std::string &f : files)
     os << "P\t" << f << "\n";
