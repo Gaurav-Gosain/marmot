@@ -1,0 +1,2 @@
+# Backend tests that fail on main, one path (relative to the repo root) per line, then a reason.
+# scripts/backendtest.sh fails on a failure not listed here and on a listed test that passes.
