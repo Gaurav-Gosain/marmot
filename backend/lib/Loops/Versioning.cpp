@@ -31,6 +31,9 @@
 #include "llvm/Transforms/Utils/PromoteMemToReg.h"
 #include "llvm/Transforms/Utils/ScalarEvolutionExpander.h"
 
+#include <functional>
+#include <mutex>
+
 using namespace llvm;
 
 namespace marmot {
@@ -75,6 +78,9 @@ struct LoadBound {
   const SCEV *rawCount = nullptr;
   Value *mn = nullptr, *mx = nullptr;
   Value *vbase = nullptr, *vstart = nullptr, *vstep = nullptr, *vcount = nullptr;
+  // -loops-version-report: the address shape and its inner terms.
+  const char *shape = "one";
+  SmallVector<Term, 2> terms;
 };
 
 // A condition on a loaded value: (loadLeft ? bound pred other : other pred
@@ -109,6 +115,10 @@ static cl::opt<bool> NoPrune("loops-bcv-no-prune", cl::Hidden,
                              cl::desc("Rule V: keep guard conditions that others imply (measurement)"));
 static cl::opt<bool> RemarkConds("loops-remarks-conds", cl::Hidden,
                                  cl::desc("Rule V: print each run time condition of a guard"));
+static cl::opt<std::string> VersionReport(
+    "loops-version-report", cl::Hidden,
+    cl::desc("Rule V: append one JSON object per versioned loop to this file (checked by "
+             "verify/check -loops-version-report against RuleV.lean)"));
 
 class Versioner {
 public:
@@ -139,6 +149,34 @@ private:
   std::vector<Cond> conds;
   std::vector<LoadBound> loads;
   std::vector<LoadCond> loadConds;
+
+  // -loops-version-report: what each dropped check came to, for a checker
+  // that re-derives the guard RuleV.lean needs and finds it among conds.
+  struct SideRec {
+    enum Kind { None, Inv, Load, Aff } kind = None;
+    const SCEV *value = nullptr, *lo = nullptr, *hi = nullptr, *coef = nullptr;
+    const SCEV *mn = nullptr, *mx = nullptr;
+    const char *coefSign = "zero";
+    SmallVector<Term, 4> terms; // counts as range() uses them (i64)
+    int load = -1;
+  };
+  struct CheckRec {
+    BranchInst *br = nullptr;
+    BasicBlock *exit = nullptr;
+    std::string kind, stay;
+    SideRec x, y;
+    bool hasY = true, growth = false;
+    const SCEV *d = nullptr;
+    size_t condsFrom = 0, condsTo = 0, lcondsFrom = 0, lcondsTo = 0;
+  };
+  const bool rep = !VersionReport.empty();
+  std::vector<CheckRec> recs;
+  CheckRec *curRec = nullptr;
+  SideRec *curSide = nullptr;
+  std::string reportHead; // the object up to "panics", built before cloning
+  std::string buildReport(Loop *L, const std::vector<size_t> &runtimeIdx,
+                          const std::vector<size_t> &knownIdx,
+                          const std::vector<std::pair<size_t, size_t>> &pruned);
   // Header phis that change only on a growth path (append's cap and ptr):
   // when no growth happens they keep their start value.
   ValueToSCEVMapTy frozen;
@@ -268,7 +306,8 @@ private:
   bool side(Loop *L, const SCEV *S, Side &out);
   int loadBound(Loop *L, LoadInst *ld);
   bool findCacheLoop(Loop *L);
-  void pruneImplied(std::vector<Cond> &cs);
+  void pruneImplied(std::vector<Cond> &cs, std::vector<size_t> *idx = nullptr,
+                    std::vector<std::pair<size_t, size_t>> *pairs = nullptr);
   void emitCheckLoops(BasicBlock *&at);
   // Blocks emitCheckLoops made: each loop's body (a one-block loop) and the
   // block after it.
@@ -319,12 +358,14 @@ int Versioner::loadBound(Loop *L, LoadInst *ld) {
   for (const SCEV *s : signs)
     conds.push_back({ICmpInst::ICMP_SGE, s, SE.getZero(s->getType())});
   LoadBound lb{ld, base, lo, nullptr, nullptr};
+  lb.terms.assign(terms.begin(), terms.end());
   if (coef->isZero() && terms.empty()) {
     // One address for all of L (the load could not be hoisted because it
     // sits after a check): a check loop of one iteration.
     lb.step = SE.getZero(lo->getType());
     lb.count = SE.getZero(lo->getType());
   } else if (!coef->isZero() && terms.empty()) {
+    lb.shape = "coef";
     lb.step = coef;
     lb.count = latchCount(L);
     lb.rawCount = lb.count;
@@ -332,9 +373,11 @@ int Versioner::loadBound(Loop *L, LoadInst *ld) {
       lb.count = pin(L, lb.count);
   } else if (coef->isZero() && terms.size() == 1 && lo == hi) {
     // (decomposeAffine widened hi by the inner range; the start is lo.)
+    lb.shape = "inner";
     lb.step = terms[0].step;
     lb.count = terms[0].count;
   } else if (coef->isZero() && terms.size() == 1) {
+    lb.shape = "innerwide";
     lb.step = terms[0].step;
     lb.count = terms[0].count;
     if (!SE.isKnownNonNegative(lb.step)) {
@@ -373,6 +416,10 @@ bool Versioner::side(Loop *L, const SCEV *S, Side &out) {
     if (auto *ld = dyn_cast<LoadInst>(u->getValue()))
       if (L->contains(ld)) {
         out.load = loadBound(L, ld);
+        if (curSide && out.load >= 0) {
+          curSide->kind = SideRec::Load;
+          curSide->load = out.load;
+        }
         return out.load >= 0;
       }
   return range(L, S, out.mn, out.mx);
@@ -381,6 +428,10 @@ bool Versioner::side(Loop *L, const SCEV *S, Side &out) {
 bool Versioner::range(Loop *L, const SCEV *S, const SCEV *&mn, const SCEV *&mx) {
   if (SE.isLoopInvariant(S, L)) {
     mn = mx = S;
+    if (curSide) {
+      curSide->kind = SideRec::Inv;
+      curSide->value = curSide->mn = curSide->mx = S;
+    }
     return true;
   }
   Type *ty = S->getType();
@@ -453,6 +504,25 @@ bool Versioner::range(Loop *L, const SCEV *S, const SCEV *&mn, const SCEV *&mx) 
   } else {
     return reject("stride of unknown sign");
   }
+  if (curSide) {
+    SideRec &r = *curSide;
+    r.kind = SideRec::Aff;
+    r.value = S;
+    r.lo = lo;
+    r.hi = hi;
+    r.coef = coef;
+    r.mn = mn;
+    r.mx = mx;
+    r.coefSign = coef->isZero()                ? "zero"
+                 : SE.isKnownPositive(coef)    ? "pos"
+                 : SE.isKnownNegative(coef)    ? "neg"
+                                               : "rtsign";
+    r.terms.clear();
+    for (Term t : terms) {
+      t.count = SE.getTruncateOrZeroExtend(t.count, ty);
+      r.terms.push_back(t);
+    }
+  }
   return true;
 }
 
@@ -482,6 +552,11 @@ bool Versioner::checkCondition(Loop *L, BranchInst *br, BasicBlock *exit) {
     if (isa<SCEVCouldNotCompute>(pa))
       return reject("nil check on an address ScalarEvolution cannot follow");
     const SCEV *mn, *mx;
+    if (curRec) {
+      curRec->kind = "nil";
+      curRec->hasY = false;
+      curSide = &curRec->x;
+    }
     if (!range(L, pa, mn, mx))
       return false;
     conds.push_back({ICmpInst::ICMP_SGT, mn, SE.getZero(ity)});
@@ -528,6 +603,11 @@ bool Versioner::checkCondition(Loop *L, BranchInst *br, BasicBlock *exit) {
   if (ruleOn(Rule::BcvStride) && stay == ICmpInst::ICMP_NE && sb->isZero() &&
       !SE.isLoopInvariant(sa, L)) {
     const SCEV *mn, *mx;
+    if (curRec) {
+      curRec->kind = "nez";
+      curRec->hasY = false;
+      curSide = &curRec->x;
+    }
     if (!range(L, sa, mn, mx))
       return false;
     conds.push_back({ICmpInst::ICMP_SGT, mn, SE.getZero(sa->getType())});
@@ -539,12 +619,28 @@ bool Versioner::checkCondition(Loop *L, BranchInst *br, BasicBlock *exit) {
   if (stay == ICmpInst::ICMP_EQ)
     return reject("exit unless equal");
   if (SE.isLoopInvariant(sa, L) && SE.isLoopInvariant(sb, L)) {
+    if (curRec) {
+      curRec->kind = "inv";
+      curRec->stay = ICmpInst::getPredicateName(stay).str();
+      curRec->x.kind = curRec->y.kind = SideRec::Inv;
+      curRec->x.value = curRec->x.mn = curRec->x.mx = sa;
+      curRec->y.value = curRec->y.mn = curRec->y.mx = sb;
+    }
     conds.push_back({stay, sa, sb});
     return true;
   }
+  if (curRec) {
+    curRec->kind = ICmpInst::getPredicateName(stay).str();
+    curSide = &curRec->x;
+  }
   Side A, B;
-  if (!side(L, sa, A) || !side(L, sb, B))
+  if (!side(L, sa, A))
     return false;
+  if (curRec)
+    curSide = &curRec->y;
+  if (!side(L, sb, B))
+    return false;
+  curSide = nullptr;
   if (A.load >= 0 && B.load >= 0)
     return reject("both sides of a check are loaded");
   // max(a) < min(b) (or <=), compared signed; for unsigned and != also
@@ -567,6 +663,11 @@ bool Versioner::checkCondition(Loop *L, BranchInst *br, BasicBlock *exit) {
       ra->getStepRecurrence(SE) == rb->getStepRecurrence(SE)) {
     const SCEV *d = SE.getMinusSCEV(rb->getStart(), ra->getStart());
     if (SE.isLoopInvariant(d, L)) {
+      if (curRec) {
+        curRec->stay = curRec->kind;
+        curRec->kind = "stride";
+        curRec->d = d;
+      }
       conds.push_back({lt, SE.getZero(ty), d});
       return true;
     }
@@ -662,12 +763,37 @@ bool Versioner::run(Loop *L, std::string &whyOut) {
     if (ok && viaGrow && SE.isSCEVable(h.getType()))
       frozen[&h] = SE.getSCEV(h.getIncomingValueForBlock(L->getLoopPreheader()));
   }
-  for (auto &g : grows)
+  // -loops-version-report: one record per checked branch, with the conds
+  // and load conds its check added (recs does not grow inside the call).
+  auto begin = [&](BranchInst *br, BasicBlock *exit, bool growth) {
+    if (!rep)
+      return;
+    recs.emplace_back();
+    curRec = &recs.back();
+    curRec->br = br;
+    curRec->exit = exit;
+    curRec->growth = growth;
+    curRec->condsFrom = conds.size();
+    curRec->lcondsFrom = loadConds.size();
+  };
+  auto end = [&]() {
+    if (!curRec)
+      return;
+    curRec->condsTo = conds.size();
+    curRec->lcondsTo = loadConds.size();
+    curRec = nullptr;
+    curSide = nullptr;
+  };
+  for (auto &g : grows) {
+    begin(g.first, g.second, true);
     if (!checkCondition(L, g.first, g.second)) {
       why = "growth branch: " + why;
       return done(false);
     }
-  for (auto &c : checks)
+    end();
+  }
+  for (auto &c : checks) {
+    begin(c.first, c.second, false);
     if (!checkCondition(L, c.first, c.second)) {
       std::string s;
       raw_string_ostream os(s);
@@ -675,20 +801,27 @@ bool Versioner::run(Loop *L, std::string &whyOut) {
       why += " [" + StringRef(s).trim().str() + "]";
       return done(false);
     }
+    end();
+  }
 
   // Drop conditions ScalarEvolution proves; the rest must be expandable.
   BasicBlock *pre = L->getLoopPreheader();
   SCEVExpander exp(SE, "bcv");
   std::vector<Cond> runtime;
-  for (Cond &c : conds) {
-    if (SE.isKnownPredicate(c.pred, c.lhs, c.rhs))
+  std::vector<size_t> runtimeIdx, knownIdx; // indices into conds (report)
+  for (size_t ci = 0; ci < conds.size(); ci++) {
+    Cond &c = conds[ci];
+    if (SE.isKnownPredicate(c.pred, c.lhs, c.rhs)) {
+      knownIdx.push_back(ci);
       continue;
+    }
     if (SE.isKnownPredicate(ICmpInst::getInversePredicate(c.pred), c.lhs, c.rhs))
       return done(reject("a check always fails"));
     if (!exp.isSafeToExpandAt(c.lhs, pre->getTerminator()) ||
         !exp.isSafeToExpandAt(c.rhs, pre->getTerminator()))
       return done(reject("precondition not expandable before the loop"));
     runtime.push_back(c);
+    runtimeIdx.push_back(ci);
   }
   for (LoadBound &lb : loads)
     for (const SCEV *x : {lb.base, lb.start, lb.step, lb.count})
@@ -702,8 +835,9 @@ bool Versioner::run(Loop *L, std::string &whyOut) {
   // implies x <= 2^61), and exact duplicates. Each compares one machine value
   // with a constant in the same signedness, so no wraparound is involved.
   // Versioning-only mode for now, so -par output stays the same.
+  std::vector<std::pair<size_t, size_t>> pruned;
   if (cache && !NoPrune)
-    pruneImplied(runtime);
+    pruneImplied(runtime, &runtimeIdx, &pruned);
   if (RemarkConds) {
     for (Cond &c : runtime) {
       errs() << "loops: guard: " << F.getName() << ": " << L->getHeader()->getName() << ": "
@@ -728,6 +862,9 @@ bool Versioner::run(Loop *L, std::string &whyOut) {
   if (cache && !loads.empty() && !findCacheLoop(L))
     return done(false);
 
+  // The decisions are final: describe them before cloning changes L.
+  if (rep)
+    reportHead = buildReport(L, runtimeIdx, knownIdx, pruned);
   formLCSSARecursively(*L, DT, &LI, &SE);
 
   // Expand every value the precondition needs before cloning anything: the
@@ -902,6 +1039,25 @@ bool Versioner::run(Loop *L, std::string &whyOut) {
     errs() << "loops: guard: " << F.getName() << ": " << L->getHeader()->getName()
            << ": guard block instructions " << n << "\n";
   }
+  if (rep) {
+    // Exit branches to a panic in L (the original, kept as the slow copy)
+    // and in the fast copy.
+    auto panics = [](Loop *X) {
+      unsigned n = 0;
+      for (BasicBlock *bb : X->blocks())
+        for (BasicBlock *s : successors(bb))
+          n += !X->contains(s) && leadsToPanic(s);
+      return n;
+    };
+    std::string j = reportHead + ",\"panics\":{\"original\":" + std::to_string(panics(L)) +
+                    ",\"fast\":" + std::to_string(panics(fast)) + "}}\n";
+    static std::mutex mu; // batch mode compiles modules on several threads
+    std::lock_guard<std::mutex> lock(mu);
+    std::error_code ec;
+    raw_fd_ostream out(VersionReport, ec, sys::fs::OF_Append);
+    if (!ec)
+      out << j;
+  }
   whyOut = std::to_string(checks.size()) + " checks, " + std::to_string(grows.size()) +
            " growth branches, " +
            std::to_string(runtime.size() + preds.size() + loadConds.size()) +
@@ -969,29 +1125,262 @@ static bool boundImplies(const ConstBound &a, const ConstBound &b) {
   return a.isSigned ? a.c.sge(b.c) : a.c.uge(b.c);
 }
 
-void Versioner::pruneImplied(std::vector<Cond> &cs) {
+void Versioner::pruneImplied(std::vector<Cond> &cs, std::vector<size_t> *idx,
+                             std::vector<std::pair<size_t, size_t>> *pairs) {
   std::vector<Cond> out;
+  std::vector<size_t> outIdx;
   std::vector<std::optional<ConstBound>> bs;
   for (Cond &c : cs)
     bs.push_back(asConstBound(c.pred, c.lhs, c.rhs));
   for (size_t i = 0; i < cs.size(); i++) {
     bool implied = false;
+    size_t by = 0;
     for (size_t j = 0; j < cs.size() && !implied; j++) {
       if (i == j)
         continue;
       // Exact duplicates: keep the first.
       if (cs[j].pred == cs[i].pred && cs[j].lhs == cs[i].lhs && cs[j].rhs == cs[i].rhs) {
         implied = j < i;
+        by = j;
         continue;
       }
       // Equal bounds imply each other: keep the first of them.
-      if (bs[i] && bs[j] && boundImplies(*bs[j], *bs[i]))
+      if (bs[i] && bs[j] && boundImplies(*bs[j], *bs[i])) {
         implied = !boundImplies(*bs[i], *bs[j]) || j < i;
+        by = j;
+      }
     }
-    if (!implied)
+    if (!implied) {
       out.push_back(cs[i]);
+      if (idx)
+        outIdx.push_back((*idx)[i]);
+    } else if (pairs && idx) {
+      pairs->push_back({(*idx)[i], (*idx)[by]});
+    }
   }
   cs = std::move(out);
+  if (idx)
+    *idx = std::move(outIdx);
+}
+
+// -loops-version-report: the loop's object up to "panics" (run adds the
+// panic counts once the fast copy exists). SCEVs are listed once each as a
+// DAG of ids, after the pass's own rewriting (frozen phis, pin).
+std::string Versioner::buildReport(Loop *L, const std::vector<size_t> &runtimeIdx,
+                                   const std::vector<size_t> &knownIdx,
+                                   const std::vector<std::pair<size_t, size_t>> &pruned) {
+  (void)runtimeIdx;
+  auto str = [](StringRef s) {
+    std::string o = "\"";
+    for (char ch : s) {
+      if (ch == '"' || ch == '\\')
+        o += '\\';
+      if (uint8_t(ch) < 0x20)
+        continue;
+      o += ch;
+    }
+    return o + "\"";
+  };
+  auto loc = [&](const Instruction *I) -> std::string {
+    if (!I)
+      return "\"\"";
+    DebugLoc dl = I->getDebugLoc();
+    if (!dl)
+      return "\"\"";
+    return str((dl->getFilename() + ":" + Twine(dl.getLine()) + ":" + Twine(dl.getCol())).str());
+  };
+  // Values by a name unique in F: named values keep theirs, others get one.
+  DenseMap<const Value *, unsigned> anon;
+  auto valueText = [&](const Value *v) -> std::string {
+    if (v->hasName())
+      return (isa<GlobalValue>(v) ? "@" : "%") + v->getName().str();
+    auto [it, fresh] = anon.try_emplace(v, anon.size());
+    (void)fresh;
+    return "%u" + std::to_string(it->second);
+  };
+  std::vector<std::string> exprs;
+  DenseMap<const SCEV *, int> ids;
+  std::function<int(const SCEV *)> id = [&](const SCEV *s) -> int {
+    if (!s)
+      return -1;
+    if (auto it = ids.find(s); it != ids.end())
+      return it->second;
+    std::string e;
+    raw_string_ostream es(e);
+    if (auto *c = dyn_cast<SCEVConstant>(s)) {
+      int n = int(exprs.size());
+      SmallString<32> v;
+      c->getAPInt().toStringSigned(v);
+      es << "{\"id\":" << n << ",\"op\":\"const\",\"v\":\"" << v << "\"}";
+      exprs.push_back(e);
+      ids[s] = n;
+      return n;
+    }
+    if (auto *u = dyn_cast<SCEVUnknown>(s)) {
+      int n = int(exprs.size());
+      es << "{\"id\":" << n << ",\"op\":\"sym\",\"text\":" << str(valueText(u->getValue())) << "}";
+      exprs.push_back(e);
+      ids[s] = n;
+      return n;
+    }
+    std::vector<int> args;
+    for (const SCEV *op : s->operands())
+      args.push_back(id(op));
+    const char *op = nullptr;
+    const char *kind = "";
+    switch (s->getSCEVType()) {
+    case scAddExpr: op = "add"; break;
+    case scMulExpr: op = "mul"; break;
+    case scZeroExtend: kind = "zext"; break;
+    case scSignExtend: kind = "sext"; break;
+    case scTruncate: kind = "trunc"; break;
+    case scSMaxExpr: kind = "smax"; break;
+    case scUMaxExpr: kind = "umax"; break;
+    case scSMinExpr: kind = "smin"; break;
+    case scUMinExpr: kind = "umin"; break;
+    case scSequentialUMinExpr: kind = "umin_seq"; break;
+    case scUDivExpr: kind = "udiv"; break;
+    case scAddRecExpr: kind = "addrec"; break;
+    case scPtrToInt: kind = "ptrtoint"; break;
+    default: kind = "unknown"; break;
+    }
+    int n = int(exprs.size());
+    es << "{\"id\":" << n << ",\"op\":";
+    if (op) {
+      es << "\"" << op << "\"";
+    } else {
+      std::string t;
+      raw_string_ostream ts(t);
+      s->print(ts);
+      es << "\"other\",\"kind\":\"" << kind << "\",\"text\":" << str(t);
+    }
+    es << ",\"args\":[";
+    for (size_t i = 0; i < args.size(); i++)
+      es << (i ? "," : "") << args[i];
+    es << "]}";
+    exprs.push_back(e);
+    ids[s] = n;
+    return n;
+  };
+  auto sign = [](const Term &t) {
+    return t.sign == Term::SignNonNeg ? "nonneg" : t.sign == Term::SignNonPos ? "nonpos" : "check";
+  };
+  auto termsJSON = [&](ArrayRef<Term> ts) {
+    std::string o = "[";
+    for (size_t i = 0; i < ts.size(); i++) {
+      o += (i ? "," : "");
+      o += "{\"step\":" + std::to_string(id(ts[i].step)) + ",\"count\":" + std::to_string(id(ts[i].count)) +
+           ",\"sign\":\"" + sign(ts[i]) + "\"";
+      if (ts[i].checked)
+        o += ",\"checked\":" + std::to_string(id(ts[i].checked));
+      o += "}";
+    }
+    return o + "]";
+  };
+  auto sideJSON = [&](const SideRec &r) -> std::string {
+    switch (r.kind) {
+    case SideRec::Inv:
+      return "{\"inv\":" + std::to_string(id(r.mn)) + "}";
+    case SideRec::Load:
+      return "{\"load\":" + std::to_string(r.load) + "}";
+    case SideRec::Aff:
+      return "{\"aff\":{\"value\":" + std::to_string(id(r.value)) + ",\"lo\":" + std::to_string(id(r.lo)) +
+             ",\"hi\":" + std::to_string(id(r.hi)) + ",\"coef\":" + std::to_string(id(r.coef)) +
+             ",\"coefSign\":\"" + r.coefSign + "\",\"terms\":" + termsJSON(r.terms) +
+             ",\"mn\":" + std::to_string(id(r.mn)) + ",\"mx\":" + std::to_string(id(r.mx)) + "}}";
+    case SideRec::None:
+      break;
+    }
+    return "null";
+  };
+  auto panicCallee = [](BasicBlock *s) -> std::string {
+    for (unsigned steps = 0; s && steps < 8; steps++) {
+      for (Instruction &I : *s)
+        if (auto *cb = dyn_cast<CallBase>(&I); cb && cb->doesNotReturn())
+          if (Function *f = cb->getCalledFunction())
+            return f->getName().str();
+      s = s->getSingleSuccessor();
+    }
+    return "";
+  };
+  auto idxList = [](size_t from, size_t to) {
+    std::string o = "[";
+    for (size_t i = from; i < to; i++)
+      o += (i > from ? "," : "") + std::to_string(i);
+    return o + "]";
+  };
+  std::string body;
+  raw_string_ostream os(body);
+  // btc: the latch count as range() uses it.
+  const SCEV *btc = latchCount(L);
+  if (!isa<SCEVCouldNotCompute>(btc)) {
+    if (ruleOn(Rule::BcvPin))
+      btc = pin(L, btc);
+    btc = SE.getTruncateOrZeroExtend(btc, Type::getInt64Ty(F.getContext()));
+  } else {
+    btc = nullptr;
+  }
+  const Instruction *headLoc = nullptr;
+  for (const Instruction &I : *L->getHeader())
+    if (I.getDebugLoc()) {
+      headLoc = &I;
+      break;
+    }
+  os << ",\"btc\":" << id(btc) << ",\"checks\":[";
+  for (size_t i = 0; i < recs.size(); i++) {
+    const CheckRec &r = recs[i];
+    const Instruction *at = r.br;
+    if (at && !at->getDebugLoc())
+      if (auto *ci = dyn_cast<Instruction>(r.br->getCondition()))
+        at = ci;
+    os << (i ? "," : "") << "{\"br\":" << loc(at) << ",\"panic\":" << str(r.growth ? "" : panicCallee(r.exit))
+       << ",\"kind\":\"" << r.kind << "\",\"x\":" << sideJSON(r.x);
+    if (r.hasY)
+      os << ",\"y\":" << sideJSON(r.y);
+    if (r.d)
+      os << ",\"d\":" << id(r.d) << ",\"stay\":\"" << r.stay << "\"";
+    if (r.growth)
+      os << ",\"growth\":true";
+    os << ",\"conds\":" << idxList(r.condsFrom, r.condsTo) << ",\"loadConds\":" << idxList(r.lcondsFrom, r.lcondsTo)
+       << "}";
+  }
+  os << "],\"loads\":[";
+  for (size_t i = 0; i < loads.size(); i++) {
+    const LoadBound &lb = loads[i];
+    os << (i ? "," : "") << "{\"base\":" << id(lb.base) << ",\"start\":" << id(lb.start)
+       << ",\"step\":" << id(lb.step) << ",\"count\":" << id(lb.count) << ",\"rawCount\":" << id(lb.rawCount)
+       << ",\"shape\":\"" << lb.shape << "\",\"terms\":" << termsJSON(lb.terms) << ",\"loc\":" << loc(lb.ld) << "}";
+  }
+  os << "],\"conds\":[";
+  for (size_t i = 0; i < conds.size(); i++)
+    os << (i ? "," : "") << "{\"pred\":\"" << ICmpInst::getPredicateName(conds[i].pred) << "\",\"lhs\":"
+       << id(conds[i].lhs) << ",\"rhs\":" << id(conds[i].rhs) << "}";
+  os << "],\"loadConds\":[";
+  for (size_t i = 0; i < loadConds.size(); i++) {
+    const LoadCond &c = loadConds[i];
+    os << (i ? "," : "") << "{\"pred\":\"" << ICmpInst::getPredicateName(c.pred) << "\",\"other\":" << id(c.other)
+       << ",\"load\":" << c.load << ",\"useMax\":" << (c.useMax ? "true" : "false")
+       << ",\"loadLeft\":" << (c.loadLeft ? "true" : "false") << "}";
+  }
+  os << "],\"pruned\":[";
+  for (size_t i = 0; i < pruned.size(); i++)
+    os << (i ? "," : "") << "{\"cond\":" << pruned[i].first << ",\"by\":" << pruned[i].second << "}";
+  // Conds ScalarEvolution proves (trusted, as isKnownPredicate).
+  os << "],\"known\":" << "[";
+  for (size_t i = 0; i < knownIdx.size(); i++)
+    os << (i ? "," : "") << knownIdx[i];
+  os << "],\"preds\":[";
+  for (size_t i = 0; i < preds.size(); i++) {
+    std::string t;
+    raw_string_ostream ts(t);
+    preds[i]->print(ts);
+    os << (i ? "," : "") << str(StringRef(t).trim());
+  }
+  os << "]";
+  std::string head = "{\"func\":" + str(F.getName()) + ",\"loop\":" + loc(headLoc) + ",\"exprs\":[";
+  for (size_t i = 0; i < exprs.size(); i++)
+    head += (i ? "," : "") + exprs[i];
+  return head + "]" + body;
 }
 
 // Picks M for the cached check loops (see cache). Fails with a reason when

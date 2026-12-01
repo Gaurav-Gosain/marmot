@@ -61,11 +61,14 @@ bool decomposeAffine(ScalarEvolution &SE, const SCEV *S, const Loop *L, const SC
     if (isa<SCEVCouldNotCompute>(maxBtc) || !SE.isLoopInvariant(maxBtc, L))
       return false;
     const SCEV *ext = SE.getMulExpr(step, SE.getTruncateOrZeroExtend(maxBtc, ty));
+    Term::Sign sign = Term::SignNonNeg;
     if (SE.isKnownNonNegative(step)) {
       h = SE.getAddExpr(h, ext);
     } else if (SE.isKnownNonPositive(step)) {
       l = SE.getAddExpr(l, ext);
+      sign = Term::SignNonPos;
     } else if (signChecks) {
+      sign = Term::SignChecked;
       // The caller checks 0 <= step before the loop.
       if (!is_contained(*signChecks, step))
         signChecks->push_back(step);
@@ -74,7 +77,7 @@ bool decomposeAffine(ScalarEvolution &SE, const SCEV *S, const Loop *L, const SC
       return false;
     }
     if (terms)
-      terms->push_back({step, maxBtc});
+      terms->push_back({step, maxBtc, sign, sign == Term::SignChecked ? step : nullptr});
     coef = c;
     lo = l;
     hi = h;
@@ -106,8 +109,12 @@ bool decomposeAffine(ScalarEvolution &SE, const SCEV *S, const Loop *L, const SC
     if (!decomposeAffine(SE, mul->getOperand(1), L, oc, ol, oh, terms, latchOnly, preds, signChecks))
       return false;
     if (terms)
-      for (size_t i = first; i < terms->size(); i++)
-        (*terms)[i].step = SE.getMulExpr(k, (*terms)[i].step);
+      for (size_t i = first; i < terms->size(); i++) {
+        Term &t = (*terms)[i];
+        t.step = SE.getMulExpr(k, t.step);
+        if (k->getAPInt().isNegative() && t.sign != Term::SignChecked)
+          t.sign = t.sign == Term::SignNonNeg ? Term::SignNonPos : Term::SignNonNeg;
+      }
     coef = SE.getMulExpr(k, oc);
     if (k->getAPInt().isNonNegative()) {
       lo = SE.getMulExpr(k, ol);

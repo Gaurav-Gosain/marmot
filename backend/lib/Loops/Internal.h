@@ -26,6 +26,11 @@ namespace loops {
 struct Term {
   const llvm::SCEV *step;
   const llvm::SCEV *count;
+  // The sign of step: SignNonNeg and SignNonPos are known (scaling by a
+  // negative constant swaps them); SignChecked is checked at run time on
+  // checked (the step before any scaling), -loops-rtsign.
+  enum Sign { SignNonNeg, SignNonPos, SignChecked } sign = SignNonNeg;
+  const llvm::SCEV *checked = nullptr;
 };
 
 // Splits the integer expression S into coef*k + [lo, hi] for iteration k of
