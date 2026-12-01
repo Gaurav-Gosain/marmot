@@ -117,6 +117,22 @@ std::vector<char> alignedBodies(const Func &f, const std::vector<uint32_t> &loop
 // header of at most 16 of them, with no call (a call's return address would
 // need a stack map of its own).
 bool loopInvOn();
+
+// MARMOT_TIER0_EDGESTUB=1 (opt-in): a CondBr whose next block in the emit
+// order is one target, reached without moves, and whose other edge has moves
+// and leaves the innermost loop the next block is in, branches on the
+// inverted condition to a stub after the function's last block and falls into
+// the next block. The stub does the edge moves and branches to the target.
+// Nothing runs between the jcc and the stub, so the stub is the edge; nothing
+// in it reads the flags.
+bool edgeStubOn();
+// Per block, the innermost loop that holds it in index order: [h, l] for a
+// header h and its last latch l (the live predecessor of h with the highest
+// index at or above h), {~0u, ~0u} outside every loop.
+std::vector<std::pair<uint32_t, uint32_t>> innermostLoops(const Func &f);
+// Whether a CondBr in block b may fall into stay and stub the edge to leave:
+// stay is in b's innermost loop and leave is outside it.
+bool edgeStubOk(const std::vector<std::pair<uint32_t, uint32_t>> &loops, uint32_t b, uint32_t stay, uint32_t leave);
 std::vector<uint16_t> invHeaders(const Func &f, const std::vector<uint32_t> &loopBody);
 // The copies' budget in instructions for one function: a tenth of its live
 // instructions, at least one header's worth.

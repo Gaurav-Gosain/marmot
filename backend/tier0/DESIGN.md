@@ -173,7 +173,15 @@ jumps to the header and is followed by the body gets the edge moves and a copy o
 in place of the jump. It falls into the body or branches to the exit, and runs the LOOPALIGN
 padding as nops. After the edge moves the machine is in the header's entry state, and the copy
 uses the same registers, so it is the jump. The header has at most 16 instructions and no call.
-The copies of a function take at most a tenth of its instructions (at least 16).
+The copies of a function take at most a tenth of its instructions (at least 16). The copy also replaces
+the last branch of a conditional branch into the header (its fall-through side), never a taken side.
+`MARMOT_TIER0_EDGESTUB=1` (default off) moves the edge moves of a conditional branch out of line when
+its other target is the next block, reached without moves, and the edge with moves leaves the
+innermost loop (in index order) that holds the next block. The branch goes on the inverted condition
+to a stub after the last block (the moves, then a branch to the target) and falls into the next
+block. quicksort's inner loop `for a[i] < p { i++ }` then takes one branch per iteration instead
+of two. An edge with moves that stays in the loop keeps its moves inline, since a stub costs two
+taken branches each time its edge runs.
 
 `MARMOT_TIER0_LEAFREGS` (x86-64, on by default, =0 off) makes r10 a fifth caller saved register for
 values. Move cycles then go through xchg between general registers, or else the 8-byte temporary

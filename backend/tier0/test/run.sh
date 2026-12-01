@@ -61,6 +61,20 @@ if [ "$(uname)" = Darwin ]; then echo "loopinv: ok"; else
   [ "$s1" -gt 0 ] && [ "$si" = 0 ] && [ "$ai" -lt "$a1" ] && echo "loopinv: ok (jmp in rotated functions: $a1 -> $ai)" ||
     { echo "loopinv: jmp in sum $s1 -> $si, in rotated functions $a1 -> $ai"; exit 1; }
 fi
+# Edge stubs (MARMOT_TIER0_EDGESTUB=1, with ROTATE=1, alone and with LOOPINV=1): same results; on x86-64 first's
+# exit edge moves to a stub after its ret, and alt (an edge with moves that stays in the loop) is the same code.
+for v in es esinv; do
+  li=0; [ $v = esinv ] && li=1
+  MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=1 MARMOT_TIER0_ROTFIX=1 MARMOT_TIER0_EDGESTUB=1 MARMOT_TIER0_LOOPINV=$li "$T0" "$src/rotate.mlir" rot$v.o > /dev/null
+  "$L/clang" -O1 -w "$src/rotate_main.c" rot$v.o -o rot$v && ./rot$v || { echo "edgestub: $v: wrong results"; exit 1; }
+done
+if [ "$(uname)" = Darwin ]; then echo "edgestub: ok"; else
+  fn() { "$L/llvm-objdump" -d --no-show-raw-insn "$1" | awk -v f="<$2>:" '$2 == f { on = 1; next } /^[0-9a-f]+ <.+>:$/ { on = 0 } on && NF > 1 { $1 = ""; print }'; }
+  after() { fn "$1" "$2" | awk '/retq/ { r = 1; next } r && /jmp/ { n++ } END { print n + 0 }'; }
+  [ "$(after rotes.o first)" -gt 0 ] && [ "$(after rot1.o first)" = 0 ] || { echo "edgestub: first has no stub after its ret ($(after rot1.o first) -> $(after rotes.o first))"; exit 1; }
+  [ "$(fn rot1.o alt)" = "$(fn rotes.o alt)" ] || { echo "edgestub: alt changed"; exit 1; }
+  echo "edgestub: ok (first: the exit edge in a stub; alt: unchanged)"
+fi
 # r10 for values, move cycles by xchg or the temporary slot, unused parameters without a
 # register (MARMOT_TIER0_LEAFREGS=1, MIR, x86-64): same results; the leaf five needs fewer
 # callee saved registers.

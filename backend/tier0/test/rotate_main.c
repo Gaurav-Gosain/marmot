@@ -1,6 +1,6 @@
 #include <stdint.h>
 #include <stdio.h>
-int64_t sum(int64_t); int64_t nest(int64_t, int64_t); int64_t far(int64_t); int64_t args(int64_t); int64_t dowhile(int64_t); int64_t chk(int64_t, int64_t);
+int64_t sum(int64_t); int64_t nest(int64_t, int64_t); int64_t far(int64_t); int64_t args(int64_t); int64_t dowhile(int64_t); int64_t chk(int64_t, int64_t); int64_t first(int64_t, int64_t); int64_t alt(int64_t);
 int main(void) {
   int bad = 0;
   for (int64_t n = -2; n < 40; n++) {
@@ -22,6 +22,16 @@ int main(void) {
       for (; k < m && k < n; k++) wc += k;
       if (k >= m) wc = -1;
       if (chk(n, m) != wc) { printf("chk(%lld, %lld) = %lld, want %lld\n", (long long)n, (long long)m, (long long)chk(n, m), (long long)wc); bad = 1; }
+    }
+  }
+  for (int64_t n = -2; n < 40; n++) {
+    int64_t wa = 0;
+    for (int64_t i = 0; i < n; i++) wa += (i & 1) ? i : -i;
+    if (alt(n) != wa) { printf("alt(%lld) = %lld, want %lld\n", (long long)n, (long long)alt(n), (long long)wa); bad = 1; }
+    for (int64_t m = -3; m < 130; m += 7) {
+      int64_t wf = -1;
+      for (int64_t i = 0; i < n; i++) if (3 * i >= m) { wf = i; break; }
+      if (first(n, m) != wf) { printf("first(%lld, %lld) = %lld, want %lld\n", (long long)n, (long long)m, (long long)first(n, m), (long long)wf); bad = 1; }
     }
   }
   return bad;

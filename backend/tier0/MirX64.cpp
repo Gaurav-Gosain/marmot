@@ -142,6 +142,25 @@ private:
   std::vector<char> emitted;
   uint32_t nextBlock = 0, curBlock = 0;
   bool inCopy = false;  // emitting a LOOPINV copy of a header (falls into the body)
+  // LOOPINV: copies header h in place of a branch to it when the rules allow
+  // (run() sets it); false leaves the branch to the caller.
+  std::function<bool(uint32_t)> copyHook;
+  void branchOrCopy(uint32_t b) {
+    if (!(copyHook && copyHook(b))) branchTo(b);
+  }
+  // EDGESTUB: the out-of-line edges, written after the last block.
+  struct Stub {
+    int label;
+    uint32_t edge, target;
+    mlir::Operation *src;
+  };
+  std::vector<Stub> stubs;
+  std::vector<std::pair<uint32_t, uint32_t>> loops;  // innermostLoops, with EDGESTUB
+  void stubTo(X::CC cc, uint32_t edge, uint32_t target, mlir::Operation *src) {
+    int l = newLabel();
+    jumpTo(true, cc, -1, l);
+    stubs.push_back({l, edge, target, src});
+  }
   std::vector<uint32_t> loopBody;  // emitOrder: the body of each rotated header
   struct Jump {
     uint64_t at;
@@ -1499,7 +1518,7 @@ void Emitter::emit(uint32_t i) {
   case Op::Br: {
     edgeMoves(in.extra);
     uint32_t t = f.edges[in.extra].block;
-    if (t != nextBlock) branchTo(t);
+    if (t != nextBlock) branchOrCopy(t);
     return;
   }
   case Op::CondBr: {
@@ -1523,14 +1542,18 @@ void Emitter::emit(uint32_t i) {
     const bool bodyFalse = !inCopy && rotFixOn() && !fargs && fb == loopBody[curBlock];
     if (!targs && !fargs && t == nextBlock) {
       jccTo(X::CC(cc ^ 1), fb);
+    } else if (!loops.empty() && !targs && fargs && t == nextBlock && edgeStubOk(loops, curBlock, t, fb)) {
+      stubTo(X::CC(cc ^ 1), in.aux2, fb, in.src);  // EDGESTUB: fall into t
+    } else if (!loops.empty() && targs && !fargs && fb == nextBlock && !bodyFalse && edgeStubOk(loops, curBlock, fb, t)) {
+      stubTo(cc, in.extra, t, in.src);  // EDGESTUB: fall into fb
     } else if (!targs && !bodyFalse) {
       jccTo(cc, t);
       edgeMoves(in.aux2);
-      if (fb != nextBlock) branchTo(fb);
+      if (fb != nextBlock) branchOrCopy(fb);
     } else if (!fargs) {
       jccTo(X::CC(cc ^ 1), fb);
       edgeMoves(in.extra);
-      if (t != nextBlock) branchTo(t);
+      if (t != nextBlock) branchOrCopy(t);
     } else {
       int lt = newLabel();
       jumpTo(true, cc, -1, lt);
@@ -1538,7 +1561,7 @@ void Emitter::emit(uint32_t i) {
       branchTo(fb);
       bind(lt);
       edgeMoves(in.extra);
-      if (t != nextBlock) branchTo(t);
+      if (t != nextBlock) branchOrCopy(t);
     }
     return;
   }
@@ -1775,21 +1798,22 @@ void Emitter::run() {
       if (in.dead || al.fused[i]) continue;
       if (in.src) row(in.src->getLoc());
       was = a.here();
-      const uint32_t h = in.op == Op::Br ? f.edges[in.extra].block : ~0u;
-      if (h != ~0u && !inv.empty() && inv[h] && h != nextBlock && loopBody[h] == nextBlock && inv[h] <= budget) {
-        budget -= inv[h];
-        edgeMoves(in.extra);
-        curBlock = h;
-        inCopy = true;
-        insts(h);
-        inCopy = false;
-        curBlock = b;
-        continue;
-      }
       emit(i);
       if (opStatsOn) ob[std::string("mir.") + std::to_string(unsigned(in.op))] += a.here() - was;
     }
   };
+  copyHook = [&](uint32_t h) {
+    if (inCopy || inv.empty() || !inv[h] || loopBody[h] != nextBlock || inv[h] > budget) return false;
+    budget -= inv[h];
+    const uint32_t b = curBlock;
+    curBlock = h;
+    inCopy = true;
+    insts(h);
+    inCopy = false;
+    curBlock = b;
+    return true;
+  };
+  if (edgeStubOn()) loops = innermostLoops(f);
   for (size_t k = 0; k < order.size(); k++) {
     const uint32_t b = order[k];
     const BB &bl = f.blocks[b];
@@ -1817,6 +1841,14 @@ void Emitter::run() {
   if (opStatsOn) {
     std::lock_guard<std::mutex> l(opBytesMu);
     for (auto &[k, v] : ob) opBytesAll[k] += v;
+  }
+  // EDGESTUB: the stubs after the last block (no block falls into them).
+  for (size_t s = 0; s < stubs.size(); s++) {
+    const Stub st = stubs[s];
+    if (st.src) row(st.src->getLoc());
+    bind(st.label);
+    edgeMoves(st.edge);
+    branchTo(st.target);
   }
   relax(relocFrom, rows);
   auto lk = fn.getLinkage();

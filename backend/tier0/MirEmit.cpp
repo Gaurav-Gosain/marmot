@@ -131,6 +131,37 @@ std::vector<uint16_t> invHeaders(const Func &f, const std::vector<uint32_t> &loo
   return out;
 }
 
+bool edgeStubOn() {
+  static const bool on = [] {
+    const char *e = getenv("MARMOT_TIER0_EDGESTUB");
+    return e && *e == '1';
+  }();
+  return on;
+}
+
+std::vector<std::pair<uint32_t, uint32_t>> innermostLoops(const Func &f) {
+  const uint32_t nb = uint32_t(f.blocks.size());
+  std::vector<std::pair<uint32_t, uint32_t>> out(nb, {~0u, ~0u});
+  for (uint32_t h = 0; h < nb; h++) {
+    if (f.blocks[h].dead) continue;
+    uint32_t l = ~0u;
+    for (uint32_t p : f.blocks[h].preds)
+      if (p >= h && p < nb && !f.blocks[p].dead && (l == ~0u || p > l)) l = p;
+    if (l == ~0u) continue;
+    for (uint32_t b = h; b <= l; b++) {
+      auto &r = out[b];
+      if (r.first == ~0u || l - h < r.second - r.first) r = {h, l};
+    }
+  }
+  return out;
+}
+
+bool edgeStubOk(const std::vector<std::pair<uint32_t, uint32_t>> &loops, uint32_t b, uint32_t stay, uint32_t leave) {
+  if (b >= loops.size() || loops[b].first == ~0u) return false;
+  auto in = [&](uint32_t x) { return x >= loops[b].first && x <= loops[b].second; };
+  return in(stay) && !in(leave);
+}
+
 uint32_t invBudget(const Func &f) {
   uint32_t n = 0;
   for (const BB &bl : f.blocks)

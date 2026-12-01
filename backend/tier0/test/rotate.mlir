@@ -103,4 +103,46 @@ module {
     llvm.br ^x(%mone : i64)
   ^x(%r: i64):
     llvm.return %r : i64 }
+  // EDGESTUB: the shape of quicksort's inner loop. The compare block falls
+  // into the increment, and its exit edge (with a value) leaves the loop.
+  llvm.func @first(%n: i64, %m: i64) -> i64 {
+    %z = llvm.mlir.constant(0 : i64) : i64
+    %one = llvm.mlir.constant(1 : i64) : i64
+    %three = llvm.mlir.constant(3 : i64) : i64
+    %mone = llvm.mlir.constant(-1 : i64) : i64
+    llvm.br ^h(%z : i64)
+  ^h(%i: i64):
+    %in = llvm.icmp "slt" %i, %n : i64
+    llvm.cond_br %in, ^b, ^x(%mone : i64)
+  ^b:
+    %t = llvm.mul %i, %three : i64
+    %lt = llvm.icmp "slt" %t, %m : i64
+    llvm.cond_br %lt, ^l, ^x(%i : i64)
+  ^l:
+    %i2 = llvm.add %i, %one : i64
+    llvm.br ^h(%i2 : i64)
+  ^x(%r: i64):
+    llvm.return %r : i64 }
+  // EDGESTUB keeps this edge inline: the edge with moves (to the join) stays
+  // in the loop.
+  llvm.func @alt(%n: i64) -> i64 {
+    %z = llvm.mlir.constant(0 : i64) : i64
+    %one = llvm.mlir.constant(1 : i64) : i64
+    llvm.br ^h(%z, %z : i64, i64)
+  ^h(%i: i64, %s: i64):
+    %in = llvm.icmp "slt" %i, %n : i64
+    llvm.cond_br %in, ^b, ^x(%s : i64)
+  ^b:
+    %bit = llvm.and %i, %one : i64
+    %odd = llvm.icmp "ne" %bit, %z : i64
+    %sa = llvm.add %s, %i : i64
+    llvm.cond_br %odd, ^j(%sa : i64), ^c
+  ^c:
+    %sb = llvm.sub %s, %i : i64
+    llvm.br ^j(%sb : i64)
+  ^j(%u: i64):
+    %i2 = llvm.add %i, %one : i64
+    llvm.br ^h(%i2, %u : i64, i64)
+  ^x(%r: i64):
+    llvm.return %r : i64 }
 }

@@ -66,6 +66,22 @@ private:
   std::vector<uint64_t> blockStart;
   uint32_t nextBlock = 0, curBlock = 0;
   bool inCopy = false;  // emitting a LOOPINV copy of a header (falls into the body)
+  // LOOPINV: copies header h in place of a branch to it when the rules allow
+  // (run() sets it); false leaves the branch to the caller.
+  std::function<bool(uint32_t)> copyHook;
+  // EDGESTUB: the out-of-line edges, written after the last block. at is the
+  // conditional branch to patch, as jumpIf would have written it.
+  struct Stub {
+    uint64_t at;
+    bool flags;
+    Cond cc;
+    unsigned reg;
+    bool sense;
+    uint32_t edge, target;
+    mlir::Operation *src;
+  };
+  std::vector<Stub> stubs;
+  std::vector<std::pair<uint32_t, uint32_t>> loops;  // innermostLoops, with EDGESTUB
   std::vector<uint32_t> loopBody;  // emitOrder: the body of each rotated header
   struct Fixup {
     uint64_t at;
@@ -160,6 +176,13 @@ private:
       fixups.push_back({here(), b, Fixup::BCond, sense ? cc : Cond(cc ^ 1), 0});
     else
       fixups.push_back({here(), b, sense ? Fixup::Cbnz : Fixup::Cbz, AL, reg});
+    e(0);
+  }
+  void branchOrCopy(uint32_t b) {
+    if (!(copyHook && copyHook(b))) branchTo(b);
+  }
+  void stubIf(bool flags, Cond cc, unsigned reg, bool sense, uint32_t edge, uint32_t target, mlir::Operation *src) {
+    stubs.push_back({here(), flags, cc, reg, sense, edge, target, src});
     e(0);
   }
   void addressOf(unsigned d, uint32_t sym, int64_t off);
@@ -1232,7 +1255,7 @@ void Emitter::emit(uint32_t i) {
   case Op::Br: {
     edgeMoves(in.extra);
     uint32_t t = f.edges[in.extra].block;
-    if (t != nextBlock) branchTo(t);
+    if (t != nextBlock) branchOrCopy(t);
     return;
   }
   case Op::CondBr: {
@@ -1265,14 +1288,18 @@ void Emitter::emit(uint32_t i) {
     const bool bodyFalse = !inCopy && rotFixOn() && !fargs && fb == loopBody[curBlock];
     if (!targs && !fargs && t == nextBlock) {
       jumpIf(flags, cc, cr, inv, fb);
+    } else if (!loops.empty() && !targs && fargs && t == nextBlock && edgeStubOk(loops, curBlock, t, fb)) {
+      stubIf(flags, cc, cr, inv, in.aux2, fb, in.src);  // EDGESTUB: fall into t
+    } else if (!loops.empty() && targs && !fargs && fb == nextBlock && !bodyFalse && edgeStubOk(loops, curBlock, fb, t)) {
+      stubIf(flags, cc, cr, !inv, in.extra, t, in.src);  // EDGESTUB: fall into fb
     } else if (!targs && !bodyFalse) {
       jumpIf(flags, cc, cr, !inv, t);
       edgeMoves(in.aux2);
-      if (fb != nextBlock) branchTo(fb);
+      if (fb != nextBlock) branchOrCopy(fb);
     } else if (!fargs) {
       jumpIf(flags, cc, cr, inv, fb);
       edgeMoves(in.extra);
-      if (t != nextBlock) branchTo(t);
+      if (t != nextBlock) branchOrCopy(t);
     } else {
       uint64_t at = here();
       e(0);
@@ -1282,7 +1309,7 @@ void Emitter::emit(uint32_t i) {
       uint32_t word = flags ? bcond(cc, off) : inv ? cbz(cr, off) : cbnz(cr, off);
       std::memcpy(&w.bytes(Sect::Text)[at], &word, 4);
       edgeMoves(in.extra);
-      if (t != nextBlock) branchTo(t);
+      if (t != nextBlock) branchOrCopy(t);
     }
     return;
   }
@@ -1418,17 +1445,6 @@ void Emitter::run() {
       if (in.dead || al.fused[i]) continue;
       if (in.src) row(in.src->getLoc());
       was = here();
-      const uint32_t h = in.op == Op::Br ? f.edges[in.extra].block : ~0u;
-      if (h != ~0u && !inv.empty() && inv[h] && h != nextBlock && loopBody[h] == nextBlock && inv[h] <= budget) {
-        budget -= inv[h];
-        edgeMoves(in.extra);
-        curBlock = h;
-        inCopy = true;
-        insts(h);
-        inCopy = false;
-        curBlock = b;
-        continue;
-      }
       uint32_t j = i + 1;
       while (j < bl.end && (f.insts[j].dead || al.fused[j])) j++;
       if (j < bl.end && emitPair(in, f.insts[j])) {
@@ -1440,6 +1456,18 @@ void Emitter::run() {
       if (opStatsOn) ob[std::string("mir.") + std::to_string(unsigned(in.op))] += here() - was;
     }
   };
+  copyHook = [&](uint32_t h) {
+    if (inCopy || inv.empty() || !inv[h] || loopBody[h] != nextBlock || inv[h] > budget) return false;
+    budget -= inv[h];
+    const uint32_t b = curBlock;
+    curBlock = h;
+    inCopy = true;
+    insts(h);
+    inCopy = false;
+    curBlock = b;
+    return true;
+  };
+  if (edgeStubOn()) loops = innermostLoops(f);
   for (size_t k = 0; k < order.size(); k++) {
     const uint32_t b = order[k];
     const BB &bl = f.blocks[b];
@@ -1460,6 +1488,20 @@ void Emitter::run() {
   if (opStatsOn) {
     std::lock_guard<std::mutex> l(opBytesMu);
     for (auto &[k, v] : ob) opBytesAll[k] += v;
+  }
+  // EDGESTUB: the stubs after the last block (no block falls into them); each
+  // patches its conditional branch, which reaches +-1 MB.
+  for (size_t s = 0; s < stubs.size(); s++) {
+    const Stub st = stubs[s];
+    int64_t off = int64_t(here()) - int64_t(st.at);
+    if (off >= (int64_t(1) << 20) || off < -(int64_t(1) << 20)) unsupported("conditional branch out of range");
+    uint32_t word = st.flags ? bcond(st.sense ? st.cc : Cond(st.cc ^ 1), int32_t(off))
+                    : st.sense ? cbnz(st.reg, int32_t(off))
+                               : cbz(st.reg, int32_t(off));
+    std::memcpy(&w.bytes(Sect::Text)[st.at], &word, 4);
+    if (st.src) row(st.src->getLoc());
+    edgeMoves(st.edge);
+    branchTo(st.target);
   }
   for (const Fixup &x : fixups) {
     int64_t off = int64_t(blockStart[x.block]) - int64_t(x.at);
