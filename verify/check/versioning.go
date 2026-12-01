@@ -29,9 +29,10 @@ type vExpr struct {
 }
 
 type vTerm struct {
-	Step  int    `json:"step"`
-	Count int    `json:"count"`
-	Sign  string `json:"sign"`
+	Step    int    `json:"step"`
+	Count   int    `json:"count"`
+	Sign    string `json:"sign"`
+	Checked *int   `json:"checked"` // sign check: the step the run time cond tests (before constant scaling)
 }
 
 type vAff struct {
@@ -61,6 +62,7 @@ type vCheck struct {
 	Stay      string `json:"stay"` // stride only: slt, sle, ult, ule or ne
 	Conds     []int  `json:"conds"`
 	LoadConds []int  `json:"loadConds"`
+	Growth    bool   `json:"growth"` // an append growth branch: not a panic exit
 }
 
 type vCond struct {
@@ -89,6 +91,7 @@ type VLoop struct {
 		Cond int `json:"cond"`
 		By   int `json:"by"`
 	} `json:"pruned"`
+	Known  []int    `json:"known"` // conds ScalarEvolution proved (trusted), not in the run time guard
 	Preds  []string `json:"preds"`
 	Panics struct {
 		Original int `json:"original"`
@@ -175,6 +178,9 @@ type vChecker struct {
 	bad   []string
 	used  map[int]bool
 	prune map[int]int
+	known map[int]bool
+	// Trusted counts the required guards satisfied by a SCEV proof (known) instead of a run time cond
+	Trusted int
 }
 
 func (c *vChecker) fail(format string, a ...any) {
@@ -294,6 +300,9 @@ func (c *vChecker) need(what, pred string, l, r poly) {
 		cp, cl, cr := normCond(cd.Pred, c.p(cd.Lhs), c.p(cd.Rhs))
 		if cp == np && cl.equal(nl) && cr.equal(nr) {
 			c.used[i] = true
+			if c.known[i] {
+				c.Trusted++
+			}
 			if by, ok := c.prune[i]; ok {
 				if !c.implies(by, i) {
 					c.fail("%s: cond %d is pruned, but cond %d does not imply it", what, i, by)
@@ -385,7 +394,13 @@ func (c *vChecker) side(what string, s *vSide) (mn, mx poly, ok bool) {
 	}
 	a := s.Aff
 	lo, hi, coef := c.p(a.Lo), c.p(a.Hi), c.p(a.Coef)
-	btc := c.p(c.l.Btc)
+	var btc poly
+	if c.l.Btc >= 0 {
+		btc = c.p(c.l.Btc)
+	} else if len(coef) != 0 {
+		c.fail("%s: the latch count is not computable (btc -1), but the side has a coefficient", what)
+		return nil, nil, false
+	}
 	terms := a.Terms
 	inner := terms
 	if len(coef) != 0 {
@@ -429,7 +444,11 @@ func (c *vChecker) side(what string, s *vSide) (mn, mx poly, ok bool) {
 			span = span.add(sc, 1)
 		case "check":
 			span = span.add(sc, 1)
-			c.need(fmt.Sprintf("%s term %d (sign check)", what, i), "sge", c.p(t.Step), constPoly(0))
+			st := c.p(t.Step)
+			if t.Checked != nil {
+				st = c.p(*t.Checked)
+			}
+			c.need(fmt.Sprintf("%s term %d (sign check)", what, i), "sge", st, constPoly(0))
 		case "nonpos":
 			span = span.add(sc, ^uint64(0))
 		default:
@@ -606,13 +625,22 @@ func (c *vChecker) hasCond(pred string, l, r poly) bool {
 
 // CheckVersionLoop checks one versioned loop of the report.
 func CheckVersionLoop(l *VLoop) []string {
+	bad, _ := checkVersionLoop(l)
+	return bad
+}
+
+func checkVersionLoop(l *VLoop) ([]string, int) {
 	c := &vChecker{l: l, polys: map[int]poly{}, used: map[int]bool{}, prune: map[int]int{}}
 	if err := c.build(); err != nil {
 		c.fail("%v", err)
-		return c.bad
+		return c.bad, 0
 	}
 	for _, p := range l.Pruned {
 		c.prune[p.Cond] = p.By
+	}
+	c.known = map[int]bool{}
+	for _, k := range l.Known {
+		c.known[k] = true
 	}
 	seen := map[string]bool{}
 	for i, ch := range l.Checks {
@@ -622,17 +650,29 @@ func CheckVersionLoop(l *VLoop) []string {
 		seen[ch.Br] = true
 		c.check(i, ch)
 	}
-	if l.Panics.Original-l.Panics.Fast != len(l.Checks) {
-		c.fail("the fast copy drops %d panic exits, the report has %d checks", l.Panics.Original-l.Panics.Fast, len(l.Checks))
+	exits := 0
+	for _, ch := range l.Checks {
+		if !ch.Growth {
+			exits++
+		}
 	}
-	return c.bad
+	if l.Panics.Original-l.Panics.Fast != exits {
+		c.fail("the fast copy drops %d panic exits, the report has %d checks", l.Panics.Original-l.Panics.Fast, exits)
+	}
+	return c.bad, c.Trusted
 }
 
 // CheckVersionReport reads a JSON lines report and checks every loop.
 func CheckVersionReport(path string) (loops, checks int, bad []string, err error) {
+	loops, checks, _, bad, err = CheckVersionReportT(path)
+	return
+}
+
+// CheckVersionReportT also counts the guards satisfied by a SCEV proof (trusted).
+func CheckVersionReportT(path string) (loops, checks, trusted int, bad []string, err error) {
 	fh, err := os.Open(path)
 	if err != nil {
-		return 0, 0, nil, err
+		return 0, 0, 0, nil, err
 	}
 	defer fh.Close()
 	sc := bufio.NewScanner(fh)
@@ -644,11 +684,13 @@ func CheckVersionReport(path string) (loops, checks int, bad []string, err error
 		}
 		var l VLoop
 		if err := json.Unmarshal([]byte(line), &l); err != nil {
-			return loops, checks, bad, fmt.Errorf("%s:%d: %v", path, n, err)
+			return loops, checks, trusted, bad, fmt.Errorf("%s:%d: %v", path, n, err)
 		}
 		loops++
 		checks += len(l.Checks)
-		bad = append(bad, CheckVersionLoop(&l)...)
+		b, tr := checkVersionLoop(&l)
+		bad = append(bad, b...)
+		trusted += tr
 	}
-	return loops, checks, bad, sc.Err()
+	return loops, checks, trusted, bad, sc.Err()
 }

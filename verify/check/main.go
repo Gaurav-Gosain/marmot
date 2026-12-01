@@ -43,7 +43,7 @@ func main() {
 	opendefers := flag.String("opendefers", "", "llvm dialect MLIR whose open-coded defer runners and exit sequences to check")
 	flag.Parse()
 	if *versionReport != "" {
-		loops, checks, bad, err := CheckVersionReport(*versionReport)
+		loops, checks, trusted, bad, err := CheckVersionReportT(*versionReport)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "check:", err)
 			os.Exit(2)
@@ -51,7 +51,7 @@ func main() {
 		for _, b := range bad {
 			fmt.Println("MISMATCH", b)
 		}
-		fmt.Printf("check: %d versioned loops, %d dropped checks, %d mismatches\n", loops, checks, len(bad))
+		fmt.Printf("check: %d versioned loops, %d dropped checks, %d guards proved by ScalarEvolution (trusted), %d mismatches\n", loops, checks, trusted, len(bad))
 		if len(bad) > 0 {
 			os.Exit(1)
 		}

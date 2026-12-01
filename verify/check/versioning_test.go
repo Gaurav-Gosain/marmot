@@ -110,7 +110,7 @@ func TestVersionRejected(t *testing.T) {
 		{"the stride limit of 8 off (2^60/8 + 1)", "const_step_ok", func(l *VLoop) { l.Exprs[13].V = "144115188075855873" }},
 		{"five terms", "at most 4", func(l *VLoop) {
 			x := l.Checks[0].X.Aff
-			x.Terms = append([]vTerm{{1, 2, "nonneg"}, {1, 2, "nonneg"}, {1, 2, "nonneg"}, {1, 2, "nonneg"}}, x.Terms...)
+			x.Terms = append([]vTerm{{Step: 1, Count: 2, Sign: "nonneg"}, {Step: 1, Count: 2, Sign: "nonneg"}, {Step: 1, Count: 2, Sign: "nonneg"}, {Step: 1, Count: 2, Sign: "nonneg"}}, x.Terms...)
 		}},
 		{"a panic exit the report does not list", "drops 3 panic exits", func(l *VLoop) { l.Panics.Original = 3 }},
 		{"a branch reported twice", "reported twice", func(l *VLoop) { l.Checks[1].Br = l.Checks[0].Br }},
@@ -158,5 +158,23 @@ func TestVersionStride(t *testing.T) {
 	l.Conds[6].Pred = "sle" // 0 <= d for a strict stay
 	if bad := CheckVersionLoop(&l); !strings.Contains(strings.Join(bad, "\n"), "Stay.preD") {
 		t.Fatalf("0 <= d for x <u y is not rejected: %q", bad)
+	}
+}
+
+// backend's additions: a growth branch is not a panic exit; a cond ScalarEvolution proved
+// (known) satisfies a guard and is counted as trusted.
+func TestVersionGrowthKnown(t *testing.T) {
+	l := vFixture()
+	l.Checks[1].Growth = true
+	l.Checks[1].Panic = ""
+	l.Panics.Original = 1
+	l.Known = []int{6}
+	bad, trusted := checkVersionLoop(&l)
+	if len(bad) > 0 || trusted != 1 {
+		t.Fatalf("got %v, %d trusted", bad, trusted)
+	}
+	l.Panics.Original = 2 // the growth branch counted as an exit
+	if bad, _ := checkVersionLoop(&l); len(bad) == 0 {
+		t.Fatal("a growth branch counted as a panic exit is not rejected")
 	}
 }
