@@ -32,6 +32,10 @@ func TestBigVal(t *testing.T) {
 		{"passed to the runtime", "llvm.call @rt_memclr(%6, %3) : (!llvm.ptr, i64) -> ()", nil, true},
 		{"an argument of a func value", "llvm.call %a1(%6) : !llvm.ptr, (!llvm.ptr) -> ()", nil, false},
 		{"called as a func value", "llvm.call %6() : !llvm.ptr, () -> ()", nil, true},
+		{"inside a result aggregate, then a field read", "%8 = llvm.insertvalue %6, %a2[0] : !llvm.struct<(ptr, i1)>\n    %9 = llvm.extractvalue %8[1] : !llvm.struct<(ptr, i1)>\n    llvm.cond_br %9, ^bb1(%6 : !llvm.ptr), ^bb1(%6 : !llvm.ptr)", nil, false},
+		{"inside an aggregate that is returned", "%8 = llvm.insertvalue %6, %a2[0] : !llvm.struct<(ptr, i1)>\n    llvm.return %8 : !llvm.struct<(ptr, i1)>", nil, true},
+		{"inside an aggregate, stored through", "%8 = llvm.insertvalue %6, %a2[0] : !llvm.struct<(ptr, i1)>\n    %9 = llvm.extractvalue %8[0] : !llvm.struct<(ptr, i1)>\n    llvm.store %5, %9 {alignment = 8 : i64} : i64, !llvm.ptr", nil, true},
+		{"an op the rule does not know", "%8 = llvm.ptrtoint %6 : !llvm.ptr to i64", nil, true},
 		{"a write through a big parameter", "llvm.store %5, %a0 {alignment = 8 : i64} : i64, !llvm.ptr", []string{"%a0"}, true},
 		{"the big parameter read by the copy", "", []string{"%a0"}, false},
 	} {

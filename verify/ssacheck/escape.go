@@ -29,6 +29,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"sync"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -48,6 +49,27 @@ type Env struct {
 	SameUnit       func(from, fn *ssa.Function) bool // from may look into fn's body
 	ImportTag      func(fn *ssa.Function) (uint64, bool)
 	NoEscapePragma func(fn *ssa.Function) bool // body-less fn with //go:noescape
+
+	// Summaries that did not depend on a recursive assumption depend on the code alone, so
+	// every function of the compile shares them (they were recomputed per function).
+	mu   sync.Mutex
+	done map[sumKey]bool
+}
+
+func (e *Env) lookup(k sumKey) (bool, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r, ok := e.done[k]
+	return r, ok
+}
+
+func (e *Env) store(k sumKey, r bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.done == nil {
+		e.done = map[sumKey]bool{}
+	}
+	e.done[k] = r
 }
 
 // Escape checks the stack decisions of fn. It returns the number of decisions checked (-1
@@ -57,7 +79,7 @@ func Escape(fn *ssa.Function, stack map[ssa.Value]bool, env *Env) (int, []string
 	if env.StackBox || env.ByValue {
 		return -1, nil
 	}
-	c := &esc{env: env, done: map[sumKey]bool{}, running: map[sumKey]bool{}}
+	c := &esc{env: env, running: map[sumKey]bool{}}
 	var bad []string
 	n := 0
 	for _, b := range fn.Blocks {
@@ -147,7 +169,6 @@ type sumKey struct {
 
 type esc struct {
 	env     *Env
-	done    map[sumKey]bool // summaries that did not depend on a recursive assumption
 	running map[sumKey]bool
 	cycle   bool // the current summary used a recursive assumption
 }
@@ -156,7 +177,7 @@ type esc struct {
 // k.ret, leaving through the results does not count. A summary that is being computed is
 // assumed to escape.
 func (c *esc) summary(k sumKey, v ssa.Value) bool {
-	if r, ok := c.done[k]; ok {
+	if r, ok := c.env.lookup(k); ok {
 		return r
 	}
 	if c.running[k] {
@@ -169,7 +190,7 @@ func (c *esc) summary(k sumKey, v ssa.Value) bool {
 	r := c.leaks(v, false, k.ret) != ""
 	delete(c.running, k)
 	if !c.cycle {
-		c.done[k] = r
+		c.env.store(k, r)
 	}
 	c.cycle = c.cycle || outer
 	return r

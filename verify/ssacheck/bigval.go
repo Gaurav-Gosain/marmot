@@ -7,8 +7,9 @@ package ssacheck
 //
 //	roots     each temp the load path made (the copy), with one allowed write: the
 //	          memmove that fills it; each big-typed parameter, with none (the caller's copy)
-//	derive    llvm.getelementptr, go.index, llvm.select, successor operands to block
-//	          arguments (phis of big values)
+//	derive    llvm.getelementptr, go.index, llvm.select, llvm.insertvalue and
+//	          llvm.extractvalue (the pointer stays tracked inside an aggregate), successor
+//	          operands to block arguments (phis of big values)
 //	harmless  llvm.load through it, the source of a memmove, comparisons, an argument of a
 //	          Go function, a func value or an interface method (whose own big parameters
 //	          are checked as roots in their bodies)
@@ -115,7 +116,9 @@ func bvFollow(root string, writes int, uses map[string][]*bvOp, blockArgs map[st
 			}
 			switch op.name {
 			case "llvm.load", "llvm.icmp", "go.nil_check":
-			case "llvm.getelementptr", "go.index", "llvm.select":
+			case "llvm.getelementptr", "go.index", "llvm.select", "llvm.insertvalue", "llvm.extractvalue":
+				// The pointer stays tracked inside an aggregate (a multi-value result): a later
+				// store or return of the aggregate rejects.
 				for _, r := range op.results {
 					derive(r)
 				}
@@ -132,9 +135,8 @@ func bvFollow(root string, writes int, uses map[string][]*bvOp, blockArgs map[st
 				}
 				return "stored into"
 			case "llvm.br", "llvm.cond_br", "llvm.switch":
-				if pos >= 0 {
-					return "a branch condition"
-				}
+				// A branch on a value read out of the copy writes nothing; successor operands
+				// carry the pointer on.
 				for _, s := range op.succs {
 					for j, o := range s.operands {
 						if o == v {
@@ -178,7 +180,7 @@ func bvFollow(root string, writes int, uses map[string][]*bvOp, blockArgs map[st
 					}
 				}
 			default:
-				return "used by " + op.name
+				return "used by " + op.name + ", an op this rule does not know: add it to the rule if it writes no memory"
 			}
 		}
 	}
