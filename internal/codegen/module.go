@@ -241,7 +241,11 @@ func (p *Program) GenerateMain(mainPkg *ssa.Package) (Module, error) {
 		}
 		sym := p.symbol(fn)
 		m.declare(sym, fn)
-		fmt.Fprintf(&b, "    llvm.call %s() : () -> ()\n", mlir.Symbol(sym))
+		// no_inline: marmot_main has no debug locations, so Go code that LTO
+		// inlined into it lost its frames (Caller and tracebacks in
+		// -release showed runtime.main in place of main.main and what was
+		// inlined into it). gc never inlines main.main into runtime.main.
+		fmt.Fprintf(&b, "    llvm.call %s() {no_inline} : () -> ()\n", mlir.Symbol(sym))
 	}
 	call(p.runtime.Func("init"))
 	call(mainPkg.Func("init"))
