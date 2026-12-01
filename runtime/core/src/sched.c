@@ -2416,6 +2416,17 @@ void sched_dump(void) {
                           : (atomic_load(&timer_next_when) - os_nanotime()) / 1000000);
   kv("netpoll_waiters", atomic_load(&netpoll_waiters));
   kv("netpoll_blocked", atomic_load(&netpoll_blocked));
+  if (preempt_on) {
+    // Async preemption (preempt.c): signals sent, stops made, refusals by
+    // reason (state, stack, no table, C code, runtime, asm, room, wrapper).
+    kv("preempt_sent", atomic_load(&preempt_sent));
+    kv("preempt_done", atomic_load(&preempt_done));
+    rt_print(" preempt_refused=");
+    for (int i = 0; i < 8; i++) {
+      if (i) rt_print(",");
+      rt_printu(atomic_load(&preempt_refused[i]));
+    }
+  }
   rt_print("\n");
   int32_t np = atomic_load(&sched.nallp);
   for (int32_t i = 0; i < np; i++) {

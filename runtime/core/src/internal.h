@@ -632,6 +632,7 @@ void prof_thread_start(rt_m *m);
 void signal_preempt(rt_m *m);
 // preempt.c: asynchronous preemption (MARMOT_ASYNCPREEMPT=1).
 extern bool preempt_on;
+extern _Atomic uint64_t preempt_sent, preempt_done, preempt_refused[8];  // preempt.c counters
 void preempt_init(void);
 void preempt_sysmon(int64_t now);
 bool preempt_signal(rt_m *m, void *ctx);

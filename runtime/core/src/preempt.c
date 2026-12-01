@@ -32,6 +32,7 @@
 #if RT_ARCH_WASM32 || !(RT_ARCH_AMD64 || RT_ARCH_ARM64) || !(RT_OS_LINUX || RT_OS_DARWIN)
 
 bool preempt_on;
+_Atomic uint64_t preempt_sent, preempt_done, preempt_refused[8];
 void preempt_init(void) {}
 void preempt_sysmon(int64_t now) { (void)now; }
 bool preempt_signal(rt_m *m, void *ctx) {
