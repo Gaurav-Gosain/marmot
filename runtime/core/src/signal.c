@@ -268,7 +268,10 @@ static void sigfault(int sig, siginfo_t *info, void *ctxp) {
   // address minus one, resolves the faulting instruction itself: pc itself
   // minus one is in the instruction before, which at a function start is in
   // the previous function. A return address is never pc + 1 (a faulting
-  // instruction is longer than one byte), so no stack map matches it.
+  // instruction is longer than one byte), so no stack map matches it. Nothing
+  // returns to that address: the hook panics, and a recovered panic resumes
+  // the frame that owns the recovering defer (runDefersForPanic), never the
+  // faulting instruction.
   if (g && sigpanic_fn && m->locks == 0) {
     int32_t kind = addr < 0x10000 ? 1 : 2;
 #if RT_OS_DARWIN && RT_ARCH_ARM64

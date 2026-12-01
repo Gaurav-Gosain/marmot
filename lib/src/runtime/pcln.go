@@ -373,7 +373,7 @@ func (t *pclnTable) homePC(at uintptr, j int) (uintptr, bool) {
 	// cached: each miss scans every function (testify's Called asks for the
 	// same few callers on every call).
 	nd := t.inlNodeAt(nodes, target-1)
-	key := uint64(nd.nameRec+1)<<32 | uint64(call.line)
+	key := uint64(nd.nameRec+1)<<32 | uint64(call.file&0xff)<<24 | uint64(call.line&0xffffff)
 	if o, ok := t.homeCached(key); ok {
 		return t.base + uintptr(o), o != 0
 	}

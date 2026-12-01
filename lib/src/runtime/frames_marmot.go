@@ -176,7 +176,7 @@ func (c *frameCursor) next() (f pcInfo, pc uintptr, last, ok bool) {
 			if c.n == len(c.fr) {
 				// The inline chain may be deeper than the bound: its outer
 				// frames are lost, and elision runs on the cut list.
-				framesTruncated++
+				atomicXadd32(&framesTruncated, 1)
 			}
 			if c.n == 0 {
 				// Outside the pc table (C library code): one frame, named
