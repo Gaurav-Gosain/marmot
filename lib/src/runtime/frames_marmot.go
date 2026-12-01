@@ -36,7 +36,10 @@ func frameKindOf(f *pcInfo) int {
 			switch f.name {
 			case "marmot_main":
 				return frameMain
-			case "gstart":
+			case "gstart", "rt_ctx_init":
+				// rt_ctx_init's start trampoline is the first frame of every
+				// goroutine; it is the bottom frame when -release left gstart
+				// no frame of its own.
 				return frameGoexit
 			case "main_entry":
 				return frameDrop
