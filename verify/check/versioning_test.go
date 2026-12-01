@@ -1,0 +1,162 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The report Versioning.cpp would write for
+//
+//	for i := 0; i < n; i++ { _ = s[i] }
+//
+// The dropped check is i <u len(s) (ult): x = i = {0,+,1} with lo = hi = 0, coef 1, the term
+// (1, btc); y = len(s), invariant.
+func vFixture() VLoop {
+	var l VLoop
+	const src = `{"func": "main.f", "loop": "f.go:3:2",
+	  "exprs": [
+	    {"id": 0, "op": "const", "v": "0"},
+	    {"id": 1, "op": "const", "v": "1"},
+	    {"id": 2, "op": "sym", "text": "%btc"},
+	    {"id": 3, "op": "sym", "text": "%len"},
+	    {"id": 4, "op": "mul", "args": [1, 2]},
+	    {"id": 5, "op": "add", "args": [4, 0]},
+	    {"id": 6, "op": "const", "v": "1152921504606846976"},
+	    {"id": 7, "op": "const", "v": "2305843009213693952"},
+	    {"id": 8, "op": "const", "v": "-2305843009213693952"},
+	    {"id": 9, "op": "sym", "text": "%p"},
+	    {"id": 10, "op": "const", "v": "8"},
+	    {"id": 11, "op": "mul", "args": [10, 2]},
+	    {"id": 12, "op": "add", "args": [9, 11]},
+	    {"id": 13, "op": "const", "v": "144115188075855872"}
+	  ],
+	  "btc": 2,
+	  "checks": [
+	    {"br": "f.go:3:30", "panic": "runtime.panicIndex", "kind": "ult",
+	     "x": {"aff": {"value": 5, "lo": 0, "hi": 0, "coef": 1, "coefSign": "pos",
+	                   "terms": [{"step": 1, "count": 2, "sign": "nonneg"}], "mn": 0, "mx": 5}},
+	     "y": {"inv": 3}, "conds": [0, 1, 2, 3, 4, 5, 6]},
+	    {"br": "f.go:4:9", "panic": "runtime.panicNil", "kind": "nil",
+	     "x": {"aff": {"value": 9, "lo": 9, "hi": 9, "coef": 10, "coefSign": "pos",
+	                   "terms": [{"step": 10, "count": 2, "sign": "nonneg"}], "mn": 9, "mx": 12}},
+	     "conds": [7, 8, 9, 10, 11, 12]}
+	  ],
+	  "conds": [
+	    {"pred": "ule", "lhs": 2, "rhs": 6},
+	    {"pred": "sle", "lhs": 0, "rhs": 7},
+	    {"pred": "sge", "lhs": 0, "rhs": 8},
+	    {"pred": "sle", "lhs": 0, "rhs": 7},
+	    {"pred": "sge", "lhs": 0, "rhs": 8},
+	    {"pred": "sge", "lhs": 0, "rhs": 0},
+	    {"pred": "slt", "lhs": 5, "rhs": 3},
+	    {"pred": "ule", "lhs": 2, "rhs": 13},
+	    {"pred": "sle", "lhs": 9, "rhs": 7},
+	    {"pred": "sge", "lhs": 9, "rhs": 8},
+	    {"pred": "sle", "lhs": 9, "rhs": 7},
+	    {"pred": "sge", "lhs": 9, "rhs": 8},
+	    {"pred": "sgt", "lhs": 9, "rhs": 0}
+	  ],
+	  "pruned": [{"cond": 3, "by": 1}],
+	  "panics": {"original": 2, "fast": 0}}`
+	if err := json.Unmarshal([]byte(src), &l); err != nil {
+		panic(err)
+	}
+	return l
+}
+
+func TestVersionAccepted(t *testing.T) {
+	l := vFixture()
+	if bad := CheckVersionLoop(&l); len(bad) > 0 {
+		t.Fatal(bad)
+	}
+	// through the file reader and a polynomial in another canonical form: btc*1 + 0 = 1*btc
+	l.Exprs[5] = vExpr{ID: 5, Op: "add", Args: []int{0, 4}}
+	l.Exprs[4] = vExpr{ID: 4, Op: "mul", Args: []int{2, 1}}
+	b, _ := json.Marshal(l)
+	p := filepath.Join(t.TempDir(), "v.jsonl")
+	os.WriteFile(p, append(b, '\n'), 0o644)
+	loops, checks, bad, err := CheckVersionReport(p)
+	if err != nil || loops != 1 || checks != 2 || len(bad) > 0 {
+		t.Fatalf("got %d loops, %d checks, %v, %v", loops, checks, bad, err)
+	}
+}
+
+// Each mutant breaks one hypothesis of RuleV.lean; the checker must reject it.
+func TestVersionRejected(t *testing.T) {
+	for _, c := range []struct {
+		why, want string
+		mut       func(l *VLoop)
+	}{
+		{"a dropped term limit", "const_step_ok", func(l *VLoop) { l.Conds[0].Rhs = 7 }},
+		{"the 2^60 limit off by one", "const_step_ok", func(l *VLoop) { l.Exprs[6].V = "1152921504606846977" }},
+		{"the stay compare on mn in place of mx", "Stay.pre", func(l *VLoop) { l.Conds[6].Lhs = 0 }},
+		{"no min x >= 0 for an unsigned check", "min x >= 0", func(l *VLoop) { l.Conds[5].Rhs = 1 }},
+		{"a pruned cond whose by does not imply it", "does not imply", func(l *VLoop) {
+			l.Pruned[0] = struct {
+				Cond int `json:"cond"`
+				By   int `json:"by"`
+			}{6, 2}
+		}},
+		{"a pruned limit implied by a looser one", "does not imply", func(l *VLoop) {
+			l.Conds = append(l.Conds, vCond{"ule", 2, 7}) // count <= 2^61 does not imply count <= 2^60
+			l.Pruned[0].Cond, l.Pruned[0].By = 0, len(l.Conds)-1
+		}},
+		{"a dropped lo bound", "lo >= -2^61", func(l *VLoop) { l.Conds[2].Pred = "sgt"; l.Conds[4].Pred = "sgt" }},
+		{"mx without the span", "mn and mx", func(l *VLoop) { l.Checks[0].X.Aff.Mx = 0 }},
+		{"a nil check on mn >= 0 only", "nil_sound", func(l *VLoop) { l.Conds[12].Pred = "sge" }},
+		{"the stride limit of 8 off (2^60/8 + 1)", "const_step_ok", func(l *VLoop) { l.Exprs[13].V = "144115188075855873" }},
+		{"five terms", "at most 4", func(l *VLoop) {
+			x := l.Checks[0].X.Aff
+			x.Terms = append([]vTerm{{1, 2, "nonneg"}, {1, 2, "nonneg"}, {1, 2, "nonneg"}, {1, 2, "nonneg"}}, x.Terms...)
+		}},
+		{"a panic exit the report does not list", "drops 3 panic exits", func(l *VLoop) { l.Panics.Original = 3 }},
+		{"a branch reported twice", "reported twice", func(l *VLoop) { l.Checks[1].Br = l.Checks[0].Br }},
+	} {
+		l := vFixture()
+		c.mut(&l)
+		bad := CheckVersionLoop(&l)
+		if !strings.Contains(strings.Join(bad, "\n"), c.want) {
+			t.Errorf("%s: not rejected with %q, got %q", c.why, c.want, bad)
+		}
+	}
+}
+
+// Equal steps: s[len(s)-1-i] style, x = {a,+,1}, y = {b,+,1}, d = b - a.
+func TestVersionStride(t *testing.T) {
+	var l VLoop
+	const src = `{"func": "main.g", "loop": "g.go:2:2",
+	  "exprs": [
+	    {"id": 0, "op": "const", "v": "0"}, {"id": 1, "op": "const", "v": "1"},
+	    {"id": 2, "op": "sym", "text": "%btc"}, {"id": 3, "op": "sym", "text": "%a"},
+	    {"id": 4, "op": "sym", "text": "%b"}, {"id": 5, "op": "add", "args": [3, 2]},
+	    {"id": 6, "op": "add", "args": [4, 2]}, {"id": 7, "op": "const", "v": "-1"},
+	    {"id": 8, "op": "mul", "args": [7, 3]}, {"id": 9, "op": "add", "args": [4, 8]},
+	    {"id": 10, "op": "const", "v": "1152921504606846976"},
+	    {"id": 11, "op": "const", "v": "2305843009213693952"}, {"id": 12, "op": "const", "v": "-2305843009213693952"}
+	  ],
+	  "btc": 2,
+	  "checks": [{"br": "g.go:2:20", "panic": "runtime.panicIndex", "kind": "stride", "stay": "ult", "d": 9,
+	    "x": {"aff": {"value": 5, "lo": 3, "hi": 3, "coef": 1, "coefSign": "pos", "terms": [{"step": 1, "count": 2, "sign": "nonneg"}], "mn": 3, "mx": 5}},
+	    "y": {"aff": {"value": 6, "lo": 4, "hi": 4, "coef": 1, "coefSign": "pos", "terms": [{"step": 1, "count": 2, "sign": "nonneg"}], "mn": 4, "mx": 6}}}],
+	  "conds": [
+	    {"pred": "ule", "lhs": 2, "rhs": 10},
+	    {"pred": "sle", "lhs": 3, "rhs": 11}, {"pred": "sge", "lhs": 3, "rhs": 12},
+	    {"pred": "sle", "lhs": 4, "rhs": 11}, {"pred": "sge", "lhs": 4, "rhs": 12},
+	    {"pred": "sge", "lhs": 3, "rhs": 0},
+	    {"pred": "slt", "lhs": 0, "rhs": 9}
+	  ],
+	  "panics": {"original": 1, "fast": 0}}`
+	if err := json.Unmarshal([]byte(src), &l); err != nil {
+		t.Fatal(err)
+	}
+	if bad := CheckVersionLoop(&l); len(bad) > 0 {
+		t.Fatal(bad)
+	}
+	l.Conds[6].Pred = "sle" // 0 <= d for a strict stay
+	if bad := CheckVersionLoop(&l); !strings.Contains(strings.Join(bad, "\n"), "Stay.preD") {
+		t.Fatalf("0 <= d for x <u y is not rejected: %q", bad)
+	}
+}
