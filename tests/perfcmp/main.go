@@ -81,24 +81,26 @@ import (
 )
 
 var (
-	flA         = flag.String("a", "", "marmot root before (required)")
-	flB         = flag.String("b", "", "marmot root after (required; may equal -a with -a-env/-b-env)")
-	flAEnv      envFlag
-	flBEnv      envFlag
-	flModes     = flag.String("modes", "dev,release", "build modes: dev, O2, release")
-	flRuns      = flag.Int("runs", 7, "runs per program and side")
-	flProgs     = flag.String("programs", "", "comma separated programs (default: hello, the bench subset, sketch, tuios)")
-	flTuios     = flag.String("tuios", envOr("MARMOT_TUIOS_SRC", ".work/lead/tuios-src"), "tuios source tree (holds sketch/ too; default $MARMOT_TUIOS_SRC)")
-	flWork      = flag.String("work", "", "the binaries go in a new directory inside this one (default .work/perfcmp)")
-	flKeep      = flag.Bool("keep", false, "keep the binaries")
-	flCPUs      = flag.String("cpus", "", "Linux: run the timed programs on these CPUs only, like 0-3. A pinned program sees only these CPUs. Compare A with B, not with runs without -cpus")
-	flIdent     = flag.Bool("skip-identical", false, "a program whose A and B binaries are byte-identical (once B's tree root path, if it has the length of A's, reads as A's) is not timed: its line says identical, and it is left out of the geomean and the verdict (not with A=B runs)")
-	flRSSWrap   = flag.Bool("rsswrap", false, "Linux: measure peak RSS through rsswrap, a small C helper that forks each program (untimed runs), so small programs do not read perfcmp's own RSS")
-	flWait      = flag.Duration("wait", 2*time.Hour, "how long to wait for the timing lock and a load below half the CPUs before giving up (0: no wait, no lock)")
-	flRetries   = flag.Int("retries", 0, "time an INCONCLUSIVE mode again, with the same binaries, up to this many times (0: no retry)")
-	flRetryWait = flag.Duration("retry-wait", 10*time.Minute, "before a retry, wait at most this long for the load to stay below a quarter of the CPUs for a minute")
-	flRetryTime = flag.Duration("retry-time", 90*time.Minute, "start no retry once the timed runs took this long in total")
-	flSamples   = flag.String("samples", "", "write every timed run to this file, one JSON object a line (for analysis)")
+	flA          = flag.String("a", "", "marmot root before (required)")
+	flB          = flag.String("b", "", "marmot root after (required; may equal -a with -a-env/-b-env)")
+	flAEnv       envFlag
+	flBEnv       envFlag
+	flModes      = flag.String("modes", "dev,release", "build modes: dev, O2, release")
+	flRuns       = flag.Int("runs", 7, "runs per program and side")
+	flProgs      = flag.String("programs", "", "comma separated programs (default: hello, the bench subset, sketch, tuios)")
+	flTuios      = flag.String("tuios", envOr("MARMOT_TUIOS_SRC", ".work/lead/tuios-src"), "tuios source tree (holds sketch/ too; default $MARMOT_TUIOS_SRC)")
+	flWork       = flag.String("work", "", "the binaries go in a new directory inside this one (default .work/perfcmp)")
+	flKeep       = flag.Bool("keep", false, "keep the binaries")
+	flCPUs       = flag.String("cpus", "", "Linux: run the timed programs on these CPUs only, like 0-3. A pinned program sees only these CPUs. Compare A with B, not with runs without -cpus")
+	flIdent      = flag.Bool("skip-identical", false, "a program whose A and B binaries are byte-identical (once B's tree root path, if it has the length of A's, reads as A's) is not timed: its line says identical, and it is left out of the geomean and the verdict (not with A=B runs)")
+	flRSSWrap    = flag.Bool("rsswrap", false, "Linux: measure peak RSS through rsswrap, a small C helper that forks each program (untimed runs), so small programs do not read perfcmp's own RSS")
+	flWait       = flag.Duration("wait", 2*time.Hour, "how long to wait for the timing lock and a load below half the CPUs before giving up (0: no wait, no lock)")
+	flRetries    = flag.Int("retries", 0, "time an INCONCLUSIVE mode again, with the same binaries, up to this many times (0: no retry)")
+	flRetryWait  = flag.Duration("retry-wait", 10*time.Minute, "before a retry, wait at most this long for the load to stay below a quarter of the CPUs for a minute")
+	flRetryTime  = flag.Duration("retry-time", 90*time.Minute, "start no retry once the timed runs took this long in total")
+	flSamples    = flag.String("samples", "", "write every timed run to this file, one JSON object a line (for analysis)")
+	flJitter     = flag.Int("layout-jitter", 0, "build each side at N text layouts (MARMOT_LAYOUT_PAD: 0 and N-1 multiples of 16 up to 4096) and compare the geomean over the layouts; a layout block per mode marks PLACEMENT (0 or 1: off)")
+	flJitterSeed = flag.Int64("layout-seed", 0, "seed of the -layout-jitter pads (0: from the clock; the header names the seed and the pads)")
 )
 
 var timingLock = "/tmp/marmot-timing.lock" // a var for the tests
@@ -113,6 +115,8 @@ type program struct {
 	name, dir, pkg string
 	args           []string
 	kind           string // "time" or "startup"
+	base           string // -layout-jitter: the program's own name ("" without jitter)
+	pad            int    // -layout-jitter: MARMOT_LAYOUT_PAD of this copy's builds
 }
 
 type sample struct {
@@ -155,6 +159,16 @@ func main() {
 	check(err)
 	sides := []side{{"A", abs(*flA), flAEnv}, {"B", abs(*flB), flBEnv}}
 	progs := programs(repo)
+	var pads []int
+	if *flJitter > 1 {
+		seed := *flJitterSeed
+		if seed == 0 {
+			seed = time.Now().UnixNano()
+		}
+		pads = layoutPads(*flJitter, seed)
+		progs = jitterProgs(progs, pads)
+		fmt.Printf("layout jitter: pads %v (seed %d); each program is built and timed at each pad, and its ratio is the geomean over the pads\n", pads, seed)
+	}
 	// A -work directory is the caller's: the binaries go in a new directory inside it, and
 	// only that one is removed.
 	parent := *flWork
@@ -292,6 +306,7 @@ func main() {
 		fmt.Printf("\n== %s\n%-12s %10s %10s %7s %10s %10s %7s %9s %9s %7s %9s %9s %7s\n", hdr,
 			"program", "wall A", "wall B", "B/A", "cpu A", "cpu B", "B/A", "rss A", "rss B", "B/A", "size A", "size B", "B/A")
 		var lw, lc, lr []float64
+		var jit []padResult          // -layout-jitter: each program copy's medians and ratio
 		var nw, nc []float64         // per side and program: median of the odd runs over the even ones
 		var busy, used, wall float64 // -cpus: busy time of those CPUs, the runs' CPU time, wall time (s)
 		nIdent := 0                  // -skip-identical: programs left out as byte-identical
@@ -320,6 +335,9 @@ func main() {
 			runs := *flRuns
 			if p.kind == "startup" {
 				runs *= 5 // short runs: more samples
+			}
+			if p.base != "" {
+				runs = jitterRuns(runs, len(pads))
 			}
 			note := ""
 			rounds, keep0 := runs+1, false // by default the first round warms caches and is dropped
@@ -439,6 +457,12 @@ func main() {
 			fmt.Printf("%-12s %10s %10s %7.3f %10s %10s %7.3f %9s %9s %7.3f %9s %9s %7.3f %s%s\n", p.name,
 				ms(a.wall), ms(b.wall), rw, ms(a.cpu), ms(b.cpu), rc, mb(a.rss), mb(b.rss), rr,
 				mb(sizes[0]), mb(sizes[1]), float64(sizes[1])/float64(max(sizes[0], 1)), mark, note)
+			if p.base != "" {
+				jit = append(jit, padResult{prog: p.base, pad: p.pad, a: a.wall, b: b.wall, rw: rw})
+			}
+		}
+		if len(jit) > 0 {
+			printLayout(os.Stdout, jit)
 		}
 		if len(lw) == 0 && nIdent > 0 && len(o.failed) == 0 {
 			fmt.Printf("%-12s every program measured is byte-identical on both sides: nothing to judge in %s\n", "geomean", mode)
@@ -1009,6 +1033,9 @@ func build(s side, p program, mode, work string) (string, time.Duration, error) 
 	// queue job has 8 CPUs, so more workers add memory, not speed. It does not change the code,
 	// and MARMOT_MAX_JOBS in the environment or -a-env and -b-env win over it.
 	env := []string{"MARMOT_ROOT=" + s.root, "MARMOT_OUTPUT=plain", "CGO_ENABLED=0", "MARMOT_TIER1=0", "MARMOT_MAX_SECONDS=1800", "MARMOT_TOOL_TIMEOUT=30m"}
+	if p.base != "" {
+		env = append(env, fmt.Sprintf("MARMOT_LAYOUT_PAD=%d", p.pad))
+	}
 	if os.Getenv("MARMOT_MAX_JOBS") == "" {
 		env = append(env, fmt.Sprintf("MARMOT_MAX_JOBS=%d", min(runtime.NumCPU(), buildJobs)))
 	}
