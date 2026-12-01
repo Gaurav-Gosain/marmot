@@ -61,10 +61,23 @@ model/gcconc_test.go runtime/core/src/sched.c rt_exitsyscall cfb2c5ca873ad0fe pp
 model/gcconc_test.go runtime/core/src/sched.c retake d666b0c20c28aade pp
 model/gcconc_test.go runtime/core/src/sched.c handoffp 3442e99b807a6b47
 
-model/timer_test.go runtime/core/src/timer.c timer_add 82106e558c0ffb91
+model/timer_test.go runtime/core/src/timer.c timer_add 2c6ee16ab5b4fe46
 model/timer_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526
 model/timer_test.go runtime/core/src/sched.c findrunnable 93cdcf9cd9ad94d6
 model/timer_test.go runtime/core/src/sched.c wakep cc864a32203c9a5f
+
+model/timerq_test.go runtime/core/src/timer.c hswap 621539928672877b
+model/timerq_test.go runtime/core/src/timer.c siftup cef8fcb406795d17
+model/timerq_test.go runtime/core/src/timer.c siftdown 4bf03f74988d80b7
+model/timerq_test.go runtime/core/src/timer.c heap_add 9bec0d1f900ecc1b
+model/timerq_test.go runtime/core/src/timer.c heap_remove e6d1df9b80f1ea64
+model/timerq_test.go runtime/core/src/timer.c timer_add 2c6ee16ab5b4fe46
+model/timerq_test.go runtime/core/src/timer.c timerproc c9723fe026f2b030
+model/timerq_test.go runtime/core/src/timer.c timers_check 83a8d71c5a33f490
+model/timerq_test.go runtime/core/src/timer.c rt_timer_new_stopped 026e1104443bd54d
+model/timerq_test.go runtime/core/src/timer.c rt_timer_start 365712fbef311b41
+model/timerq_test.go runtime/core/src/timer.c rt_timer_reset 22de09fdb0f27585
+model/timerq_test.go runtime/core/src/timer.c rt_timer_stop 652ff1f2ac8fb2f7
 
 model/wake_test.go lib/src/runtime/chanring.go chansendBuf 3311795b475cc1d1
 model/wake_test.go lib/src/runtime/chanring.go chanrecvBuf c58e0b2820da208a
