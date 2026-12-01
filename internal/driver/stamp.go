@@ -40,6 +40,10 @@ func (b *build) buildStamp(goos, goarch string) string {
 	lcfg := loader.Config{
 		Dir: b.cfg.Dir, Root: b.cfg.Root, Tags: b.loaderTags(), GOOS: goos, GOARCH: goarch, Patterns: b.cfg.Patterns,
 	}
+	vcsKey := func() string { return "" }
+	if buildInfoOn() {
+		vcsKey = b.stampVCSStart() // git status (MARMOT_VCS_FAST=1) runs while the inputs are hashed
+	}
 	files, goroot, ok := []string(nil), "", false
 	if b.incremental() {
 		lcfg.CacheDir = b.typesCache()
@@ -63,7 +67,7 @@ func (b *build) buildStamp(goos, goarch string) string {
 	// a new commit changes no source file but must not reuse the old
 	// executable.
 	if buildInfoOn() {
-		fmt.Fprintf(h, "%s buildvcs=%s trimpath=%v buildmode=%s\n", b.stampVCSKey(), b.buildVCS(), b.cfg.TrimPath, b.cfg.BuildMode)
+		fmt.Fprintf(h, "%s buildvcs=%s trimpath=%v buildmode=%s\n", vcsKey(), b.buildVCS(), b.cfg.TrimPath, b.cfg.BuildMode)
 	}
 	for _, k := range []string{"CGO_ENABLED", "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_LDFLAGS", "GOEXPERIMENT", "GOAMD64", "GOARM64"} {
 		fmt.Fprintf(h, "%s=%s\n", k, os.Getenv(k))
@@ -365,6 +369,9 @@ var noCodeEffect = map[string]bool{
 	"MARMOT_CPUPROFILE": true, "MARMOT_MEMPROFILE": true,
 	"MARMOT_CHECK_CPUPROFILE": true, "MARMOT_CHECK_MEMPROFILE": true,
 	"MARMOT_OUTPUT": true, "MARMOT_DAEMON": true, "MARMOT_SLOTS": true, "MARMOT_SLOTS_DIR": true,
+	// How the up-to-date stamp reads the commit (vcsfast.go): the stamp
+	// itself differs, the code does not.
+	"MARMOT_VCS_FAST": true,
 	// Only the link step reads it (pcln.go); the executable stamp has it.
 	"MARMOT_DWARF": true,
 	// install-std's facts file (stdfacts.go): the build only writes it.
