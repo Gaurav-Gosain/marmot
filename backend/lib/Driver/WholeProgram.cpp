@@ -1029,9 +1029,29 @@ std::vector<std::string> splitModule(Module &m, unsigned k, StringRef fallback, 
       return it->second;
     return unsigned(xxh3_64bits(h.getName()) % k);
   };
-  auto copyable = [](const GlobalValue &gv) {
-    return gv.hasLinkOnceLinkage() || gv.hasWeakLinkage() ||
-           gv.hasAvailableExternallyLinkage();
+  // A definition that an ELF type link entry (marmot_tlinks, !associated)
+  // names lives in one group, the entry's: SHF_LINK_ORDER ties the entry to
+  // that object's copy, and of linkonce copies in several groups the linker
+  // keeps one, so the entry went with a discarded copy whenever another
+  // group's copy won. reflect then found no compiled *T and built a second
+  // descriptor (protobuf-go -release on Linux: "types from different
+  // scopes"). Mach-O's live_support follows the kept copy. weak_odr: the
+  // other groups declare it, so it must not be dropped in its own.
+  DenseSet<const GlobalValue *> typeLinked;
+  for (GlobalVariable &v : m.globals()) {
+    if (v.getSection() != "marmot_tlinks")
+      continue;
+    if (MDNode *md = v.getMetadata(LLVMContext::MD_associated); md && md->getNumOperands() == 1)
+      if (auto *vam = dyn_cast_or_null<ValueAsMetadata>(md->getOperand(0)))
+        if (auto *t = dyn_cast<GlobalVariable>(vam->getValue()->stripPointerCasts()); t && !t->isDeclaration()) {
+          if (t->hasLinkOnceLinkage())
+            t->setLinkage(t->hasLinkOnceODRLinkage() ? GlobalValue::WeakODRLinkage : GlobalValue::WeakAnyLinkage);
+          typeLinked.insert(t);
+        }
+  }
+  auto copyable = [&typeLinked](const GlobalValue &gv) {
+    return (gv.hasLinkOnceLinkage() || gv.hasWeakLinkage() ||
+            gv.hasAvailableExternallyLinkage()) && !typeLinked.contains(&gv);
   };
   auto small = [](const Function &f) {
     return !f.isDeclaration() && f.getInstructionCount() <= kImportLimit &&
