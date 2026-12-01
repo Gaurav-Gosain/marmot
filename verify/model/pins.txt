@@ -2,7 +2,8 @@
 #   MODEL SOURCE FUNC HASH [pp]
 # MODEL is relative to verify/, SOURCE to the repo root. HASH is the first 16 hex digits of
 # the sha256 of the function's tokens. pp: the body has preprocessor conditionals, and the
-# model follows the host branch. stale: the function changed after the model's last commit
+# model follows the host branch (also when the function has one definition per branch: the
+# hash then covers all of them). stale: the function changed after the model's last commit
 # and the model has not been read against the change yet (review pending). When TestPins
 # fails, read the model against the new code, fix the model if it differs, then copy the
 # line the test prints (without stale).
@@ -43,15 +44,15 @@ model/stw_test.go runtime/core/src/sched.c wakep cc864a32203c9a5f
 model/stw_test.go runtime/core/src/sched.c handoffp 3442e99b807a6b47
 model/stw_test.go runtime/core/src/sched.c retake d666b0c20c28aade pp
 model/stw_test.go runtime/core/src/sched.c rt_ready 025c1ec1a030494f pp
-model/stw_test.go runtime/core/src/signal.c sigurg 6e9f8ce1a099eaae
+model/stw_test.go runtime/core/src/signal.c sigurg 893ebd5045e2e56a
 model/stw_test.go runtime/core/src/gc.c gc_collect 40887b9d0f1ed892
-model/stw_test.go runtime/core/src/gc.c gc_collect_body b7fb45a50c3fd246 pp
+model/stw_test.go runtime/core/src/gc.c gc_collect_body a4c9114f78430088 pp
 model/stw_test.go runtime/core/src/lock.c rt_lock 610b06d489616b74
 model/stw_test.go runtime/core/src/lock.c rt_unlock b2ba80c53eeb3bb1
 model/stw_test.go runtime/core/src/lock.c rt_lock_nocount ce74c0c4945712f0
 model/stw_test.go runtime/core/src/lock.c rt_unlock_nocount 34f1add44a1a03d4
 
-model/gcconc_test.go runtime/core/src/gc.c gc_collect_body b7fb45a50c3fd246 pp
+model/gcconc_test.go runtime/core/src/gc.c gc_collect_body a4c9114f78430088 pp
 model/gcconc_test.go runtime/core/src/lock.c rt_lock 610b06d489616b74
 model/gcconc_test.go runtime/core/src/lock.c rt_unlock b2ba80c53eeb3bb1
 model/gcconc_test.go runtime/core/src/lock.c rt_lock_nocount ce74c0c4945712f0
@@ -60,6 +61,16 @@ model/gcconc_test.go runtime/core/src/sched.c rt_entersyscall 4662d52145cccbda p
 model/gcconc_test.go runtime/core/src/sched.c rt_exitsyscall cfb2c5ca873ad0fe pp
 model/gcconc_test.go runtime/core/src/sched.c retake d666b0c20c28aade pp
 model/gcconc_test.go runtime/core/src/sched.c handoffp 3442e99b807a6b47
+
+model/preempt_test.go runtime/core/src/preempt.c preempt_signal 444ec2f291366f17 pp
+model/preempt_test.go runtime/core/src/preempt.c preempt_sysmon 0ebba1e00495b605 pp
+model/preempt_test.go runtime/core/src/preempt.c rt_preempt_park e5b53f84e6e7c0a1
+model/preempt_test.go runtime/core/src/preempt.c preempt_trap d2792d8714d1e529 pp
+model/preempt_test.go runtime/core/src/sched.c sched_any_async_parked 3889d9c225364f95
+model/preempt_test.go runtime/core/src/sched.c sched_any_sigstop 35a66b66f0bc43f8
+model/preempt_test.go runtime/core/src/sched.c rt_gosched 420e488d3f6bcecd
+model/preempt_test.go runtime/core/src/signal.c sigurg 893ebd5045e2e56a
+model/preempt_test.go runtime/core/src/gc.c gc_collect_body a4c9114f78430088 pp
 
 model/timer_test.go runtime/core/src/timer.c timer_add 2c6ee16ab5b4fe46
 model/timer_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526

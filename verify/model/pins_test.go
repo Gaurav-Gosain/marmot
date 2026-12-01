@@ -442,7 +442,9 @@ func (ss *sources) pinHash(p pin) (hash string, pp bool, err error) {
 	case 1:
 		return hashText(ts[0]), s.pp[p.fn], nil
 	}
-	return "", false, fmt.Errorf("%s: %s is defined %d times (preprocessor branches?): pin one by splitting the file or name it in the model", p.source, p.fn, len(ts))
+	// One definition per preprocessor branch (a stub for other targets): the hash covers all
+	// of them, so a change to any branch is found. The model follows the host branch.
+	return hashText(strings.Join(ts, "\n#branch\n")), true, nil
 }
 
 func TestPins(t *testing.T) {
