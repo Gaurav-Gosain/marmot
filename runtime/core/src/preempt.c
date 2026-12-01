@@ -271,9 +271,13 @@ void preempt_init(void) {
 
 // ---- sysmon ----
 
-static bool work_waiting(rt_p *p) {
+// Work that the running goroutine keeps waiting: runnable goroutines, or a
+// due timer (a timer fires only when a P runs the timer check, so with every
+// P held by a spinning goroutine a sleeper or ticker would never wake: testify's
+// Eventually at GOMAXPROCS=1).
+static bool work_waiting(rt_p *p, int64_t now) {
   return atomic_load(&sched.runqsize) > 0 || atomic_load(&p->runqhead) != atomic_load(&p->runqtail) ||
-         atomic_load(&p->runnext) != NULL;
+         atomic_load(&p->runnext) != NULL || atomic_load(&timer_next_when) <= now;
 }
 
 void preempt_sysmon(int64_t now) {
@@ -289,7 +293,7 @@ void preempt_sysmon(int64_t now) {
       continue;
     }
     if (now - p->sysmon_schedwhen < PREEMPT_SLICE || now - p->preempt_sent < PREEMPT_SLICE) continue;
-    if (!work_waiting(p)) continue;
+    if (!work_waiting(p, now)) continue;
     rt_m *m = __atomic_load_n(&p->m, __ATOMIC_RELAXED);
     if (!m || m->incgo > 0 || !m->thread) continue;
     p->preempt_sent = now;
