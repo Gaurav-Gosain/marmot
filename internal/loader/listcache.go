@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -36,6 +37,10 @@ type listPkg struct {
 type listCache struct {
 	Sig   string
 	UsesC bool // a package outside std has a file importing "C"
+	// Subdirs: for a ./... pattern, every directory it walks with the names
+	// of its subdirectories. A new package below a directory without .go
+	// files changes none of Dirs, so those are checked by name.
+	Subdirs map[string]string `json:",omitempty"`
 
 	Roots  []string
 	Pkgs   []listPkg
@@ -101,7 +106,14 @@ func statSig(path string) string {
 func listSig(pcfg *packages.Config, patterns []string) string {
 	h := sha256.New()
 	// v2: graphs with errors are no longer cached (older ones may be).
-	fmt.Fprintf(h, "v5\n%s\n%q\n%v\n", pcfg.Dir, patterns, pcfg.Tests)
+	// v6: the go command and the GOROOT VERSION file are in the key.
+	fmt.Fprintf(h, "v6\n%s\n%q\n%v\n", pcfg.Dir, patterns, pcfg.Tests)
+	// The go command that lists: a new toolchain at the same path lists
+	// with other rules (and another std). GOROOT's path is in the env below.
+	fmt.Fprintf(h, "go %s\n", goCommandSig())
+	if g := envGOROOT(pcfg.Env); g != "" {
+		fmt.Fprintf(h, "VERSION %s\n", statSig(filepath.Join(g, "VERSION")))
+	}
 	if noGoCommand() {
 		fmt.Fprintln(h, "gobuild v1") // listed by buildList: its own graphs
 	}
@@ -173,7 +185,7 @@ func loadList(light *packages.Config, patterns []string, cacheDir string) ([]*pa
 		clean = clean && len(p.Errors) == 0
 	}
 	if clean {
-		writeListCache(path, sig, roots, light.Dir, usesC)
+		writeListCache(path, sig, roots, light.Dir, usesC, patterns)
 	}
 	return roots, usesC, nil
 }
@@ -216,6 +228,11 @@ func readListCache(path, sig, dir string) ([]*packages.Package, bool, bool) {
 			return nil, false, false // imports or build constraints changed
 		}
 	}
+	for d, s := range c.Subdirs {
+		if subdirNames(d) != s {
+			return nil, false, false // a directory was added or removed below a ... pattern
+		}
+	}
 	byID := map[string]*packages.Package{}
 	for i := range c.Pkgs {
 		lp := &c.Pkgs[i]
@@ -252,7 +269,7 @@ func readListCache(path, sig, dir string) ([]*packages.Package, bool, bool) {
 	return roots, c.UsesC, true
 }
 
-func writeListCache(path, sig string, roots []*packages.Package, dir string, usesC bool) {
+func writeListCache(path, sig string, roots []*packages.Package, dir string, usesC bool, patterns []string) {
 	c := listCache{Sig: sig, UsesC: usesC, Dirs: map[string]string{}, Files: map[string]string{}, Extras: map[string]string{},
 		Heads: map[string]string{}, Names: map[string]string{}}
 	for _, f := range modFiles(dir) {
@@ -282,6 +299,7 @@ func writeListCache(path, sig string, roots []*packages.Package, dir string, use
 	for _, r := range roots {
 		c.Roots = append(c.Roots, r.ID)
 	}
+	c.Subdirs = walkPatternDirs(dir, patterns)
 	data, err := json.Marshal(&c)
 	if err != nil {
 		return
@@ -326,4 +344,75 @@ func CachedInputFiles(cfg Config) (files []string, goroot string, ok bool) {
 		}
 	})
 	return files, goroot, true
+}
+
+// goCommandSig identifies the go command that go list runs: the go that
+// exec finds on this process's PATH (go/packages starts it so), by path,
+// size and time.
+func goCommandSig() string {
+	p, err := exec.LookPath("go")
+	if err != nil {
+		return "none"
+	}
+	return p + " " + statSig(p)
+}
+
+// subdirNames lists the subdirectories of dir that a ... pattern walks
+// into (go list skips names starting with "." or "_", and testdata).
+func subdirNames(dir string) string {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return "missing"
+	}
+	var names []string
+	for _, e := range ents {
+		if n := e.Name(); e.IsDir() && n[0] != '.' && n[0] != '_' && n != "testdata" {
+			names = append(names, n)
+		}
+	}
+	return strings.Join(names, "/")
+}
+
+// walkPatternDirs returns, for the file system patterns ending in "/..."
+// (relative to dir, or absolute), every directory they walk with its
+// subdirectory names. A nested module (a go.mod below the root) ends the
+// walk there, as for go list. Import path patterns are not walked.
+func walkPatternDirs(dir string, patterns []string) map[string]string {
+	out := map[string]string{}
+	for _, pat := range patterns {
+		root, ok := strings.CutSuffix(pat, "/...")
+		if !ok && pat != "..." {
+			continue
+		}
+		if pat == "..." {
+			root = "."
+		}
+		if !filepath.IsAbs(root) && !strings.HasPrefix(root, ".") {
+			continue // an import path pattern
+		}
+		if !filepath.IsAbs(root) {
+			root = filepath.Join(dir, root)
+		}
+		var walk func(d string, top bool)
+		walk = func(d string, top bool) {
+			if !top {
+				if _, err := os.Stat(filepath.Join(d, "go.mod")); err == nil {
+					return
+				}
+			}
+			s := subdirNames(d)
+			out[d] = s
+			if s == "missing" || s == "" {
+				return
+			}
+			for _, n := range strings.Split(s, "/") {
+				walk(filepath.Join(d, n), false)
+			}
+		}
+		walk(root, true)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
