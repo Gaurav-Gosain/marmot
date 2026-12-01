@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cstring>
 #include <map>
 #include <thread>
@@ -117,9 +118,23 @@ size_t closing(const std::string &s, size_t i) {
 //   (*p.T).Get$bound, (p.T).Val$bound   p.(*T).Get-fm, p.T.Val-fm
 //   (*p.T).Get$thunk$fv                 p.(*T).Get (method expression)
 //   main.init#1                         main.init.0
-// and drops the @pkg suffix of wrappers of unexported methods. Other
-// names, the C runtime's among them, are unchanged.
-std::string gcName(const std::string &sym) {
+// and drops the @pkg suffix of wrappers of unexported methods and the
+// .g<8 hex> suffix the -release split gives the locals it makes hidden
+// externals (testing.tRunner.gdab67e9b is testing.tRunner). Other names, the
+// C runtime's among them, are unchanged.
+static bool splitSuffix(const std::string &s) {
+  if (s.size() < 11 || s.compare(s.size() - 10, 2, ".g") != 0)
+    return false;
+  for (size_t i = s.size() - 8; i < s.size(); i++)
+    if (!isxdigit((unsigned char)s[i]) || isupper((unsigned char)s[i]))
+      return false;
+  return true;
+}
+
+std::string gcName(const std::string &symIn) {
+  if (splitSuffix(symIn))
+    return gcName(symIn.substr(0, symIn.size() - 10));
+  const std::string &sym = symIn;
   if (sym.find_first_of("$#[(@") == std::string::npos)
     return sym;
   std::string s = sym;
