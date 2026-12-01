@@ -195,7 +195,21 @@ void preempt_init(void) {
     while (*s && *s != ',') s++;
     if (*s == ',') s++;
   }
-  if (!pt_init()) return;
+  // The rest waits for the first preemption sysmon wants to send
+  // (preempt_setup): a program that never needs one pays nothing at startup.
+  preempt_on = true;
+}
+
+// The pc table, the assembly bounds and the save area size, read once on
+// sysmon's thread before its first preemption signal (the signal orders
+// these stores before the handler's loads). false: no table, preemption off.
+static bool preempt_ready;
+static bool preempt_setup(void) {
+  if (preempt_ready) return true;
+  if (!pt_init()) {
+    preempt_on = false;
+    return false;
+  }
 #if RT_OS_LINUX
   if (__start_marmot_asm && __stop_marmot_asm) {
     asm_lo = (uintptr_t)__start_marmot_asm;
@@ -219,7 +233,8 @@ void preempt_init(void) {
     rt_preempt_xsave = 1;
   }
 #endif
-  preempt_on = true;
+  preempt_ready = true;
+  return true;
 }
 
 // ---- sysmon ----
@@ -249,6 +264,7 @@ void preempt_sysmon(int64_t now) {
     if (!work_waiting(p, now)) continue;
     rt_m *m = __atomic_load_n(&p->m, __ATOMIC_RELAXED);
     if (!m || m->incgo > 0 || !m->thread) continue;
+    if (!preempt_setup()) return;
     p->preempt_sent = now;
     atomic_store_explicit(&m->preempt_req, 1, memory_order_release);
     atomic_fetch_add_explicit(&preempt_sent, 1, memory_order_relaxed);
