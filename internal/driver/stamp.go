@@ -91,6 +91,9 @@ func (b *build) buildStamp(goos, goarch string) string {
 	if v := os.Getenv("MARMOT_LOOPNF_ALIGN"); v != "" {
 		fmt.Fprintf(h, "MARMOT_LOOPNF_ALIGN=%s\n", v)
 	}
+	if v := os.Getenv("MARMOT_LAYOUT_PAD"); v != "" && v != "0" { // layoutpad.go: the link differs
+		fmt.Fprintf(h, "MARMOT_LAYOUT_PAD=%s\n", v)
+	}
 	for _, k := range []string{"MARMOT_REPARSE_NOVERIFY", "MARMOT_REPARSE_NOFAST"} {
 		if v := os.Getenv(k); v != "" && v != "0" {
 			fmt.Fprintf(h, "%s=%s\n", k, v)
@@ -372,6 +375,9 @@ var noCodeEffect = map[string]bool{
 	// How the up-to-date stamp reads the commit (vcsfast.go): the stamp
 	// itself differs, the code does not.
 	"MARMOT_VCS_FAST": true,
+	// A pad linked before the program's text (layoutpad.go): the link
+	// differs and the stamp has it, the compiled packages do not.
+	"MARMOT_LAYOUT_PAD": true,
 	// Only the link step reads it (pcln.go); the executable stamp has it.
 	"MARMOT_DWARF": true,
 	// install-std's facts file (stdfacts.go): the build only writes it.

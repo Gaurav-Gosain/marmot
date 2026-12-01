@@ -589,6 +589,13 @@ func (b *build) run1() (string, error) {
 	}
 	b.dylibs = cg.DynamicLibraries()
 	objs = append(objs, b.cgoObjs...)
+	if n, err := layoutPad(); err != nil {
+		return "", err
+	} else if pad, err := b.layoutPadObject(n); err != nil {
+		return "", err
+	} else if pad != "" {
+		objs = append([]string{pad}, objs...) // first: everything after it moves by n
+	}
 	b.godebugDefault = b.defaultGODEBUG(lp)
 	if text := b.buildInfoText(lp); text != "" {
 		obj, err := b.buildInfoObject(goVersion(lp.GOROOT), text)
