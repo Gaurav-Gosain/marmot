@@ -84,6 +84,18 @@ model/wake_test.go lib/src/runtime/chanring.go chanrecvBuf c58e0b2820da208a
 model/wake_test.go lib/src/runtime/chanring.go closechanBuf 7a615ec9a11453ac
 model/wake_test.go lib/src/runtime/chanring.go notifyOne 4fa473e773009247
 
+model/mapiter_test.go lib/src/runtime/map.go mapiterinit f43d6fd0b83c215e
+model/mapiter_test.go lib/src/runtime/map.go mapiterstart 0de506053dba187b
+model/mapiter_test.go lib/src/runtime/map.go mapiternext 991eca5e6ef00e41
+model/mapiter_test.go lib/src/runtime/map.go mapdelete 1c07d3ded803efef
+model/mapiter_test.go lib/src/runtime/map.go mapassign f111ba6d4690a1ed
+model/mapiter_test.go lib/src/runtime/map.go grow 4008313e6ba30779
+model/mapiter_test.go lib/src/runtime/map.go resize e94e361e7f0d79d9
+model/mapiter_test.go lib/src/runtime/map.go insertNew e4fadb62ea6a9dca
+model/mapiter_test.go lib/src/runtime/map.go find 80272c67d4142859
+model/mapiter_test.go lib/src/runtime/map.go mapclear a6bb28abacbfc3cc
+model/mapiter_test.go lib/src/runtime/map.go lookup 74595856f049bc31
+
 lean/MapMatch.lean lib/src/runtime/map.go matchH2 d5aa702fb9baee67
 lean/MapMatch.lean lib/src/runtime/map.go matchEmpty f3a1aa9b3956c8dc
 lean/MapMatch.lean lib/src/runtime/map.go matchFull c725b3c6f996619d
