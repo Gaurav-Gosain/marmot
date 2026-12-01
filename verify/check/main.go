@@ -6,6 +6,7 @@
 //	check -loops-report loops.json
 //	check -gcdata prog.mlir PACKAGES [-goos GOOS -goarch GOARCH]
 //	check -gcsites prog.mlir (go dialect)
+//	check -opendefers prog.mlir (llvm dialect)
 //
 // in.mlir is the go dialect MLIR the frontend emits (marmot build -dialect=go -emit mlir),
 // out.mlir is `marmot-opt --go-bce in.mlir`. go.index checks are matched one to one (the
@@ -37,7 +38,23 @@ func main() {
 	goos := flag.String("goos", runtime.GOOS, "-gcdata, -gcsites: the GOOS the MLIR was built for")
 	goarch := flag.String("goarch", runtime.GOARCH, "-gcdata, -gcsites: the GOARCH the MLIR was built for (wasm: 4-byte pointers, one bitmap bit per 4 bytes)")
 	escape := flag.Bool("escape", false, "-before and -after are the MLIR before and after go-escape: check its stack decisions and go.noescape summaries")
+	opendefers := flag.String("opendefers", "", "llvm dialect MLIR whose open-coded defer runners and exit sequences to check")
 	flag.Parse()
+	if *opendefers != "" {
+		r, err := CheckOpenDefers(*opendefers)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "check:", err)
+			os.Exit(2)
+		}
+		for _, b := range r.bad {
+			fmt.Println("MISMATCH", b)
+		}
+		fmt.Printf("check: %d functions with open-coded defers, %d runners, %d defers, %d mismatches\n", r.parents, r.runners, r.defers, len(r.bad))
+		if len(r.bad) > 0 {
+			os.Exit(1)
+		}
+		return
+	}
 	if *gcdata != "" || *gcsites != "" || *gcbin != "" {
 		m, err := modelFor(*goarch)
 		if err != nil {
