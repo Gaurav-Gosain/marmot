@@ -88,6 +88,7 @@ namespace marmot {
 // Defined below; fingerprint() puts their values in the cache key.
 bool splitReachOn();
 bool splitNameHashOn();
+bool splitAssocOn();
 
 namespace {
 
@@ -685,6 +686,8 @@ std::string fingerprint(const CompileOptions &opts) {
   os << "|reach=" << splitReachOn();
   // Split name hash too: objects cached before were named by their key.
   os << "|namehash=" << splitNameHashOn();
+  // Split associated definitions (a fix): objects cached before lack it.
+  os << "|assoc=" << splitAssocOn();
   // Symbol functions in fragments too: fragments cached before had none.
   os << "|symfuncs=" << pcln::symFuncsOn();
   // Only when not the default, so the default keeps its keys.
@@ -895,6 +898,15 @@ bool splitReachOn() {
 }
 // On by default since the perfcmp gate; MARMOT_SPLIT_NAMEHASH=0 names a
 // module without an external definition by its cache key again.
+// On by default (a fix); MARMOT_SPLIT_ASSOC=0 copies definitions named by
+// !associated into every group again (splitModule), for the perfcmp.
+bool splitAssocOn() {
+  static const bool on = [] {
+    const char *e = std::getenv("MARMOT_SPLIT_ASSOC");
+    return !(e && *e == '0');
+  }();
+  return on;
+}
 bool splitNameHashOn() {
   static const bool on = [] {
     const char *e = std::getenv("MARMOT_SPLIT_NAMEHASH");
@@ -1041,6 +1053,8 @@ std::vector<std::string> splitModule(Module &m, unsigned k, StringRef fallback, 
   // which are not copied; the rule covers them all the same.)
   DenseSet<const GlobalValue *> typeLinked;
   for (GlobalVariable &v : m.globals()) {
+    if (!splitAssocOn())
+      break;
     if (MDNode *md = v.getMetadata(LLVMContext::MD_associated); md && md->getNumOperands() == 1)
       if (auto *vam = dyn_cast_or_null<ValueAsMetadata>(md->getOperand(0)))
         if (auto *t = dyn_cast<GlobalObject>(vam->getValue()->stripPointerCasts()); t && !t->isDeclaration()) {

@@ -53,6 +53,7 @@ MARMOT_ENV_KEY(MARMOT_STACKMAPS)
 MARMOT_ENV_KEY(MARMOT_PCLN_SYMFUNCS)
 // splitModule names a module without an external definition by its definitions (WholeProgram.cpp).
 MARMOT_ENV_KEY(MARMOT_SPLIT_NAMEHASH)
+MARMOT_ENV_KEY(MARMOT_SPLIT_ASSOC)
 // Loop tops after a jmp, ret or trap aligned to N (LoopNFAlign.cpp).
 MARMOT_ENV_KEY(MARMOT_LOOPNF_ALIGN)
 // Reparses skip verify and failed tier0 reader tries (WholeProgram.cpp ensureParsed).
