@@ -29,6 +29,7 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/Transforms/Utils/ModuleUtils.h"
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/Constants.h"
@@ -830,6 +831,26 @@ bool importBodies(Module &m, const std::map<unsigned, std::set<std::string>> &im
                   StringRef in, function_ref<StringRef(unsigned)> source) {
   // One linker for all sources: each new one scanned all of m's types.
   Linker linker(m);
+  // Type link entries (marmot_tlinks): every module that defines a copy of
+  // a listed descriptor lists it too, as in dev builds. A copy an import
+  // links in came without its entry; on ELF the entry is SHF_LINK_ORDER on
+  // its own module's copy, so when the linker kept the imported copy, the
+  // entry went with the discarded one, reflect found no compiled *T and
+  // built a second descriptor (protobuf-go -release on Linux: "types from
+  // different scopes"). Entries are added below for such copies.
+  auto entryTarget = [](const GlobalVariable &v) -> const GlobalVariable * {
+    if (!v.hasInitializer() || !v.getSection().contains("marmot_tlinks"))
+      return nullptr;
+    return dyn_cast<GlobalVariable>(v.getInitializer()->stripPointerCasts());
+  };
+  StringSet<> listed; // descriptors m's entries name
+  std::string tlinkSection;
+  for (GlobalVariable &v : m.globals())
+    if (const GlobalVariable *t = entryTarget(v)) {
+      listed.insert(t->getName());
+      tlinkSection = v.getSection().str();
+    }
+  std::vector<std::string> wanted; // descriptors the sources list
   for (auto &[si, names] : imp) {
     auto srcOr = getLazyBitcodeModule(MemoryBufferRef(source(si), mods[si].job.in), ctx);
     if (!srcOr) {
@@ -837,6 +858,12 @@ bool importBodies(Module &m, const std::map<unsigned, std::set<std::string>> &im
       return false;
     }
     std::unique_ptr<Module> src = std::move(*srcOr);
+    for (GlobalVariable &v : src->globals())
+      if (const GlobalVariable *t = entryTarget(v)) {
+        wanted.push_back(t->getName().str());
+        if (tlinkSection.empty())
+          tlinkSection = v.getSection().str();
+      }
     // Keep linkonce/weak definitions: an imported body may use one that only
     // the source module defines, and the source module may drop its copy.
     // The linker copies only those that are needed.
@@ -873,6 +900,24 @@ bool importBodies(Module &m, const std::map<unsigned, std::set<std::string>> &im
       if (Function *f = m.getFunction(n); f && !f->isDeclaration())
         f->setLinkage(GlobalValue::AvailableExternallyLinkage);
   }
+  if (!splitAssocOn())
+    return true;
+  SmallVector<GlobalValue *, 8> added;
+  const bool elf = Triple(m.getTargetTriple()).isOSBinFormatELF();
+  for (const std::string &n : wanted) {
+    GlobalVariable *d = m.getGlobalVariable(n, /*AllowInternal=*/true);
+    if (!d || d->isDeclaration() || !listed.insert(n).second)
+      continue;
+    auto *e = new GlobalVariable(m, PointerType::get(ctx, 0), /*isConstant=*/true,
+                                 GlobalValue::InternalLinkage, d, "marmot.tlink.import");
+    e->setSection(tlinkSection);
+    e->setAlignment(Align(8));
+    if (elf)
+      e->setMetadata(LLVMContext::MD_associated, MDNode::get(ctx, ValueAsMetadata::get(d)));
+    added.push_back(e);
+  }
+  if (!added.empty())
+    appendToCompilerUsed(m, added);
   return true;
 }
 
