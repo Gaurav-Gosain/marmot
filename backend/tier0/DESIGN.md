@@ -188,7 +188,8 @@ values. Move cycles then go through xchg between general registers, or else the 
 slot. fshl and fshr narrower than 64 bits reduce the amount with and when the width is a power
 of two, and divide by the slot otherwise. Parameters without a use take no register.
 
-`MARMOT_TIER0_DIVCONST=1` (default off, x86-64) divides by a constant above 1 without div or idiv.
+`MARMOT_TIER0_DIVCONST` (on by default, x86-64; `=0` turns it off) divides by a constant above 1 without
+div or idiv. perfcmp dev at the flip: geomean 0.936, iface 0.658, spectralnorm 0.751, fannkuch 0.892.
 Powers of two take shifts, with a sign fix for signed division. Other divisors take a multiply by
 the magic number (Granlund and Montgomery), and unsigned divisors of 2^63 and more take a compare.
 A remainder is x - q * d. The operands arrive widened to 64 bits, so the 64-bit forms serve every

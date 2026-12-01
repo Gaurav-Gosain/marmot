@@ -35,13 +35,13 @@ namespace X = marmot::tier0::x64;
 constexpr unsigned S0 = X::RAX, S1 = X::RCX, S2 = X::RDX, MV = X::R11, CY = X::R10;
 constexpr unsigned F0 = 13, FM = 14, FC = 15;
 
-// MARMOT_TIER0_DIVCONST=1: division and remainder by a constant > 1 without
+// MARMOT_TIER0_DIVCONST (on by default, =0 off): division and remainder by a constant > 1 without
 // div or idiv (shifts for powers of two, else a multiply by the magic
 // number; DivConst.h holds the numbers and a model the unit test checks).
 bool divConstOn() {
   static const bool on = [] {
     const char *e = getenv("MARMOT_TIER0_DIVCONST");
-    return e && *e == '1';
+    return !(e && *e == '0');
   }();
   return on;
 }
