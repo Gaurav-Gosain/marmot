@@ -386,6 +386,8 @@ var noCodeEffect = map[string]bool{
 	// Automatic background install-std (stdauto.go): no generated code
 	// reads it.
 	"MARMOT_STD_AUTO": true,
+	// A check before the link (linkorder.go): it changes no object.
+	"MARMOT_CHECK_LINKS": true,
 }
 
 func init() {

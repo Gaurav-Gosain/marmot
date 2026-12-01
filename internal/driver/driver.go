@@ -778,6 +778,11 @@ func (b *build) link(objs []string, out string) error {
 		b.logf("cross build: a bundle to link on the target; for an executable here: %s", b.crossLinkNote())
 		return b.linkBundle(objs, rt, out)
 	}
+	if checkLinksOn() && b.goos != "darwin" {
+		if err := checkLinkOrderRecords(objs); err != nil {
+			return err
+		}
+	}
 	if b.wantPcln() {
 		return b.linkWithPcln(objs, func(extra []string, o string) error {
 			return b.link1(objs, rt, o, extra)
