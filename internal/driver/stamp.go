@@ -383,6 +383,8 @@ var noCodeEffect = map[string]bool{
 	// A pad linked before the program's text (layoutpad.go): the link
 	// differs and the stamp has it, the compiled packages do not.
 	"MARMOT_LAYOUT_PAD": true,
+	// The per-compile checkers (verify/ssacheck) only read; a reject fails the build.
+	"MARMOT_PASSCHECK": true, "MARMOT_PASSCHECK_LOG": true,
 	// Only the link step reads it (pcln.go); the executable stamp has it.
 	"MARMOT_DWARF": true,
 	// install-std's facts file (stdfacts.go): the build only writes it.

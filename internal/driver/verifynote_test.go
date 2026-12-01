@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// The MARMOT_VERIFY note goes to stderr, which carries the JSON lines of MARMOT_OUTPUT=json.
+// The MARMOT_PASSCHECK note goes to stderr, which carries the JSON lines of MARMOT_OUTPUT=json.
 // Only -v prints it.
 func TestVerifyNote(t *testing.T) {
-	t.Setenv("MARMOT_VERIFY", "1")
+	t.Setenv("MARMOT_PASSCHECK", "all")
 	for _, c := range []struct {
 		verbose, nocache, want bool
 	}{
@@ -22,8 +22,8 @@ func TestVerifyNote(t *testing.T) {
 			t.Errorf("verbose=%v nocache=%v: note=%v, want %v", c.verbose, c.nocache, got, c.want)
 		}
 	}
-	t.Setenv("MARMOT_VERIFY", "")
+	t.Setenv("MARMOT_PASSCHECK", "0")
 	if verifyNote(Config{Verbose: true, Stderr: io.Discard}) {
-		t.Error("note without MARMOT_VERIFY")
+		t.Error("note with MARMOT_PASSCHECK=0")
 	}
 }

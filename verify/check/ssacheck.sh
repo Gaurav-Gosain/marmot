@@ -1,6 +1,6 @@
 #!/bin/sh
 # ssacheck.sh: build every program in the given directories (default tests/run/core) with the
-# frontend's in-process checkers on (MARMOT_VERIFY=all, verify/ssacheck): each stack decision
+# frontend's in-process checkers on (MARMOT_PASSCHECK=all, verify/ssacheck): each stack decision
 # of the frontend escape analysis and each variable put in a pointer-free section is
 # re-checked on the SSA it was made on. A rejected decision fails that build.
 #   verify/check/ssacheck.sh [dir ...]
@@ -21,13 +21,13 @@ if [ "${1:-}" = -one ]; then
 	case $mode in dev) f="" ;; release) f="-release" ;; *) f="-O $mode" ;; esac
 	log="$W/$name.$mode.log"
 	# shellcheck disable=SC2086 # f is one flag or none
-	if (cd "$dir" && MARMOT_VERIFY=all MARMOT_VERIFY_LOG="$W/vlog" "$BIN/marmot" build $f -nocache -o "$W/$name.$mode.exe" "$target" >"$log" 2>&1); then
+	if (cd "$dir" && MARMOT_PASSCHECK=all MARMOT_PASSCHECK_LOG="$W/vlog" "$BIN/marmot" build $f -nocache -o "$W/$name.$mode.exe" "$target" >"$log" 2>&1); then
 		echo "ok $name $mode"
 		rm -f "$log" "$W/$name.$mode.exe"
-	elif grep -q MARMOT_VERIFY "$log"; then
-		printf 'reject %s %s: %s\n' "$name" "$mode" "$(grep -m 3 MARMOT_VERIFY "$log" | cut -c1-400)"
-	elif (cd "$dir" && "$BIN/marmot" build $f -nocache -o "$W/$name.$mode.exe" "$target" >/dev/null 2>&1); then
-		echo "reject $name $mode: builds without MARMOT_VERIFY, fails with it (log $log)"
+	elif grep -q "checker rejects" "$log"; then
+		printf 'reject %s %s: %s\n' "$name" "$mode" "$(grep -m 3 "checker rejects" "$log" | cut -c1-400)"
+	elif (cd "$dir" && MARMOT_PASSCHECK=0 "$BIN/marmot" build $f -nocache -o "$W/$name.$mode.exe" "$target" >/dev/null 2>&1); then
+		echo "reject $name $mode: builds with MARMOT_PASSCHECK=0, fails with the checkers on (log $log)"
 	else
 		echo "nobuild $name $mode"
 		rm -f "$log"
@@ -63,7 +63,7 @@ while read -r kind name mode rest; do
 done <"$W/results"
 [ "$n" -gt 0 ] || { echo "ssacheck: no program checked"; st=2; }
 sums=$(awk '{for (i = 3; i <= NF; i++) { split($i, a, "="); s[a[1]] += a[2] }} END {for (k in s) printf "%s=%d ", k, s[k]}' "$W/vlog" 2>/dev/null)
-# A checker that checked nothing over the whole corpus did not run (MARMOT_VERIFY lost on the
+# A checker that checked nothing over the whole corpus did not run (MARMOT_PASSCHECK lost on the
 # way, or a hook removed): that is a failure, not "0 rejects".
 for k in escape noptr bigval; do
 	case " $sums" in *" $k="[1-9]*) ;; *) echo "ssacheck: the $k checker checked nothing"; st=2 ;; esac

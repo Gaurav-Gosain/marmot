@@ -118,7 +118,8 @@ func (e *Error) Error() string {
 // After NewProgram it is read only, so modules can be generated in parallel.
 type Program struct {
 	verifyOnce sync.Once                // verifyEnv
-	verifyEnvV *ssacheck.Env            // what MARMOT_VERIFY=escape needs (verifyenv.go)
+	verifyEnvV *ssacheck.Env            // what the escape checker needs (verifyenv.go)
+	passcheck  ssacheck.Set             // the per-compile checkers this compile runs (MARMOT_PASSCHECK)
 	importTags map[*ssa.Package]EscTags // escape tags of every package (esctags.go)
 	wrDone     map[wrKey]bool           // paramWritten summaries (roconv.go); guarded by escMu
 	opts       Options
@@ -245,6 +246,7 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 		wasmExports:     map[*ssa.Function]wasmExportDirective{},
 		wasmExportFirst: map[string]*ssa.Function{},
 		wasmImportLines: map[*ssa.Function]bool{},
+		passcheck:       ssacheck.FromEnv(opts.Release),
 	}
 	for _, pkg := range pkgs {
 		if pkg.Pkg.Path() == "runtime" {

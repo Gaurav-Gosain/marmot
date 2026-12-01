@@ -6,7 +6,6 @@ import (
 	"golang.org/x/tools/go/ssa"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
-	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 )
 
 // Big struct and array values (over bigValueSize bytes) are kept in memory.
@@ -25,7 +24,7 @@ const maxStackVar = 64 << 10
 // on every iteration (70 MB of a 50 MB flood).
 func (f *funcGen) tempFor(t types.Type) string {
 	v := f.tempFor1(t)
-	if ssacheck.On("bigval") {
+	if f.m.p.passcheck.On("bigval") {
 		f.bigTemps = append(f.bigTemps, v)
 	}
 	return v

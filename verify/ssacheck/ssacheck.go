@@ -6,10 +6,11 @@
 // builder mode and on the release rewrites, so a separate tool that rebuilt the SSA could
 // disagree about them).
 //
-// MARMOT_VERIFY selects the checkers: a comma list of escape, noptr and bigval, or all. A rejected
-// decision fails the build with the reason. MARMOT_VERIFY_LOG=FILE appends one line per
-// module with the number of decisions checked, so a corpus run can show the checkers ran.
-// The checkers only read: the compiled output is the same with MARMOT_VERIFY on or off.
+// MARMOT_PASSCHECK selects the checkers: a comma list of escape, noptr and bigval, all, or 0
+// for none. Unset, -release builds run escape, noptr and bigval, and other builds none. A
+// rejected decision fails the build as an internal error. MARMOT_PASSCHECK_LOG=FILE appends
+// one line per module with the number of decisions checked, so a corpus run can show the
+// checkers ran. The checkers only read: the compiled output is the same with them on or off.
 // A cached build does not compile its packages again, so run checked builds with -nocache.
 //
 // internal/codegen imports this package, so its code links into every marmot binary. It
@@ -24,32 +25,57 @@ import (
 	"sync/atomic"
 )
 
-var enabled = parse(os.Getenv("MARMOT_VERIFY"))
+// EnvVar is the switch that selects the checkers.
+const EnvVar = "MARMOT_PASSCHECK"
 
-func parse(v string) map[string]bool {
-	m := map[string]bool{}
+// ReleaseDefault is what -release builds run when Env is unset.
+const ReleaseDefault = "escape,noptr,bigval"
+
+// Set is the checkers one compile runs.
+type Set struct{ m map[string]bool }
+
+// Select returns the checkers for value v of EnvVar (set reports whether it is set) in a build
+// that is -release or not.
+func Select(v string, set, release bool) Set {
+	if !set && release {
+		v = ReleaseDefault
+	}
+	s := Set{m: map[string]bool{}}
 	for w := range strings.SplitSeq(v, ",") {
-		if w = strings.TrimSpace(w); w != "" {
-			m[w] = true
+		if w = strings.TrimSpace(w); w != "" && w != "0" {
+			s.m[w] = true
 		}
 	}
-	return m
+	return s
+}
+
+// FromEnv is Select with the value of EnvVar.
+func FromEnv(release bool) Set {
+	v, set := os.LookupEnv(EnvVar)
+	return Select(v, set, release)
 }
 
 // On reports whether checker name is selected.
-func On(name string) bool { return enabled[name] || enabled["all"] }
+func (s Set) On(name string) bool { return s.m[name] || s.m["all"] }
 
 // Any reports whether some checker is selected.
-func Any() bool { return len(enabled) > 0 }
+func (s Set) Any() bool { return len(s.m) > 0 }
+
+// Reject is the text of a build failure for a rejected decision: what failed, that it is a
+// compiler bug, and how to build anyway.
+func Reject(checker, why string) string {
+	return fmt.Sprintf("internal error: the %s checker rejects a decision of the compiler: %s. "+
+		"This is a compiler bug; please report it. %s=0 turns the checkers off", checker, why, EnvVar)
+}
 
 // Counts holds the decisions checked in one module. Safe for concurrent use.
 type Counts struct {
 	Escape, EscapeSkipped, Noptr, Bigval atomic.Int64
 }
 
-// Log appends the counts of module name to MARMOT_VERIFY_LOG, if set.
+// Log appends the counts of module name to MARMOT_PASSCHECK_LOG, if set.
 func Log(name string, c *Counts) {
-	path := os.Getenv("MARMOT_VERIFY_LOG")
+	path := os.Getenv(EnvVar + "_LOG")
 	if path == "" {
 		return
 	}

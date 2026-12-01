@@ -100,11 +100,12 @@ pass is right on other inputs.
 | --- | --- | --- | --- |
 | go-bce | `verify/check -report` (corpus.sh) | B1, B2, B3, N1, N2 (Bend), B4 (Lean) | checks in the input against the output |
 | go-escape | `verify/check -escape` (corpus.sh) | Escape.lean `no_escape`; the cycle rule is checked, not proved | the stack attribute and go.noescape, input against output; the summaries as a self-consistent claim set |
-| frontend escape analysis (escape.go, with the default switches) | `verify/ssacheck`, MARMOT_VERIFY=escape | Escape.lean, use table for SSA | every stack decision of a function |
-| pointer-free sections (noptr.go) | `verify/ssacheck`, MARMOT_VERIFY=noptr | gc layout | every variable put in such a section |
-| big values (bigval.go) | `verify/ssacheck`, MARMOT_VERIFY=bigval | none needed | every copy the load path makes, and every big parameter |
+| frontend escape analysis (escape.go, with the default switches) | `verify/ssacheck`, MARMOT_PASSCHECK=escape | Escape.lean, use table for SSA | every stack decision of a function |
+| pointer-free sections (noptr.go) | `verify/ssacheck`, MARMOT_PASSCHECK=noptr | gc layout | every variable put in such a section |
+| big values (bigval.go) | `verify/ssacheck`, MARMOT_PASSCHECK=bigval | none needed | every copy the load path makes, and every big parameter |
 
-The frontend checkers run inside the compiler (`MARMOT_VERIFY=all`), on the SSA the decision
+The frontend checkers run inside the compiler, on by default in -release builds
+(`MARMOT_PASSCHECK=0` turns them off, `MARMOT_PASSCHECK=all` turns them on in other builds), on the SSA the decision
 was made on, and only read: the output is the same with them on or off. They trust what the
 frontend knows about code it does not analyze: which body links for a function, the escape
 tags of packages compiled elsewhere, and `//go:noescape` on body-less functions.

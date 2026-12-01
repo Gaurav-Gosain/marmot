@@ -40,7 +40,7 @@ type funcGen struct {
 	fvValue           map[ssa.Value]bool              // free variables captured by value
 	open              *openDefers                     // open-coded defers, nil if not used
 	stackOK           map[ssa.Value]bool
-	bigTemps          []string                          // copies made by tempFor (MARMOT_VERIFY=bigval)
+	bigTemps          []string                          // copies made by tempFor (MARMOT_PASSCHECK=bigval)
 	region            string                            // region clone: the rt_region parameter
 	ctorSlot          string                            // slot clone (ctorslot.go): the slot parameter
 	ctorSites         map[ssa.Value]bool                // slot clone: the instructions that build the object in the slot
@@ -227,7 +227,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 	f.findAppendElems()
 	f.findAppendMake()
 	f.stackOK = f.m.p.stackAllocs(fn)
-	if ssacheck.On("escape") {
+	if f.m.p.passcheck.On("escape") {
 		n, bad := ssacheck.Escape(fn, f.stackOK, f.m.p.verifyEnv())
 		if n < 0 {
 			f.m.vc.EscapeSkipped.Add(1)
@@ -235,7 +235,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 			f.m.vc.Escape.Add(int64(n))
 		}
 		if len(bad) > 0 {
-			f.fail(fn.Pos(), "internal error: MARMOT_VERIFY=escape rejects a stack decision: %s", strings.Join(bad, "; "))
+			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a stack decision: "+strings.Join(bad, "; ")))
 		}
 	}
 	f.findRegionCalls()
@@ -315,7 +315,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 			}
 		}
 	}
-	if ssacheck.On("bigval") {
+	if f.m.p.passcheck.On("bigval") {
 		var params []string
 		for i, p := range fn.Params {
 			if f.tm.isBig(p.Type()) {
@@ -326,7 +326,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 		n, bad := ssacheck.BigVal(sym, text, f.bigTemps, params)
 		f.m.vc.Bigval.Add(int64(n))
 		if len(bad) > 0 {
-			f.fail(fn.Pos(), "internal error: MARMOT_VERIFY=bigval rejects: %s", strings.Join(bad, "; "))
+			f.fail(fn.Pos(), "%s", ssacheck.Reject("bigval", strings.Join(bad, "; ")))
 		}
 	}
 	out := &f.m.defs

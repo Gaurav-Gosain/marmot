@@ -45,10 +45,10 @@ func (m *moduleGen) noptrSectionOf(t types.Type, sym string, zero bool) string {
 		return ""
 	}
 	sec := noptrSectionName(m.p.opts.GOOS, sym, zero)
-	if sec != "" && ssacheck.On("noptr") {
+	if sec != "" && m.p.passcheck.On("noptr") {
 		m.vc.Noptr.Add(1)
 		if why := ssacheck.Noptr(t); why != "" {
-			m.errorf(fmt.Errorf("internal error: %s: MARMOT_VERIFY=noptr: %s", sym, why))
+			m.errorf(fmt.Errorf("%s", ssacheck.Reject("noptr", sym+": "+why)))
 		}
 	}
 	return sec

@@ -6,7 +6,7 @@ import (
 	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 )
 
-// verifyEnv is what the escape checker (verify/ssacheck, MARMOT_VERIFY=escape) needs from
+// verifyEnv is what the escape checker (verify/ssacheck, MARMOT_PASSCHECK=escape) needs from
 // this compile: the switches in force and the facts the analysis trusts. The checker has
 // its own rules and summaries; only these inputs are shared.
 func (p *Program) verifyEnv() *ssacheck.Env {
