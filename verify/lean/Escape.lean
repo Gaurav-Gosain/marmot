@@ -30,10 +30,8 @@ on the stack. Trusted: the summary contract of go.noescape callees (for function
 module it is the greatest fixpoint the pass computes; for declarations it is the frontend's
 or a previous compile's promise).
 
-Not proved: stack slot reuse in a cycle (the pass's cycle rule). The argument on paper: under
-the cycle rule no tainted value reaches a block argument, so the names that hold the address
-are defined after the allocation in the same iteration, and SSA redefines them in the next
-iteration before any use; with `no_escape` nothing else holds it.
+The cycle rule (one stack slot reused by every execution of an allocation in a CFG cycle) is
+`Cycle.cycle_inv` and `Cycle.read_current` below.
 -/
 
 namespace Escape
@@ -159,8 +157,7 @@ theorem no_escape (own : Alloc → Prop) (prog : List Instr) (a : Alloc) (ha : o
   | nil => exact inv
   | step s s' s'' i hi h1 _ ih => exact ih (step_inv own prog a ha T h i hi s s' h1 inv)
 
-/-- No sink ever receives the allocation's address. (The cycle rule, one stack slot reused
-by every iteration, is not proved here: it rests on SSA dominance, see the file header.) -/
+/-- No sink ever receives the allocation's address. -/
 theorem out_never (own : Alloc → Prop) (prog : List Instr) (a : Alloc) (ha : own a) (T : Name → Prop)
     (h : NoEscape prog a T) (s s' : St) (r : Run own prog s s') (inv : Inv a T s) : ¬ s'.out a :=
   (no_escape own prog a ha T h s s' r inv).2.2
@@ -189,7 +186,177 @@ theorem no_use_after_free (own : Alloc → Prop) (prog : List Instr) (a : Alloc)
   have hi := no_escape own prog a ha T h s s' r inv
   exact ⟨hi, fun i hi' x hx hp => dead i hi' x hx (hi.1 x hp)⟩
 
+/-! ## The cycle rule: one stack slot for an allocation in a loop
+
+An allocation inside a CFG cycle runs many times; the pass gives it one stack slot, so each
+execution overwrites the object of the previous one. That is safe when no value of an older
+instance is ever read after a newer one is made. The model counts the instances of site a and
+gives each value a provenance of (site, instance) pairs. fresh holds the names defined since
+the last execution of the allocation.
+
+Hypothesis (SSA, from the cycle rule): every read of a tainted name happens after that name
+was defined, since the last execution of the allocation. Why it holds: the cycle rule makes
+go-escape treat a tainted value that is a successor operand (a block argument) or that reaches
+go.defer as an escape, so every tainted name is the allocation's result or derived from
+tainted operands, and its definition is dominated by the allocation (SSA operands dominate
+their uses). Its definition dominates each use. Then on every walk to a use, the allocation
+does not occur after the last execution of the definition: that is T3 of verify/bend/cfg.bend
+(the fact Sink instantiates), with b the allocation and d the definition. A definition that
+is the allocation itself is redefined by it.
+
+Theorem cycle_inv: under NoEscape and that hypothesis, in every execution, memory and sinks
+never hold any instance of a, every name holding an instance is tainted, and a fresh name holds
+only the newest instance. Corollary read_current: every instruction reads only values of the
+newest instance, through any operand (addresses included). So when the allocation runs again,
+nothing will read the old object: overwriting its slot is invisible.
+-/
+
+namespace Cycle
+
+structure CVal where
+  prov : Alloc → Nat → Prop
+
+structure CSt where
+  env : Name → CVal
+  mem : Nat → CVal
+  out : Alloc → Nat → Prop
+  /-- instances of site a so far -/
+  inst : Nat
+  /-- names defined since the last execution of the allocation of a -/
+  fresh : Name → Prop
+
+def setv (s : CSt) (d : Name) (v : CVal) : CSt :=
+  { s with env := fun x => if x = d then v else s.env x, fresh := fun x => x = d ∨ s.fresh x }
+
+inductive Step (own : Alloc → Prop) (a : Alloc) : CSt → Instr → CSt → Prop
+  | alloc_a (s : CSt) (d : Name) :
+      Step own a s (.alloc d a)
+        { s with env := fun x => if x = d then ⟨fun c k => c = a ∧ k = s.inst + 1⟩ else s.env x,
+                 inst := s.inst + 1, fresh := fun x => x = d }
+  | alloc (s : CSt) (d : Name) (b : Alloc) (hb : b ≠ a) (n : Nat) :
+      Step own a s (.alloc d b) (setv s d ⟨fun c k => c = b ∧ k = n⟩)
+  | derive (s : CSt) (d : Name) (srcs : List Name) (v : CVal)
+      (h : ∀ c k, v.prov c k → ∃ x ∈ srcs, (s.env x).prov c k) :
+      Step own a s (.derive d srcs) (setv s d v)
+  | load (s : CSt) (d addr : Name) (cell : Nat) :
+      Step own a s (.load d addr) (setv s d (s.mem cell))
+  | store (s : CSt) (v addr : Name) (cell : Nat) :
+      Step own a s (.store v addr) { s with mem := fun c => if c = cell then s.env v else s.mem c }
+  | pure (s : CSt) (d : Name) (srcs : List Name) :
+      Step own a s (.pure d srcs) (setv s d ⟨fun _ _ => False⟩)
+  | call (s : CSt) (d : Name) (args : List Name) (r : CVal) (mem' : Nat → CVal)
+      (hr : ∀ c k, r.prov c k → (∃ cl, (s.mem cl).prov c k) ∨ ¬ own c)
+      (hm : ∀ cl c k, (mem' cl).prov c k → (∃ cl', (s.mem cl').prov c k) ∨ ¬ own c) :
+      Step own a s (.call d args) { setv s d r with mem := mem' }
+  | sink (s : CSt) (v : Name) :
+      Step own a s (.sink v) { s with out := fun c k => s.out c k ∨ (s.env v).prov c k }
+
+/-- executions in which every read of a tainted name is fresh (the SSA hypothesis) -/
+inductive Run (own : Alloc → Prop) (a : Alloc) (T : Name → Prop) (prog : List Instr) : CSt → CSt → Prop
+  | nil (s : CSt) : Run own a T prog s s
+  | step (s s' s'' : CSt) (i : Instr) (hi : i ∈ prog) (hr : ∀ x ∈ reads i, T x → s.fresh x)
+      (h1 : Step own a s i s') (h2 : Run own a T prog s' s'') : Run own a T prog s s''
+
+def CInv (a : Alloc) (T : Name → Prop) (s : CSt) : Prop :=
+  (∀ x k, (s.env x).prov a k → T x ∧ k ≤ s.inst ∧ (s.fresh x → k = s.inst)) ∧
+  (∀ cl k, ¬ (s.mem cl).prov a k) ∧ (∀ k, ¬ s.out a k)
+
+theorem setv_inv (a : Alloc) (T : Name → Prop) (s : CSt) (d : Name) (v : CVal)
+    (inv : CInv a T s) (hv : ∀ k, v.prov a k → T d ∧ k = s.inst) : CInv a T (setv s d v) := by
+  obtain ⟨he, hm, ho⟩ := inv
+  refine ⟨fun x k hx => ?_, hm, ho⟩
+  unfold setv at hx ⊢
+  by_cases e : x = d
+  · subst e; simp only [ite_true] at hx
+    obtain ⟨t, rfl⟩ := hv k hx
+    exact ⟨t, Nat.le_refl _, fun _ => rfl⟩
+  · simp only [e, ite_false] at hx
+    obtain ⟨t, l, f⟩ := he x k hx
+    exact ⟨t, l, fun hf => f (by simpa [e] using hf)⟩
+
+theorem step_cinv (own : Alloc → Prop) (prog : List Instr) (a : Alloc) (ha : own a)
+    (T : Name → Prop) (h : NoEscape prog a T) (i : Instr) (hi : i ∈ prog) (s s' : CSt)
+    (hr : ∀ x ∈ reads i, T x → s.fresh x) (st : Step own a s i s')
+    (inv : CInv a T s) : CInv a T s' := by
+  have inv0 := inv
+  obtain ⟨he, hm, ho⟩ := inv
+  cases st with
+  | alloc_a d =>
+    refine ⟨fun x k hx => ?_, hm, ho⟩
+    by_cases e : x = d
+    · subst e; simp only [ite_true] at hx
+      obtain ⟨_, rfl⟩ := hx
+      exact ⟨h.alloc_t x hi, Nat.le_refl _, fun _ => rfl⟩
+    · simp only [e, ite_false] at hx
+      obtain ⟨t, l, _⟩ := he x k hx
+      exact ⟨t, Nat.le_succ_of_le l, fun hf => absurd hf e⟩
+  | alloc d b hb n =>
+    exact setv_inv a T s d _ inv0 (fun k hk => absurd hk.1.symm hb)
+  | derive d srcs v hv =>
+    apply setv_inv a T s d v inv0
+    intro k hk
+    obtain ⟨y, hy, hp⟩ := hv a k hk
+    obtain ⟨t, _, f⟩ := he y k hp
+    exact ⟨h.derive_t d srcs hi ⟨y, hy, t⟩, f (hr y hy t)⟩
+  | load d addr cell =>
+    exact setv_inv a T s d _ inv0 (fun k hk => absurd hk (hm cell k))
+  | store v addr cell =>
+    refine ⟨he, fun c k hc => ?_, ho⟩
+    by_cases e : c = cell
+    · simp only [e, ite_true] at hc; exact h.store_ok v addr hi (he v k hc).1
+    · simp only [e, ite_false] at hc; exact hm c k hc
+  | pure d srcs =>
+    exact setv_inv a T s d _ inv0 (fun k hk => hk.elim)
+  | call d args r mem' hr' hmem =>
+    have i1 := setv_inv a T s d r inv0 (fun k hk => by
+      rcases hr' a k hk with ⟨c, hc⟩ | hn
+      · exact absurd hc (hm c k)
+      · exact absurd ha hn)
+    refine ⟨i1.1, fun c k hc => ?_, ho⟩
+    rcases hmem c a k hc with ⟨c', hc'⟩ | hn
+    · exact hm c' k hc'
+    · exact hn ha
+  | sink v =>
+    refine ⟨he, hm, fun k ho' => ?_⟩
+    rcases ho' with ho' | ho'
+    · exact ho k ho'
+    · exact h.sink_ok v hi (he v k ho').1
+
+theorem cycle_inv (own : Alloc → Prop) (prog : List Instr) (a : Alloc) (ha : own a)
+    (T : Name → Prop) (h : NoEscape prog a T) (s s' : CSt) (r : Run own a T prog s s')
+    (inv : CInv a T s) : CInv a T s' := by
+  induction r with
+  | nil => exact inv
+  | step s s' s'' i hi hr h1 _ ih => exact ih (step_cinv own prog a ha T h i hi s s' hr h1 inv)
+
+/-- every read sees only the newest instance -/
+theorem read_current (a : Alloc) (T : Name → Prop) (s : CSt) (inv : CInv a T s) (i : Instr)
+    (hr : ∀ x ∈ reads i, T x → s.fresh x) : ∀ x ∈ reads i, ∀ k, (s.env x).prov a k → k = s.inst := by
+  intro x hx k hk
+  obtain ⟨t, _, f⟩ := inv.1 x k hk
+  exact f (hr x hx t)
+
+/-- the start: nothing holds any instance -/
+theorem init_cinv (a : Alloc) (T : Name → Prop) (mem : Nat → CVal) (hmem : ∀ cl k, ¬ (mem cl).prov a k) :
+    CInv a T { env := fun _ => ⟨fun _ _ => False⟩, mem := mem, out := fun _ _ => False, inst := 0,
+               fresh := fun _ => False } :=
+  ⟨fun _ _ h => h.elim, hmem, fun _ h => h⟩
+
+/-- Not vacuous: without the hypothesis (a tainted name read after a newer allocation, the
+block argument pattern the cycle rule rejects), a read sees an older instance. -/
+example : ∃ s s', Step (fun _ => True) 0 s (.alloc 1 0) s' ∧ (s.env 2).prov 0 1 ∧
+    (s'.env 2).prov 0 1 ∧ s'.inst = 2 := by
+  let s : CSt := { env := fun x => if x = 2 then ⟨fun c k => c = 0 ∧ k = 1⟩ else ⟨fun _ _ => False⟩,
+                   mem := fun _ => ⟨fun _ _ => False⟩, out := fun _ _ => False, inst := 1,
+                   fresh := fun _ => False }
+  exact ⟨s, _, Step.alloc_a s 1, by simp [s], by simp [s], rfl⟩
+
+end Cycle
+
 end Escape
 
 #print axioms Escape.no_escape
 #print axioms Escape.no_use_after_free
+#print axioms Escape.Cycle.cycle_inv
+#print axioms Escape.Cycle.read_current
+#print axioms Escape.Cycle.init_cinv
