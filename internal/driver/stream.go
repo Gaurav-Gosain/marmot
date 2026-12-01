@@ -93,11 +93,7 @@ func (s *backendStream) finish(b *build) ([]string, error) {
 		if err == nil {
 			err = s.err
 		}
-		msg := strings.TrimSpace(b.lastOutput)
-		if len(msg) > 4000 {
-			msg = msg[:4000] + "\n..."
-		}
-		return nil, fmt.Errorf("marmot-backend failed: %v\n%s", err, msg)
+		return nil, fmt.Errorf("marmot-backend failed: %v\n%s", err, toolMessage(b.lastOutput))
 	}
 	b.logBackendTimes()
 	return s.objs, nil

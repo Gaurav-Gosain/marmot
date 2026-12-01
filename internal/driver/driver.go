@@ -1051,11 +1051,7 @@ func (b *build) run(name string, args ...string) error {
 	}
 	b.lastOutput = string(outb)
 	if err != nil {
-		msg := strings.TrimSpace(string(outb))
-		if len(msg) > 4000 {
-			msg = msg[:4000] + "\n..."
-		}
-		return fmt.Errorf("%s failed: %v\n%s", filepath.Base(name), err, msg)
+		return fmt.Errorf("%s failed: %v\n%s", filepath.Base(name), err, toolMessage(string(outb)))
 	}
 	return nil
 }
