@@ -230,15 +230,10 @@ void signal_preempt(rt_m *m) {
   if (m->thread) pthread_kill((pthread_t)m->thread, SIGURG);
 }
 
-static void fault_print(const char *what, int sig, uintptr_t addr, uintptr_t pc) {
+static void fault_print(const char *what, int sig, int code, uintptr_t addr, uintptr_t pc) {
   rt_print(what);
-  rt_print("\n[signal ");
-  rt_print(sig == SIGBUS ? "SIGBUS: bus error" : "SIGSEGV: segmentation violation");
-  rt_print(" addr=");
-  rt_printx(addr);
-  rt_print(" pc=");
-  rt_printx(pc);
-  rt_print("]\n");
+  rt_print("\n");
+  fatal_signal_line(sig, code, addr, pc);
 }
 
 static void sigfault(int sig, siginfo_t *info, void *ctxp) {
@@ -270,9 +265,18 @@ static void sigfault(int sig, siginfo_t *info, void *ctxp) {
   // A fault inside a C call of a cgo package is fatal, as in gc: a Go panic
   // must not unwind through C frames.
   if (m && m->incgo) {
-    fault_print("fatal error: unexpected signal during runtime execution", sig, addr, pc);
-    rt_print("signal arrived during cgo execution\n");
-    os_exit(2);
+    // gc's shape for a signal in C code: the signal, then PC= and the code.
+    rt_print(sig == SIGBUS ? "SIGBUS: bus error" : "SIGSEGV: segmentation violation");
+    rt_print("\nPC=");
+    rt_printx(pc);
+    rt_print(" m=");
+    rt_printi(m->id);
+    rt_print(" sigcode=");
+    rt_printi(info->si_code);
+    rt_print(" addr=");
+    rt_printx(addr);
+    rt_print("\nsignal arrived during cgo execution\n");
+    fatal_report(sig, ctxp);
   }
   // A fault in goroutine code (not inside the runtime core) becomes a Go
   // panic through the hook, as if the faulting instruction called it. The
@@ -312,14 +316,18 @@ static void sigfault(int sig, siginfo_t *info, void *ctxp) {
 #endif
     return;
   }
+  // A fault in the runtime core, with a runtime lock held, or off a
+  // goroutine: fatal, with the frames from the context (fatal.c).
   if (addr < 0x10000) {
     fault_print("panic: runtime error: invalid memory address or nil pointer dereference", sig,
-                addr, pc);
+                info->si_code, addr, pc);
   } else {
-    fault_print("unexpected fault address", sig, addr, pc);
-    rt_print("fatal error: fault\n");
+    rt_print("unexpected fault address ");
+    rt_printx(addr);
+    rt_print("\nfatal error: fault\n");
+    fatal_signal_line(sig, info->si_code, addr, pc);
   }
-  os_exit(2);
+  fatal_report(sig, ctxp);
 }
 
 static void install(int sig, void (*fn)(int, siginfo_t *, void *), int flags) {
@@ -344,6 +352,8 @@ void signal_init(void) {
 #endif
   install(SIGSEGV, sigfault, SA_ONSTACK);
   install(SIGBUS, sigfault, SA_ONSTACK);
+  fatal_init();
+  fatal_install();
   sigpipe_default();
 }
 

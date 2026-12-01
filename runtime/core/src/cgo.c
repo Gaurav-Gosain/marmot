@@ -18,10 +18,25 @@
 
 #include "internal.h"
 
+// cgo_mark records the caller of a C call bracket (fatal.c): its frame
+// record (the one saved in this function's own) and its return pc.
+#if RT_ARCH_WASM32
+#define cgo_mark(m) ((void)(m))  // no fatal report and no frame walk on wasm
+#else
+#define cgo_mark(m)                                                        \
+  do {                                                                      \
+    (m)->cgo_fp = ((uintptr_t *)__builtin_frame_address(0))[0];             \
+    (m)->cgo_pc = (uintptr_t)__builtin_return_address(0);                   \
+  } while (0)
+#endif
+
 RT_API void rt_cgo_enter(void) {
   rt_entersyscall();
   rt_m *m = getm();
-  if (m) m->incgo++;
+  if (m) {
+    m->incgo++;
+    cgo_mark(m);
+  }
 }
 
 RT_API void rt_cgo_exit(void) {
@@ -32,7 +47,10 @@ RT_API void rt_cgo_exit(void) {
 
 RT_API void rt_cgo_enter_fast(void) {
   rt_m *m = getm();
-  if (m) m->incgo++;
+  if (m) {
+    m->incgo++;
+    cgo_mark(m);
+  }
 }
 
 RT_API void rt_cgo_exit_fast(void) {
@@ -44,7 +62,10 @@ RT_API void rt_cgo_exit_fast(void) {
 // during a quick call (it never switches goroutines).
 RT_API void *rt_cgo_fast_enter(void) {
   rt_m *m = getm();
-  if (m) m->incgo++;
+  if (m) {
+    m->incgo++;
+    cgo_mark(m);
+  }
   return m;
 }
 

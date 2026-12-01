@@ -1,0 +1,6 @@
+exit status: 2
+signal line: true
+cgo line: true
+goroutine header: true
+callAbort frame: true
+main frame: true

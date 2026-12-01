@@ -514,6 +514,11 @@ struct rt_m {
   int32_t tid;               // kernel thread id (linux), for per-thread profile timers
   void *prof_timer;          // linux: this thread's CPU profile timer (timer_t), or NULL
   volatile int32_t incgo;    // C calls of cgo packages this M is in (cgo.c)
+  // The frame record and the return pc of the Go code that made the last C
+  // call of a cgo package (cgo.c), where a fatal report goes on when C frames
+  // without frame pointers hide the Go ones (fatal.c). A callback into Go
+  // that makes C calls of its own replaces them.
+  uintptr_t cgo_fp, cgo_pc;
   // cgo callbacks (C calling Go, sched.c): while lockedg is set the M runs
   // only that goroutine. lockedn counts nested callbacks; locked_ready: the
   // M holds a P and lockedg is runnable on it. A foreign M was created for a
@@ -638,6 +643,13 @@ void preempt_init(void);
 void preempt_sysmon(int64_t now);
 bool preempt_signal(rt_m *m, void *ctx);
 bool preempt_trap(void *ctx);
+// fatal.c: the report of a fatal signal (signal line, then the faulting
+// goroutine's frames from the context; exits 2).
+extern int fatal_traceback;
+void fatal_init(void);
+void fatal_install(void);
+void fatal_signal_line(int sig, int code, uintptr_t addr, uintptr_t pc);
+void fatal_report(int sig, void *ctx) NORETURN;
 bool sched_any_async_parked(void);
 void signal_raise_sigpipe(void);
 // Ready the goroutine in rt_signal_recv if signals are pending (sysmon).
