@@ -92,6 +92,8 @@ static void timers_use(void) {
 }
 
 static void heap_add(rt_timer *t) {
+  if (UNLIKELY(t->idx >= 0 || t->state == T_FIRED || t->next))
+    rt_throw("timer heap: adding a timer that is in the heap or the fire queue");
   timers_use();
   if (tlen == tcap) {
     int32_t ncap = tcap ? tcap * 2 : 64;
@@ -107,6 +109,7 @@ static void heap_add(rt_timer *t) {
 
 static void heap_remove(rt_timer *t) {
   int32_t i = t->idx;
+  if (UNLIKELY(i < 0 || i >= tlen || theap[i] != t)) rt_throw("timer heap: removing a timer that is not in the heap");
   int32_t last = --tlen;
   if (i != last) {
     hswap(i, last);
@@ -118,8 +121,8 @@ static void heap_remove(rt_timer *t) {
 
 static void timer_add(rt_timer *t) {
   spin_lock(&tlock);
-  t->state = T_PENDING;
   heap_add(t);
+  t->state = T_PENDING;
   bool first = theap[0] == t;
   update_next();
   spin_unlock(&tlock);
@@ -231,6 +234,24 @@ int64_t timers_next(void) {
   return w == INT64_MAX ? -1 : w;
 }
 
+// A new timer, not in the heap (T_STOPPED), with the timer goroutine
+// started. No lock held.
+static rt_timer *rt_timer_new_stopped(void) {
+  if (!timer_g) {
+    spin_lock(&timer_g_lock);
+    if (!timer_g) {
+      // timerproc parks right away; mark it parked once it has.
+      rt_g *g = new_system_g(timerproc, NULL);
+      __atomic_store_n(&timer_g, g, __ATOMIC_RELEASE);
+    }
+    spin_unlock(&timer_g_lock);
+  }
+  rt_timer *t = rt_alloc(sizeof *t, RT_ALLOC_CONSERVATIVE, NULL, 0);
+  t->idx = -1;
+  t->state = T_STOPPED;
+  return t;
+}
+
 RT_API void *rt_timer_start(int64_t when, void (*fn)(void *), void *arg) {
   if (!timer_g) {
     spin_lock(&timer_g_lock);
@@ -265,34 +286,38 @@ RT_API void *rt_timer_start(int64_t when, void (*fn)(void *), void *arg) {
 // reset allocates nothing. seq is passed as it is when the timer fires, so
 // the caller can tell a late firing of an earlier arming.
 RT_API void *rt_timer_reset(void *h, int64_t when, void (*fn)(void *, uintptr_t), void *arg, uintptr_t seq) {
-  rt_timer *t = h;
-  if (t) {
+  // One critical section from the check of the old arming to the new one.
+  // A timer still in the fire queue is replaced by a new one, allocated
+  // before the lock is taken (allocation can stop the world) and kept out of
+  // the heap until it is armed here. The old code armed the replacement in
+  // rt_timer_start and took it out again in a second critical section: a
+  // replacement due already (a ticker's next tick when it is late) could
+  // fire in between, and then it was in the fire queue and the heap at once;
+  // its next reset added it a second time, and a removal through its stale
+  // index wrote through a nil heap slot (the testify EventuallyWithT fault,
+  // addr 0x20: idx).
+  rt_timer *t = h, *fresh = NULL;
+  for (;;) {
     spin_lock(&tlock);
-    if (t->state == T_PENDING) {
-      heap_remove(t);
-      update_next();
-    } else if (t->state == T_FIRED) {
-      t = NULL;  // still in the fire queue: it fires as armed before
+    if (t && t->state != T_FIRED) break;
+    if (fresh) {
+      t = fresh;
+      break;
     }
-    if (t) t->state = T_STOPPED;
     spin_unlock(&tlock);
+    fresh = rt_timer_new_stopped();
   }
-  if (!t) {
-    t = rt_timer_start(when, (void (*)(void *))(void *)fn, arg);  // armed: stop it to set the rest
-    spin_lock(&tlock);
-    if (t->state == T_PENDING) {
-      heap_remove(t);
-      update_next();
-    }
-    t->state = T_STOPPED;
-    spin_unlock(&tlock);
-  }
+  if (t->state == T_PENDING) heap_remove(t);
   t->when = when;
   t->fn = (void (*)(void *))(void *)fn;
   t->arg = arg;
   t->seq = seq;
   t->seqcall = 1;
-  t->idx = -1;
+  heap_add(t);
+  t->state = T_PENDING;
+  bool first = theap[0] == t;
+  update_next();
+  spin_unlock(&tlock);
   if (trace_on()) {
     const uint64_t *tf = timer_firing_frames();
     if (tf) {
@@ -302,7 +327,7 @@ RT_API void *rt_timer_reset(void *h, int64_t when, void (*fn)(void *, uintptr_t)
       timer_frames(t, __builtin_frame_address(0));
     }
   }
-  timer_add(t);
+  if (first) sched_timer_added(t->when);
   return t;
 }
 
