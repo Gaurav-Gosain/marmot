@@ -8,6 +8,8 @@
 
 package runtime
 
+import "unsafe"
+
 const (
 	frameNormal    = iota
 	frameWrapper   // gc's funcID wrapper: elided unless its callee is a panic entry
@@ -74,15 +76,25 @@ func panicEntry(f *pcInfo, kind int) bool {
 }
 
 // runtimeSrc is the directory of the runtime's Go files, as the pc table
-// names them, for the frames runtime.main and runtime.goexit.
-var runtimeSrc string
+// names them, for the frames runtime.main and runtime.goexit. A string is
+// two words, so it is published as its data and length behind an atomic
+// flag (goroutines ask for it concurrently). Goroutines that compute it at
+// once store equal strings, so a reader that mixes their words still reads
+// the right directory.
+var (
+	runtimeSrcP  *byte
+	runtimeSrcN  int
+	runtimeSrcOK uint32
+)
 
 //go:noinline
 func runtimeSrcDir() string {
-	if runtimeSrc == "" {
-		runtimeSrc = runtimeSrcHere()
+	if atomicLoad32(&runtimeSrcOK) == 0 {
+		s := runtimeSrcHere()
+		runtimeSrcP, runtimeSrcN = unsafe.StringData(s), len(s)
+		atomicStore32(&runtimeSrcOK, 1)
 	}
-	return runtimeSrc
+	return unsafe.String(runtimeSrcP, runtimeSrcN)
 }
 
 // runtimeSrcHere is called by runtimeSrcDir: the frame above it is a
@@ -117,6 +129,10 @@ func mapEntry(f *pcInfo, kind int) {
 		f.name, f.file, f.line = "goexit", "asm_"+GOARCH+".s", 1
 	}
 }
+
+// framesTruncated counts the return addresses whose logical frames
+// reached maxInlineDepth (a debugger reads it; nothing else does).
+var framesTruncated uint32
 
 // frameCursor yields the logical frames of physical return addresses,
 // innermost first, with gc's elision applied.
@@ -157,9 +173,16 @@ func (c *frameCursor) next() (f pcInfo, pc uintptr, last, ok bool) {
 			c.i++
 			c.n = pcFrames(c.pc-1, c.fr[:])
 			c.j = 0
+			if c.n == len(c.fr) {
+				// The inline chain may be deeper than the bound: its outer
+				// frames are lost, and elision runs on the cut list.
+				framesTruncated++
+			}
 			if c.n == 0 {
 				// Outside the pc table (C library code): one frame, named
-				// by the dynamic symbol table.
+				// by the dynamic symbol table. A wrapper above it is kept,
+				// as gc keeps one above a cgo callback's C frames; gc has
+				// no other case of Go code called from C library code.
 				c.innerPanic = true
 				return pcInfo{name: cSymbol(c.pc - 1)}, c.pc, true, true
 			}
@@ -181,6 +204,9 @@ func (c *frameCursor) next() (f pcInfo, pc uintptr, last, ok bool) {
 			c.sawMain = true
 		case frameGoexit:
 			mapEntry(&f, kind)
+			// The test is on the last frame shown: a main goroutine
+			// whose main.main frame was elided (it is never a wrapper)
+			// would show runtime.goexit without runtime.main.
 			if !c.sawMain && c.lastMain {
 				// marmot_main was inlined into gstart (-release): gc shows
 				// runtime.main below main.main.

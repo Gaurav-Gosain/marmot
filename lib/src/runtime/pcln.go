@@ -33,6 +33,10 @@ type pclnTable struct {
 	ninl      uint32
 	inlIdxOff uint32
 	inlOff    uint32
+	// homePC's cache of out-of-line lookups, direct mapped: key word and
+	// value word (homeHash of the key, offset), each read and written
+	// atomically.
+	home [8][2]uint64
 }
 
 func (t *pclnTable) u32(off uint32) uint32 {
@@ -332,6 +336,9 @@ func (t *pclnTable) frames(pc uintptr, out []pcInfo) int {
 // inlined there. The result is one past the start of a code range whose
 // innermost inlined call is that frame's (for the function itself, a range
 // no inlined call covers), so that the result minus one is inside it too.
+// Among such ranges it prefers one whose line row is the line of the call
+// that frame j makes (the line Caller reports), so that
+// FuncForPC(pc).FileLine(pc) agrees with Caller, as gc's inline mark does.
 // When all of the frame's code here is code inlined into it, the result is
 // in the binary's out-of-line copy of that function, if it has one. It
 // reports false when there is none (then the caller keeps its pc).
@@ -348,57 +355,85 @@ func (t *pclnTable) homePC(at uintptr, j int) (uintptr, bool) {
 	if node == 0 {
 		return 0, false
 	}
-	target := node
+	// target is frame j's node (0: the function k itself); child is frame
+	// j-1's, whose call site in frame j is the line Caller reports.
+	target, child := node, node
 	for i := 0; i < j && target != 0; i++ {
+		child = target
 		target = t.inlNodeAt(nodes, target-1).parent
 	}
-	if o, ok := t.ownCode(k, target); ok {
+	call := t.inlNodeAt(nodes, child-1)
+	if o, ok := t.ownCode(k, target, call.file, call.line); ok {
 		return t.base + uintptr(o), true
 	}
 	if target == 0 {
 		return 0, false
 	}
-	// The out-of-line copy: the function with the node's name.
+	// The out-of-line copy: the function with the node's name. Lookups are
+	// cached: each miss scans every function (testify's Called asks for the
+	// same few callers on every call).
 	nd := t.inlNodeAt(nodes, target-1)
-	pre, name := t.record(nd.nameRec, t.pkgOff, t.npkgs)
-	if homeCache.t == t && homeCache.rec == nd.nameRec {
-		return homeCache.pc, homeCache.pc != 0
+	key := uint64(nd.nameRec+1)<<32 | uint64(call.line)
+	if o, ok := t.homeCached(key); ok {
+		return t.base + uintptr(o), o != 0
 	}
-	homeCache.t, homeCache.rec, homeCache.pc = t, nd.nameRec, 0
+	pre, name := t.record(nd.nameRec, t.pkgOff, t.npkgs)
+	var o uint32
 	for x := uint32(0); x < t.nfuncs; x++ {
 		if x == k {
 			continue
 		}
 		if p, n := t.funcName(x); n == name && p == pre {
-			if o, ok := t.ownCode(x, 0); ok {
-				homeCache.pc = t.base + uintptr(o)
-				return homeCache.pc, true
+			if c, ok := t.ownCode(x, 0, call.file, call.line); ok {
+				o = c
+				break
 			}
 		}
 	}
-	return 0, false
+	t.homeStore(key, o)
+	return t.base + uintptr(o), o != 0
 }
 
-// homeCache holds the last out-of-line lookup of homePC (testify's Called
-// asks for the same caller on every call).
-var homeCache struct {
-	t   *pclnTable
-	rec uint32
-	pc  uintptr
+// homeHash ties a cache entry's value word to its key word: an entry read
+// while another goroutine writes it is a miss, not a pc of another function.
+func homeHash(key uint64) uint64 { return (key * 0x9E3779B97F4A7C15) >> 32 }
+
+// homeCached returns the cached out-of-line result for key (offset 0: the
+// function has no out-of-line copy).
+func (t *pclnTable) homeCached(key uint64) (uint32, bool) {
+	e := &t.home[homeHash(key)&uint64(len(t.home)-1)]
+	k := atomicLoad64(&e[0])
+	v := atomicLoad64(&e[1])
+	if k != key || v>>32 != homeHash(key) {
+		return 0, false
+	}
+	return uint32(v), true
+}
+
+func (t *pclnTable) homeStore(key uint64, off uint32) {
+	e := &t.home[homeHash(key)&uint64(len(t.home)-1)]
+	atomicStore64(&e[0], 0)
+	atomicStore64(&e[1], homeHash(key)<<32|uint64(off))
+	atomicStore64(&e[0], key)
 }
 
 // ownCode returns one past the start of a code range of function k whose
 // innermost inlined call is node (1-based), or, for node 0, a range no
-// inlined call covers; the range has at least 2 bytes.
-func (t *pclnTable) ownCode(k, node uint32) (uint32, bool) {
+// inlined call covers; the range has at least 2 bytes. It prefers a part of
+// such a range whose line row is file:line.
+func (t *pclnTable) ownCode(k, node, file, line uint32) (uint32, bool) {
 	start := t.funcStart(k)
 	end := t.textEnd
 	if k+1 < t.nfuncs {
 		end = t.funcStart(k + 1)
 	}
+	var first uint32 // the first range found (0: none yet)
 	tree, ok := t.inlineTree(k)
 	if !ok {
 		if node == 0 && end >= start+2 {
+			if o, ok := t.rowIn(k, end, start, end, file, line); ok {
+				return o, true
+			}
 			return start + 1, true
 		}
 		return 0, false
@@ -411,23 +446,75 @@ func (t *pclnTable) ownCode(k, node uint32) (uint32, bool) {
 	}
 	nr, i := t.uvarint(i)
 	pos, prevEnd := start, start
-	for x := uint32(0); x < nr; x++ {
-		var gap, l, nd uint32
-		gap, i = t.uvarint(i)
-		l, i = t.uvarint(i)
-		nd, i = t.uvarint(i)
-		lo := pos + gap*t.quantum
-		hi := lo + l*t.quantum
-		if node == 0 && lo >= prevEnd+2 {
-			return prevEnd + 1, true
+	for x := uint32(0); x <= nr; x++ {
+		lo, hi := end, end
+		var nd uint32
+		if x < nr {
+			var gap, l uint32
+			gap, i = t.uvarint(i)
+			l, i = t.uvarint(i)
+			nd, i = t.uvarint(i)
+			lo = pos + gap*t.quantum
+			hi = lo + l*t.quantum
 		}
-		if node != 0 && nd == node && hi >= lo+2 {
-			return lo + 1, true
+		// The candidate: the gap before this range for node 0 (after the
+		// last range, the rest of the function), the range itself for its node.
+		cl, ch := uint32(0), uint32(0)
+		if node == 0 {
+			cl, ch = prevEnd, lo
+		} else if x < nr && nd == node {
+			cl, ch = lo, hi
+		}
+		if ch >= cl+2 {
+			if o, ok := t.rowIn(k, end, cl, ch, file, line); ok {
+				return o, true
+			}
+			if first == 0 {
+				first = cl + 1
+			}
 		}
 		prevEnd, pos = hi, hi
 	}
-	if node == 0 && end >= prevEnd+2 {
-		return prevEnd + 1, true
+	return first, first != 0
+}
+
+// rowIn returns one past the start of a part of [lo, hi) in function k
+// (which ends at fend) whose line row is file:line, at least 2 bytes long.
+func (t *pclnTable) rowIn(k, fend, lo, hi, file, line uint32) (uint32, bool) {
+	i := t.lineOff + t.u32(t.funcOff+12*k+8)
+	n, i := t.uvarint(i)
+	l, i := t.uvarint(i)
+	f, i := t.uvarint(i)
+	cur := t.funcStart(k)
+	for x := uint32(0); ; x++ {
+		next, nl, nf := fend, l, f
+		if x < n {
+			var d, z uint32
+			d, i = t.uvarint(i)
+			z, i = t.uvarint(i)
+			v := int32(z>>1) ^ -int32(z&1)
+			changed := v & 1
+			next = cur + d*t.quantum
+			nl = uint32(int32(l) + (v-changed)/2)
+			if changed != 0 {
+				nf, i = t.uvarint(i)
+			}
+		}
+		if l == line && f == file {
+			a, b := cur, next
+			if a < lo {
+				a = lo
+			}
+			if b > hi {
+				b = hi
+			}
+			if b >= a+2 {
+				return a + 1, true
+			}
+		}
+		if x >= n || next >= hi {
+			return 0, false
+		}
+		cur, l, f = next, nl, nf
 	}
-	return 0, false
 }

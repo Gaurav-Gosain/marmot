@@ -1,0 +1,23 @@
+method value main.run.func1
+method value panic
+method value main.(*T).Boom
+method value main.run
+method value main.main
+method expr main.run.func1
+method expr panic
+method expr main.(*T).Boom
+method expr main.main.func1
+method expr main.run
+method expr main.main
+nil receiver main.run.func1
+nil receiver panic
+nil receiver main.main.func2
+nil receiver main.run
+nil receiver main.main
+main main.callers
+main main.main
+main runtime.main
+main runtime.goexit
+go f(x) 7 main.callers
+go f(x) 7 main.worker
+go f(x) 7 runtime.goexit

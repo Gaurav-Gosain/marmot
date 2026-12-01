@@ -262,7 +262,13 @@ static void sigfault(int sig, siginfo_t *info, void *ctxp) {
     os_exit(2);
   }
   // A fault in goroutine code (not inside the runtime core) becomes a Go
-  // panic through the hook, as if the faulting instruction called it.
+  // panic through the hook, as if the faulting instruction called it. The
+  // return address is one past the start of the faulting instruction (on
+  // arm64 its end, pc + 4), so that a frame walk, which looks up a return
+  // address minus one, resolves the faulting instruction itself: pc itself
+  // minus one is in the instruction before, which at a function start is in
+  // the previous function. A return address is never pc + 1 (a faulting
+  // instruction is longer than one byte), so no stack map matches it.
   if (g && sigpanic_fn && m->locks == 0) {
     int32_t kind = addr < 0x10000 ? 1 : 2;
 #if RT_OS_DARWIN && RT_ARCH_ARM64
@@ -274,7 +280,7 @@ static void sigfault(int sig, siginfo_t *info, void *ctxp) {
     uc->uc_mcontext->__ss.__rdi = addr;
     uc->uc_mcontext->__ss.__rsi = (uint64_t)kind;
     uc->uc_mcontext->__ss.__rsp -= 8;
-    *(uint64_t *)uc->uc_mcontext->__ss.__rsp = pc;
+    *(uint64_t *)uc->uc_mcontext->__ss.__rsp = pc + 1;
     uc->uc_mcontext->__ss.__rip = (uint64_t)sigpanic_fn;
 #elif RT_OS_LINUX && RT_ARCH_ARM64
     uc->uc_mcontext.regs[0] = addr;
@@ -285,7 +291,7 @@ static void sigfault(int sig, siginfo_t *info, void *ctxp) {
     uc->uc_mcontext.gregs[REG_RDI] = (greg_t)addr;
     uc->uc_mcontext.gregs[REG_RSI] = kind;
     uc->uc_mcontext.gregs[REG_RSP] -= 8;
-    *(uint64_t *)uc->uc_mcontext.gregs[REG_RSP] = pc;
+    *(uint64_t *)uc->uc_mcontext.gregs[REG_RSP] = pc + 1;
     uc->uc_mcontext.gregs[REG_RIP] = (greg_t)sigpanic_fn;
 #endif
     return;

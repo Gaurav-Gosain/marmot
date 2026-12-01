@@ -1,0 +1,4 @@
+ [running]: main.main
+ [chan receive]: main.recvWait
+missing main.lockWait
+ [select]: main.selectWait
