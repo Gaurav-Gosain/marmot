@@ -48,6 +48,7 @@ type funcGen struct {
 	regionCalls       map[ssa.Instruction]*regionPlan   // calls that use a region clone
 	regionFree        map[ssa.Instruction][]*regionPlan // free these regions after the instruction
 	frameCalls        map[ssa.Instruction]bool          // calls that allocate into the frame region
+	frameArg          map[ssa.Instruction]int           // frame region calls: the argument that points into the frame (MARMOT_PASSCHECK=escape)
 	frameSlot         string                            // holds the frame region (nil until first use)         // heap Allocs and closures that live in the frame
 	reuseAppend       map[ssa.Instruction]bool          // appends whose old array can be freed on growth
 	appendStack       map[ssa.Instruction]string        // appends with a frame buffer (appendstack.go)
@@ -254,6 +255,19 @@ func (f *funcGen) gen(sym string, shared bool) {
 		}
 	}
 	f.findFrameRegionCalls()
+	if f.m.p.passcheck.On("escape") && len(f.frameCalls) > 0 {
+		var calls []ssacheck.FrameCall
+		for in := range f.frameCalls {
+			if c, ok := in.(*ssa.Call); ok {
+				calls = append(calls, ssacheck.FrameCall{Call: c, Arg: f.frameArg[in]})
+			}
+		}
+		n, bad := ssacheck.FrameRegionCalls(fn, calls, f.stackOK, f.m.p.verifyEnv())
+		f.m.vc.Region.Add(int64(n))
+		if len(bad) > 0 {
+			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a frame region call: "+strings.Join(bad, "; ")))
+		}
+	}
 	f.findReusableAppends()
 	f.findAppendStack()
 	if od := openDefersFor(fn); od != nil && os.Getenv("MARMOT_NO_OPENDEFER") == "" {

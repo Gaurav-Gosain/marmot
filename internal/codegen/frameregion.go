@@ -509,8 +509,10 @@ func (f *funcGen) findFrameRegionCalls() {
 				if deepOK[A] == 1 && p.regionParam(callee, i) {
 					if f.frameCalls == nil {
 						f.frameCalls = map[ssa.Instruction]bool{}
+						f.frameArg = map[ssa.Instruction]int{}
 					}
 					f.frameCalls[c] = true
+					f.frameArg[c] = i
 					break
 				}
 			}
