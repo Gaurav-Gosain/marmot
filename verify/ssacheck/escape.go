@@ -371,7 +371,13 @@ func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCyc
 		}
 		return "an interface conversion"
 	case *ssa.TypeAssert:
-		return "a type assertion"
+		// To a concrete type stored indirectly, the value is copied out of the box: the
+		// box address does not leave. To an interface or a pointer-shaped type, the result
+		// may be t's data word itself.
+		if !types.IsInterface(x.AssertedType) && !isDirectIface(x.AssertedType) {
+			return ""
+		}
+		return derive(x)
 	case *ssa.Call:
 		return c.call(&x.Call, t, x, seen, inCycle, ret)
 	case *ssa.Defer:
