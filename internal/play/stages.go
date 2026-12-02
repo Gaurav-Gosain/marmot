@@ -74,10 +74,8 @@ func ssaText(root, dir string, frontEnd bool) (string, []srcLoc, *Hovers, error)
 	for _, p := range lp.Packages {
 		if p.Name == "main" {
 			pkg = lp.SSAPkgs[p.Types]
-			for i, f := range p.Syntax {
-				if i < len(p.CompiledGoFiles) && filepath.Base(p.CompiledGoFiles[i]) == "main.go" && p.TypesInfo != nil {
-					hovers = hoverInfo(p.Fset, f, p.TypesInfo, p.Types)
-				}
+			if f := fileNamed(p, "main.go"); f != nil && p.TypesInfo != nil {
+				hovers = hoverInfo(p.Fset, f, p.TypesInfo, p.Types)
 			}
 		}
 	}

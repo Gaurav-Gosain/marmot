@@ -6,8 +6,11 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/packages"
 )
 
 const hoverSrc = `package main
@@ -118,6 +121,28 @@ func TestCompleteAt(t *testing.T) {
 	off = strings.Index(hoverSrc, "\tg :=") + 1
 	if got := " " + labels(hoverSrc, off); strings.Contains(got, " g:var") {
 		t.Errorf("g is offered before its declaration: %s", got)
+	}
+}
+
+// The loader's packages have Syntax but no CompiledGoFiles (it does not ask for them):
+// fileNamed finds main.go by the file set's name, as the ssa stage and Complete need.
+func TestFileNamed(t *testing.T) {
+	fset := token.NewFileSet()
+	dir := t.TempDir()
+	var files []*ast.File
+	for _, n := range []string{"util.go", "main.go"} {
+		f, err := parser.ParseFile(fset, filepath.Join(dir, n), "package main\n", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, f)
+	}
+	p := &packages.Package{Fset: fset, Syntax: files}
+	if f := fileNamed(p, "main.go"); f != files[1] {
+		t.Errorf("fileNamed(main.go) = %v, want the second file", f)
+	}
+	if f := fileNamed(p, "other.go"); f != nil {
+		t.Errorf("fileNamed(other.go) = %v, want nil", f)
 	}
 }
 

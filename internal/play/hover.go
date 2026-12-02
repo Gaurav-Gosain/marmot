@@ -323,12 +323,22 @@ func Complete(root, src string, line, col int, frontEnd bool) ([]Completion, err
 	if err != nil {
 		return nil, err
 	}
-	for i, f := range p.Syntax {
-		if i < len(p.CompiledGoFiles) && filepath.Base(p.CompiledGoFiles[i]) == "main.go" {
-			return completeAt(p.Fset, f, p.TypesInfo, p.Types, []byte(src), off), nil
+	f := fileNamed(p, "main.go")
+	if f == nil {
+		return nil, fmt.Errorf("main.go was not loaded")
+	}
+	return completeAt(p.Fset, f, p.TypesInfo, p.Types, []byte(src), off), nil
+}
+
+// fileNamed is the syntax of p's file with base name name, or nil. The loader does not ask
+// for CompiledGoFiles, so the name comes from the file set.
+func fileNamed(p *packages.Package, name string) *ast.File {
+	for _, f := range p.Syntax {
+		if tf := p.Fset.File(f.Pos()); tf != nil && filepath.Base(tf.Name()) == name {
+			return f
 		}
 	}
-	return nil, fmt.Errorf("main.go was not loaded")
+	return nil
 }
 
 // loadTypes type checks package main in dir, errors and all.
