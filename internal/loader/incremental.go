@@ -628,7 +628,7 @@ func loadIncremental(cfg Config, pcfg *packages.Config, patterns []string, confS
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
-	roots, cgoPkgs, err := cgoPackages(cfg, pcfg, roots, usesC, cgoRelist(light, patterns, cfg.CacheDir))
+	roots, cgoPkgs, err := cgoPackages(cfg, pcfg, roots, usesC, cgoRelist(light, patterns, cfg.CacheDir), cgoTestmain(light, patterns, cfg.CacheDir))
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
 	}

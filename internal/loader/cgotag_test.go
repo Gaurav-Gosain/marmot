@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -43,13 +44,13 @@ func TestCgoTagFiles(t *testing.T) {
 	write("tag_nocgo.go", "//go:build !cgo\n\npackage p\n\nfunc Tag() string { return \"nocgo\" }\n")
 	// cgo_test.go imports dep, which nothing else imports: go list's cgo-off view misses it, so the cgo pass lists
 	// it again. dep has tests of its own, which a test build must not take in (go-sqlite3: "build of 3 packages").
-	write("cgo_test.go", "//go:build cgo\n\npackage p\n\nimport \"cgotag/dep\"\n\nfunc tempName() string { return dep.Name() }\n")
+	write("cgo_test.go", "//go:build cgo\n\npackage p\n\nimport (\n\t\"testing\"\n\n\t\"cgotag/dep\"\n)\n\nfunc tempName() string { return dep.Name() }\n\nfunc TestCgoOnly(t *testing.T) { _ = tempName() }\n")
 	write("dep/dep.go", "package dep\n\nfunc Name() string { return \"cgo\" }\n")
 	write("dep/dep_test.go", "package dep\n\nimport \"testing\"\n\nfunc TestName(t *testing.T) { _ = Name() }\n")
-	write("nocgo_test.go", "//go:build !cgo\n\npackage p\n\nfunc tempName() string { return \"nocgo\" }\n")
+	write("nocgo_test.go", "//go:build !cgo\n\npackage p\n\nimport \"testing\"\n\nfunc tempName() string { return \"nocgo\" }\n\nfunc TestNoCgo(t *testing.T) {}\n")
 	write("in_test.go", "package p\n\nimport \"testing\"\n\nfunc TestIn(t *testing.T) { _ = tempName() + Tag() }\n")
 	write("x_test.go", "package p_test\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) { _ = helperX() }\n")
-	write("xcgo_test.go", "//go:build cgo\n\npackage p_test\n\nimport \"cgotag\"\n\nfunc helperX() int { return p.Seven() }\n")
+	write("xcgo_test.go", "//go:build cgo\n\npackage p_test\n\nimport (\n\t\"testing\"\n\n\t\"cgotag\"\n)\n\nfunc helperX() int { return p.Seven() }\n\nfunc TestXCgo(t *testing.T) {}\n")
 	write("xnocgo_test.go", "//go:build !cgo\n\npackage p_test\n\nfunc helperX() int { return 0 }\n")
 
 	// gc's lists with cgo on. The cgo file p.go is in CgoFiles; the loader compiles cgo's output for it instead.
@@ -69,6 +70,25 @@ func TestCgoTagFiles(t *testing.T) {
 	if !slices.Contains(gcGo, "tag_cgo.go") || slices.Contains(gcTest, "nocgo_test.go") {
 		t.Fatalf("go list with cgo on: %q", out)
 	}
+	// The tests gc's test binary runs with cgo on.
+	cmd = exec.Command("go", "test", "-list", ".", ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=1", "GOFLAGS=-mod=mod", "GOWORK=off", "CC=clang")
+	out, err = cmd.Output()
+	if err != nil {
+		t.Fatalf("go test -list: %v\n%s", err, out)
+	}
+	var gcTests []string
+	for _, l := range strings.Fields(string(out)) {
+		if strings.HasPrefix(l, "Test") {
+			gcTests = append(gcTests, l)
+		}
+	}
+	slices.Sort(gcTests)
+	if !slices.Contains(gcTests, "TestCgoOnly") || slices.Contains(gcTests, "TestNoCgo") {
+		t.Fatalf("go test -list with cgo on: %v", gcTests)
+	}
+	testName := regexp.MustCompile(`"(Test\w+)"`)
 
 	// With Tests the loader keeps only the test main's graph, so the plain package comes from a load without.
 	for _, c := range []struct{ tests, incr bool }{{false, false}, {false, true}, {true, false}, {true, true}} {
@@ -94,6 +114,28 @@ func TestCgoTagFiles(t *testing.T) {
 		}
 		if tests && len(mains) != 1 {
 			t.Errorf("tests=%v incremental=%v: main packages %v, want one", tests, incr, mains)
+		}
+		// The test main registers the tests gc runs: go list writes it from
+		// its cgo-off view (go-sqlite3 ran 4 of 110 tests).
+		for _, p := range lp.All {
+			if p.Name != "main" || !tests {
+				continue
+			}
+			var got []string
+			for _, f := range p.CompiledGoFiles {
+				src, err := os.ReadFile(f)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, m := range testName.FindAllStringSubmatch(string(src), -1) {
+					got = append(got, m[1])
+				}
+			}
+			slices.Sort(got)
+			got = slices.Compact(got)
+			if !slices.Equal(got, gcTests) {
+				t.Errorf("tests=%v incremental=%v: the test main registers %v, gc runs %v", tests, incr, got, gcTests)
+			}
 		}
 		// Only a cgo test file imports dep: a load without tests has none.
 		if tests && (len(deps) != 1 || deps[0] != "cgotag/dep") || !tests && len(deps) != 0 {

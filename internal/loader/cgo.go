@@ -129,15 +129,65 @@ func cgoRelist(light *packages.Config, patterns []string, cacheDir string) func(
 	}
 }
 
+// cgoTestmain lists the patterns again with the cgo build tag and returns
+// the files of each generated test main (ID "p.test"). go list writes the
+// test main from its cgo-off view, so tests in a _test.go file with
+// //go:build cgo were compiled but never run (go-sqlite3: 4 of 110). With
+// -tags cgo, go/build keeps such files and the files with //go:build !cgo
+// go, as with CGO_ENABLED=1; a file that imports "C" stays ignored, so the
+// listing runs no cgo. Only the test main is taken from this listing.
+func cgoTestmain(light *packages.Config, patterns []string, cacheDir string) func() (map[string][]string, error) {
+	return func() (map[string][]string, error) {
+		c := *light
+		c.Env = withTag(light.Env, "cgo")
+		roots, _, err := loadList(&c, patterns, cacheDir)
+		if err != nil {
+			return nil, err
+		}
+		out := map[string][]string{}
+		for _, r := range roots {
+			if strings.HasSuffix(r.ID, ".test") {
+				out[r.ID] = r.CompiledGoFiles
+			}
+		}
+		return out, nil
+	}
+}
+
+// withTag adds tag to the -tags of GOFLAGS in env.
+func withTag(env []string, tag string) []string {
+	out := make([]string, 0, len(env)+1)
+	flags := ""
+	for _, e := range env {
+		if v, ok := strings.CutPrefix(e, "GOFLAGS="); ok {
+			flags = v
+			continue
+		}
+		out = append(out, e)
+	}
+	var fs []string
+	found := false
+	for f := range strings.FieldsSeq(flags) {
+		if t, ok := strings.CutPrefix(f, "-tags="); ok {
+			f, found = "-tags="+t+","+tag, true
+		}
+		fs = append(fs, f)
+	}
+	if !found {
+		fs = append(fs, "-tags="+tag)
+	}
+	return append(out, "GOFLAGS="+strings.Join(fs, " "))
+}
+
 // cgoPackages applies applyCgo to an incremental load.
 // usesC is loadList's answer, so a program without import "C" costs
 // nothing here.
 func cgoPackages(cfg Config, pcfg *packages.Config, roots []*packages.Package, usesC bool,
-	relist func(extra []string) ([]*packages.Package, error)) ([]*packages.Package, map[string]*cgo.Package, error) {
+	relist func(extra []string) ([]*packages.Package, error), testmain func() (map[string][]string, error)) ([]*packages.Package, map[string]*cgo.Package, error) {
 	if !usesC {
 		return roots, nil, nil
 	}
-	roots, _, out, err := applyCgo(cfg, envGOROOT(pcfg.Env), roots, relist)
+	roots, _, out, err := applyCgo(cfg, envGOROOT(pcfg.Env), roots, relist, testmain)
 	return roots, out, err
 }
 
@@ -145,8 +195,10 @@ func cgoPackages(cfg Config, pcfg *packages.Config, roots []*packages.Package, u
 // usesCgo). relist lists the
 // patterns plus extra import paths again. It returns the roots and every
 // package (dependencies first), and the cgo packages by package path.
+// testmain, if not nil, gives the test mains of a listing with the cgo
+// build tag (cgoTestmain): a test build takes its test main from there.
 func applyCgo(cfg Config, goroot string, roots []*packages.Package,
-	relist func(extra []string) ([]*packages.Package, error)) ([]*packages.Package, []*packages.Package, map[string]*cgo.Package, error) {
+	relist func(extra []string) ([]*packages.Package, error), testmain func() (map[string][]string, error)) ([]*packages.Package, []*packages.Package, map[string]*cgo.Package, error) {
 	var all []*packages.Package
 	packages.Visit(roots, nil, func(p *packages.Package) { all = append(all, p) })
 	realRoot, err := goEnv("GOROOT")
@@ -344,9 +396,61 @@ func applyCgo(cfg Config, goroot string, roots []*packages.Package,
 			out[p.PkgPath] = c.cgo
 		}
 	}
+	if testmain != nil && slices.ContainsFunc(roots, func(r *packages.Package) bool { return strings.HasSuffix(r.ID, ".test") }) {
+		mains, err := testmain()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		byID := map[string]*packages.Package{}
+		packages.Visit(roots, nil, func(p *packages.Package) { byID[p.ID] = p })
+		for _, r := range roots {
+			files, ok := mains[r.ID]
+			if !strings.HasSuffix(r.ID, ".test") || !ok || sameFiles(files, r.CompiledGoFiles) {
+				continue
+			}
+			if err := setTestmain(r, files, byID); err != nil {
+				return nil, nil, nil, err
+			}
+		}
+	}
 	all = nil
 	packages.Visit(roots, nil, func(p *packages.Package) { all = append(all, p) })
 	return roots, all, out, nil
+}
+
+// setTestmain makes files the test main's: its imports must be packages
+// of the graph (the package under test and its external test, by the
+// import paths go list gave the old test main).
+func setTestmain(main *packages.Package, files []string, byID map[string]*packages.Package) error {
+	fset := token.NewFileSet()
+	imps := map[string]*packages.Package{}
+	for _, f := range files {
+		af, err := parser.ParseFile(fset, f, nil, parser.ImportsOnly)
+		if err != nil {
+			return fmt.Errorf("%s: %v", main.ID, err)
+		}
+		for _, is := range af.Imports {
+			path := strings.Trim(is.Path.Value, `"`)
+			if d := main.Imports[path]; d != nil {
+				imps[path] = d
+				continue
+			}
+			// An import the cgo-off test main did not have: the external
+			// test package when only cgo test files have one.
+			var found *packages.Package
+			for _, p := range byID {
+				if p.PkgPath == path && (found == nil || strings.Contains(p.ID, " [")) {
+					found = p
+				}
+			}
+			if found == nil {
+				return fmt.Errorf("%s: the test main with cgo imports %q, which is not in the program", main.ID, path)
+			}
+			imps[path] = found
+		}
+	}
+	main.GoFiles, main.CompiledGoFiles, main.Imports = files, files, imps
+	return nil
 }
 
 // inDir joins dir to each of names.
