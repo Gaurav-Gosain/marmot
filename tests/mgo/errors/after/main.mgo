@@ -1,0 +1,11 @@
+package main
+
+func f() (int, error) { return 0, nil }
+
+func h() error {
+	x := f()? "wrap"
+	_ = x
+	return nil
+}
+
+func main() {}

@@ -1,0 +1,124 @@
+// Every statement form of ?, run with errors and without.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+var errOdd = errors.New("odd")
+
+func half(n int) (int, error) {
+	if n%2 != 0 {
+		return 0, errOdd
+	}
+	return n / 2, nil
+}
+
+func check(n int) error {
+	if n < 0 {
+		return errors.New("negative")
+	}
+	return nil
+}
+
+func pair(n int) (int, string, error) {
+	if n > 100 {
+		return 0, "", errors.New("too big")
+	}
+	return n, strconv.Itoa(n), nil
+}
+
+// define: all names new.
+func quarter(n int) (int, error) {
+	h := half(n)?
+	q := half(h)?
+	return q, nil
+}
+
+// define with an outer-scope name: := shadows it, as in Go.
+func shadow(n int) (out int, err error) {
+	out = -1
+	if n > 0 {
+		out := half(n)?
+		_ = out
+	}
+	return out, nil
+}
+
+// assign to existing variables.
+func assign(n int) (int, string, error) {
+	var a int
+	var s string
+	a, s, _ = pair(n)
+	a, s = twoOf(n)?
+	return a, s, nil
+}
+
+func twoOf(n int) (int, string, error) { return pair(n * 2) }
+
+// bare with one result and with several results.
+func bare(n int) (string, error) {
+	check(n)?
+	pair(n)?
+	return "ok", nil
+}
+
+// return call? with matching result lists.
+func ret(n int) (int, error) {
+	return half(n)?
+}
+
+// named results: a deferred function sees the zero values.
+func named(n int) (v int, err error) {
+	defer func() { fmt.Println("  deferred sees", v, err) }()
+	v = 7
+	v = half(n)?
+	return v + 1, nil
+}
+
+// a function literal, two ? on one line, a label and a case clause.
+func misc(n int) error {
+	f := func(m int) (bool, error) { x := half(m)?; _ = half(x)?; return true, nil }
+	ok := f(n)?
+	switch {
+	case ok:
+	again:
+		check(n - 100)?
+		if n > 1000 {
+			goto again
+		}
+	}
+	return nil
+}
+
+// generic results.
+func first[T any](xs []T, ok func(T) error) (T, error) {
+	for _, x := range xs {
+		ok(x)?
+		return x, nil
+	}
+	return *new(T), errors.New("empty")
+}
+
+func main() {
+	for _, n := range []int{8, 6, 3} {
+		q, err := quarter(n)
+		fmt.Println("quarter", n, q, err)
+	}
+	fmt.Println(shadow(4))
+	fmt.Println(shadow(3))
+	fmt.Println(assign(5))
+	fmt.Println(assign(60))
+	fmt.Println(bare(1))
+	fmt.Println(bare(-1))
+	fmt.Println(bare(200))
+	fmt.Println(ret(10))
+	fmt.Println(ret(11))
+	fmt.Println(named(4))
+	fmt.Println(named(5))
+	fmt.Println(misc(8), misc(6), misc(200))
+	fmt.Println(first([]int{1, 2}, check))
+	fmt.Println(first([]int{-1}, check))
+}

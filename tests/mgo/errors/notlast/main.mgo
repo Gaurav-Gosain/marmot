@@ -1,0 +1,10 @@
+package main
+
+func f() error { return nil }
+
+func h() (error, int) {
+	f()?
+	return nil, 0
+}
+
+func main() {}

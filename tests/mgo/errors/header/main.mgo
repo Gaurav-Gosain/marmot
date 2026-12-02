@@ -1,0 +1,11 @@
+package main
+
+func f() (int, error) { return 0, nil }
+
+func h() error {
+	if x := f()?; x > 0 {
+	}
+	return nil
+}
+
+func main() {}

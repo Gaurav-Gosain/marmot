@@ -1,0 +1,12 @@
+package main
+
+func f() error { return nil }
+
+func h() error {
+	_mgoErr1 := 1
+	_ = _mgoErr1
+	f()?
+	return nil
+}
+
+func main() {}

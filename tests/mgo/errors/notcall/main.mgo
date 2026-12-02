@@ -1,0 +1,8 @@
+package main
+
+func h(err error) error {
+	err?
+	return nil
+}
+
+func main() {}

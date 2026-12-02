@@ -1,0 +1,10 @@
+package main
+
+import "strconv"
+
+func h() error {
+	strconv.Itoa(1)?
+	return nil
+}
+
+func main() {}

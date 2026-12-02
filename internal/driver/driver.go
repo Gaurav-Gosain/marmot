@@ -97,6 +97,7 @@ func FindRoot() (string, error) {
 }
 
 type build struct {
+	mgoErrs        error // gen errors of .mgo files left out of the overlay (mgo.go)
 	cfg            Config
 	closers        []func() error   // files opened for this build (the allocation report)
 	keepLocals     bool             // link without -x (the first link of a pc table build)
@@ -272,6 +273,12 @@ func (b *build) run1() (string, error) {
 		return "", err
 	}
 	b.goos, b.goarch = goos, goarch
+	if os.Getenv("MARMOT_MGO") == "1" {
+		if err := b.mgoOverlay(); err != nil {
+			return "", err
+		}
+		cfg.Overlay = b.cfg.Overlay
+	}
 	if cfg.GPU != "" && goarch == "wasm" {
 		return "", fmt.Errorf("-gpu needs a native target: %s/%s programs cannot load the CUDA driver", goos, goarch)
 	}
@@ -322,7 +329,7 @@ func (b *build) run1() (string, error) {
 	}
 	lp, err := loader.Load(lcfg)
 	if err != nil {
-		return "", err
+		return "", b.withMgoErrors(err)
 	}
 	b.logf("loaded %d packages", len(lp.All))
 	b.asmFuncs = loader.AsmFuncs(lp.All)

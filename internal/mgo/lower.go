@@ -1,0 +1,272 @@
+package mgo
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/scanner"
+	"go/token"
+	"go/types"
+	"strings"
+)
+
+// edit replaces the original bytes [start, end) with text.
+type edit struct {
+	start, end int
+	text       string
+}
+
+// tryForm is the statement form of a ?.
+type tryForm int
+
+const (
+	tryBare   tryForm = iota // call?
+	tryDefine                // a, b := call?
+	tryAssign                // a, b = call?
+	tryReturn                // return call?
+)
+
+// try is one ? site, in original offsets.
+type try struct {
+	form   tryForm
+	q      int // the ?
+	stmt   int // start of the statement
+	lhsEnd int // end of the last left-hand expression (define and assign)
+	rparen int // the closing parenthesis of the call
+	zeros  []string
+	k      int // number of the hidden error variable
+}
+
+// lowered is a .mgo file after pass 2: the edits that are known without
+// types, and the ? sites whose lowering needs the result count.
+type lowered struct {
+	file  File
+	m     *marked
+	edits []edit
+	tries []try
+}
+
+// lowerFile runs passes 1 and 2 over one file.
+func lowerFile(f File) (*lowered, ErrorList) {
+	m, errs := mark(f.Name, f.Src)
+	if errs != nil {
+		return nil, errs
+	}
+	l := &lowered{file: f, m: m}
+	if len(m.segs) == 0 {
+		// No construct: the file is Go, and lowers to itself. go/parser and
+		// gc report its errors.
+		return l, nil
+	}
+	fset := token.NewFileSet()
+	af, err := parser.ParseFile(fset, f.Name, m.text, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return nil, l.syntaxErrors(err)
+	}
+	tf := fset.File(af.Pos())
+	off := func(p token.Pos) int { return m.orig(tf.Offset(p)) }
+	var stack []ast.Node
+	n := 0
+	ast.Inspect(af, func(nd ast.Node) bool {
+		if nd == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		stack = append(stack, nd)
+		if id, ok := nd.(*ast.Ident); ok && reserved(id.Name) && !m.inMarker(tf.Offset(id.Pos())) {
+			errs = append(errs, m.errAt(off(id.Pos()), CodeReserved,
+				fmt.Sprintf("the name %s is reserved in .mgo files; rename it", id.Name)))
+		}
+		c, ok := nd.(*ast.CallExpr)
+		if !ok || len(c.Args) != 0 {
+			return true
+		}
+		sel, ok := c.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "mgoTry_" || !m.inMarker(tf.Offset(sel.Sel.Pos())) {
+			return true
+		}
+		q := off(sel.Sel.Pos())
+		call, ok := ast.Unparen(sel.X).(*ast.CallExpr)
+		if !ok {
+			errs = append(errs, m.errAt(q, CodeTryCall, "? applies only to a call whose last result is an error"))
+			return true
+		}
+		t := try{q: q, rparen: off(call.Rparen)}
+		if !l.siteForm(&t, stack, c, off) {
+			errs = append(errs, m.errAt(q, CodeNested, "use ? only at the end of a statement"))
+			return true
+		}
+		ft := enclosingFunc(stack)
+		zeros, ok := zeroResults(ft)
+		if !ok {
+			errs = append(errs, m.errAt(q, CodeTryFunc, "? returns an error, but the enclosing function's last result is not error"))
+			return true
+		}
+		n++
+		t.k, t.zeros = n, zeros
+		l.tries = append(l.tries, t)
+		return true
+	})
+	if len(errs) > 0 {
+		return nil, errs
+	}
+	return l, nil
+}
+
+// siteForm finds the statement form of the ? whose marker call is c.
+func (l *lowered) siteForm(t *try, stack []ast.Node, c *ast.CallExpr, off func(token.Pos) int) bool {
+	if len(stack) < 3 {
+		return false
+	}
+	parent, grand := stack[len(stack)-2], stack[len(stack)-3]
+	inBlock := func() bool {
+		switch grand.(type) {
+		case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause, *ast.LabeledStmt:
+			return true
+		}
+		return false
+	}
+	switch p := parent.(type) {
+	case *ast.ExprStmt:
+		if p.X == c && inBlock() {
+			t.form, t.stmt = tryBare, off(p.Pos())
+			return true
+		}
+	case *ast.AssignStmt:
+		if len(p.Rhs) == 1 && p.Rhs[0] == c && inBlock() && (p.Tok == token.DEFINE || p.Tok == token.ASSIGN) {
+			t.form, t.stmt, t.lhsEnd = tryAssign, off(p.Pos()), off(p.Lhs[len(p.Lhs)-1].End())
+			if p.Tok == token.DEFINE {
+				t.form = tryDefine
+			}
+			return true
+		}
+	case *ast.ReturnStmt:
+		if len(p.Results) == 1 && p.Results[0] == c {
+			t.form, t.stmt = tryReturn, off(p.Pos())
+			return true
+		}
+	}
+	return false
+}
+
+// enclosingFunc is the type of the innermost function on the stack.
+func enclosingFunc(stack []ast.Node) *ast.FuncType {
+	for i := len(stack) - 1; i >= 0; i-- {
+		switch f := stack[i].(type) {
+		case *ast.FuncLit:
+			return f.Type
+		case *ast.FuncDecl:
+			return f.Type
+		}
+	}
+	return nil
+}
+
+// zeroResults returns the zero value expressions of every result of ft
+// but the last, which must be error.
+func zeroResults(ft *ast.FuncType) ([]string, bool) {
+	if ft == nil || ft.Results == nil || len(ft.Results.List) == 0 {
+		return nil, false
+	}
+	var types_ []ast.Expr
+	for _, f := range ft.Results.List {
+		k := max(len(f.Names), 1)
+		for range k {
+			types_ = append(types_, f.Type)
+		}
+	}
+	if id, ok := types_[len(types_)-1].(*ast.Ident); !ok || id.Name != "error" {
+		return nil, false
+	}
+	var z []string
+	for _, t := range types_[:len(types_)-1] {
+		z = append(z, "*new("+types.ExprString(t)+")")
+	}
+	return z, true
+}
+
+// reserved reports whether name is in the space the lowering uses.
+func reserved(name string) bool {
+	return strings.HasPrefix(name, "_mgo") || strings.HasPrefix(name, "mgo") && strings.HasSuffix(name, "_")
+}
+
+// syntaxErrors maps the errors of go/parser on the marked text back to
+// the original file.
+func (l *lowered) syntaxErrors(err error) ErrorList {
+	el, ok := err.(scanner.ErrorList)
+	if !ok {
+		return ErrorList{{File: l.file.Name, Line: 1, Col: 1, Msg: err.Error()}}
+	}
+	var out ErrorList
+	for _, e := range el {
+		out = append(out, l.m.errAt(l.m.orig(e.Pos.Offset), "", strings.ReplaceAll(e.Msg, "mgoTry_", "?")))
+	}
+	return out
+}
+
+// sites lists the calls of call? statements, whose lowering needs the
+// result count.
+func (l *lowered) sites() []Site {
+	var s []Site
+	for _, t := range l.tries {
+		if t.form == tryBare {
+			line, col := l.m.pos(t.rparen)
+			s = append(s, Site{File: l.file.Name, Line: line, Col: col})
+		}
+	}
+	return s
+}
+
+// tryEdits returns the edits of every ?. info gives the result counts of
+// bare sites; typePass lowers bare sites to the plain call.
+func (l *lowered) tryEdits(info map[Site]Result, typePass bool) ([]edit, ErrorList) {
+	var eds []edit
+	var errs ErrorList
+	for _, t := range l.tries {
+		e := fmt.Sprintf("_mgoErr%d", t.k)
+		ret := "{ return " + strings.Join(append(append([]string{}, t.zeros...), e), ", ") + " }"
+		switch t.form {
+		case tryReturn:
+			eds = append(eds, edit{t.q, t.q + 1, ""})
+		case tryDefine:
+			eds = append(eds, edit{t.lhsEnd, t.lhsEnd, ", " + e}, edit{t.q, t.q + 1, "; if " + e + " != nil " + ret})
+		case tryAssign:
+			eds = append(eds, edit{t.stmt, t.stmt, "{ var " + e + " error; "},
+				edit{t.lhsEnd, t.lhsEnd, ", " + e},
+				edit{t.q, t.q + 1, "; if " + e + " != nil " + ret + " }"})
+		case tryBare:
+			if typePass {
+				eds = append(eds, edit{t.q, t.q + 1, ""})
+				continue
+			}
+			n := 1
+			line, col := l.m.pos(t.rparen)
+			if r, ok := info[Site{l.file.Name, line, col}]; ok {
+				if r.N == 0 || !r.LastError {
+					errs = append(errs, l.m.errAt(t.q, CodeTryCall, "? applies only to a call whose last result is an error"))
+					continue
+				}
+				n = r.N
+			}
+			eds = append(eds, edit{t.stmt, t.stmt, "if " + strings.Repeat("_, ", n-1) + e + " := "},
+				edit{t.q, t.q + 1, "; " + e + " != nil " + ret})
+		}
+	}
+	return eds, errs
+}
+
+func (l *lowered) finish(info map[Site]Result) ([]byte, ErrorList) {
+	eds, errs := l.tryEdits(info, false)
+	if errs != nil {
+		return nil, errs
+	}
+	return apply(l.file.Name, l.file.Src, l.m, append(l.edits, eds...)), nil
+}
+
+func (l *lowered) typePass() ([]byte, ErrorList) {
+	eds, errs := l.tryEdits(nil, true)
+	if errs != nil {
+		return nil, errs
+	}
+	return apply(l.file.Name, l.file.Src, l.m, append(l.edits, eds...)), nil
+}

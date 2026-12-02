@@ -1,0 +1,12 @@
+package main
+
+func f() (int, error) { return 0, nil }
+
+func g(int) {}
+
+func h() error {
+	g(f()?)
+	return nil
+}
+
+func main() {}

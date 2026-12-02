@@ -56,6 +56,14 @@ const (
 
 	// marmot verify findings.
 	CodeVerify = "M0120"
+
+	// .mgo superset errors, reported by marmot gen and by builds with
+	// MARMOT_MGO=1.
+	CodeMgoNested   = "M0400"
+	CodeMgoAfterTry = "M0404"
+	CodeMgoReserved = "M0407"
+	CodeMgoTryFunc  = "M0408"
+	CodeMgoTryCall  = "M0409"
 )
 
 // CodeInfo describes one code for marmot explain.
@@ -72,6 +80,36 @@ type CodeInfo struct {
 // codeTable is in match order: the first pattern that matches a message
 // gives its code.
 var codeTable = []CodeInfo{
+	{Code: CodeMgoNested, Title: "? inside an expression",
+		Wrong: "func load(p string) error {\n\tuse(os.ReadFile(p)?)\n\treturn nil\n}",
+		Right: "func load(p string) error {\n\tdata := os.ReadFile(p)?\n\tuse(data)\n\treturn nil\n}",
+		Text:  "In a .mgo file, ? ends a statement: `v := call?`, `v = call?`, `call?` or `return call?`. It cannot be part of a larger expression, or of the header of an if, for or switch statement.",
+		Fix:   "Assign the result of the call in its own statement, then use the variable.",
+		match: lazy(`^use \? only at the end of a statement`)},
+	{Code: CodeMgoAfterTry, Title: "token after ?",
+		Wrong: "data := os.ReadFile(p)? \"read config\"",
+		Right: "data := os.ReadFile(p)?",
+		Text:  "Nothing may follow ? in a .mgo statement yet. The space after ? is kept free for a later form that wraps the error.",
+		Fix:   "End the statement after ?. To wrap the error, write the if statement in Go.",
+		match: lazy(`^nothing may follow \? yet`)},
+	{Code: CodeMgoReserved, Title: "reserved name",
+		Wrong: "_mgoErr1 := 1",
+		Right: "errCount := 1",
+		Text:  "Names that start with _mgo, and names that start with mgo and end with _, are reserved in .mgo files. The lowering uses them for hidden variables and markers.",
+		Fix:   "Rename the variable.",
+		match: lazy(`^the name \S+ is reserved in \.mgo files`)},
+	{Code: CodeMgoTryFunc, Title: "? in a function without an error result",
+		Wrong: "func main() {\n\tos.Remove(p)?\n}",
+		Right: "func run() error {\n\tos.Remove(p)?\n\treturn nil\n}",
+		Text:  "? returns the error from the enclosing function. So the last result of that function must have type error. A function without results cannot use ?.",
+		Fix:   "Move the code into a function that returns an error, or handle the error with an if statement.",
+		match: lazy(`^\? returns an error, but the enclosing function`)},
+	{Code: CodeMgoTryCall, Title: "? on something other than a call with an error result",
+		Wrong: "n := strconv.Itoa(1)?",
+		Right: "n := strconv.Atoi(s)?",
+		Text:  "? applies to a call whose last result has type error. The other results go to the left side of the statement.",
+		Fix:   "Remove the ?, or call a function that returns an error.",
+		match: lazy(`^\? applies only to a call`)},
 	{Code: CodeSyntax, Title: "syntax error",
 		Wrong: "func main() {\n\tx := 1 +\n}",
 		Right: "func main() {\n\tx := 1 + 2\n\t_ = x\n}",
@@ -310,7 +348,7 @@ func Lookup(code string) *CodeInfo {
 // AllCodes lists every code in numeric order.
 func AllCodes() []CodeInfo {
 	out := make([]CodeInfo, 0, len(codeTable))
-	for i := 0; i <= 199; i++ {
+	for i := 0; i <= 499; i++ {
 		if c := codeIndex[codeName(i)]; c != nil {
 			out = append(out, *c)
 		}

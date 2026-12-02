@@ -9,7 +9,7 @@ import (
 
 // posRE matches the position prefix the go tool chain uses:
 // file:line:col: message, or file:line: message.
-var posRE = lazy(`^((?:[A-Za-z]:)?[^:\s][^:]*\.(?:go|s|c|h|mod)):(\d+)(?::(\d+))?: (.*)$`)
+var posRE = lazy(`^((?:[A-Za-z]:)?[^:\s][^:]*\.(?:go|mgo|s|c|h|mod)):(\d+)(?::(\d+))?: (.*)$`)
 
 // FromText splits the plain text of a failed build into diagnostics. Each
 // line that starts with a position, or a non-indented line, starts a new

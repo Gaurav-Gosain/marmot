@@ -1,0 +1,2 @@
+main.mgo:6:2: [M0407] the name _mgoErr1 is reserved in .mgo files; rename it
+main.mgo:7:6: [M0407] the name _mgoErr1 is reserved in .mgo files; rename it
