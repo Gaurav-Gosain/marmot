@@ -13,6 +13,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/big"
 	"os"
 	"sort"
@@ -319,6 +320,23 @@ func (c *vChecker) need(what, pred string, l, r poly) {
 func (c *vChecker) bound(i int) (poly, bool, bool, int64, bool) {
 	cd := c.l.Conds[i]
 	pred, l, r := cd.Pred, c.p(cd.Lhs), c.p(cd.Rhs)
+	// strict forms as non-strict ones on the next value (no wrap: the constants are far from the ends)
+	if k, ok := r.constant(); ok && k != math.MinInt64 && k != math.MaxInt64 {
+		switch pred {
+		case "slt":
+			return l, true, true, k - 1, true
+		case "sgt":
+			return l, false, true, k + 1, true
+		}
+	}
+	if k, ok := l.constant(); ok && k != math.MinInt64 && k != math.MaxInt64 {
+		switch pred {
+		case "slt":
+			return r, false, true, k + 1, true
+		case "sgt":
+			return r, true, true, k - 1, true
+		}
+	}
 	if k, ok := r.constant(); ok {
 		switch pred {
 		case "sle":
@@ -351,7 +369,23 @@ func (c *vChecker) implies(a, b int) bool {
 	if a < 0 || a >= len(c.l.Conds) || a == b {
 		return false
 	}
-	if _, pruned := c.prune[a]; pruned {
+	// a pruned implier must itself be implied by its own by (transitivity), without cycles
+	for n, x := 0, a; ; n++ {
+		by, pruned := c.prune[x]
+		if !pruned {
+			break
+		}
+		if n > len(c.l.Conds) || !c.implies1(by, x) {
+			return false
+		}
+		x = by
+	}
+	return c.implies1(a, b)
+}
+
+// implies1: cond a implies cond b, both constant bounds on the same expression
+func (c *vChecker) implies1(a, b int) bool {
+	if a < 0 || a >= len(c.l.Conds) || a == b {
 		return false
 	}
 	ea, ua, sa, ka, oka := c.bound(a)
@@ -612,7 +646,6 @@ func (c *vChecker) stride(what string, ch vCheck) {
 	}
 }
 
-
 // CheckVersionLoop checks one versioned loop of the report.
 func CheckVersionLoop(l *VLoop) []string {
 	bad, _ := checkVersionLoop(l)
@@ -632,12 +665,9 @@ func checkVersionLoop(l *VLoop) ([]string, int) {
 	for _, k := range l.Known {
 		c.known[k] = true
 	}
-	seen := map[string]bool{}
+	// Two checks may share a location (a slice expression has two); the panic count below
+	// finds a check the report misses.
 	for i, ch := range l.Checks {
-		if ch.Br != "" && seen[ch.Br] { // "": no debug location
-			c.fail("check %d: branch %s reported twice", i, ch.Br)
-		}
-		seen[ch.Br] = true
 		c.check(i, ch)
 	}
 	exits := 0

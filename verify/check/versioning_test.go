@@ -113,7 +113,6 @@ func TestVersionRejected(t *testing.T) {
 			x.Terms = append([]vTerm{{Step: 1, Count: 2, Sign: "nonneg"}, {Step: 1, Count: 2, Sign: "nonneg"}, {Step: 1, Count: 2, Sign: "nonneg"}, {Step: 1, Count: 2, Sign: "nonneg"}}, x.Terms...)
 		}},
 		{"a panic exit the report does not list", "drops 3 panic exits", func(l *VLoop) { l.Panics.Original = 3 }},
-		{"a branch reported twice", "reported twice", func(l *VLoop) { l.Checks[1].Br = l.Checks[0].Br }},
 	} {
 		l := vFixture()
 		c.mut(&l)
@@ -176,5 +175,29 @@ func TestVersionGrowthKnown(t *testing.T) {
 	l.Panics.Original = 2 // the growth branch counted as an exit
 	if bad, _ := checkVersionLoop(&l); len(bad) == 0 {
 		t.Fatal("a growth branch counted as a panic exit is not rejected")
+	}
+}
+
+// Pruning by a strict bound and through a chain (golang.org/x/sys/unix.UnixRights in tests/run):
+// x > 0 implies x >= -2^61, and a cond pruned by a pruned cond holds by transitivity.
+func TestVersionPruneStrictChain(t *testing.T) {
+	l := vFixture()
+	// cond 2 (0 >= -2^61) pruned by a new "0 > -1"; cond 4 (the same) pruned by cond 2
+	l.Exprs = append(l.Exprs, vExpr{ID: 14, Op: "const", V: "-1"})
+	l.Conds = append(l.Conds, vCond{"sgt", 0, 14})
+	n := len(l.Conds) - 1
+	l.Pruned = append(l.Pruned, struct {
+		Cond int `json:"cond"`
+		By   int `json:"by"`
+	}{2, n}, struct {
+		Cond int `json:"cond"`
+		By   int `json:"by"`
+	}{4, 2})
+	if bad := CheckVersionLoop(&l); len(bad) > 0 {
+		t.Fatal(bad)
+	}
+	l.Conds[n].Pred = "slt" // 0 < -1 is no lower bound: must not imply
+	if bad := CheckVersionLoop(&l); len(bad) == 0 {
+		t.Fatal("a pruned lower bound implied by an upper bound is not rejected")
 	}
 }
