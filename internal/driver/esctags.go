@@ -1,6 +1,8 @@
 package driver
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -110,35 +112,41 @@ func (b *build) moduleTagKeys(lp *loader.Program, pkgs []*ssa.Package) []string 
 	return out
 }
 
-// tagKeyPath is the file next to a cached module that records the escape
-// tags of its imports the module was built against.
-func (b *build) tagKeyPath(k string) string {
-	return filepath.Join(b.cfg.Root, "build", "cache", "mlir", k+".esc")
+// escHeader starts the line of a cached module that holds the hash of the
+// escape tags of its imports the module was built against. It is in the
+// module file itself, so that another build that writes the module with
+// other tags replaces module and tags together (by a rename).
+const escHeader = "// marmot esc "
+
+// escSum is the hash in the escHeader line of package i's module, or ""
+// when the build has no tags for it.
+func (b *build) escSum(i int) string {
+	if b.tagKeys == nil || i >= len(b.tagKeys) || b.tagKeys[i] == "" {
+		return ""
+	}
+	h := sha256.Sum256([]byte(b.tagKeys[i]))
+	return hex.EncodeToString(h[:12])
 }
 
-// tagsMatch reports whether the cached module of package i, key k, was
-// built against the escape tags its imports have now.
-func (b *build) tagsMatch(i int, k string) bool {
+// tagsMatch reports whether the cached module of package i, whose escHeader
+// line holds esc, was built against the escape tags its imports have now.
+func (b *build) tagsMatch(i int, esc string) bool {
 	if b.tagKeys == nil || i >= len(b.tagKeys) {
 		return true
 	}
-	data, err := os.ReadFile(b.tagKeyPath(k))
-	return err == nil && string(data) == b.tagKeys[i]
+	return esc == b.escSum(i)
 }
 
-// saveTagKey records the import tags of package i's module, key k.
-func (b *build) saveTagKey(i int, k string) {
-	if b.tagKeys == nil || i >= len(b.tagKeys) {
-		return
+// textKey is the key of the text of package i's module, or of a part of
+// it, for the backend's caches: the package key k with the module text
+// version and the escape tags. A module built against other tags has
+// other text, so it must not find the objects of the first.
+func (b *build) textKey(i int, k string) string {
+	s := k + "-" + moduleTextVersion
+	if e := b.escSum(i); e != "" {
+		s += "-e" + e
 	}
-	_ = loader.WriteAtomic(b.tagKeyPath(k), []byte(b.tagKeys[i])) // a missing record only costs a regeneration
-}
-
-// dropModule removes a stale cached module (its first part: cachedParts
-// then reports it missing).
-func (b *build) dropModule(k string) {
-	_ = os.Remove(filepath.Join(b.cfg.Root, "build", "cache", "mlir", k+".mlir")) // best effort: it is regenerated
-	_ = os.Remove(b.tagKeyPath(k))
+	return s
 }
 
 // debugTags appends a line to $MARMOT_DEBUG_TAGS (debugging aid).

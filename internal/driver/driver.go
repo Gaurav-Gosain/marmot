@@ -106,8 +106,9 @@ func FindRoot() (string, error) {
 }
 
 type build struct {
-	mgoErrs        error  // gen errors of .mgo files left out of the overlay (mgo.go)
-	coverTestmain  string // the overlay file that -cover adds to the test main (cover.go)
+	pins           *rootdir.Pins // pins of the cache entries this build reads (rootdir/pin.go)
+	mgoErrs        error         // gen errors of .mgo files left out of the overlay (mgo.go)
+	coverTestmain  string        // the overlay file that -cover adds to the test main (cover.go)
 	cfg            Config
 	closers        []func() error   // files opened for this build (the allocation report)
 	keepLocals     bool             // link without -x (the first link of a pc table build)
@@ -291,6 +292,12 @@ func (b *build) run1() (string, error) {
 	// Trims by other builds keep what this one uses while it runs; the
 	// registration ends before this build's own trim above.
 	defer rootdir.BeginBuild(cfg.Root)()
+	// The backend reads pins of cached modules, not the entries (pin.go).
+	b.pins = rootdir.NewPins(cfg.Root)
+	defer func() {
+		b.logf("%s", b.pins.Summary())
+		b.pins.End()
+	}()
 	if cfg.Work {
 		fmt.Fprintf(cfg.Stderr, "WORK=%s\n", work)
 	} else {
@@ -549,21 +556,22 @@ func (b *build) run1() (string, error) {
 	b.tagKeys = b.moduleTagKeys(lp, pkgs)
 	for i := range pkgs {
 		if cacheable(i) {
-			paths, ok := b.cachedParts(pkgKeys[i])
-			if ok && !b.tagsMatch(i, pkgKeys[i]) {
+			paths, esc, ok := b.cachedParts(pkgKeys[i])
+			if ok && !b.tagsMatch(i, esc) {
 				// Built against other escape tags of its imports: stale. A
 				// package loaded without its body is then loaded from
-				// source by the retry (checkIncremental).
-				b.dropModule(pkgKeys[i])
+				// source by the retry (checkIncremental). The new module
+				// replaces the entry by a rename: nothing is removed that
+				// another build may read.
 				ok = false
 			}
 			if ok {
 				mods[i] = codegen.Module{Name: pkgs[i].Pkg.Path(), Path: paths[0]}
 				if b.stream != nil {
-					b.stream.send(i, paths[0], pkgKeys[i]+"-"+moduleTextVersion)
+					b.stream.send(i, paths[0], b.textKey(i, pkgKeys[i]))
 				}
 				for c, path := range paths[1:] {
-					b.addPart(codegen.Module{Name: pkgs[i].Pkg.Path(), Path: path}, partKey(pkgKeys[i], c+1)+"-"+moduleTextVersion, n, partID{i, c + 1})
+					b.addPart(codegen.Module{Name: pkgs[i].Pkg.Path(), Path: path}, b.textKey(i, partKey(pkgKeys[i], c+1)), n, partID{i, c + 1})
 				}
 				skipped++
 			}
@@ -583,7 +591,7 @@ func (b *build) run1() (string, error) {
 	// program's 350 MB of text.
 	eachParallel(len(pkgs), func(i int) {
 		if cacheable(i) && mods[i].Path == "" {
-			mods[i].Path = b.saveModule(pkgKeys[i], mods[i].Text.Segments())
+			mods[i].Path = b.saveModule(pkgKeys[i], b.escSum(i), mods[i].Text.Segments())
 		}
 	})
 	// The package key stands for a module's text (the MLIR cache relies on
@@ -591,7 +599,7 @@ func (b *build) run1() (string, error) {
 	b.modKeys = make([]string, len(mods))
 	for i := range pkgs {
 		if cacheable(i) && mods[i].Path != "" {
-			b.modKeys[i] = pkgKeys[i] + "-" + moduleTextVersion
+			b.modKeys[i] = b.textKey(i, pkgKeys[i])
 		}
 	}
 	mods = append(mods, b.parts...)
@@ -677,11 +685,10 @@ func (b *build) spill(i int, m *codegen.Module, cacheable bool, keys []string) e
 		return nil
 	}
 	if cacheable {
-		if p := b.saveModule(keys[i], m.Text.Segments()); p != "" {
-			b.saveTagKey(i, keys[i])
+		if p := b.saveModule(keys[i], b.escSum(i), m.Text.Segments()); p != "" {
 			m.Path, m.Text = p, nil
 			if b.stream != nil {
-				b.stream.send(i, p, keys[i]+"-"+moduleTextVersion)
+				b.stream.send(i, p, b.textKey(i, keys[i]))
 			}
 			return nil
 		}

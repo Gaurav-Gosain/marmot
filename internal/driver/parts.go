@@ -88,7 +88,7 @@ func (b *build) spillParts(i int, m *codegen.Module, parts []codegen.Module, cac
 // part order.
 func (b *build) spillPart(i, c int, pm *codegen.Module, cacheable bool, failed *atomic.Bool, keys []string, n int) error {
 	if cacheable && !failed.Load() {
-		if p := b.saveModule(partKey(keys[i], c), pm.Text.Segments()); p != "" {
+		if p := b.saveModule(partKey(keys[i], c), "", pm.Text.Segments()); p != "" {
 			pm.Path, pm.Text = p, nil
 			return nil
 		}
@@ -113,7 +113,7 @@ func (b *build) registerPart(i, c int, pm *codegen.Module, cacheable bool, faile
 	}
 	if filepath.Dir(pm.Path) != b.work {
 		k := partKey(keys[i], c)
-		b.addPart(*pm, k+"-"+moduleTextVersion, n, partID{i, c})
+		b.addPart(*pm, b.textKey(i, k), n, partID{i, c})
 		return nil
 	}
 	b.partMu.Lock()
@@ -169,26 +169,34 @@ func (b *build) linkOrder(objs []string, n int) []string {
 
 // cachedParts returns the cached MLIR files of the package with key k:
 // its module, then its other parts.
-func (b *build) cachedParts(k string) ([]string, bool) {
+func (b *build) cachedParts(k string) (paths []string, esc string, ok bool) {
 	path, ok := b.cachedModule(k)
 	if !ok {
-		return nil, false
+		return nil, "", false
 	}
+	// The header lines: the escape tags (escHeader), then the parts.
 	nparts := 1
 	if f, err := os.Open(path); err == nil {
-		line, _ := bufio.NewReader(f).ReadString('\n')
-		_ = f.Close() // read only
-		if rest, ok := strings.CutPrefix(line, partsHeader); ok {
-			nparts, _ = strconv.Atoi(strings.TrimSpace(rest))
+		r := bufio.NewReader(f)
+		for range 2 {
+			line, _ := r.ReadString('\n')
+			if rest, ok := strings.CutPrefix(line, escHeader); ok {
+				esc = strings.TrimSpace(rest)
+			} else if rest, ok := strings.CutPrefix(line, partsHeader); ok {
+				nparts, _ = strconv.Atoi(strings.TrimSpace(rest))
+			} else {
+				break
+			}
 		}
+		_ = f.Close() // read only
 	}
-	paths := []string{path}
+	paths = []string{path}
 	for c := 1; c < nparts; c++ {
 		p, ok := b.cachedModule(partKey(k, c))
 		if !ok {
-			return nil, false
+			return nil, "", false
 		}
 		paths = append(paths, p)
 	}
-	return paths, true
+	return paths, esc, true
 }

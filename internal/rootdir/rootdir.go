@@ -201,6 +201,9 @@ func cacheEntries(dir string) ([]cacheEntry, int64) {
 			if p == filepath.Join(dir, buildsDir) {
 				return filepath.SkipDir // registrations of running builds, not entries
 			}
+			if p == filepath.Join(dir, pinsDir) {
+				return filepath.SkipDir // links to entries (pin.go): a trim of a pin frees nothing
+			}
 			if p == filepath.Join(dir, "stdauto") {
 				// The automatic install-std's marker and lock (driver
 				// stdauto.go): small old files that would go first, and
@@ -261,6 +264,7 @@ func TrimCache(root string, force bool) (before, after int64, err error) {
 	if err := os.WriteFile(stampPath, nil, 0o644); err != nil {
 		return 0, 0, err
 	}
+	sweepPins(dir)
 	entries, total := cacheEntries(dir)
 	before, after = total, total
 	if limit == 0 || total <= limit {

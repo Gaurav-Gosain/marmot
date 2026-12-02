@@ -311,17 +311,27 @@ func (b *build) srcKeyLocked(p *packages.Package) string {
 	return k
 }
 
-// cachedModule returns the cached MLIR file of the package with key k.
+// cachedModule returns a pin of the cached MLIR file of the package with
+// key k (rootdir/pin.go): the backend reads the file later, by path, and
+// another build may remove or replace the cache entry before that.
 func (b *build) cachedModule(k string) (string, bool) {
 	p := filepath.Join(b.cfg.Root, "build", "cache", "mlir", k+".mlir")
-	// Use touches it where no cache trim can run in between: the backend
-	// reads the file later, by path (rootdir.Use).
-	return p, rootdir.Use(b.cfg.Root, p)
+	if b.pins == nil || cacheChaos == "nopin" {
+		// Without pins (tests of the chaos switch): the entry itself.
+		ok := rootdir.Use(b.cfg.Root, p)
+		if ok && rootdir.PinHook != nil {
+			rootdir.PinHook(p)
+		}
+		return p, ok
+	}
+	return b.pins.Pin(p)
 }
 
 // saveModule stores the MLIR text of the package with key k and returns
-// its path.
-func (b *build) saveModule(k string, segs [][]byte) string {
+// its path. esc, when not "", is the hash of the escape tags of its
+// imports (escHeader): it goes in the file, so that module and tags are
+// replaced together.
+func (b *build) saveModule(k, esc string, segs [][]byte) string {
 	dir := filepath.Join(b.cfg.Root, "build", "cache", "mlir")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "" // as a failed write: the caller compiles without the cache
@@ -335,6 +345,9 @@ func (b *build) saveModule(k string, segs [][]byte) string {
 			head = segs[0][:n]
 			segs = append([][]byte{segs[0][n:]}, segs[1:]...)
 		}
+	}
+	if esc != "" {
+		head = append([]byte(escHeader+esc+"\n"), head...)
 	}
 	if writeModuleFile(p, head, segs) == nil {
 		return p
