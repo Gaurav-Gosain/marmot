@@ -188,6 +188,8 @@ func boxKept(s S) { sink = s }
 func boxCalled(s S) int { var x Summer = s; return x.Sum() }
 
 func boxCompared(s S, y any) bool { return any(s) == y }
+
+func boxAsserted(s S) int { var x any = s; return x.(S).a }
 `
 
 // MARMOT_STACKBOX: with the compiler's rule disabled every box is a stack decision; the
@@ -199,7 +201,7 @@ func TestEscapeStackBox(t *testing.T) {
 	for _, c := range []struct {
 		fn     string
 		reject bool
-	}{{"boxKept", true}, {"boxCalled", false}, {"boxCompared", false}} {
+	}{{"boxKept", true}, {"boxCalled", false}, {"boxCompared", false}, {"boxAsserted", false}} {
 		fn := pkg.Func(c.fn)
 		stack := map[ssa.Value]bool{}
 		for _, b := range fn.Blocks {

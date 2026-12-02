@@ -39,6 +39,37 @@ func late() int { n := mk(1); s := sum(n); return s + n.v }
 func kept() int { n := mk(1); return keep(n) }
 
 func notClone() int { n := leaky(1); return sum(n) }
+
+func walk(n *node) int {
+	if n == nil {
+		return 0
+	}
+	return n.v + walk(n.next)
+}
+
+func walkKeep(n *node) int {
+	if n == nil {
+		return 0
+	}
+	if n.v > 5 {
+		g = n
+	}
+	return walkKeep(n.next)
+}
+
+func (n *node) bump() { n.v++ }
+
+func mkBumped(v int) *node {
+	a := &node{v: v}
+	a.bump()
+	return a
+}
+
+func bumped() int { n := mkBumped(1); return sum(n) }
+
+func walked() int { n := mk(1); return walk(n) }
+
+func walkKept() int { n := mk(1); return walkKeep(n) }
 `
 
 // The compiler's rule disabled: the call of the constructor is a region call whose region
@@ -54,6 +85,9 @@ func TestRegionCalls(t *testing.T) {
 		{"late", "after the region is freed"},
 		{"kept", "escape deeply"},
 		{"notClone", "not region cloneable"},
+		{"bumped", ""},                // a method call with no results in the constructor
+		{"walked", ""},                // a recursive walk: the least fixpoint
+		{"walkKept", "escape deeply"}, // the walk keeps a node on one branch
 	} {
 		fn := pkg.Func(c.fn)
 		var pl RegionPlan
@@ -64,9 +98,9 @@ func TestRegionCalls(t *testing.T) {
 					continue
 				}
 				switch x.Call.StaticCallee().Name() {
-				case "mk", "leaky":
+				case "mk", "leaky", "mkBumped":
 					pl.Call = x
-				case "sum", "keep":
+				case "sum", "keep", "walk", "walkKeep":
 					pl.Last = x
 				}
 			}

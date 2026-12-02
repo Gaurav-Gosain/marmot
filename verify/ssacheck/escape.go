@@ -194,8 +194,12 @@ func (c *esc) summary(k sumKey, v ssa.Value) bool {
 		return r
 	}
 	if c.running[k] {
+		// A recursive use of a summary being computed. Plain summaries assume escape. Deep
+		// summaries take the least fixpoint, as go-escape's go.noescape (Escape.lean): the
+		// recursive call adds no escape the other uses do not, so assume none. Results that
+		// used the assumption are not stored.
 		c.cycle = true
-		return true
+		return !k.deep
 	}
 	c.running[k] = true
 	outer, outerDeep := c.cycle, c.deep
@@ -484,7 +488,14 @@ func (c *esc) call(cc *ssa.CallCommon, t ssa.Value, res ssa.Value, seen map[ssa.
 			if !env.CtorSlot {
 				return "the receiver of an interface call"
 			}
-			if why := viaResult(m, 0, []ssa.Value{t}); why != "" {
+			// A value receiver of an indirect type gets a copy of the boxed value: the
+			// method sees the copy, never the box (deep: the copy's pointers leave t's graph).
+			rt := m.Signature.Recv().Type()
+			if _, isPtr := rt.Underlying().(*types.Pointer); !isPtr && !isDirectIface(rt) {
+				if c.deep && !noPtr(rt) {
+					return "the boxed value copied out as the receiver of " + m.String()
+				}
+			} else if why := viaResult(m, 0, []ssa.Value{t}); why != "" {
 				return why
 			}
 		}

@@ -48,6 +48,13 @@ func firstPtr(t types.Type, seen map[types.Type]bool) string {
 		return ""
 	case *types.Pointer, *types.Slice, *types.Map, *types.Chan, *types.Signature, *types.Interface:
 		return t.String()
+	case *types.Tuple: // a call's results; empty for a call with none
+		for v := range u.Variables() {
+			if p := firstPtr(v.Type(), seen); p != "" {
+				return "result " + p
+			}
+		}
+		return ""
 	}
 	// Type parameters and anything unknown: may hold pointers.
 	return "unknown type " + t.String()
