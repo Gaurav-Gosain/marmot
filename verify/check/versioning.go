@@ -612,16 +612,6 @@ func (c *vChecker) stride(what string, ch vCheck) {
 	}
 }
 
-func (c *vChecker) hasCond(pred string, l, r poly) bool {
-	np, nl, nr := normCond(pred, l, r)
-	for _, cd := range c.l.Conds {
-		cp, cl, cr := normCond(cd.Pred, c.p(cd.Lhs), c.p(cd.Rhs))
-		if cp == np && cl.equal(nl) && cr.equal(nr) {
-			return true
-		}
-	}
-	return false
-}
 
 // CheckVersionLoop checks one versioned loop of the report.
 func CheckVersionLoop(l *VLoop) []string {
@@ -644,7 +634,7 @@ func checkVersionLoop(l *VLoop) ([]string, int) {
 	}
 	seen := map[string]bool{}
 	for i, ch := range l.Checks {
-		if seen[ch.Br] {
+		if ch.Br != "" && seen[ch.Br] { // "": no debug location
 			c.fail("check %d: branch %s reported twice", i, ch.Br)
 		}
 		seen[ch.Br] = true

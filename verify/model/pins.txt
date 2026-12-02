@@ -90,6 +90,14 @@ model/timerq_test.go runtime/core/src/timer.c rt_timer_start 365712fbef311b41
 model/timerq_test.go runtime/core/src/timer.c rt_timer_reset 22de09fdb0f27585
 model/timerq_test.go runtime/core/src/timer.c rt_timer_stop 652ff1f2ac8fb2f7
 
+model/timer1p_test.go runtime/core/src/timer.c timers_check 83a8d71c5a33f490
+model/timer1p_test.go runtime/core/src/timer.c timerproc c9723fe026f2b030
+model/timer1p_test.go runtime/core/src/timer.c rt_timer_reset 22de09fdb0f27585
+model/timer1p_test.go lib/src/runtime/time.go timerFire 3eeac7d010421361
+model/timer1p_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526
+model/timer1p_test.go runtime/core/src/sched.c findrunnable 93cdcf9cd9ad94d6
+model/timer1p_test.go runtime/core/src/sched.c mremove 52bd267fb3a4d7f2
+
 model/wake_test.go lib/src/runtime/chanring.go chansendBuf 3311795b475cc1d1
 model/wake_test.go lib/src/runtime/chanring.go chanrecvBuf c58e0b2820da208a
 model/wake_test.go lib/src/runtime/chanring.go closechanBuf 7a615ec9a11453ac
