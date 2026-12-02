@@ -25,7 +25,10 @@ func main() {
 		println("timeout")
 	}
 	order := make(chan int, 3)
-	for _, d := range []int{30, 10, 20} {
+	// 100 ms apart: a stall of the host longer than the gap fires two
+	// sleeps in one timer pass, and their goroutines need not run in
+	// deadline order (the last one readied runs first, in gc too).
+	for _, d := range []int{300, 100, 200} {
 		go func() {
 			time.Sleep(time.Duration(d) * time.Millisecond)
 			order <- d
