@@ -31,6 +31,26 @@ struct Unsupported {
 };
 [[noreturn]] void unsupported(const std::string &why);
 
+// Walks op and the operations nested in it, inner ones first, as
+// Operation::walk does, but without MLIR's out-of-line walk: a callback may
+// throw Unsupported, and the exception must not unwind through frames of the
+// MLIR libraries. With the macOS LLVM release it does not get through them
+// and the process aborts (the gin test packages, darwin/arm64). walkOf calls
+// fn for the operations of type OpT only.
+template <typename Fn>
+void walkOps(Operation *op, Fn &&fn) {
+  for (Region &r : op->getRegions())
+    for (Block &b : r)
+      for (Operation &o : llvm::make_early_inc_range(b)) walkOps(&o, fn);
+  fn(op);
+}
+template <typename OpT, typename Fn>
+void walkOf(Operation *op, Fn &&fn) {
+  walkOps(op, [&](Operation *o) {
+    if (auto t = llvm::dyn_cast<OpT>(o)) fn(t);
+  });
+}
+
 // ---- types and layout (the default data layout of arm64 and x86-64) ----
 
 uint64_t sizeOf(Type t);

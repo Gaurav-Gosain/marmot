@@ -19,7 +19,7 @@ namespace tier0 {
 // in memory, as a longjmp restores the callee saved registers.
 bool callsReturnsTwice(LL::LLVMFuncOp fn, const llvm::DenseSet<StringAttr> &twice) {
   bool found = false;
-  fn.walk([&](LL::CallOp c) {
+  walkOf<LL::CallOp>(fn, [&](LL::CallOp c) {
     if (auto callee = c.getCalleeAttr(); callee && twice.count(callee.getAttr())) found = true;
   });
   return found;
@@ -199,7 +199,7 @@ llvm::DenseMap<Value, unsigned> linearScan(LL::LLVMFuncOp fn, llvm::ArrayRef<uns
 
 void FuncPlan::analyze() {
   // An icmp right before the cond_br that is its only use sets the flags.
-  fn.walk([&](LL::CondBrOp c) {
+  walkOf<LL::CondBrOp>(fn, [&](LL::CondBrOp c) {
     auto ic = c.getCondition().getDefiningOp<LL::ICmpOp>();
     if (ic && ic->getBlock() == c->getBlock() && ic->hasOneUse() && !isWide(ic.getLhs().getType()))
       fusedCmp.insert(ic.getOperation());
@@ -215,7 +215,7 @@ void FuncPlan::analyze() {
   findLazyAggArgs();
   // A GEP with constant indices whose every use is the address of a plain
   // (not atomic) load or store folds into them as an offset.
-  fn.walk([&](LL::GEPOp g) {
+  walkOf<LL::GEPOp>(fn, [&](LL::GEPOp g) {
     int64_t off = 0;
     Type et = g.getElemType();
     bool first = true;
@@ -253,7 +253,7 @@ void FuncPlan::analyze() {
   // (extractvalue), copy it (store), pass it (call) or return it, with
   // nothing that may write memory in between, is not copied to a slot:
   // each use reads the memory.
-  fn.walk([&](LL::LoadOp l) {
+  walkOf<LL::LoadOp>(fn, [&](LL::LoadOp l) {
     if (!isAggregate(l.getType()) || l.getVolatile_() || l.getOrdering() != LL::AtomicOrdering::not_atomic)
       return;
     Operation *last = nullptr;
@@ -280,7 +280,7 @@ void FuncPlan::layout() {
   frameSize = 0;
   // Outgoing stack arguments at the bottom of the frame.
   uint64_t out = 0;
-  fn.walk([&](LL::CallOp c) { out = std::max(out, outgoingArgBytes(c)); });
+  walkOf<LL::CallOp>(fn, [&](LL::CallOp c) { out = std::max(out, outgoingArgBytes(c)); });
   alloc(out, 16);
   // The callee saved registers next, near sp, so ldp/stp reach them.
   saveArea = alloc(8 * uint64_t(llvm::popcount(calleeUsed)), 8);
@@ -624,7 +624,7 @@ void FuncPlan::computeStackMaps() {
 }
 
 void FuncPlan::findLazyAggArgs() {
-  fn.walk([&](LL::CallOp call) {
+  walkOf<LL::CallOp>(fn, [&](LL::CallOp call) {
     if (call.getVarCalleeType()) return;
     for (Value v : call.getArgOperands()) {
       if (!isAggregate(v.getType()) || !v.hasOneUse() || !v.getDefiningOp<LL::InsertValueOp>()) continue;

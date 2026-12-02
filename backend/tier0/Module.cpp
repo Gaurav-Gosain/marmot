@@ -255,7 +255,7 @@ void ModuleGen::checkFunction(LL::LLVMFuncOp fn) {
     if (!knownValueType(t)) unsupported("unexpected value type");
     knownTypes.insert(t);
   };
-  fn.walk([&](Operation *op) {
+  walkOps(fn, [&](Operation *op) {
     for (Type t : op->getResultTypes()) check(t);
     for (Value v : op->getOperands()) check(v.getType());
     for (Region &rg : op->getRegions())
@@ -454,7 +454,7 @@ static void dropUnused(ModuleOp module) {
         work.push_back(it->second);
       }
     };
-    op->walk([&](Operation *inner) {
+    walkOps(op, [&](Operation *inner) {
       // The operations of function bodies and initializers: calls and
       // addressof name symbols, the others name none. Anything else gets
       // the general walk over its attributes (slow: it visits every type).
@@ -646,7 +646,7 @@ bool ModuleGen::run(std::string &fragment, std::vector<std::string> &fallback,
 // sits in a block of its own as the cold path did before.
 static void lowerCards(ModuleOp module, bool x64) {
   std::vector<LL::CallOp> cards;
-  module.walk([&](LL::CallOp c) {
+  walkOf<LL::CallOp>(module, [&](LL::CallOp c) {
     if (auto callee = c.getCallee(); callee && *callee == "marmot.card" && c.getNumOperands() == 2) cards.push_back(c);
   });
   if (cards.empty()) return;
