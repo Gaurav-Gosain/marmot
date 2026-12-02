@@ -206,7 +206,7 @@ func build1(cfg Config) (*build, error) {
 		return nil, err
 	}
 	b := &build{cfg: cfg}
-	if os.Getenv("MARMOT_VERIFY") != "" && !cfg.NoCache && cfg.Stderr != nil {
+	if verifyNote(cfg) {
 		// The checkers run while packages compile; cached packages are not checked.
 		fmt.Fprintln(cfg.Stderr, "marmot: MARMOT_VERIFY checks only the packages this build compiles. Add -nocache to check every package.")
 	}
@@ -224,6 +224,13 @@ func build1(cfg Config) (*build, error) {
 	}
 	b.out = out
 	return b, err
+}
+
+// verifyNote reports whether build1 says that MARMOT_VERIFY skips cached packages. Only -v
+// prints it: stderr carries the JSON lines of MARMOT_OUTPUT=json, and tests/diag sets
+// MARMOT_VERIFY for every build.
+func verifyNote(cfg Config) bool {
+	return os.Getenv("MARMOT_VERIFY") != "" && !cfg.NoCache && cfg.Verbose && cfg.Stderr != nil
 }
 
 func (b *build) run1() (string, error) {
