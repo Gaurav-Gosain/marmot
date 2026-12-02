@@ -1027,6 +1027,11 @@ top:
         m->spinning = false;
         atomic_fetch_sub(&sched.nmspinning, 1);
       }
+      // This P's goroutines, and one that yielded on it (rt_gosched, which
+      // queues globally and wakes no one), are on the global queue: wake a
+      // live P for them. Without it, a goroutine that called GOMAXPROCS(1)
+      // on a retired P waited while P0 slept (AllocsPerRun hung).
+      if (atomic_load(&sched.runqsize) > 0) wakep();
       goto stop;
     }
     int64_t now = 0;
@@ -1553,6 +1558,16 @@ RT_API int32_t rt_can_spin(int32_t iter) {
 
 RT_API int32_t rt_procpin(void) {
   rt_m *m = getm();
+  // A P that GOMAXPROCS retired runs its goroutine on until the next
+  // scheduling point, and its id is at or above GOMAXPROCS: sync.Pool sizes
+  // its per-P array by GOMAXPROCS and indexes it by this id (TestPoolGC:
+  // index out of range [15] with length 1). Yield until the P is live. A
+  // stop of the world waits for a pinned M, so GOMAXPROCS cannot shrink
+  // under a pin, and a nested pin needs no check.
+  while (m->locks == 0 && m->p && m->p->id >= atomic_load(&sched.nprocs)) {
+    rt_gosched();
+    m = getm();
+  }
   m->locks++;
   return m->p ? m->p->id : 0;
 }
@@ -1803,6 +1818,10 @@ RT_API int32_t rt_gomaxprocs(int32_t n) {
   // scheduling point, as do other Ms.
   start_the_world();
   if (n > 1) sysmon_start();
+  // The caller returns on a live P, as gc's procresize moves it to P0, so
+  // the P id it pins next is below the new GOMAXPROCS.
+  rt_m *m = getm();
+  if (m && m->curg && m->locks == 0 && m->p && m->p->id >= n) rt_gosched();
   return old;
 }
 

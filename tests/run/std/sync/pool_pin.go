@@ -5,7 +5,9 @@
 // Then a pool keeps its objects across one collection (the victim cache)
 // and loses them at the next: before, no collection cleaned pools. Last,
 // many goroutines share pools while GOMAXPROCS is 4, so pins land on
-// different Ps.
+// different Ps, and GOMAXPROCS shrinks and grows while goroutines pin new
+// pools: a pin on a P that GOMAXPROCS retired gave an id past the end of the
+// pool's per-P array (index out of range in Pool.pinSlow).
 package main
 
 import (
@@ -13,6 +15,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	_ "unsafe"
 )
 
@@ -72,4 +75,34 @@ func main() {
 	}
 	wg.Wait()
 	fmt.Println("total", total)
+
+	var stop atomic.Bool
+	var wg2 sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg2.Add(1)
+		go func() {
+			defer wg2.Done()
+			// A Gosched now and then: with GOMAXPROCS at 1 and no
+			// asynchronous preemption (opt-in), a loop that never yields
+			// would keep main from running.
+			for i := 0; !stop.Load(); i++ {
+				var fresh sync.Pool
+				fresh.Put(1)
+				fresh.Get()
+				if i%100 == 0 {
+					runtime.Gosched()
+				}
+			}
+		}()
+	}
+	for i := 0; i < 50; i++ {
+		runtime.GOMAXPROCS(1)
+		var fresh sync.Pool
+		fresh.Put(1)
+		fresh.Get()
+		runtime.GOMAXPROCS(4)
+	}
+	stop.Store(true)
+	wg2.Wait()
+	fmt.Println("resize ok")
 }
