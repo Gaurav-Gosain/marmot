@@ -526,6 +526,13 @@ struct rt_m {
   // g0stack the top of its scheduler stack.
   rt_g *lockedg;
   int32_t lockedn;
+  // The frame address of each nested callback's bracket (rt_cgo_callback_enter),
+  // cb_sp[lockedn - 1] the innermost: a recovered panic that resumes Go code
+  // above them unwinds the ones below the resume point (rt_cgo_unwind_to).
+  // cb_sp is cb_inline, or mapped memory once callbacks nest deeper.
+  uintptr_t *cb_sp;
+  int32_t cb_cap;
+  uintptr_t cb_inline[16];
   bool locked_ready;
   bool foreign;
   rt_g *foreign_g;

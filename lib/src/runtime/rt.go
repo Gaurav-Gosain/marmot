@@ -68,6 +68,9 @@ func rt_gc_collect()
 //go:linkname rt_gc_set_poolcleanup rt_gc_set_poolcleanup
 func rt_gc_set_poolcleanup(fn unsafe.Pointer)
 
+//go:linkname rt_cgo_unwind_to rt_cgo_unwind_to
+func rt_cgo_unwind_to(target unsafe.Pointer)
+
 //go:linkname rt_procpin rt_procpin
 func rt_procpin() int32
 

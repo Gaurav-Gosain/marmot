@@ -1,0 +1,7 @@
+direct: recovered boom
+pointer: recovered boom
+nested: returned 101
+self: returned 8
+deep: recovered deep
+normal callback after: 1
+goroutines exited normally

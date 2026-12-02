@@ -2144,6 +2144,19 @@ static void cgo_dropm(rt_m *m) {
 // in a quick C call; 2: a goroutine in a bracketed C call (in a system
 // call: it takes a P back, and gives it up again at exit), with the syscall
 // nesting depth in bits 8 and up.
+// Room for one more nested callback's frame address (m->cb_sp): 16 in the
+// M, then doubled in mapped memory (callbacks nest as deep as the C and Go
+// code recurse through each other).
+static void cb_grow(rt_m *m) {
+  int32_t cap = m->cb_cap ? m->cb_cap * 2 : 16;
+  uintptr_t *n = cap <= 16 ? m->cb_inline : os_map((uintptr_t)cap * sizeof(uintptr_t));
+  if (!n) rt_throw("cgo callback: out of memory");
+  if (m->cb_sp && m->cb_sp != n) __builtin_memcpy(n, m->cb_sp, (size_t)m->cb_cap * sizeof(uintptr_t));
+  if (m->cb_sp && m->cb_sp != m->cb_inline) os_unmap(m->cb_sp, (uintptr_t)m->cb_cap * sizeof(uintptr_t));
+  m->cb_sp = n;
+  m->cb_cap = cap;
+}
+
 RT_API int32_t rt_cgo_callback_enter(void) {
   rt_m *m = getm();
   if (!m || (m->foreign && !m->curg)) {
@@ -2154,6 +2167,8 @@ RT_API int32_t rt_cgo_callback_enter(void) {
   if (m->incgo <= 0 || !g) rt_throw("cgo callback on a thread that is not in a C call");
   m->incgo--;
   lock_to_m(m, g);
+  if (m->lockedn > m->cb_cap) cb_grow(m);
+  m->cb_sp[m->lockedn - 1] = (uintptr_t)__builtin_frame_address(0);
   if (atomic_load(&g->status) != G_SYSCALL) return 1;
   int32_t nest = g->sysnest;  // left whole; entered again at exit
   g->sysnest = 0;
@@ -2174,6 +2189,22 @@ RT_API void rt_cgo_callback_exit(int32_t tok) {
   }
   unlock_from_m(m, g);
   m->incgo++;
+}
+
+// A recovered panic resumes Go code at target (a frame address of the
+// goroutine's stack) with rt_longjmp, over any C frames between: the
+// callbacks whose brackets lie below target never reach
+// rt_cgo_callback_exit, nor do the C calls that led to them reach their
+// exits. Undo the callbacks as gc's unwindm does: the goroutine stays locked
+// to the M only for the callbacks still above. The rest needs nothing: each
+// callback's entry took back the P and the incgo count its C call had given
+// up, which is the state of the Go code that runs on. Without this the
+// goroutine stayed locked, and its exit threw "goroutine exited during a
+// cgo callback" (go-sqlite3).
+RT_API void rt_cgo_unwind_to(void *target) {
+  rt_m *m = getm();
+  if (!m || !m->curg || m->lockedg != m->curg) return;
+  while (m->lockedn > 0 && m->cb_sp[m->lockedn - 1] < (uintptr_t)target) unlock_from_m(m, m->curg);
 }
 
 // ---- sysmon ----

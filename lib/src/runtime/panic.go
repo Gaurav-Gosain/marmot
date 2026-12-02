@@ -123,6 +123,8 @@ func recovery(gp *g, p *_panic, fr *_deferframe) {
 		q = q.link
 	}
 	gp._panic = q
+	// The jump may cross C frames of cgo callbacks: undo their brackets.
+	rt_cgo_unwind_to(unsafe.Pointer(fr))
 	rt_longjmp(unsafe.Pointer(&fr.jmpbuf), 1)
 }
 

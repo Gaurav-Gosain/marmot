@@ -535,6 +535,9 @@ void rt_cgo_keep(void *p);
 // rt_cgo_callback_exit(tok). The goroutine stays on the calling thread for
 // the whole callback; a thread unknown to the runtime is attached for it.
 int32_t rt_cgo_callback_enter(void);
+// A recovered panic resumes Go code at target, over C frames: the cgo
+// callbacks below target are undone (sched.c).
+void rt_cgo_unwind_to(void *target);
 void rt_cgo_callback_exit(int32_t tok);
 
 // ---- Panic support ----
