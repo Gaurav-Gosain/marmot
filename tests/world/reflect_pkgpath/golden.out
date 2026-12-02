@@ -1,0 +1,160 @@
+== 0
+struct struct { f string }
+  field 0 "f" pkgpath="main" exported=false anonymous=false
+    string string
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: "marmotworld/reflect_pkgpath/sub" exported=false
+== 1
+struct struct { f string; G int }
+  field 0 "f" pkgpath="main" exported=false anonymous=false
+    string string
+  field 1 "G" pkgpath="" exported=true anonymous=false
+    int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: "marmotworld/reflect_pkgpath/sub" exported=false
+== 2
+struct struct { G int }
+  field 0 "G" pkgpath="" exported=true anonymous=false
+    int int
+same type as sub's: true; convertible true; assignable true; sub pkgpath of field 0: "" exported=true
+== 3
+struct struct { _ int; G int }
+  field 0 "_" pkgpath="main" exported=false anonymous=false
+    int int
+  field 1 "G" pkgpath="" exported=true anonymous=false
+    int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: "marmotworld/reflect_pkgpath/sub" exported=false
+== 4
+struct struct { int }
+  field 0 "int" pkgpath="main" exported=false anonymous=true
+    int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: "marmotworld/reflect_pkgpath/sub" exported=false
+== 5
+struct struct { main.named }
+  field 0 "named" pkgpath="main" exported=false anonymous=true
+    struct main.named
+      field 0 "x" pkgpath="main" exported=false anonymous=false
+        int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: "marmotworld/reflect_pkgpath/sub" exported=false
+== 6
+struct struct { main.Named }
+  field 0 "Named" pkgpath="" exported=true anonymous=true
+    struct main.Named
+      field 0 "X" pkgpath="" exported=true anonymous=false
+        int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: "" exported=true
+== 7
+struct struct { *main.named }
+  field 0 "named" pkgpath="main" exported=false anonymous=true
+    ptr *main.named
+      struct main.named
+        field 0 "x" pkgpath="main" exported=false anonymous=false
+          int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: "marmotworld/reflect_pkgpath/sub" exported=false
+== 8
+struct struct { G struct { h int } }
+  field 0 "G" pkgpath="" exported=true anonymous=false
+    struct struct { h int }
+      field 0 "h" pkgpath="main" exported=false anonymous=false
+        int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: "" exported=true
+== 9
+struct struct { g struct { H int } }
+  field 0 "g" pkgpath="main" exported=false anonymous=false
+    struct struct { H int }
+      field 0 "H" pkgpath="" exported=true anonymous=false
+        int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: "marmotworld/reflect_pkgpath/sub" exported=false
+== 10
+interface interface { main.m() }
+  method 0 "m" pkgpath="main" exported=false type=func()
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: -
+== 11
+interface interface { M(); main.m() }
+  method 0 "M" pkgpath="" exported=true type=func()
+  method 1 "m" pkgpath="main" exported=false type=func()
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: -
+== 12
+interface interface { M() }
+  method 0 "M" pkgpath="" exported=true type=func()
+same type as sub's: true; convertible true; assignable true; sub pkgpath of field 0: -
+== 13
+interface interface { main.n() }
+  method 0 "n" pkgpath="main" exported=false type=func()
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: -
+== 14
+interface interface { N() }
+  method 0 "N" pkgpath="" exported=true type=func()
+same type as sub's: true; convertible true; assignable true; sub pkgpath of field 0: -
+== 15
+slice []struct { f int }
+  struct struct { f int }
+    field 0 "f" pkgpath="main" exported=false anonymous=false
+      int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: -
+== 16
+array [2]struct { f int }
+  struct struct { f int }
+    field 0 "f" pkgpath="main" exported=false anonymous=false
+      int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: -
+== 17
+ptr *struct { f int }
+  struct struct { f int }
+    field 0 "f" pkgpath="main" exported=false anonymous=false
+      int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: -
+== 18
+map map[string]struct { f int }
+  string string
+  struct struct { f int }
+    field 0 "f" pkgpath="main" exported=false anonymous=false
+      int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: -
+== 19
+map map[struct { k int }]int
+  struct struct { k int }
+    field 0 "k" pkgpath="main" exported=false anonymous=false
+      int int
+  int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: -
+== 20
+chan chan struct { f int }
+  struct struct { f int }
+    field 0 "f" pkgpath="main" exported=false anonymous=false
+      int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: -
+== 21
+func func(struct { f int }) interface { main.m() }
+  struct struct { f int }
+    field 0 "f" pkgpath="main" exported=false anonymous=false
+      int int
+  interface interface { main.m() }
+    method 0 "m" pkgpath="main" exported=false type=func()
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: -
+== 22
+func func(...struct { F int }) (int, struct { f int })
+  slice []struct { F int }
+    struct struct { F int }
+      field 0 "F" pkgpath="" exported=true anonymous=false
+        int int
+  int int
+  struct struct { f int }
+    field 0 "f" pkgpath="main" exported=false anonymous=false
+      int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: -
+== 23
+struct struct { f func() struct { g int } }
+  field 0 "f" pkgpath="main" exported=false anonymous=false
+    func func() struct { g int }
+      struct struct { g int }
+        field 0 "g" pkgpath="main" exported=false anonymous=false
+          int int
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: "marmotworld/reflect_pkgpath/sub" exported=false
+== 24
+struct struct { F []map[int]*struct { g int } }
+  field 0 "F" pkgpath="" exported=true anonymous=false
+    slice []map[int]*struct { g int }
+      map map[int]*struct { g int }
+        int int
+        ptr *struct { g int }
+          struct struct { g int }
+same type as sub's: false; convertible false; assignable false; sub pkgpath of field 0: "" exported=true

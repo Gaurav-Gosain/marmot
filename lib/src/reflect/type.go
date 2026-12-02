@@ -284,6 +284,19 @@ type Method struct {
 // IsExported reports whether the method is exported.
 func (m Method) IsExported() bool { return m.PkgPath == "" }
 
+// imethodPkgPath is the package path of an unexported interface method, as gc
+// reports it: the package that declares the method, which the compiler writes
+// into the name ("pkg/path.m"). An unnamed interface has no package of its
+// own (interface{ m() } in main has the method of main), and an interface may
+// embed one with unexported methods of another package. A name without a
+// package falls back to the interface's.
+func imethodPkgPath(name, ipkg string) string {
+	if short := rtabi.ShortName(name); len(short) < len(name) {
+		return name[:len(name)-len(short)-1]
+	}
+	return ipkg
+}
+
 func (t *rtype) Method(i int) Method {
 	if t.Kind() == Interface {
 		it := (*rtabi.InterfaceType)(unsafe.Pointer(t))
@@ -293,7 +306,7 @@ func (t *rtype) Method(i int) Method {
 		im := it.MethodAt(i)
 		m := Method{Name: rtabi.ShortName(im.Name), Type: toType(im.Ityp), Index: i}
 		if !rtabi.IsExported(im.Name) {
-			m.PkgPath = it.PkgPath
+			m.PkgPath = imethodPkgPath(im.Name, it.PkgPath)
 		}
 		return m
 	}
