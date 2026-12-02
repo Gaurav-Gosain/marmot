@@ -1040,12 +1040,32 @@ func build(s side, p program, mode, work string) (string, time.Duration, error) 
 		env = append(env, fmt.Sprintf("MARMOT_MAX_JOBS=%d", min(runtime.NumCPU(), buildJobs)))
 	}
 	cmd.Env = append(os.Environ(), append(env, s.env...)...)
+	key := ""
+	if *flBinCache != "" {
+		k, err := binKey(s.root, p.dir, p.pkg, mode, args, cmd.Env)
+		if err != nil {
+			fmt.Printf("bincache: no key for %s %s %s (%v): building\n", p.name, mode, s.label, err)
+		} else if ok, err := cacheGet(*flBinCache, k, bin); err == nil && ok {
+			fmt.Printf("bincache: %s %s %s from %s\n", p.name, mode, s.label, k)
+			if err := freshCopy(bin); err != nil {
+				return "", 0, fmt.Errorf("fresh copy of %s: %v", bin, err)
+			}
+			return bin, 0, nil
+		} else {
+			key = k
+		}
+	}
 	t0 := time.Now()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", 0, fmt.Errorf("%v: %s", err, lastLines(out, 4))
 	}
 	d := time.Since(t0)
+	if key != "" {
+		if err := cachePut(*flBinCache, key, bin, *flBinCacheMax); err != nil {
+			fmt.Printf("bincache: keeping %s %s %s failed: %v\n", p.name, mode, s.label, err)
+		}
+	}
 	if err := freshCopy(bin); err != nil {
 		return "", 0, fmt.Errorf("fresh copy of %s: %v", bin, err)
 	}
