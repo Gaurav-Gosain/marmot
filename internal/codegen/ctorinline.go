@@ -111,6 +111,28 @@ func (p *Program) closureCtorOf(fn *ssa.Function) *closureCtor {
 	return c
 }
 
+// ctorCapturesStay reports whether the variables constructor c's closure
+// captures by reference stay in its frame when the caller builds the
+// closure (inlineCtor puts them in the caller's frame). Calling the
+// closure is harmless to the closure value, but its body may hand a
+// captured variable to a closure that outlives the caller: Extract(name,
+// &dest) returning func(tr) { return &funcTripper{trip: func(s) { ...
+// name ... }} }, called from inside another closure that returns first
+// (gh pkg/cmd/factory TestSSOURL read a dead frame's name and dest).
+func (p *Program) ctorCapturesStay(c *closureCtor) bool {
+	g, ok := c.mc.Fn.(*ssa.Function)
+	if !ok {
+		return false
+	}
+	byv := p.byValueFreeVars(g)
+	for i := range c.mc.Bindings {
+		if c.alloc[i] && !byv[i] && p.freeVarEscapesQ(newEscQuery(), g, i) {
+			return false
+		}
+	}
+	return true
+}
+
 func paramIndex(fn *ssa.Function, v ssa.Value) int {
 	for i, p := range fn.Params {
 		if p == v {

@@ -1,0 +1,38 @@
+kept 7 7
+bound bound
+val2 direct v10|v10
+val2 via v10 v10
+ptr2 direct ptrp10|ptrp10
+ptr2 via ptrp10 ptrp10
+ref2 direct r12 10|r12 10
+ref2 via r12 10 r12 10
+loop2 direct l1 10|l1 10
+loop2 via l1 10 l1 10
+method2 direct m:mv10|m:mv10
+method2 via m:mv10 m:mv10
+generic2 direct [4 5] 10|[4 5] 10
+generic2 via [4 5] 10 [4 5] 10
+val3 direct v10 20|v10 20
+val3 via v10 20 v10 20
+ptr3 direct ptrp10 20|ptrp10 20
+ptr3 via ptrp10 20 ptrp10 20
+ref3 direct r12 10 20|r12 10 20
+ref3 via r12 10 20 r12 10 20
+loop3 direct l1 10 20|l1 10 20
+loop3 via l1 10 20 l1 10 20
+method3 direct m:mv10 20|m:mv10 20
+method3 via m:mv10 20 m:mv10 20
+generic3 direct [4 5] 10 20|[4 5] 10 20
+generic3 via [4 5] 10 20 [4 5] 10 20
+val4 direct v10 20 30|v10 20 30
+val4 via v10 20 30 v10 20 30
+ptr4 direct ptrp10 20 30|ptrp10 20 30
+ptr4 via ptrp10 20 30 ptrp10 20 30
+ref4 direct r12 10 20 30|r12 10 20 30
+ref4 via r12 10 20 30 r12 10 20 30
+loop4 direct l1 10 20 30|l1 10 20 30
+loop4 via l1 10 20 30 l1 10 20 30
+method4 direct m:mv10 20 30|m:mv10 20 30
+method4 via m:mv10 20 30 m:mv10 20 30
+generic4 direct [4 5] 10 20 30|[4 5] 10 20 30
+generic4 via [4 5] 10 20 30 [4 5] 10 20 30

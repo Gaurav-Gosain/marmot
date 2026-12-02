@@ -505,7 +505,11 @@ func (p *Program) stackAllocs(fn *ssa.Function) map[ssa.Value]bool {
 				// A closure constructor's closure, built here instead
 				// (ctorinline.go), or a slot constructor's object, built in
 				// a slot of this frame (ctorslot.go).
-				if p.ctorCall(x) == nil && p.ctorSlotCall(fn, x) == nil {
+				if c := p.ctorCall(x); c != nil {
+					if !p.ctorCapturesStay(c) {
+						continue
+					}
+				} else if p.ctorSlotCall(fn, x) == nil {
 					continue
 				}
 				v = x
