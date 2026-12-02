@@ -42,6 +42,7 @@ type funcGen struct {
 	stackOK           map[ssa.Value]bool
 	bigTemps          []string                          // copies made by tempFor (MARMOT_PASSCHECK=bigval)
 	frameDefers       []*ssa.Defer                      // defers whose record is in this frame (MARMOT_PASSCHECK=escape)
+	frameBufs         []ssa.Value                       // conversions and makes with a frame buffer (stackconv.go)
 	region            string                            // region clone: the rt_region parameter
 	ctorSlot          string                            // slot clone (ctorslot.go): the slot parameter
 	ctorSites         map[ssa.Value]bool                // slot clone: the instructions that build the object in the slot
@@ -348,6 +349,11 @@ func (f *funcGen) gen(sym string, shared bool) {
 		f.m.vc.Defer.Add(int64(n))
 		if len(bad) > 0 {
 			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a defer record: "+strings.Join(bad, "; ")))
+		}
+		n, bad = ssacheck.FrameBuffers(fn, f.frameBufs, f.m.p.verifyEnv())
+		f.m.vc.Buf.Add(int64(n))
+		if len(bad) > 0 {
+			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a frame buffer: "+strings.Join(bad, "; ")))
 		}
 	}
 	if f.m.p.passcheck.On("bigval") {

@@ -43,6 +43,7 @@ func (f *funcGen) stackConvert(v *ssa.Convert) bool {
 			f.memmove(buf, f.extractRaw(x, tString, 0), int64(len(s)))
 			n := f.constInt(int64(len(s)), mlir.I64)
 			f.vals[v] = f.build(tSlice, buf, n, n)
+			f.frameBufs = append(f.frameBufs, v)
 			return true
 		}
 	}
@@ -75,6 +76,7 @@ func (f *funcGen) stackConvert(v *ssa.Convert) bool {
 	} else {
 		f.vals[v] = f.makeString(p, n)
 	}
+	f.frameBufs = append(f.frameBufs, v)
 	return true
 }
 
@@ -109,5 +111,6 @@ func (f *funcGen) stackMakeSlice(v *ssa.MakeSlice, l, c string) bool {
 	p := f.newVal()
 	f.b.WriteString("  " + join + "(" + p + ": " + tP + "):\n")
 	f.vals[v] = f.build(tSlice, p, l, c)
+	f.frameBufs = append(f.frameBufs, v)
 	return true
 }
