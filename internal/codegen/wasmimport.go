@@ -236,3 +236,79 @@ func (m *moduleGen) cWordWrapper(sym string, fn *ssa.Function) string {
 	m.defs.WriteString(b.String())
 	return w
 }
+
+// cCallbackWrapper makes the Go function sym (fn) callable from C on wasm,
+// for a code address that the runtime core calls through a C function
+// pointer (internal/abi.FuncPCABI0: timerFire, sigpanic, finalizers, park
+// callbacks). C passes a Go word (int, uint, uintptr) as an i32, and wasm's
+// call_indirect checks the exact signature, so calling the Go function
+// directly trapped ("function signature mismatch": time.NewTicker on
+// wasip1). The wrapper has the C types, extends word arguments (sign for
+// int, zero for uint and uintptr) and truncates a word result. It returns
+// the wrapper's symbol.
+func (m *moduleGen) cCallbackWrapper(sym string, fn *ssa.Function) string {
+	w := sym + "$cb"
+	if m.defined[w] {
+		return w
+	}
+	m.defined[w] = true
+	params, ret := m.signature(fn)
+	sig := fn.Signature
+	var b strings.Builder
+	var args []string
+	n := 0
+	tmp := func() string { n++; return fmt.Sprintf("%%c%d", n) }
+	cparams := make([]string, len(params))
+	for i, t := range params {
+		cparams[i] = t
+		if i < sig.Params().Len() && cWord(sig.Params().At(i).Type()) {
+			cparams[i] = mlir.I32
+		}
+	}
+	cret := ret
+	var res types.Type
+	if sig.Results().Len() == 1 {
+		res = sig.Results().At(0).Type()
+		if cWord(res) {
+			cret = mlir.I32
+		}
+	}
+	fmt.Fprintf(&b, "  llvm.func linkonce_odr %s(", mlir.Symbol(w))
+	for i, t := range cparams {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		fmt.Fprintf(&b, "%%a%d: %s", i, t)
+	}
+	b.WriteString(")")
+	if cret != mlir.Void {
+		b.WriteString(" -> " + cret)
+	}
+	b.WriteString(" {\n")
+	for i, t := range params {
+		a := fmt.Sprintf("%%a%d", i)
+		if cparams[i] != t {
+			r := tmp()
+			ext := "llvm.zext"
+			if isSigned(sig.Params().At(i).Type()) {
+				ext = "llvm.sext"
+			}
+			fmt.Fprintf(&b, "    %s = %s %s : i32 to %s\n", r, ext, a, t)
+			a = r
+		}
+		args = append(args, a)
+	}
+	call := fmt.Sprintf("llvm.call %s(%s) : (%s) -> %s", mlir.Symbol(sym), strings.Join(args, ", "), strings.Join(params, ", "), orVoid(ret))
+	switch {
+	case ret == mlir.Void:
+		fmt.Fprintf(&b, "    %s\n    llvm.return\n  }\n", call)
+	case cret != ret:
+		r, t := tmp(), tmp()
+		fmt.Fprintf(&b, "    %s = %s\n    %s = llvm.trunc %s : %s to i32\n    llvm.return %s : i32\n  }\n", r, call, t, r, ret, t)
+	default:
+		r := tmp()
+		fmt.Fprintf(&b, "    %s = %s\n    llvm.return %s : %s\n  }\n", r, call, r, ret)
+	}
+	m.defs.WriteString(b.String())
+	return w
+}

@@ -122,6 +122,12 @@ func (f *funcGen) funcPC() string {
 			}
 			if sym == "" {
 				sym = f.m.funcRef(fn)
+				// The runtime core calls such an address through a C
+				// function pointer: on wasm a Go word must be an i32
+				// there (cCallbackWrapper).
+				if f.m.p.opts.GOARCH == "wasm" && cWordSig(fn) {
+					sym = f.m.cCallbackWrapper(sym, fn)
+				}
 			}
 			return f.op("llvm.ptrtoint %s : !llvm.ptr to i64", f.addressOf(sym))
 		}

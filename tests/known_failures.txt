@@ -13,3 +13,5 @@ run/core/xsys_unix@wasm  # golang.org/x/sys/unix has no wasip1 port (gc cannot b
 run/std/runtime/callers_inline@release  # FuncForPC of runtime.Caller(1) in an inlined method names the inlined callee
 run/std/runtime/callers_inline@O2  # same as release: the inlined caller has no code of its own left (virtual pc follow-up)
 world/panicnil_go117  # GODEBUG defaults from the go.mod go version (panicnil=1 for go 1.17) are not applied
+run/sched/deep_recursion_goroutine@wasm  # wasip1: the 100000-deep recursion overflows the call stack of node (RangeError: Maximum call stack size exceeded)
+run/sched/timer_reset_stress@wasm  # wasm has one P: the runnext chain of the spinning goroutines starves the timer goroutine, so main never wakes from its Sleep
