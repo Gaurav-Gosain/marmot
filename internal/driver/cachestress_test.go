@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// TestCacheStress runs builds of one program in parallel on one cache
+// TestCacheStress runs 4 builds of one program in parallel on one cache
 // directory, with a small cache cap (a trim after each build) and with each
 // cache entry removed or replaced right after lookup
 // (MARMOT_TEST_CACHE_CHAOS=1, as another build may do). Every build must
@@ -88,7 +88,16 @@ func TestCacheStress(t *testing.T) {
 	if out, err := exec.Command(first).Output(); err != nil || strings.TrimSpace(string(out)) != "6 Not Found" {
 		t.Fatalf("first build runs: %q %v", out, err)
 	}
-	const n = 8
+	// The backend skips reading a module whose object it has cached under
+	// the module's text key; without its object cache it opens every
+	// module, which is where a removed entry fails. The root is the test's.
+	dropObjects := func() {
+		if err := os.RemoveAll(filepath.Join(root, "build", "cache", "backend")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dropObjects()
+	const n = 4 // 8 builds of net/http passed 6 GB together
 	var wg sync.WaitGroup
 	errs := make([]string, n)
 	for i := range n {
@@ -111,6 +120,7 @@ func TestCacheStress(t *testing.T) {
 		}
 	}
 	// The catcher catches: without pins, the removed entries fail the build.
+	dropObjects()
 	if msg, err := build(filepath.Join(outDir, "nopin"), "MARMOT_TEST_CACHE_CHAOS=nopin"); err == nil {
 		t.Errorf("a build without pins passed with the entries removed under it:\n%s", msg)
 	}
