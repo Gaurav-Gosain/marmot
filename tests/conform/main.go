@@ -28,6 +28,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -325,6 +326,39 @@ func loadKnown(path string) map[string]bool {
 	return m
 }
 
+// awakeTimeout is a context that ends after d of time this process was
+// awake, and a report of whether it ended so. remote.sh freezes light jobs
+// while a bench times; on the thaw the wall clock has jumped, and a plain
+// deadline failed every compile and run in flight ("compile timeout" in a
+// frozen -release leg). The clock is sampled every 250 ms; a gap of over 2 s
+// between samples is time spent frozen and does not count.
+func awakeTimeout(d time.Duration) (context.Context, context.CancelFunc, func() bool) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var expired atomic.Bool
+	go func() {
+		t := time.NewTicker(250 * time.Millisecond)
+		defer t.Stop()
+		used, last := time.Duration(0), time.Now()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-t.C:
+				if gap := now.Sub(last); gap < 2*time.Second {
+					used += gap
+				}
+				last = now
+				if used >= d {
+					expired.Store(true)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return ctx, cancel, expired.Load
+}
+
 // execute runs a command with a timeout and captures output.
 func execute(timeout time.Duration, dir string, env []string, name string, args ...string) (outcome, error) {
 	return executeCPU(timeout, 0, dir, env, name, args...)
@@ -337,7 +371,7 @@ func execute(timeout time.Duration, dir string, env []string, name string, args 
 // time. The bound is RLIMIT_CPU, set by a shell that then execs the command,
 // so the kernel kills it; outcome.livelock reports a run that used the bound.
 func executeCPU(timeout, cpu time.Duration, dir string, env []string, name string, args ...string) (outcome, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel, expired := awakeTimeout(timeout)
 	defer cancel()
 	if cpu > 0 {
 		secs := int64((cpu + time.Second - 1) / time.Second)
@@ -358,7 +392,7 @@ func executeCPU(timeout, cpu time.Duration, dir string, env []string, name strin
 		o.exit = -1
 		return o, nil
 	}
-	if ctx.Err() == context.DeadlineExceeded {
+	if expired() {
 		o.timedOut = true
 		o.exit = -1
 		return o, nil
