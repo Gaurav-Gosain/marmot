@@ -180,23 +180,35 @@ func applyCgo(cfg Config, goroot string, roots []*packages.Package,
 				continue
 			}
 			done[p.ID] = true
-			// With tests: the generated test main and the external test
-			// package (in the same directory) have no cgo files of their own.
-			if strings.HasSuffix(p.ID, ".test") || strings.HasSuffix(p.Name, "_test") {
+			// With tests: the generated test main has no files of the package.
+			if strings.HasSuffix(p.ID, ".test") {
 				continue
 			}
 			dir := pkgDir(p)
 			if dir == "" {
 				continue
 			}
+			// Test files are selected with cgo on too, as gc selects them with CGO_ENABLED=1: go
+			// list's cgo-off view keeps a _test.go file with //go:build !cgo and drops one with
+			// //go:build cgo (go-sqlite3's TempFilename). The external test package (p_test, in
+			// the same directory) has no cgo files of its own (gc refuses import "C" in tests).
+			if strings.HasSuffix(p.Name, "_test") {
+				bp, err := ccfg.Import(dir, nil)
+				if err != nil {
+					continue
+				}
+				files := inDir(dir, bp.XTestGoFiles)
+				if !sameFiles(files, p.GoFiles) {
+					changes = append(changes, change{p, files, bp.XTestImports, nil})
+				}
+				continue
+			}
 			// The test variant of the package (ID "p [p.test]") also has the
 			// package's _test.go files.
-			var testFiles []string
+			var testFiles, testImports []string
 			if strings.Contains(p.ID, " [") {
-				for _, f := range p.GoFiles {
-					if strings.HasSuffix(f, "_test.go") {
-						testFiles = append(testFiles, f)
-					}
+				if bp, err := ccfg.Import(dir, nil); err == nil {
+					testFiles, testImports = inDir(dir, bp.TestGoFiles), bp.TestImports
 				}
 			}
 			// go build file.go: the package is the named files, plus the
@@ -233,6 +245,7 @@ func applyCgo(cfg Config, goroot string, roots []*packages.Package,
 				}
 			}
 			files = append(files, testFiles...)
+			imports = append(imports, testImports...)
 			if len(overlay) > 0 {
 				files = append(files, overlay...)
 				imports = append(imports, "runtime")
@@ -321,6 +334,15 @@ func applyCgo(cfg Config, goroot string, roots []*packages.Package,
 	all = nil
 	packages.Visit(roots, nil, func(p *packages.Package) { all = append(all, p) })
 	return roots, all, out, nil
+}
+
+// inDir joins dir to each of names.
+func inDir(dir string, names []string) []string {
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		out = append(out, filepath.Join(dir, n))
+	}
+	return out
 }
 
 func sameFiles(a, b []string) bool {
