@@ -173,6 +173,67 @@ func TestEscapeCheckerExtended(t *testing.T) {
 	}
 }
 
+const ctorSrc = `package p
+
+type T interface{ Do() }
+
+type ft struct{ f func() }
+
+func (x *ft) Do() { x.f() }
+
+type base struct{}
+
+func (base) Do() {}
+
+// Extract's variables go into a heap object when its closure runs.
+func Extract(name string, dest *string) func(T) T {
+	return func(tr T) T {
+		return &ft{f: func() { tr.Do(); *dest = name }}
+	}
+}
+
+// Read's closure only reads its variables.
+func Read(name string, n *int) func() int {
+	return func() int { return len(name) + *n }
+}
+
+func leak() { var s string; Extract("x", &s)(base{}).Do() }
+
+func reads() int { n := 1; return Read("x", &n)() }
+`
+
+// A closure constructor call on the stack: the capture slots it builds in the caller's frame
+// are checked through the closure body, not only the closure.
+func TestEscapeCtorCaptures(t *testing.T) {
+	pkg := buildSSA(t, ctorSrc)
+	env := &Env{Summaries: true, XPkg: true, Ext: true, Devirt1: true, CtorSlot: true,
+		BodyLinks: func(*ssa.Function) bool { return true }}
+	for _, c := range []struct {
+		fn     string
+		reject bool
+	}{{"leak", true}, {"reads", false}} {
+		fn := pkg.Func(c.fn)
+		stack := map[ssa.Value]bool{}
+		for _, b := range fn.Blocks {
+			for _, in := range b.Instrs {
+				if x, ok := in.(*ssa.Call); ok && x.Call.StaticCallee() != nil && closureCtor(x.Call.StaticCallee()) {
+					stack[x] = true
+				}
+			}
+		}
+		if len(stack) != 1 {
+			t.Fatalf("%s: %d constructor calls, want 1", c.fn, len(stack))
+		}
+		_, bad := Escape(fn, stack, env)
+		if got := len(bad) > 0; got != c.reject {
+			t.Errorf("%s: rejected=%v, want %v: %v", c.fn, got, c.reject, bad)
+		}
+		if c.reject && len(bad) > 0 && !strings.Contains(bad[0], "escapes in") {
+			t.Errorf("%s: want the capture named: %v", c.fn, bad)
+		}
+	}
+}
+
 // The closure itself (not what it captures) may stay on the stack when it is only called.
 func TestEscapeClosureCalled(t *testing.T) {
 	pkg := buildSSA(t, escSrc)

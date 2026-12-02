@@ -14,6 +14,7 @@ package ssacheck
 // allocation.
 
 import (
+	"fmt"
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
@@ -29,7 +30,7 @@ func (c *esc) ctorRoot(fn *ssa.Function, x *ssa.Call) string {
 		return "no static callee this compile may look into"
 	}
 	if c.env.Summaries && closureCtor(callee) && len(x.Call.Args) == len(callee.Params) {
-		return ""
+		return c.ctorCaptures(callee)
 	}
 	if c.env.CtorSlot {
 		return c.slotCtor(callee, map[*ssa.Function]bool{})
@@ -93,6 +94,32 @@ func closureCtor(fn *ssa.Function) bool {
 		}
 	}
 	return true
+}
+
+// ctorCaptures: the caller builds a closure constructor's variables in its own frame too
+// (ctorinline.go: the capture slots), so they must not outlive the call any more than the
+// closure may. The closure is checked as the call's result; each variable it captures by
+// reference is checked here, through the closure body's summary of that free variable. A
+// slot can escape in the body even when the closure is only called: Extract(name, dest)
+// returning func(tr) { return &T{f: func() { *dest = name }} } puts both slots into a heap
+// object.
+func (c *esc) ctorCaptures(fn *ssa.Function) string {
+	for _, in := range fn.Blocks[0].Instrs {
+		mc, ok := in.(*ssa.MakeClosure)
+		if !ok {
+			continue
+		}
+		body, ok := mc.Fn.(*ssa.Function)
+		if !ok {
+			return "the closure of unknown code"
+		}
+		for i, b := range mc.Bindings {
+			if _, byRef := b.(*ssa.Alloc); byRef && c.freeVarEscapes(body, i) {
+				return fmt.Sprintf("%s captures variable %s, built in this frame, and it escapes in %s", fn, b.Name(), body)
+			}
+		}
+	}
+	return ""
 }
 
 // slotCtor returns "" when fn is a slot constructor, else why not.
