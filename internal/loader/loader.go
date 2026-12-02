@@ -47,6 +47,10 @@ type Config struct {
 	// ModFlag is go build's -mod (readonly, mod or vendor), "" for the go
 	// command's default. It goes to go list in GOFLAGS.
 	ModFlag string
+	// TypesOnly stops after type checking: Program has Packages, All, GOROOT and
+	// RealGOROOT, no SSA, and package errors do not fail the load (they stay in each
+	// package's Errors). For editor features over code that does not build yet.
+	TypesOnly bool
 	// AllErrors reports every load and type error: no caps per package or
 	// overall, and no "could not import" follow-ons of a package that
 	// already has errors.
@@ -225,6 +229,14 @@ func Load(cfg Config) (*Program, error) {
 			}
 		}
 		pkgs = roots
+	}
+	if cfg.TypesOnly {
+		if len(pkgs) == 0 {
+			return nil, fmt.Errorf("no packages matched %v", cfg.Patterns)
+		}
+		var all []*packages.Package
+		packages.Visit(pkgs, nil, func(p *packages.Package) { all = append(all, p) })
+		return &Program{Packages: pkgs, All: all, GOROOT: goroot, RealGOROOT: realRoot}, nil
 	}
 	var errs []string
 	var all []*packages.Package

@@ -47,8 +47,8 @@ func requestFiles(dir string) fileNamer {
 	}
 }
 
-// ssaText is package main's SSA, function by function in source order.
-func ssaText(root, dir string, frontEnd bool) (string, []srcLoc, error) {
+// loaderConfig loads package main in dir as the stages do.
+func loaderConfig(root, dir string, frontEnd bool) loader.Config {
 	cfg := loader.Config{Dir: dir, Root: root, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Patterns: []string{"."},
 		CC: driver.LLVMTool("clang")}
 	if frontEnd {
@@ -59,18 +59,30 @@ func ssaText(root, dir string, frontEnd bool) (string, []srcLoc, error) {
 			return p.PkgPath == "command-line-arguments" || p.Module != nil && p.Module.Main
 		}
 	}
-	lp, err := loader.Load(cfg)
+	return cfg
+}
+
+// ssaText is package main's SSA, function by function in source order, and the hovers of
+// main.go from the same load.
+func ssaText(root, dir string, frontEnd bool) (string, []srcLoc, *Hovers, error) {
+	lp, err := loader.Load(loaderConfig(root, dir, frontEnd))
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	var pkg *ssa.Package
+	var hovers *Hovers
 	for _, p := range lp.Packages {
 		if p.Name == "main" {
 			pkg = lp.SSAPkgs[p.Types]
+			for i, f := range p.Syntax {
+				if i < len(p.CompiledGoFiles) && filepath.Base(p.CompiledGoFiles[i]) == "main.go" && p.TypesInfo != nil {
+					hovers = hoverInfo(p.Fset, f, p.TypesInfo, p.Types)
+				}
+			}
 		}
 	}
 	if pkg == nil {
-		return "", nil, fmt.Errorf("no package main")
+		return "", nil, nil, fmt.Errorf("no package main")
 	}
 	fset := pkg.Prog.Fset
 	var funcs []*ssa.Function
@@ -140,7 +152,7 @@ func ssaText(root, dir string, frontEnd bool) (string, []srcLoc, error) {
 			}
 		}
 	}
-	return b.String(), lines, nil
+	return b.String(), lines, hovers, nil
 }
 
 func methodsOf(prog *ssa.Program, ms *types.MethodSet) []*ssa.Function {

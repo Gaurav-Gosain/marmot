@@ -5,6 +5,10 @@
 // the bundle deploy/play/bundle makes, so only the program is type-checked.
 //
 //	marmot-play [-mode dev|O2|release] [-stages ssa,mlir] FILE.go
+//	marmot-play -complete LINE:COL FILE.go
+//
+// The ssa stage carries the hovers of FILE (play.Hovers). -complete prints the completions
+// at LINE:COL (COL counts bytes) as {"items": [...]}, from a load that tolerates errors.
 //
 // Environment: MARMOT_ROOT (the bundle's /root), MARMOT_MERGED_GOROOT (its /goroot).
 // It is smaller than cmd/marmot (no other commands), which keeps it under the static
@@ -33,6 +37,7 @@ func run(args []string) int {
 	mode := fs.String("mode", "dev", "dev, O2 or release")
 	stages := fs.String("stages", "ssa,mlir", "the stages, comma separated (ssa, mlir)")
 	runMod := fs.Bool("run", false, "for Run in the page: the program's own module for wasip1/wasm (runMlir in the reply) instead of the stages")
+	complete := fs.String("complete", "", "LINE:COL: print the completions there instead of compiling")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "usage: marmot-play [-mode M] [-stages LIST | -run] FILE.go")
 		return 2
@@ -46,6 +51,27 @@ func run(args []string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "marmot-play:", err)
 		return 2
+	}
+	if *complete != "" {
+		var line, col int
+		if _, err := fmt.Sscanf(*complete, "%d:%d", &line, &col); err != nil {
+			fmt.Fprintln(os.Stderr, "marmot-play: -complete wants LINE:COL")
+			return 2
+		}
+		items, err := play.Complete(root, string(src), line, col, true)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "marmot-play:", err)
+			return 1
+		}
+		if items == nil {
+			items = []play.Completion{}
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(map[string]any{"items": items}); err != nil {
+			return 1
+		}
+		return 0
 	}
 	q := &play.Request{Mode: *mode, Source: string(src)}
 	if *stages != "" && !*runMod {

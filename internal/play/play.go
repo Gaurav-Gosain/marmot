@@ -156,6 +156,9 @@ type Stage struct {
 	Map   []SourceLines `json:"map"`
 	Note  string        `json:"note,omitempty"`
 	Error string        `json:"error,omitempty"`
+	// Hovers (the ssa stage only) are main.go's identifiers with their declarations, for
+	// an editor's hover.
+	Hovers *Hovers `json:"hovers,omitempty"`
 }
 
 // SourceLines is what one source line became in a stage's text.
@@ -701,11 +704,11 @@ func (s *Server) stage(ctx context.Context, dir, mode, stage string) Stage {
 	var st Stage
 	switch stage {
 	case "ssa":
-		text, lines, err := ssaText(s.opt.Root, dir, s.opt.FrontEnd)
+		text, lines, hovers, err := ssaText(s.opt.Root, dir, s.opt.FrontEnd)
 		if err != nil {
 			return Stage{Error: err.Error()}
 		}
-		st = Stage{Note: "x/tools SSA of package main, as marmot's frontend builds it"}
+		st = Stage{Note: "x/tools SSA of package main, as marmot's frontend builds it", Hovers: hovers}
 		finish(&st, text, lines, limit)
 	case "mlir":
 		if s.opt.FrontEnd {
