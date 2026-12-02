@@ -42,7 +42,7 @@ func (b *build) buildStamp(goos, goarch string) string {
 	}
 	vcsKey := func() string { return "" }
 	if buildInfoOn() {
-		vcsKey = b.stampVCSStart() // git status (MARMOT_VCS_FAST=1) runs while the inputs are hashed
+		vcsKey = b.stampVCSStart() // git status runs while the inputs are hashed (vcsfast.go)
 	}
 	files, goroot, ok := []string(nil), "", false
 	if b.incremental() {

@@ -114,13 +114,13 @@ func TestGitHeadFastHere(t *testing.T) {
 		t.Fatal(err)
 	}
 	modified := len(strings.TrimSpace(string(st))) > 0
-	t.Setenv("MARMOT_VCS_FAST", "1")
+	t.Setenv("MARMOT_VCS_FAST", "")
 	b := &build{cfg: Config{Dir: "."}}
 	if got, want := b.stampVCSStart()(), "vcs fast "+head+" "+map[bool]string{true: "true", false: "false"}[modified]; got != want {
 		t.Errorf("fast key %q, want %q", got, want)
 	}
-	t.Setenv("MARMOT_VCS_FAST", "")
+	t.Setenv("MARMOT_VCS_FAST", "0")
 	if got := b.stampVCSStart()(); strings.HasPrefix(got, "vcs fast") {
-		t.Errorf("switch off: key %q, want the old key", got)
+		t.Errorf("MARMOT_VCS_FAST=0: key %q, want the old key", got)
 	}
 }

@@ -10,11 +10,11 @@ import (
 	"strings"
 )
 
-// MARMOT_VCS_FAST=1 (opt-in): the version control part of the up-to-date
-// stamp without git rev-parse and git log. A fully cached build ran three
+// The version control part of the up-to-date stamp without git rev-parse
+// and git log (on by default; MARMOT_VCS_FAST=0 turns it off). A fully cached build ran three
 // git processes before it could say "up to date" (stampVCSKey), about 10 ms
 // of a 20 ms warm build on Linux in the marmot repository. With the
-// switch, the commit comes from the repository's files (HEAD, the loose ref
+// fast reader, the commit comes from the repository's files (HEAD, the loose ref
 // or packed-refs, through the gitdir and commondir files of a worktree),
 // and git status --porcelain, the only command left, starts at the
 // beginning of buildStamp and runs while the input files are hashed. The
@@ -25,7 +25,7 @@ import (
 // it does not know: GIT_DIR or GIT_WORK_TREE set, a reftable repository, a
 // ref it cannot resolve, a HEAD that is not a ref or a hash.
 
-func vcsFast() bool { return os.Getenv("MARMOT_VCS_FAST") == "1" }
+func vcsFast() bool { return os.Getenv("MARMOT_VCS_FAST") != "0" }
 
 // gitHeadFast returns the commit of HEAD and the repository root of the
 // repository holding dir. ok is false when the fast reader cannot tell;
@@ -163,8 +163,8 @@ func gitModified(dir string) func() (modified, ok bool) {
 }
 
 // stampVCSStart begins the version control part of the stamp. The returned
-// function gives the key; with MARMOT_VCS_FAST=1 its git status runs
-// meanwhile. Without the switch it is stampVCSKey, as before.
+// function gives the key; its git status runs meanwhile. With
+// MARMOT_VCS_FAST=0 it is stampVCSKey, the old path.
 func (b *build) stampVCSStart() func() string {
 	if !vcsFast() || b.buildVCS() == "false" || b.cfg.Test {
 		return b.stampVCSKey
