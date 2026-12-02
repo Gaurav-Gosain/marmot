@@ -1809,7 +1809,10 @@ func convertOp(dst, src *rtabi.Type) func(Value, Type) Value {
 			return cvtComplex
 		}
 	case String:
-		if dst.Kind() == rtabi.Slice && dst.Elem().PkgPath() == "" {
+		// Any element type of kind uint8 or int32, defined or not, as in go1.27
+		// reflect (the spec allows a slice whose element's underlying type is
+		// byte or rune).
+		if dst.Kind() == rtabi.Slice {
 			switch Kind(dst.Elem().Kind()) {
 			case Uint8:
 				return cvtStringBytes
@@ -1818,7 +1821,7 @@ func convertOp(dst, src *rtabi.Type) func(Value, Type) Value {
 			}
 		}
 	case Slice:
-		if dst.Kind() == rtabi.String && src.Elem().PkgPath() == "" {
+		if dst.Kind() == rtabi.String {
 			switch Kind(src.Elem().Kind()) {
 			case Uint8:
 				return cvtBytesString

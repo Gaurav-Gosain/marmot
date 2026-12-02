@@ -1,0 +1,3540 @@
+int comparable true
+int -> int true true true
+int -> int8 true true false
+int -> uint8 true true false
+int -> int32 true true false
+int -> uint64 true true false
+int -> uintptr true true false
+int -> float32 true true false
+int -> float64 true true false
+int -> complex128 false false false
+int -> bool false false false
+int -> string true true false
+int -> unsafe.Pointer false false false
+int -> MyInt true true false
+int -> MyString true true false
+int -> MyByte true true false
+int -> MyRune true true false
+int -> MyFloat true true false
+int -> []byte false false false
+int -> []MyByte false false false
+int -> []rune false false false
+int -> []MyRune false false false
+int -> []int false false false
+int -> ByteSlice false false false
+int -> [4]int false false false
+int -> [2]int false false false
+int -> *[4]int false false false
+int -> *[2]int false false false
+int -> struct{ A int } false false false
+int -> S1 false false false
+int -> S2 false false false
+int -> struct{ A int `json:"a"`} false false false
+int -> Unexp false false false
+int -> Unexp2 false false false
+int -> struct{ a int } false false false
+int -> time.Time false false false
+int -> PkgTime false false false
+int -> LocTime false false false
+int -> WrapTime false false false
+int -> sync.Mutex false false false
+int -> PkgMutex false false false
+int -> *int false false false
+int -> *MyInt false false false
+int -> PInt false false false
+int -> *S1 false false false
+int -> *S2 false false false
+int -> *time.Time false false false
+int -> *PkgTime false false false
+int -> chan int false false false
+int -> <-chan int false false false
+int -> chan<- int false false false
+int -> Ch false false false
+int -> func(int) string false false false
+int -> Fn false false false
+int -> map[string]int false false false
+int -> Mp false false false
+int -> any true true true
+int -> error false false false
+int -> fmt.Stringer false false false
+int -> Er true true false
+int8 comparable true
+int8 -> int true true false
+int8 -> int8 true true true
+int8 -> uint8 true true false
+int8 -> int32 true true false
+int8 -> uint64 true true false
+int8 -> uintptr true true false
+int8 -> float32 true true false
+int8 -> float64 true true false
+int8 -> complex128 false false false
+int8 -> bool false false false
+int8 -> string true true false
+int8 -> unsafe.Pointer false false false
+int8 -> MyInt true true false
+int8 -> MyString true true false
+int8 -> MyByte true true false
+int8 -> MyRune true true false
+int8 -> MyFloat true true false
+int8 -> []byte false false false
+int8 -> []MyByte false false false
+int8 -> []rune false false false
+int8 -> []MyRune false false false
+int8 -> []int false false false
+int8 -> ByteSlice false false false
+int8 -> [4]int false false false
+int8 -> [2]int false false false
+int8 -> *[4]int false false false
+int8 -> *[2]int false false false
+int8 -> struct{ A int } false false false
+int8 -> S1 false false false
+int8 -> S2 false false false
+int8 -> struct{ A int `json:"a"`} false false false
+int8 -> Unexp false false false
+int8 -> Unexp2 false false false
+int8 -> struct{ a int } false false false
+int8 -> time.Time false false false
+int8 -> PkgTime false false false
+int8 -> LocTime false false false
+int8 -> WrapTime false false false
+int8 -> sync.Mutex false false false
+int8 -> PkgMutex false false false
+int8 -> *int false false false
+int8 -> *MyInt false false false
+int8 -> PInt false false false
+int8 -> *S1 false false false
+int8 -> *S2 false false false
+int8 -> *time.Time false false false
+int8 -> *PkgTime false false false
+int8 -> chan int false false false
+int8 -> <-chan int false false false
+int8 -> chan<- int false false false
+int8 -> Ch false false false
+int8 -> func(int) string false false false
+int8 -> Fn false false false
+int8 -> map[string]int false false false
+int8 -> Mp false false false
+int8 -> any true true true
+int8 -> error false false false
+int8 -> fmt.Stringer false false false
+int8 -> Er true true false
+uint8 comparable true
+uint8 -> int true true false
+uint8 -> int8 true true false
+uint8 -> uint8 true true true
+uint8 -> int32 true true false
+uint8 -> uint64 true true false
+uint8 -> uintptr true true false
+uint8 -> float32 true true false
+uint8 -> float64 true true false
+uint8 -> complex128 false false false
+uint8 -> bool false false false
+uint8 -> string true true false
+uint8 -> unsafe.Pointer false false false
+uint8 -> MyInt true true false
+uint8 -> MyString true true false
+uint8 -> MyByte true true false
+uint8 -> MyRune true true false
+uint8 -> MyFloat true true false
+uint8 -> []byte false false false
+uint8 -> []MyByte false false false
+uint8 -> []rune false false false
+uint8 -> []MyRune false false false
+uint8 -> []int false false false
+uint8 -> ByteSlice false false false
+uint8 -> [4]int false false false
+uint8 -> [2]int false false false
+uint8 -> *[4]int false false false
+uint8 -> *[2]int false false false
+uint8 -> struct{ A int } false false false
+uint8 -> S1 false false false
+uint8 -> S2 false false false
+uint8 -> struct{ A int `json:"a"`} false false false
+uint8 -> Unexp false false false
+uint8 -> Unexp2 false false false
+uint8 -> struct{ a int } false false false
+uint8 -> time.Time false false false
+uint8 -> PkgTime false false false
+uint8 -> LocTime false false false
+uint8 -> WrapTime false false false
+uint8 -> sync.Mutex false false false
+uint8 -> PkgMutex false false false
+uint8 -> *int false false false
+uint8 -> *MyInt false false false
+uint8 -> PInt false false false
+uint8 -> *S1 false false false
+uint8 -> *S2 false false false
+uint8 -> *time.Time false false false
+uint8 -> *PkgTime false false false
+uint8 -> chan int false false false
+uint8 -> <-chan int false false false
+uint8 -> chan<- int false false false
+uint8 -> Ch false false false
+uint8 -> func(int) string false false false
+uint8 -> Fn false false false
+uint8 -> map[string]int false false false
+uint8 -> Mp false false false
+uint8 -> any true true true
+uint8 -> error false false false
+uint8 -> fmt.Stringer false false false
+uint8 -> Er true true false
+int32 comparable true
+int32 -> int true true false
+int32 -> int8 true true false
+int32 -> uint8 true true false
+int32 -> int32 true true true
+int32 -> uint64 true true false
+int32 -> uintptr true true false
+int32 -> float32 true true false
+int32 -> float64 true true false
+int32 -> complex128 false false false
+int32 -> bool false false false
+int32 -> string true true false
+int32 -> unsafe.Pointer false false false
+int32 -> MyInt true true false
+int32 -> MyString true true false
+int32 -> MyByte true true false
+int32 -> MyRune true true false
+int32 -> MyFloat true true false
+int32 -> []byte false false false
+int32 -> []MyByte false false false
+int32 -> []rune false false false
+int32 -> []MyRune false false false
+int32 -> []int false false false
+int32 -> ByteSlice false false false
+int32 -> [4]int false false false
+int32 -> [2]int false false false
+int32 -> *[4]int false false false
+int32 -> *[2]int false false false
+int32 -> struct{ A int } false false false
+int32 -> S1 false false false
+int32 -> S2 false false false
+int32 -> struct{ A int `json:"a"`} false false false
+int32 -> Unexp false false false
+int32 -> Unexp2 false false false
+int32 -> struct{ a int } false false false
+int32 -> time.Time false false false
+int32 -> PkgTime false false false
+int32 -> LocTime false false false
+int32 -> WrapTime false false false
+int32 -> sync.Mutex false false false
+int32 -> PkgMutex false false false
+int32 -> *int false false false
+int32 -> *MyInt false false false
+int32 -> PInt false false false
+int32 -> *S1 false false false
+int32 -> *S2 false false false
+int32 -> *time.Time false false false
+int32 -> *PkgTime false false false
+int32 -> chan int false false false
+int32 -> <-chan int false false false
+int32 -> chan<- int false false false
+int32 -> Ch false false false
+int32 -> func(int) string false false false
+int32 -> Fn false false false
+int32 -> map[string]int false false false
+int32 -> Mp false false false
+int32 -> any true true true
+int32 -> error false false false
+int32 -> fmt.Stringer false false false
+int32 -> Er true true false
+uint64 comparable true
+uint64 -> int true true false
+uint64 -> int8 true true false
+uint64 -> uint8 true true false
+uint64 -> int32 true true false
+uint64 -> uint64 true true true
+uint64 -> uintptr true true false
+uint64 -> float32 true true false
+uint64 -> float64 true true false
+uint64 -> complex128 false false false
+uint64 -> bool false false false
+uint64 -> string true true false
+uint64 -> unsafe.Pointer false false false
+uint64 -> MyInt true true false
+uint64 -> MyString true true false
+uint64 -> MyByte true true false
+uint64 -> MyRune true true false
+uint64 -> MyFloat true true false
+uint64 -> []byte false false false
+uint64 -> []MyByte false false false
+uint64 -> []rune false false false
+uint64 -> []MyRune false false false
+uint64 -> []int false false false
+uint64 -> ByteSlice false false false
+uint64 -> [4]int false false false
+uint64 -> [2]int false false false
+uint64 -> *[4]int false false false
+uint64 -> *[2]int false false false
+uint64 -> struct{ A int } false false false
+uint64 -> S1 false false false
+uint64 -> S2 false false false
+uint64 -> struct{ A int `json:"a"`} false false false
+uint64 -> Unexp false false false
+uint64 -> Unexp2 false false false
+uint64 -> struct{ a int } false false false
+uint64 -> time.Time false false false
+uint64 -> PkgTime false false false
+uint64 -> LocTime false false false
+uint64 -> WrapTime false false false
+uint64 -> sync.Mutex false false false
+uint64 -> PkgMutex false false false
+uint64 -> *int false false false
+uint64 -> *MyInt false false false
+uint64 -> PInt false false false
+uint64 -> *S1 false false false
+uint64 -> *S2 false false false
+uint64 -> *time.Time false false false
+uint64 -> *PkgTime false false false
+uint64 -> chan int false false false
+uint64 -> <-chan int false false false
+uint64 -> chan<- int false false false
+uint64 -> Ch false false false
+uint64 -> func(int) string false false false
+uint64 -> Fn false false false
+uint64 -> map[string]int false false false
+uint64 -> Mp false false false
+uint64 -> any true true true
+uint64 -> error false false false
+uint64 -> fmt.Stringer false false false
+uint64 -> Er true true false
+uintptr comparable true
+uintptr -> int true true false
+uintptr -> int8 true true false
+uintptr -> uint8 true true false
+uintptr -> int32 true true false
+uintptr -> uint64 true true false
+uintptr -> uintptr true true true
+uintptr -> float32 true true false
+uintptr -> float64 true true false
+uintptr -> complex128 false false false
+uintptr -> bool false false false
+uintptr -> string true true false
+uintptr -> unsafe.Pointer false false false
+uintptr -> MyInt true true false
+uintptr -> MyString true true false
+uintptr -> MyByte true true false
+uintptr -> MyRune true true false
+uintptr -> MyFloat true true false
+uintptr -> []byte false false false
+uintptr -> []MyByte false false false
+uintptr -> []rune false false false
+uintptr -> []MyRune false false false
+uintptr -> []int false false false
+uintptr -> ByteSlice false false false
+uintptr -> [4]int false false false
+uintptr -> [2]int false false false
+uintptr -> *[4]int false false false
+uintptr -> *[2]int false false false
+uintptr -> struct{ A int } false false false
+uintptr -> S1 false false false
+uintptr -> S2 false false false
+uintptr -> struct{ A int `json:"a"`} false false false
+uintptr -> Unexp false false false
+uintptr -> Unexp2 false false false
+uintptr -> struct{ a int } false false false
+uintptr -> time.Time false false false
+uintptr -> PkgTime false false false
+uintptr -> LocTime false false false
+uintptr -> WrapTime false false false
+uintptr -> sync.Mutex false false false
+uintptr -> PkgMutex false false false
+uintptr -> *int false false false
+uintptr -> *MyInt false false false
+uintptr -> PInt false false false
+uintptr -> *S1 false false false
+uintptr -> *S2 false false false
+uintptr -> *time.Time false false false
+uintptr -> *PkgTime false false false
+uintptr -> chan int false false false
+uintptr -> <-chan int false false false
+uintptr -> chan<- int false false false
+uintptr -> Ch false false false
+uintptr -> func(int) string false false false
+uintptr -> Fn false false false
+uintptr -> map[string]int false false false
+uintptr -> Mp false false false
+uintptr -> any true true true
+uintptr -> error false false false
+uintptr -> fmt.Stringer false false false
+uintptr -> Er true true false
+float32 comparable true
+float32 -> int true true false
+float32 -> int8 true true false
+float32 -> uint8 true true false
+float32 -> int32 true true false
+float32 -> uint64 true true false
+float32 -> uintptr true true false
+float32 -> float32 true true true
+float32 -> float64 true true false
+float32 -> complex128 false false false
+float32 -> bool false false false
+float32 -> string false false false
+float32 -> unsafe.Pointer false false false
+float32 -> MyInt true true false
+float32 -> MyString false false false
+float32 -> MyByte true true false
+float32 -> MyRune true true false
+float32 -> MyFloat true true false
+float32 -> []byte false false false
+float32 -> []MyByte false false false
+float32 -> []rune false false false
+float32 -> []MyRune false false false
+float32 -> []int false false false
+float32 -> ByteSlice false false false
+float32 -> [4]int false false false
+float32 -> [2]int false false false
+float32 -> *[4]int false false false
+float32 -> *[2]int false false false
+float32 -> struct{ A int } false false false
+float32 -> S1 false false false
+float32 -> S2 false false false
+float32 -> struct{ A int `json:"a"`} false false false
+float32 -> Unexp false false false
+float32 -> Unexp2 false false false
+float32 -> struct{ a int } false false false
+float32 -> time.Time false false false
+float32 -> PkgTime false false false
+float32 -> LocTime false false false
+float32 -> WrapTime false false false
+float32 -> sync.Mutex false false false
+float32 -> PkgMutex false false false
+float32 -> *int false false false
+float32 -> *MyInt false false false
+float32 -> PInt false false false
+float32 -> *S1 false false false
+float32 -> *S2 false false false
+float32 -> *time.Time false false false
+float32 -> *PkgTime false false false
+float32 -> chan int false false false
+float32 -> <-chan int false false false
+float32 -> chan<- int false false false
+float32 -> Ch false false false
+float32 -> func(int) string false false false
+float32 -> Fn false false false
+float32 -> map[string]int false false false
+float32 -> Mp false false false
+float32 -> any true true true
+float32 -> error false false false
+float32 -> fmt.Stringer false false false
+float32 -> Er true true false
+float64 comparable true
+float64 -> int true true false
+float64 -> int8 true true false
+float64 -> uint8 true true false
+float64 -> int32 true true false
+float64 -> uint64 true true false
+float64 -> uintptr true true false
+float64 -> float32 true true false
+float64 -> float64 true true true
+float64 -> complex128 false false false
+float64 -> bool false false false
+float64 -> string false false false
+float64 -> unsafe.Pointer false false false
+float64 -> MyInt true true false
+float64 -> MyString false false false
+float64 -> MyByte true true false
+float64 -> MyRune true true false
+float64 -> MyFloat true true false
+float64 -> []byte false false false
+float64 -> []MyByte false false false
+float64 -> []rune false false false
+float64 -> []MyRune false false false
+float64 -> []int false false false
+float64 -> ByteSlice false false false
+float64 -> [4]int false false false
+float64 -> [2]int false false false
+float64 -> *[4]int false false false
+float64 -> *[2]int false false false
+float64 -> struct{ A int } false false false
+float64 -> S1 false false false
+float64 -> S2 false false false
+float64 -> struct{ A int `json:"a"`} false false false
+float64 -> Unexp false false false
+float64 -> Unexp2 false false false
+float64 -> struct{ a int } false false false
+float64 -> time.Time false false false
+float64 -> PkgTime false false false
+float64 -> LocTime false false false
+float64 -> WrapTime false false false
+float64 -> sync.Mutex false false false
+float64 -> PkgMutex false false false
+float64 -> *int false false false
+float64 -> *MyInt false false false
+float64 -> PInt false false false
+float64 -> *S1 false false false
+float64 -> *S2 false false false
+float64 -> *time.Time false false false
+float64 -> *PkgTime false false false
+float64 -> chan int false false false
+float64 -> <-chan int false false false
+float64 -> chan<- int false false false
+float64 -> Ch false false false
+float64 -> func(int) string false false false
+float64 -> Fn false false false
+float64 -> map[string]int false false false
+float64 -> Mp false false false
+float64 -> any true true true
+float64 -> error false false false
+float64 -> fmt.Stringer false false false
+float64 -> Er true true false
+complex128 comparable true
+complex128 -> int false false false
+complex128 -> int8 false false false
+complex128 -> uint8 false false false
+complex128 -> int32 false false false
+complex128 -> uint64 false false false
+complex128 -> uintptr false false false
+complex128 -> float32 false false false
+complex128 -> float64 false false false
+complex128 -> complex128 true true true
+complex128 -> bool false false false
+complex128 -> string false false false
+complex128 -> unsafe.Pointer false false false
+complex128 -> MyInt false false false
+complex128 -> MyString false false false
+complex128 -> MyByte false false false
+complex128 -> MyRune false false false
+complex128 -> MyFloat false false false
+complex128 -> []byte false false false
+complex128 -> []MyByte false false false
+complex128 -> []rune false false false
+complex128 -> []MyRune false false false
+complex128 -> []int false false false
+complex128 -> ByteSlice false false false
+complex128 -> [4]int false false false
+complex128 -> [2]int false false false
+complex128 -> *[4]int false false false
+complex128 -> *[2]int false false false
+complex128 -> struct{ A int } false false false
+complex128 -> S1 false false false
+complex128 -> S2 false false false
+complex128 -> struct{ A int `json:"a"`} false false false
+complex128 -> Unexp false false false
+complex128 -> Unexp2 false false false
+complex128 -> struct{ a int } false false false
+complex128 -> time.Time false false false
+complex128 -> PkgTime false false false
+complex128 -> LocTime false false false
+complex128 -> WrapTime false false false
+complex128 -> sync.Mutex false false false
+complex128 -> PkgMutex false false false
+complex128 -> *int false false false
+complex128 -> *MyInt false false false
+complex128 -> PInt false false false
+complex128 -> *S1 false false false
+complex128 -> *S2 false false false
+complex128 -> *time.Time false false false
+complex128 -> *PkgTime false false false
+complex128 -> chan int false false false
+complex128 -> <-chan int false false false
+complex128 -> chan<- int false false false
+complex128 -> Ch false false false
+complex128 -> func(int) string false false false
+complex128 -> Fn false false false
+complex128 -> map[string]int false false false
+complex128 -> Mp false false false
+complex128 -> any true true true
+complex128 -> error false false false
+complex128 -> fmt.Stringer false false false
+complex128 -> Er false false false
+bool comparable true
+bool -> int false false false
+bool -> int8 false false false
+bool -> uint8 false false false
+bool -> int32 false false false
+bool -> uint64 false false false
+bool -> uintptr false false false
+bool -> float32 false false false
+bool -> float64 false false false
+bool -> complex128 false false false
+bool -> bool true true true
+bool -> string false false false
+bool -> unsafe.Pointer false false false
+bool -> MyInt false false false
+bool -> MyString false false false
+bool -> MyByte false false false
+bool -> MyRune false false false
+bool -> MyFloat false false false
+bool -> []byte false false false
+bool -> []MyByte false false false
+bool -> []rune false false false
+bool -> []MyRune false false false
+bool -> []int false false false
+bool -> ByteSlice false false false
+bool -> [4]int false false false
+bool -> [2]int false false false
+bool -> *[4]int false false false
+bool -> *[2]int false false false
+bool -> struct{ A int } false false false
+bool -> S1 false false false
+bool -> S2 false false false
+bool -> struct{ A int `json:"a"`} false false false
+bool -> Unexp false false false
+bool -> Unexp2 false false false
+bool -> struct{ a int } false false false
+bool -> time.Time false false false
+bool -> PkgTime false false false
+bool -> LocTime false false false
+bool -> WrapTime false false false
+bool -> sync.Mutex false false false
+bool -> PkgMutex false false false
+bool -> *int false false false
+bool -> *MyInt false false false
+bool -> PInt false false false
+bool -> *S1 false false false
+bool -> *S2 false false false
+bool -> *time.Time false false false
+bool -> *PkgTime false false false
+bool -> chan int false false false
+bool -> <-chan int false false false
+bool -> chan<- int false false false
+bool -> Ch false false false
+bool -> func(int) string false false false
+bool -> Fn false false false
+bool -> map[string]int false false false
+bool -> Mp false false false
+bool -> any true true true
+bool -> error false false false
+bool -> fmt.Stringer false false false
+bool -> Er false false false
+string comparable true
+string -> int false false false
+string -> int8 false false false
+string -> uint8 false false false
+string -> int32 false false false
+string -> uint64 false false false
+string -> uintptr false false false
+string -> float32 false false false
+string -> float64 false false false
+string -> complex128 false false false
+string -> bool false false false
+string -> string true true true
+string -> unsafe.Pointer false false false
+string -> MyInt false false false
+string -> MyString true true false
+string -> MyByte false false false
+string -> MyRune false false false
+string -> MyFloat false false false
+string -> []byte true true false
+string -> []MyByte true true false
+string -> []rune true true false
+string -> []MyRune true true false
+string -> []int false false false
+string -> ByteSlice true true false
+string -> [4]int false false false
+string -> [2]int false false false
+string -> *[4]int false false false
+string -> *[2]int false false false
+string -> struct{ A int } false false false
+string -> S1 false false false
+string -> S2 false false false
+string -> struct{ A int `json:"a"`} false false false
+string -> Unexp false false false
+string -> Unexp2 false false false
+string -> struct{ a int } false false false
+string -> time.Time false false false
+string -> PkgTime false false false
+string -> LocTime false false false
+string -> WrapTime false false false
+string -> sync.Mutex false false false
+string -> PkgMutex false false false
+string -> *int false false false
+string -> *MyInt false false false
+string -> PInt false false false
+string -> *S1 false false false
+string -> *S2 false false false
+string -> *time.Time false false false
+string -> *PkgTime false false false
+string -> chan int false false false
+string -> <-chan int false false false
+string -> chan<- int false false false
+string -> Ch false false false
+string -> func(int) string false false false
+string -> Fn false false false
+string -> map[string]int false false false
+string -> Mp false false false
+string -> any true true true
+string -> error false false false
+string -> fmt.Stringer false false false
+string -> Er false false false
+unsafe.Pointer comparable true
+unsafe.Pointer -> int false false false
+unsafe.Pointer -> int8 false false false
+unsafe.Pointer -> uint8 false false false
+unsafe.Pointer -> int32 false false false
+unsafe.Pointer -> uint64 false false false
+unsafe.Pointer -> uintptr false false false
+unsafe.Pointer -> float32 false false false
+unsafe.Pointer -> float64 false false false
+unsafe.Pointer -> complex128 false false false
+unsafe.Pointer -> bool false false false
+unsafe.Pointer -> string false false false
+unsafe.Pointer -> unsafe.Pointer true true true
+unsafe.Pointer -> MyInt false false false
+unsafe.Pointer -> MyString false false false
+unsafe.Pointer -> MyByte false false false
+unsafe.Pointer -> MyRune false false false
+unsafe.Pointer -> MyFloat false false false
+unsafe.Pointer -> []byte false false false
+unsafe.Pointer -> []MyByte false false false
+unsafe.Pointer -> []rune false false false
+unsafe.Pointer -> []MyRune false false false
+unsafe.Pointer -> []int false false false
+unsafe.Pointer -> ByteSlice false false false
+unsafe.Pointer -> [4]int false false false
+unsafe.Pointer -> [2]int false false false
+unsafe.Pointer -> *[4]int false false false
+unsafe.Pointer -> *[2]int false false false
+unsafe.Pointer -> struct{ A int } false false false
+unsafe.Pointer -> S1 false false false
+unsafe.Pointer -> S2 false false false
+unsafe.Pointer -> struct{ A int `json:"a"`} false false false
+unsafe.Pointer -> Unexp false false false
+unsafe.Pointer -> Unexp2 false false false
+unsafe.Pointer -> struct{ a int } false false false
+unsafe.Pointer -> time.Time false false false
+unsafe.Pointer -> PkgTime false false false
+unsafe.Pointer -> LocTime false false false
+unsafe.Pointer -> WrapTime false false false
+unsafe.Pointer -> sync.Mutex false false false
+unsafe.Pointer -> PkgMutex false false false
+unsafe.Pointer -> *int false false false
+unsafe.Pointer -> *MyInt false false false
+unsafe.Pointer -> PInt false false false
+unsafe.Pointer -> *S1 false false false
+unsafe.Pointer -> *S2 false false false
+unsafe.Pointer -> *time.Time false false false
+unsafe.Pointer -> *PkgTime false false false
+unsafe.Pointer -> chan int false false false
+unsafe.Pointer -> <-chan int false false false
+unsafe.Pointer -> chan<- int false false false
+unsafe.Pointer -> Ch false false false
+unsafe.Pointer -> func(int) string false false false
+unsafe.Pointer -> Fn false false false
+unsafe.Pointer -> map[string]int false false false
+unsafe.Pointer -> Mp false false false
+unsafe.Pointer -> any true true true
+unsafe.Pointer -> error false false false
+unsafe.Pointer -> fmt.Stringer false false false
+unsafe.Pointer -> Er false false false
+MyInt comparable true
+MyInt -> int true true false
+MyInt -> int8 true true false
+MyInt -> uint8 true true false
+MyInt -> int32 true true false
+MyInt -> uint64 true true false
+MyInt -> uintptr true true false
+MyInt -> float32 true true false
+MyInt -> float64 true true false
+MyInt -> complex128 false false false
+MyInt -> bool false false false
+MyInt -> string true true false
+MyInt -> unsafe.Pointer false false false
+MyInt -> MyInt true true true
+MyInt -> MyString true true false
+MyInt -> MyByte true true false
+MyInt -> MyRune true true false
+MyInt -> MyFloat true true false
+MyInt -> []byte false false false
+MyInt -> []MyByte false false false
+MyInt -> []rune false false false
+MyInt -> []MyRune false false false
+MyInt -> []int false false false
+MyInt -> ByteSlice false false false
+MyInt -> [4]int false false false
+MyInt -> [2]int false false false
+MyInt -> *[4]int false false false
+MyInt -> *[2]int false false false
+MyInt -> struct{ A int } false false false
+MyInt -> S1 false false false
+MyInt -> S2 false false false
+MyInt -> struct{ A int `json:"a"`} false false false
+MyInt -> Unexp false false false
+MyInt -> Unexp2 false false false
+MyInt -> struct{ a int } false false false
+MyInt -> time.Time false false false
+MyInt -> PkgTime false false false
+MyInt -> LocTime false false false
+MyInt -> WrapTime false false false
+MyInt -> sync.Mutex false false false
+MyInt -> PkgMutex false false false
+MyInt -> *int false false false
+MyInt -> *MyInt false false false
+MyInt -> PInt false false false
+MyInt -> *S1 false false false
+MyInt -> *S2 false false false
+MyInt -> *time.Time false false false
+MyInt -> *PkgTime false false false
+MyInt -> chan int false false false
+MyInt -> <-chan int false false false
+MyInt -> chan<- int false false false
+MyInt -> Ch false false false
+MyInt -> func(int) string false false false
+MyInt -> Fn false false false
+MyInt -> map[string]int false false false
+MyInt -> Mp false false false
+MyInt -> any true true true
+MyInt -> error false false false
+MyInt -> fmt.Stringer false false false
+MyInt -> Er true true false
+MyString comparable true
+MyString -> int false false false
+MyString -> int8 false false false
+MyString -> uint8 false false false
+MyString -> int32 false false false
+MyString -> uint64 false false false
+MyString -> uintptr false false false
+MyString -> float32 false false false
+MyString -> float64 false false false
+MyString -> complex128 false false false
+MyString -> bool false false false
+MyString -> string true true false
+MyString -> unsafe.Pointer false false false
+MyString -> MyInt false false false
+MyString -> MyString true true true
+MyString -> MyByte false false false
+MyString -> MyRune false false false
+MyString -> MyFloat false false false
+MyString -> []byte true true false
+MyString -> []MyByte true true false
+MyString -> []rune true true false
+MyString -> []MyRune true true false
+MyString -> []int false false false
+MyString -> ByteSlice true true false
+MyString -> [4]int false false false
+MyString -> [2]int false false false
+MyString -> *[4]int false false false
+MyString -> *[2]int false false false
+MyString -> struct{ A int } false false false
+MyString -> S1 false false false
+MyString -> S2 false false false
+MyString -> struct{ A int `json:"a"`} false false false
+MyString -> Unexp false false false
+MyString -> Unexp2 false false false
+MyString -> struct{ a int } false false false
+MyString -> time.Time false false false
+MyString -> PkgTime false false false
+MyString -> LocTime false false false
+MyString -> WrapTime false false false
+MyString -> sync.Mutex false false false
+MyString -> PkgMutex false false false
+MyString -> *int false false false
+MyString -> *MyInt false false false
+MyString -> PInt false false false
+MyString -> *S1 false false false
+MyString -> *S2 false false false
+MyString -> *time.Time false false false
+MyString -> *PkgTime false false false
+MyString -> chan int false false false
+MyString -> <-chan int false false false
+MyString -> chan<- int false false false
+MyString -> Ch false false false
+MyString -> func(int) string false false false
+MyString -> Fn false false false
+MyString -> map[string]int false false false
+MyString -> Mp false false false
+MyString -> any true true true
+MyString -> error false false false
+MyString -> fmt.Stringer false false false
+MyString -> Er false false false
+MyByte comparable true
+MyByte -> int true true false
+MyByte -> int8 true true false
+MyByte -> uint8 true true false
+MyByte -> int32 true true false
+MyByte -> uint64 true true false
+MyByte -> uintptr true true false
+MyByte -> float32 true true false
+MyByte -> float64 true true false
+MyByte -> complex128 false false false
+MyByte -> bool false false false
+MyByte -> string true true false
+MyByte -> unsafe.Pointer false false false
+MyByte -> MyInt true true false
+MyByte -> MyString true true false
+MyByte -> MyByte true true true
+MyByte -> MyRune true true false
+MyByte -> MyFloat true true false
+MyByte -> []byte false false false
+MyByte -> []MyByte false false false
+MyByte -> []rune false false false
+MyByte -> []MyRune false false false
+MyByte -> []int false false false
+MyByte -> ByteSlice false false false
+MyByte -> [4]int false false false
+MyByte -> [2]int false false false
+MyByte -> *[4]int false false false
+MyByte -> *[2]int false false false
+MyByte -> struct{ A int } false false false
+MyByte -> S1 false false false
+MyByte -> S2 false false false
+MyByte -> struct{ A int `json:"a"`} false false false
+MyByte -> Unexp false false false
+MyByte -> Unexp2 false false false
+MyByte -> struct{ a int } false false false
+MyByte -> time.Time false false false
+MyByte -> PkgTime false false false
+MyByte -> LocTime false false false
+MyByte -> WrapTime false false false
+MyByte -> sync.Mutex false false false
+MyByte -> PkgMutex false false false
+MyByte -> *int false false false
+MyByte -> *MyInt false false false
+MyByte -> PInt false false false
+MyByte -> *S1 false false false
+MyByte -> *S2 false false false
+MyByte -> *time.Time false false false
+MyByte -> *PkgTime false false false
+MyByte -> chan int false false false
+MyByte -> <-chan int false false false
+MyByte -> chan<- int false false false
+MyByte -> Ch false false false
+MyByte -> func(int) string false false false
+MyByte -> Fn false false false
+MyByte -> map[string]int false false false
+MyByte -> Mp false false false
+MyByte -> any true true true
+MyByte -> error false false false
+MyByte -> fmt.Stringer false false false
+MyByte -> Er true true false
+MyRune comparable true
+MyRune -> int true true false
+MyRune -> int8 true true false
+MyRune -> uint8 true true false
+MyRune -> int32 true true false
+MyRune -> uint64 true true false
+MyRune -> uintptr true true false
+MyRune -> float32 true true false
+MyRune -> float64 true true false
+MyRune -> complex128 false false false
+MyRune -> bool false false false
+MyRune -> string true true false
+MyRune -> unsafe.Pointer false false false
+MyRune -> MyInt true true false
+MyRune -> MyString true true false
+MyRune -> MyByte true true false
+MyRune -> MyRune true true true
+MyRune -> MyFloat true true false
+MyRune -> []byte false false false
+MyRune -> []MyByte false false false
+MyRune -> []rune false false false
+MyRune -> []MyRune false false false
+MyRune -> []int false false false
+MyRune -> ByteSlice false false false
+MyRune -> [4]int false false false
+MyRune -> [2]int false false false
+MyRune -> *[4]int false false false
+MyRune -> *[2]int false false false
+MyRune -> struct{ A int } false false false
+MyRune -> S1 false false false
+MyRune -> S2 false false false
+MyRune -> struct{ A int `json:"a"`} false false false
+MyRune -> Unexp false false false
+MyRune -> Unexp2 false false false
+MyRune -> struct{ a int } false false false
+MyRune -> time.Time false false false
+MyRune -> PkgTime false false false
+MyRune -> LocTime false false false
+MyRune -> WrapTime false false false
+MyRune -> sync.Mutex false false false
+MyRune -> PkgMutex false false false
+MyRune -> *int false false false
+MyRune -> *MyInt false false false
+MyRune -> PInt false false false
+MyRune -> *S1 false false false
+MyRune -> *S2 false false false
+MyRune -> *time.Time false false false
+MyRune -> *PkgTime false false false
+MyRune -> chan int false false false
+MyRune -> <-chan int false false false
+MyRune -> chan<- int false false false
+MyRune -> Ch false false false
+MyRune -> func(int) string false false false
+MyRune -> Fn false false false
+MyRune -> map[string]int false false false
+MyRune -> Mp false false false
+MyRune -> any true true true
+MyRune -> error false false false
+MyRune -> fmt.Stringer false false false
+MyRune -> Er true true false
+MyFloat comparable true
+MyFloat -> int true true false
+MyFloat -> int8 true true false
+MyFloat -> uint8 true true false
+MyFloat -> int32 true true false
+MyFloat -> uint64 true true false
+MyFloat -> uintptr true true false
+MyFloat -> float32 true true false
+MyFloat -> float64 true true false
+MyFloat -> complex128 false false false
+MyFloat -> bool false false false
+MyFloat -> string false false false
+MyFloat -> unsafe.Pointer false false false
+MyFloat -> MyInt true true false
+MyFloat -> MyString false false false
+MyFloat -> MyByte true true false
+MyFloat -> MyRune true true false
+MyFloat -> MyFloat true true true
+MyFloat -> []byte false false false
+MyFloat -> []MyByte false false false
+MyFloat -> []rune false false false
+MyFloat -> []MyRune false false false
+MyFloat -> []int false false false
+MyFloat -> ByteSlice false false false
+MyFloat -> [4]int false false false
+MyFloat -> [2]int false false false
+MyFloat -> *[4]int false false false
+MyFloat -> *[2]int false false false
+MyFloat -> struct{ A int } false false false
+MyFloat -> S1 false false false
+MyFloat -> S2 false false false
+MyFloat -> struct{ A int `json:"a"`} false false false
+MyFloat -> Unexp false false false
+MyFloat -> Unexp2 false false false
+MyFloat -> struct{ a int } false false false
+MyFloat -> time.Time false false false
+MyFloat -> PkgTime false false false
+MyFloat -> LocTime false false false
+MyFloat -> WrapTime false false false
+MyFloat -> sync.Mutex false false false
+MyFloat -> PkgMutex false false false
+MyFloat -> *int false false false
+MyFloat -> *MyInt false false false
+MyFloat -> PInt false false false
+MyFloat -> *S1 false false false
+MyFloat -> *S2 false false false
+MyFloat -> *time.Time false false false
+MyFloat -> *PkgTime false false false
+MyFloat -> chan int false false false
+MyFloat -> <-chan int false false false
+MyFloat -> chan<- int false false false
+MyFloat -> Ch false false false
+MyFloat -> func(int) string false false false
+MyFloat -> Fn false false false
+MyFloat -> map[string]int false false false
+MyFloat -> Mp false false false
+MyFloat -> any true true true
+MyFloat -> error false false false
+MyFloat -> fmt.Stringer false false false
+MyFloat -> Er true true false
+[]byte comparable false
+[]byte -> int false false false
+[]byte -> int8 false false false
+[]byte -> uint8 false false false
+[]byte -> int32 false false false
+[]byte -> uint64 false false false
+[]byte -> uintptr false false false
+[]byte -> float32 false false false
+[]byte -> float64 false false false
+[]byte -> complex128 false false false
+[]byte -> bool false false false
+[]byte -> string true true false
+[]byte -> unsafe.Pointer false false false
+[]byte -> MyInt false false false
+[]byte -> MyString true true false
+[]byte -> MyByte false false false
+[]byte -> MyRune false false false
+[]byte -> MyFloat false false false
+[]byte -> []byte true true true
+[]byte -> []MyByte false false false
+[]byte -> []rune false false false
+[]byte -> []MyRune false false false
+[]byte -> []int false false false
+[]byte -> ByteSlice true true true
+[]byte -> [4]int false false false
+[]byte -> [2]int false false false
+[]byte -> *[4]int false false false
+[]byte -> *[2]int false false false
+[]byte -> struct{ A int } false false false
+[]byte -> S1 false false false
+[]byte -> S2 false false false
+[]byte -> struct{ A int `json:"a"`} false false false
+[]byte -> Unexp false false false
+[]byte -> Unexp2 false false false
+[]byte -> struct{ a int } false false false
+[]byte -> time.Time false false false
+[]byte -> PkgTime false false false
+[]byte -> LocTime false false false
+[]byte -> WrapTime false false false
+[]byte -> sync.Mutex false false false
+[]byte -> PkgMutex false false false
+[]byte -> *int false false false
+[]byte -> *MyInt false false false
+[]byte -> PInt false false false
+[]byte -> *S1 false false false
+[]byte -> *S2 false false false
+[]byte -> *time.Time false false false
+[]byte -> *PkgTime false false false
+[]byte -> chan int false false false
+[]byte -> <-chan int false false false
+[]byte -> chan<- int false false false
+[]byte -> Ch false false false
+[]byte -> func(int) string false false false
+[]byte -> Fn false false false
+[]byte -> map[string]int false false false
+[]byte -> Mp false false false
+[]byte -> any true true true
+[]byte -> error false false false
+[]byte -> fmt.Stringer false false false
+[]byte -> Er false false false
+[]MyByte comparable false
+[]MyByte -> int false false false
+[]MyByte -> int8 false false false
+[]MyByte -> uint8 false false false
+[]MyByte -> int32 false false false
+[]MyByte -> uint64 false false false
+[]MyByte -> uintptr false false false
+[]MyByte -> float32 false false false
+[]MyByte -> float64 false false false
+[]MyByte -> complex128 false false false
+[]MyByte -> bool false false false
+[]MyByte -> string true true false
+[]MyByte -> unsafe.Pointer false false false
+[]MyByte -> MyInt false false false
+[]MyByte -> MyString true true false
+[]MyByte -> MyByte false false false
+[]MyByte -> MyRune false false false
+[]MyByte -> MyFloat false false false
+[]MyByte -> []byte false false false
+[]MyByte -> []MyByte true true true
+[]MyByte -> []rune false false false
+[]MyByte -> []MyRune false false false
+[]MyByte -> []int false false false
+[]MyByte -> ByteSlice false false false
+[]MyByte -> [4]int false false false
+[]MyByte -> [2]int false false false
+[]MyByte -> *[4]int false false false
+[]MyByte -> *[2]int false false false
+[]MyByte -> struct{ A int } false false false
+[]MyByte -> S1 false false false
+[]MyByte -> S2 false false false
+[]MyByte -> struct{ A int `json:"a"`} false false false
+[]MyByte -> Unexp false false false
+[]MyByte -> Unexp2 false false false
+[]MyByte -> struct{ a int } false false false
+[]MyByte -> time.Time false false false
+[]MyByte -> PkgTime false false false
+[]MyByte -> LocTime false false false
+[]MyByte -> WrapTime false false false
+[]MyByte -> sync.Mutex false false false
+[]MyByte -> PkgMutex false false false
+[]MyByte -> *int false false false
+[]MyByte -> *MyInt false false false
+[]MyByte -> PInt false false false
+[]MyByte -> *S1 false false false
+[]MyByte -> *S2 false false false
+[]MyByte -> *time.Time false false false
+[]MyByte -> *PkgTime false false false
+[]MyByte -> chan int false false false
+[]MyByte -> <-chan int false false false
+[]MyByte -> chan<- int false false false
+[]MyByte -> Ch false false false
+[]MyByte -> func(int) string false false false
+[]MyByte -> Fn false false false
+[]MyByte -> map[string]int false false false
+[]MyByte -> Mp false false false
+[]MyByte -> any true true true
+[]MyByte -> error false false false
+[]MyByte -> fmt.Stringer false false false
+[]MyByte -> Er false false false
+[]rune comparable false
+[]rune -> int false false false
+[]rune -> int8 false false false
+[]rune -> uint8 false false false
+[]rune -> int32 false false false
+[]rune -> uint64 false false false
+[]rune -> uintptr false false false
+[]rune -> float32 false false false
+[]rune -> float64 false false false
+[]rune -> complex128 false false false
+[]rune -> bool false false false
+[]rune -> string true true false
+[]rune -> unsafe.Pointer false false false
+[]rune -> MyInt false false false
+[]rune -> MyString true true false
+[]rune -> MyByte false false false
+[]rune -> MyRune false false false
+[]rune -> MyFloat false false false
+[]rune -> []byte false false false
+[]rune -> []MyByte false false false
+[]rune -> []rune true true true
+[]rune -> []MyRune false false false
+[]rune -> []int false false false
+[]rune -> ByteSlice false false false
+[]rune -> [4]int false false false
+[]rune -> [2]int false false false
+[]rune -> *[4]int false false false
+[]rune -> *[2]int false false false
+[]rune -> struct{ A int } false false false
+[]rune -> S1 false false false
+[]rune -> S2 false false false
+[]rune -> struct{ A int `json:"a"`} false false false
+[]rune -> Unexp false false false
+[]rune -> Unexp2 false false false
+[]rune -> struct{ a int } false false false
+[]rune -> time.Time false false false
+[]rune -> PkgTime false false false
+[]rune -> LocTime false false false
+[]rune -> WrapTime false false false
+[]rune -> sync.Mutex false false false
+[]rune -> PkgMutex false false false
+[]rune -> *int false false false
+[]rune -> *MyInt false false false
+[]rune -> PInt false false false
+[]rune -> *S1 false false false
+[]rune -> *S2 false false false
+[]rune -> *time.Time false false false
+[]rune -> *PkgTime false false false
+[]rune -> chan int false false false
+[]rune -> <-chan int false false false
+[]rune -> chan<- int false false false
+[]rune -> Ch false false false
+[]rune -> func(int) string false false false
+[]rune -> Fn false false false
+[]rune -> map[string]int false false false
+[]rune -> Mp false false false
+[]rune -> any true true true
+[]rune -> error false false false
+[]rune -> fmt.Stringer false false false
+[]rune -> Er false false false
+[]MyRune comparable false
+[]MyRune -> int false false false
+[]MyRune -> int8 false false false
+[]MyRune -> uint8 false false false
+[]MyRune -> int32 false false false
+[]MyRune -> uint64 false false false
+[]MyRune -> uintptr false false false
+[]MyRune -> float32 false false false
+[]MyRune -> float64 false false false
+[]MyRune -> complex128 false false false
+[]MyRune -> bool false false false
+[]MyRune -> string true true false
+[]MyRune -> unsafe.Pointer false false false
+[]MyRune -> MyInt false false false
+[]MyRune -> MyString true true false
+[]MyRune -> MyByte false false false
+[]MyRune -> MyRune false false false
+[]MyRune -> MyFloat false false false
+[]MyRune -> []byte false false false
+[]MyRune -> []MyByte false false false
+[]MyRune -> []rune false false false
+[]MyRune -> []MyRune true true true
+[]MyRune -> []int false false false
+[]MyRune -> ByteSlice false false false
+[]MyRune -> [4]int false false false
+[]MyRune -> [2]int false false false
+[]MyRune -> *[4]int false false false
+[]MyRune -> *[2]int false false false
+[]MyRune -> struct{ A int } false false false
+[]MyRune -> S1 false false false
+[]MyRune -> S2 false false false
+[]MyRune -> struct{ A int `json:"a"`} false false false
+[]MyRune -> Unexp false false false
+[]MyRune -> Unexp2 false false false
+[]MyRune -> struct{ a int } false false false
+[]MyRune -> time.Time false false false
+[]MyRune -> PkgTime false false false
+[]MyRune -> LocTime false false false
+[]MyRune -> WrapTime false false false
+[]MyRune -> sync.Mutex false false false
+[]MyRune -> PkgMutex false false false
+[]MyRune -> *int false false false
+[]MyRune -> *MyInt false false false
+[]MyRune -> PInt false false false
+[]MyRune -> *S1 false false false
+[]MyRune -> *S2 false false false
+[]MyRune -> *time.Time false false false
+[]MyRune -> *PkgTime false false false
+[]MyRune -> chan int false false false
+[]MyRune -> <-chan int false false false
+[]MyRune -> chan<- int false false false
+[]MyRune -> Ch false false false
+[]MyRune -> func(int) string false false false
+[]MyRune -> Fn false false false
+[]MyRune -> map[string]int false false false
+[]MyRune -> Mp false false false
+[]MyRune -> any true true true
+[]MyRune -> error false false false
+[]MyRune -> fmt.Stringer false false false
+[]MyRune -> Er false false false
+[]int comparable false
+[]int -> int false false false
+[]int -> int8 false false false
+[]int -> uint8 false false false
+[]int -> int32 false false false
+[]int -> uint64 false false false
+[]int -> uintptr false false false
+[]int -> float32 false false false
+[]int -> float64 false false false
+[]int -> complex128 false false false
+[]int -> bool false false false
+[]int -> string false false false
+[]int -> unsafe.Pointer false false false
+[]int -> MyInt false false false
+[]int -> MyString false false false
+[]int -> MyByte false false false
+[]int -> MyRune false false false
+[]int -> MyFloat false false false
+[]int -> []byte false false false
+[]int -> []MyByte false false false
+[]int -> []rune false false false
+[]int -> []MyRune false false false
+[]int -> []int true true true
+[]int -> ByteSlice false false false
+[]int -> [4]int true true false
+[]int -> [2]int true true false
+[]int -> *[4]int true true false
+[]int -> *[2]int true true false
+[]int -> struct{ A int } false false false
+[]int -> S1 false false false
+[]int -> S2 false false false
+[]int -> struct{ A int `json:"a"`} false false false
+[]int -> Unexp false false false
+[]int -> Unexp2 false false false
+[]int -> struct{ a int } false false false
+[]int -> time.Time false false false
+[]int -> PkgTime false false false
+[]int -> LocTime false false false
+[]int -> WrapTime false false false
+[]int -> sync.Mutex false false false
+[]int -> PkgMutex false false false
+[]int -> *int false false false
+[]int -> *MyInt false false false
+[]int -> PInt false false false
+[]int -> *S1 false false false
+[]int -> *S2 false false false
+[]int -> *time.Time false false false
+[]int -> *PkgTime false false false
+[]int -> chan int false false false
+[]int -> <-chan int false false false
+[]int -> chan<- int false false false
+[]int -> Ch false false false
+[]int -> func(int) string false false false
+[]int -> Fn false false false
+[]int -> map[string]int false false false
+[]int -> Mp false false false
+[]int -> any true true true
+[]int -> error false false false
+[]int -> fmt.Stringer false false false
+[]int -> Er false false false
+ByteSlice comparable false
+ByteSlice -> int false false false
+ByteSlice -> int8 false false false
+ByteSlice -> uint8 false false false
+ByteSlice -> int32 false false false
+ByteSlice -> uint64 false false false
+ByteSlice -> uintptr false false false
+ByteSlice -> float32 false false false
+ByteSlice -> float64 false false false
+ByteSlice -> complex128 false false false
+ByteSlice -> bool false false false
+ByteSlice -> string true true false
+ByteSlice -> unsafe.Pointer false false false
+ByteSlice -> MyInt false false false
+ByteSlice -> MyString true true false
+ByteSlice -> MyByte false false false
+ByteSlice -> MyRune false false false
+ByteSlice -> MyFloat false false false
+ByteSlice -> []byte true true true
+ByteSlice -> []MyByte false false false
+ByteSlice -> []rune false false false
+ByteSlice -> []MyRune false false false
+ByteSlice -> []int false false false
+ByteSlice -> ByteSlice true true true
+ByteSlice -> [4]int false false false
+ByteSlice -> [2]int false false false
+ByteSlice -> *[4]int false false false
+ByteSlice -> *[2]int false false false
+ByteSlice -> struct{ A int } false false false
+ByteSlice -> S1 false false false
+ByteSlice -> S2 false false false
+ByteSlice -> struct{ A int `json:"a"`} false false false
+ByteSlice -> Unexp false false false
+ByteSlice -> Unexp2 false false false
+ByteSlice -> struct{ a int } false false false
+ByteSlice -> time.Time false false false
+ByteSlice -> PkgTime false false false
+ByteSlice -> LocTime false false false
+ByteSlice -> WrapTime false false false
+ByteSlice -> sync.Mutex false false false
+ByteSlice -> PkgMutex false false false
+ByteSlice -> *int false false false
+ByteSlice -> *MyInt false false false
+ByteSlice -> PInt false false false
+ByteSlice -> *S1 false false false
+ByteSlice -> *S2 false false false
+ByteSlice -> *time.Time false false false
+ByteSlice -> *PkgTime false false false
+ByteSlice -> chan int false false false
+ByteSlice -> <-chan int false false false
+ByteSlice -> chan<- int false false false
+ByteSlice -> Ch false false false
+ByteSlice -> func(int) string false false false
+ByteSlice -> Fn false false false
+ByteSlice -> map[string]int false false false
+ByteSlice -> Mp false false false
+ByteSlice -> any true true true
+ByteSlice -> error false false false
+ByteSlice -> fmt.Stringer false false false
+ByteSlice -> Er false false false
+[4]int comparable true
+[4]int -> int false false false
+[4]int -> int8 false false false
+[4]int -> uint8 false false false
+[4]int -> int32 false false false
+[4]int -> uint64 false false false
+[4]int -> uintptr false false false
+[4]int -> float32 false false false
+[4]int -> float64 false false false
+[4]int -> complex128 false false false
+[4]int -> bool false false false
+[4]int -> string false false false
+[4]int -> unsafe.Pointer false false false
+[4]int -> MyInt false false false
+[4]int -> MyString false false false
+[4]int -> MyByte false false false
+[4]int -> MyRune false false false
+[4]int -> MyFloat false false false
+[4]int -> []byte false false false
+[4]int -> []MyByte false false false
+[4]int -> []rune false false false
+[4]int -> []MyRune false false false
+[4]int -> []int false false false
+[4]int -> ByteSlice false false false
+[4]int -> [4]int true true true
+[4]int -> [2]int false false false
+[4]int -> *[4]int false false false
+[4]int -> *[2]int false false false
+[4]int -> struct{ A int } false false false
+[4]int -> S1 false false false
+[4]int -> S2 false false false
+[4]int -> struct{ A int `json:"a"`} false false false
+[4]int -> Unexp false false false
+[4]int -> Unexp2 false false false
+[4]int -> struct{ a int } false false false
+[4]int -> time.Time false false false
+[4]int -> PkgTime false false false
+[4]int -> LocTime false false false
+[4]int -> WrapTime false false false
+[4]int -> sync.Mutex false false false
+[4]int -> PkgMutex false false false
+[4]int -> *int false false false
+[4]int -> *MyInt false false false
+[4]int -> PInt false false false
+[4]int -> *S1 false false false
+[4]int -> *S2 false false false
+[4]int -> *time.Time false false false
+[4]int -> *PkgTime false false false
+[4]int -> chan int false false false
+[4]int -> <-chan int false false false
+[4]int -> chan<- int false false false
+[4]int -> Ch false false false
+[4]int -> func(int) string false false false
+[4]int -> Fn false false false
+[4]int -> map[string]int false false false
+[4]int -> Mp false false false
+[4]int -> any true true true
+[4]int -> error false false false
+[4]int -> fmt.Stringer false false false
+[4]int -> Er false false false
+[2]int comparable true
+[2]int -> int false false false
+[2]int -> int8 false false false
+[2]int -> uint8 false false false
+[2]int -> int32 false false false
+[2]int -> uint64 false false false
+[2]int -> uintptr false false false
+[2]int -> float32 false false false
+[2]int -> float64 false false false
+[2]int -> complex128 false false false
+[2]int -> bool false false false
+[2]int -> string false false false
+[2]int -> unsafe.Pointer false false false
+[2]int -> MyInt false false false
+[2]int -> MyString false false false
+[2]int -> MyByte false false false
+[2]int -> MyRune false false false
+[2]int -> MyFloat false false false
+[2]int -> []byte false false false
+[2]int -> []MyByte false false false
+[2]int -> []rune false false false
+[2]int -> []MyRune false false false
+[2]int -> []int false false false
+[2]int -> ByteSlice false false false
+[2]int -> [4]int false false false
+[2]int -> [2]int true true true
+[2]int -> *[4]int false false false
+[2]int -> *[2]int false false false
+[2]int -> struct{ A int } false false false
+[2]int -> S1 false false false
+[2]int -> S2 false false false
+[2]int -> struct{ A int `json:"a"`} false false false
+[2]int -> Unexp false false false
+[2]int -> Unexp2 false false false
+[2]int -> struct{ a int } false false false
+[2]int -> time.Time false false false
+[2]int -> PkgTime false false false
+[2]int -> LocTime false false false
+[2]int -> WrapTime false false false
+[2]int -> sync.Mutex false false false
+[2]int -> PkgMutex false false false
+[2]int -> *int false false false
+[2]int -> *MyInt false false false
+[2]int -> PInt false false false
+[2]int -> *S1 false false false
+[2]int -> *S2 false false false
+[2]int -> *time.Time false false false
+[2]int -> *PkgTime false false false
+[2]int -> chan int false false false
+[2]int -> <-chan int false false false
+[2]int -> chan<- int false false false
+[2]int -> Ch false false false
+[2]int -> func(int) string false false false
+[2]int -> Fn false false false
+[2]int -> map[string]int false false false
+[2]int -> Mp false false false
+[2]int -> any true true true
+[2]int -> error false false false
+[2]int -> fmt.Stringer false false false
+[2]int -> Er false false false
+*[4]int comparable true
+*[4]int -> int false false false
+*[4]int -> int8 false false false
+*[4]int -> uint8 false false false
+*[4]int -> int32 false false false
+*[4]int -> uint64 false false false
+*[4]int -> uintptr false false false
+*[4]int -> float32 false false false
+*[4]int -> float64 false false false
+*[4]int -> complex128 false false false
+*[4]int -> bool false false false
+*[4]int -> string false false false
+*[4]int -> unsafe.Pointer false false false
+*[4]int -> MyInt false false false
+*[4]int -> MyString false false false
+*[4]int -> MyByte false false false
+*[4]int -> MyRune false false false
+*[4]int -> MyFloat false false false
+*[4]int -> []byte false false false
+*[4]int -> []MyByte false false false
+*[4]int -> []rune false false false
+*[4]int -> []MyRune false false false
+*[4]int -> []int false false false
+*[4]int -> ByteSlice false false false
+*[4]int -> [4]int false false false
+*[4]int -> [2]int false false false
+*[4]int -> *[4]int true true true
+*[4]int -> *[2]int false false false
+*[4]int -> struct{ A int } false false false
+*[4]int -> S1 false false false
+*[4]int -> S2 false false false
+*[4]int -> struct{ A int `json:"a"`} false false false
+*[4]int -> Unexp false false false
+*[4]int -> Unexp2 false false false
+*[4]int -> struct{ a int } false false false
+*[4]int -> time.Time false false false
+*[4]int -> PkgTime false false false
+*[4]int -> LocTime false false false
+*[4]int -> WrapTime false false false
+*[4]int -> sync.Mutex false false false
+*[4]int -> PkgMutex false false false
+*[4]int -> *int false false false
+*[4]int -> *MyInt false false false
+*[4]int -> PInt false false false
+*[4]int -> *S1 false false false
+*[4]int -> *S2 false false false
+*[4]int -> *time.Time false false false
+*[4]int -> *PkgTime false false false
+*[4]int -> chan int false false false
+*[4]int -> <-chan int false false false
+*[4]int -> chan<- int false false false
+*[4]int -> Ch false false false
+*[4]int -> func(int) string false false false
+*[4]int -> Fn false false false
+*[4]int -> map[string]int false false false
+*[4]int -> Mp false false false
+*[4]int -> any true true true
+*[4]int -> error false false false
+*[4]int -> fmt.Stringer false false false
+*[4]int -> Er false false false
+*[2]int comparable true
+*[2]int -> int false false false
+*[2]int -> int8 false false false
+*[2]int -> uint8 false false false
+*[2]int -> int32 false false false
+*[2]int -> uint64 false false false
+*[2]int -> uintptr false false false
+*[2]int -> float32 false false false
+*[2]int -> float64 false false false
+*[2]int -> complex128 false false false
+*[2]int -> bool false false false
+*[2]int -> string false false false
+*[2]int -> unsafe.Pointer false false false
+*[2]int -> MyInt false false false
+*[2]int -> MyString false false false
+*[2]int -> MyByte false false false
+*[2]int -> MyRune false false false
+*[2]int -> MyFloat false false false
+*[2]int -> []byte false false false
+*[2]int -> []MyByte false false false
+*[2]int -> []rune false false false
+*[2]int -> []MyRune false false false
+*[2]int -> []int false false false
+*[2]int -> ByteSlice false false false
+*[2]int -> [4]int false false false
+*[2]int -> [2]int false false false
+*[2]int -> *[4]int false false false
+*[2]int -> *[2]int true true true
+*[2]int -> struct{ A int } false false false
+*[2]int -> S1 false false false
+*[2]int -> S2 false false false
+*[2]int -> struct{ A int `json:"a"`} false false false
+*[2]int -> Unexp false false false
+*[2]int -> Unexp2 false false false
+*[2]int -> struct{ a int } false false false
+*[2]int -> time.Time false false false
+*[2]int -> PkgTime false false false
+*[2]int -> LocTime false false false
+*[2]int -> WrapTime false false false
+*[2]int -> sync.Mutex false false false
+*[2]int -> PkgMutex false false false
+*[2]int -> *int false false false
+*[2]int -> *MyInt false false false
+*[2]int -> PInt false false false
+*[2]int -> *S1 false false false
+*[2]int -> *S2 false false false
+*[2]int -> *time.Time false false false
+*[2]int -> *PkgTime false false false
+*[2]int -> chan int false false false
+*[2]int -> <-chan int false false false
+*[2]int -> chan<- int false false false
+*[2]int -> Ch false false false
+*[2]int -> func(int) string false false false
+*[2]int -> Fn false false false
+*[2]int -> map[string]int false false false
+*[2]int -> Mp false false false
+*[2]int -> any true true true
+*[2]int -> error false false false
+*[2]int -> fmt.Stringer false false false
+*[2]int -> Er false false false
+struct{ A int } comparable true
+struct{ A int } -> int false false false
+struct{ A int } -> int8 false false false
+struct{ A int } -> uint8 false false false
+struct{ A int } -> int32 false false false
+struct{ A int } -> uint64 false false false
+struct{ A int } -> uintptr false false false
+struct{ A int } -> float32 false false false
+struct{ A int } -> float64 false false false
+struct{ A int } -> complex128 false false false
+struct{ A int } -> bool false false false
+struct{ A int } -> string false false false
+struct{ A int } -> unsafe.Pointer false false false
+struct{ A int } -> MyInt false false false
+struct{ A int } -> MyString false false false
+struct{ A int } -> MyByte false false false
+struct{ A int } -> MyRune false false false
+struct{ A int } -> MyFloat false false false
+struct{ A int } -> []byte false false false
+struct{ A int } -> []MyByte false false false
+struct{ A int } -> []rune false false false
+struct{ A int } -> []MyRune false false false
+struct{ A int } -> []int false false false
+struct{ A int } -> ByteSlice false false false
+struct{ A int } -> [4]int false false false
+struct{ A int } -> [2]int false false false
+struct{ A int } -> *[4]int false false false
+struct{ A int } -> *[2]int false false false
+struct{ A int } -> struct{ A int } true true true
+struct{ A int } -> S1 true true true
+struct{ A int } -> S2 true true true
+struct{ A int } -> struct{ A int `json:"a"`} true true false
+struct{ A int } -> Unexp false false false
+struct{ A int } -> Unexp2 false false false
+struct{ A int } -> struct{ a int } false false false
+struct{ A int } -> time.Time false false false
+struct{ A int } -> PkgTime false false false
+struct{ A int } -> LocTime false false false
+struct{ A int } -> WrapTime false false false
+struct{ A int } -> sync.Mutex false false false
+struct{ A int } -> PkgMutex false false false
+struct{ A int } -> *int false false false
+struct{ A int } -> *MyInt false false false
+struct{ A int } -> PInt false false false
+struct{ A int } -> *S1 false false false
+struct{ A int } -> *S2 false false false
+struct{ A int } -> *time.Time false false false
+struct{ A int } -> *PkgTime false false false
+struct{ A int } -> chan int false false false
+struct{ A int } -> <-chan int false false false
+struct{ A int } -> chan<- int false false false
+struct{ A int } -> Ch false false false
+struct{ A int } -> func(int) string false false false
+struct{ A int } -> Fn false false false
+struct{ A int } -> map[string]int false false false
+struct{ A int } -> Mp false false false
+struct{ A int } -> any true true true
+struct{ A int } -> error false false false
+struct{ A int } -> fmt.Stringer false false false
+struct{ A int } -> Er false false false
+S1 comparable true
+S1 -> int false false false
+S1 -> int8 false false false
+S1 -> uint8 false false false
+S1 -> int32 false false false
+S1 -> uint64 false false false
+S1 -> uintptr false false false
+S1 -> float32 false false false
+S1 -> float64 false false false
+S1 -> complex128 false false false
+S1 -> bool false false false
+S1 -> string false false false
+S1 -> unsafe.Pointer false false false
+S1 -> MyInt false false false
+S1 -> MyString false false false
+S1 -> MyByte false false false
+S1 -> MyRune false false false
+S1 -> MyFloat false false false
+S1 -> []byte false false false
+S1 -> []MyByte false false false
+S1 -> []rune false false false
+S1 -> []MyRune false false false
+S1 -> []int false false false
+S1 -> ByteSlice false false false
+S1 -> [4]int false false false
+S1 -> [2]int false false false
+S1 -> *[4]int false false false
+S1 -> *[2]int false false false
+S1 -> struct{ A int } true true true
+S1 -> S1 true true true
+S1 -> S2 true true false
+S1 -> struct{ A int `json:"a"`} true true false
+S1 -> Unexp false false false
+S1 -> Unexp2 false false false
+S1 -> struct{ a int } false false false
+S1 -> time.Time false false false
+S1 -> PkgTime false false false
+S1 -> LocTime false false false
+S1 -> WrapTime false false false
+S1 -> sync.Mutex false false false
+S1 -> PkgMutex false false false
+S1 -> *int false false false
+S1 -> *MyInt false false false
+S1 -> PInt false false false
+S1 -> *S1 false false false
+S1 -> *S2 false false false
+S1 -> *time.Time false false false
+S1 -> *PkgTime false false false
+S1 -> chan int false false false
+S1 -> <-chan int false false false
+S1 -> chan<- int false false false
+S1 -> Ch false false false
+S1 -> func(int) string false false false
+S1 -> Fn false false false
+S1 -> map[string]int false false false
+S1 -> Mp false false false
+S1 -> any true true true
+S1 -> error false false false
+S1 -> fmt.Stringer false false false
+S1 -> Er false false false
+S2 comparable true
+S2 -> int false false false
+S2 -> int8 false false false
+S2 -> uint8 false false false
+S2 -> int32 false false false
+S2 -> uint64 false false false
+S2 -> uintptr false false false
+S2 -> float32 false false false
+S2 -> float64 false false false
+S2 -> complex128 false false false
+S2 -> bool false false false
+S2 -> string false false false
+S2 -> unsafe.Pointer false false false
+S2 -> MyInt false false false
+S2 -> MyString false false false
+S2 -> MyByte false false false
+S2 -> MyRune false false false
+S2 -> MyFloat false false false
+S2 -> []byte false false false
+S2 -> []MyByte false false false
+S2 -> []rune false false false
+S2 -> []MyRune false false false
+S2 -> []int false false false
+S2 -> ByteSlice false false false
+S2 -> [4]int false false false
+S2 -> [2]int false false false
+S2 -> *[4]int false false false
+S2 -> *[2]int false false false
+S2 -> struct{ A int } true true true
+S2 -> S1 true true false
+S2 -> S2 true true true
+S2 -> struct{ A int `json:"a"`} true true false
+S2 -> Unexp false false false
+S2 -> Unexp2 false false false
+S2 -> struct{ a int } false false false
+S2 -> time.Time false false false
+S2 -> PkgTime false false false
+S2 -> LocTime false false false
+S2 -> WrapTime false false false
+S2 -> sync.Mutex false false false
+S2 -> PkgMutex false false false
+S2 -> *int false false false
+S2 -> *MyInt false false false
+S2 -> PInt false false false
+S2 -> *S1 false false false
+S2 -> *S2 false false false
+S2 -> *time.Time false false false
+S2 -> *PkgTime false false false
+S2 -> chan int false false false
+S2 -> <-chan int false false false
+S2 -> chan<- int false false false
+S2 -> Ch false false false
+S2 -> func(int) string false false false
+S2 -> Fn false false false
+S2 -> map[string]int false false false
+S2 -> Mp false false false
+S2 -> any true true true
+S2 -> error false false false
+S2 -> fmt.Stringer false false false
+S2 -> Er false false false
+struct{ A int `json:"a"`} comparable true
+struct{ A int `json:"a"`} -> int false false false
+struct{ A int `json:"a"`} -> int8 false false false
+struct{ A int `json:"a"`} -> uint8 false false false
+struct{ A int `json:"a"`} -> int32 false false false
+struct{ A int `json:"a"`} -> uint64 false false false
+struct{ A int `json:"a"`} -> uintptr false false false
+struct{ A int `json:"a"`} -> float32 false false false
+struct{ A int `json:"a"`} -> float64 false false false
+struct{ A int `json:"a"`} -> complex128 false false false
+struct{ A int `json:"a"`} -> bool false false false
+struct{ A int `json:"a"`} -> string false false false
+struct{ A int `json:"a"`} -> unsafe.Pointer false false false
+struct{ A int `json:"a"`} -> MyInt false false false
+struct{ A int `json:"a"`} -> MyString false false false
+struct{ A int `json:"a"`} -> MyByte false false false
+struct{ A int `json:"a"`} -> MyRune false false false
+struct{ A int `json:"a"`} -> MyFloat false false false
+struct{ A int `json:"a"`} -> []byte false false false
+struct{ A int `json:"a"`} -> []MyByte false false false
+struct{ A int `json:"a"`} -> []rune false false false
+struct{ A int `json:"a"`} -> []MyRune false false false
+struct{ A int `json:"a"`} -> []int false false false
+struct{ A int `json:"a"`} -> ByteSlice false false false
+struct{ A int `json:"a"`} -> [4]int false false false
+struct{ A int `json:"a"`} -> [2]int false false false
+struct{ A int `json:"a"`} -> *[4]int false false false
+struct{ A int `json:"a"`} -> *[2]int false false false
+struct{ A int `json:"a"`} -> struct{ A int } true true false
+struct{ A int `json:"a"`} -> S1 true true false
+struct{ A int `json:"a"`} -> S2 true true false
+struct{ A int `json:"a"`} -> struct{ A int `json:"a"`} true true true
+struct{ A int `json:"a"`} -> Unexp false false false
+struct{ A int `json:"a"`} -> Unexp2 false false false
+struct{ A int `json:"a"`} -> struct{ a int } false false false
+struct{ A int `json:"a"`} -> time.Time false false false
+struct{ A int `json:"a"`} -> PkgTime false false false
+struct{ A int `json:"a"`} -> LocTime false false false
+struct{ A int `json:"a"`} -> WrapTime false false false
+struct{ A int `json:"a"`} -> sync.Mutex false false false
+struct{ A int `json:"a"`} -> PkgMutex false false false
+struct{ A int `json:"a"`} -> *int false false false
+struct{ A int `json:"a"`} -> *MyInt false false false
+struct{ A int `json:"a"`} -> PInt false false false
+struct{ A int `json:"a"`} -> *S1 false false false
+struct{ A int `json:"a"`} -> *S2 false false false
+struct{ A int `json:"a"`} -> *time.Time false false false
+struct{ A int `json:"a"`} -> *PkgTime false false false
+struct{ A int `json:"a"`} -> chan int false false false
+struct{ A int `json:"a"`} -> <-chan int false false false
+struct{ A int `json:"a"`} -> chan<- int false false false
+struct{ A int `json:"a"`} -> Ch false false false
+struct{ A int `json:"a"`} -> func(int) string false false false
+struct{ A int `json:"a"`} -> Fn false false false
+struct{ A int `json:"a"`} -> map[string]int false false false
+struct{ A int `json:"a"`} -> Mp false false false
+struct{ A int `json:"a"`} -> any true true true
+struct{ A int `json:"a"`} -> error false false false
+struct{ A int `json:"a"`} -> fmt.Stringer false false false
+struct{ A int `json:"a"`} -> Er false false false
+Unexp comparable true
+Unexp -> int false false false
+Unexp -> int8 false false false
+Unexp -> uint8 false false false
+Unexp -> int32 false false false
+Unexp -> uint64 false false false
+Unexp -> uintptr false false false
+Unexp -> float32 false false false
+Unexp -> float64 false false false
+Unexp -> complex128 false false false
+Unexp -> bool false false false
+Unexp -> string false false false
+Unexp -> unsafe.Pointer false false false
+Unexp -> MyInt false false false
+Unexp -> MyString false false false
+Unexp -> MyByte false false false
+Unexp -> MyRune false false false
+Unexp -> MyFloat false false false
+Unexp -> []byte false false false
+Unexp -> []MyByte false false false
+Unexp -> []rune false false false
+Unexp -> []MyRune false false false
+Unexp -> []int false false false
+Unexp -> ByteSlice false false false
+Unexp -> [4]int false false false
+Unexp -> [2]int false false false
+Unexp -> *[4]int false false false
+Unexp -> *[2]int false false false
+Unexp -> struct{ A int } false false false
+Unexp -> S1 false false false
+Unexp -> S2 false false false
+Unexp -> struct{ A int `json:"a"`} false false false
+Unexp -> Unexp true true true
+Unexp -> Unexp2 true true false
+Unexp -> struct{ a int } true true true
+Unexp -> time.Time false false false
+Unexp -> PkgTime false false false
+Unexp -> LocTime false false false
+Unexp -> WrapTime false false false
+Unexp -> sync.Mutex false false false
+Unexp -> PkgMutex false false false
+Unexp -> *int false false false
+Unexp -> *MyInt false false false
+Unexp -> PInt false false false
+Unexp -> *S1 false false false
+Unexp -> *S2 false false false
+Unexp -> *time.Time false false false
+Unexp -> *PkgTime false false false
+Unexp -> chan int false false false
+Unexp -> <-chan int false false false
+Unexp -> chan<- int false false false
+Unexp -> Ch false false false
+Unexp -> func(int) string false false false
+Unexp -> Fn false false false
+Unexp -> map[string]int false false false
+Unexp -> Mp false false false
+Unexp -> any true true true
+Unexp -> error false false false
+Unexp -> fmt.Stringer false false false
+Unexp -> Er false false false
+Unexp2 comparable true
+Unexp2 -> int false false false
+Unexp2 -> int8 false false false
+Unexp2 -> uint8 false false false
+Unexp2 -> int32 false false false
+Unexp2 -> uint64 false false false
+Unexp2 -> uintptr false false false
+Unexp2 -> float32 false false false
+Unexp2 -> float64 false false false
+Unexp2 -> complex128 false false false
+Unexp2 -> bool false false false
+Unexp2 -> string false false false
+Unexp2 -> unsafe.Pointer false false false
+Unexp2 -> MyInt false false false
+Unexp2 -> MyString false false false
+Unexp2 -> MyByte false false false
+Unexp2 -> MyRune false false false
+Unexp2 -> MyFloat false false false
+Unexp2 -> []byte false false false
+Unexp2 -> []MyByte false false false
+Unexp2 -> []rune false false false
+Unexp2 -> []MyRune false false false
+Unexp2 -> []int false false false
+Unexp2 -> ByteSlice false false false
+Unexp2 -> [4]int false false false
+Unexp2 -> [2]int false false false
+Unexp2 -> *[4]int false false false
+Unexp2 -> *[2]int false false false
+Unexp2 -> struct{ A int } false false false
+Unexp2 -> S1 false false false
+Unexp2 -> S2 false false false
+Unexp2 -> struct{ A int `json:"a"`} false false false
+Unexp2 -> Unexp true true false
+Unexp2 -> Unexp2 true true true
+Unexp2 -> struct{ a int } true true true
+Unexp2 -> time.Time false false false
+Unexp2 -> PkgTime false false false
+Unexp2 -> LocTime false false false
+Unexp2 -> WrapTime false false false
+Unexp2 -> sync.Mutex false false false
+Unexp2 -> PkgMutex false false false
+Unexp2 -> *int false false false
+Unexp2 -> *MyInt false false false
+Unexp2 -> PInt false false false
+Unexp2 -> *S1 false false false
+Unexp2 -> *S2 false false false
+Unexp2 -> *time.Time false false false
+Unexp2 -> *PkgTime false false false
+Unexp2 -> chan int false false false
+Unexp2 -> <-chan int false false false
+Unexp2 -> chan<- int false false false
+Unexp2 -> Ch false false false
+Unexp2 -> func(int) string false false false
+Unexp2 -> Fn false false false
+Unexp2 -> map[string]int false false false
+Unexp2 -> Mp false false false
+Unexp2 -> any true true true
+Unexp2 -> error false false false
+Unexp2 -> fmt.Stringer false false false
+Unexp2 -> Er false false false
+struct{ a int } comparable true
+struct{ a int } -> int false false false
+struct{ a int } -> int8 false false false
+struct{ a int } -> uint8 false false false
+struct{ a int } -> int32 false false false
+struct{ a int } -> uint64 false false false
+struct{ a int } -> uintptr false false false
+struct{ a int } -> float32 false false false
+struct{ a int } -> float64 false false false
+struct{ a int } -> complex128 false false false
+struct{ a int } -> bool false false false
+struct{ a int } -> string false false false
+struct{ a int } -> unsafe.Pointer false false false
+struct{ a int } -> MyInt false false false
+struct{ a int } -> MyString false false false
+struct{ a int } -> MyByte false false false
+struct{ a int } -> MyRune false false false
+struct{ a int } -> MyFloat false false false
+struct{ a int } -> []byte false false false
+struct{ a int } -> []MyByte false false false
+struct{ a int } -> []rune false false false
+struct{ a int } -> []MyRune false false false
+struct{ a int } -> []int false false false
+struct{ a int } -> ByteSlice false false false
+struct{ a int } -> [4]int false false false
+struct{ a int } -> [2]int false false false
+struct{ a int } -> *[4]int false false false
+struct{ a int } -> *[2]int false false false
+struct{ a int } -> struct{ A int } false false false
+struct{ a int } -> S1 false false false
+struct{ a int } -> S2 false false false
+struct{ a int } -> struct{ A int `json:"a"`} false false false
+struct{ a int } -> Unexp true true true
+struct{ a int } -> Unexp2 true true true
+struct{ a int } -> struct{ a int } true true true
+struct{ a int } -> time.Time false false false
+struct{ a int } -> PkgTime false false false
+struct{ a int } -> LocTime false false false
+struct{ a int } -> WrapTime false false false
+struct{ a int } -> sync.Mutex false false false
+struct{ a int } -> PkgMutex false false false
+struct{ a int } -> *int false false false
+struct{ a int } -> *MyInt false false false
+struct{ a int } -> PInt false false false
+struct{ a int } -> *S1 false false false
+struct{ a int } -> *S2 false false false
+struct{ a int } -> *time.Time false false false
+struct{ a int } -> *PkgTime false false false
+struct{ a int } -> chan int false false false
+struct{ a int } -> <-chan int false false false
+struct{ a int } -> chan<- int false false false
+struct{ a int } -> Ch false false false
+struct{ a int } -> func(int) string false false false
+struct{ a int } -> Fn false false false
+struct{ a int } -> map[string]int false false false
+struct{ a int } -> Mp false false false
+struct{ a int } -> any true true true
+struct{ a int } -> error false false false
+struct{ a int } -> fmt.Stringer false false false
+struct{ a int } -> Er false false false
+time.Time comparable true
+time.Time -> int false false false
+time.Time -> int8 false false false
+time.Time -> uint8 false false false
+time.Time -> int32 false false false
+time.Time -> uint64 false false false
+time.Time -> uintptr false false false
+time.Time -> float32 false false false
+time.Time -> float64 false false false
+time.Time -> complex128 false false false
+time.Time -> bool false false false
+time.Time -> string false false false
+time.Time -> unsafe.Pointer false false false
+time.Time -> MyInt false false false
+time.Time -> MyString false false false
+time.Time -> MyByte false false false
+time.Time -> MyRune false false false
+time.Time -> MyFloat false false false
+time.Time -> []byte false false false
+time.Time -> []MyByte false false false
+time.Time -> []rune false false false
+time.Time -> []MyRune false false false
+time.Time -> []int false false false
+time.Time -> ByteSlice false false false
+time.Time -> [4]int false false false
+time.Time -> [2]int false false false
+time.Time -> *[4]int false false false
+time.Time -> *[2]int false false false
+time.Time -> struct{ A int } false false false
+time.Time -> S1 false false false
+time.Time -> S2 false false false
+time.Time -> struct{ A int `json:"a"`} false false false
+time.Time -> Unexp false false false
+time.Time -> Unexp2 false false false
+time.Time -> struct{ a int } false false false
+time.Time -> time.Time true true true
+time.Time -> PkgTime true true false
+time.Time -> LocTime true true false
+time.Time -> WrapTime false false false
+time.Time -> sync.Mutex false false false
+time.Time -> PkgMutex false false false
+time.Time -> *int false false false
+time.Time -> *MyInt false false false
+time.Time -> PInt false false false
+time.Time -> *S1 false false false
+time.Time -> *S2 false false false
+time.Time -> *time.Time false false false
+time.Time -> *PkgTime false false false
+time.Time -> chan int false false false
+time.Time -> <-chan int false false false
+time.Time -> chan<- int false false false
+time.Time -> Ch false false false
+time.Time -> func(int) string false false false
+time.Time -> Fn false false false
+time.Time -> map[string]int false false false
+time.Time -> Mp false false false
+time.Time -> any true true true
+time.Time -> error false false false
+time.Time -> fmt.Stringer true true true
+time.Time -> Er false false false
+PkgTime comparable true
+PkgTime -> int false false false
+PkgTime -> int8 false false false
+PkgTime -> uint8 false false false
+PkgTime -> int32 false false false
+PkgTime -> uint64 false false false
+PkgTime -> uintptr false false false
+PkgTime -> float32 false false false
+PkgTime -> float64 false false false
+PkgTime -> complex128 false false false
+PkgTime -> bool false false false
+PkgTime -> string false false false
+PkgTime -> unsafe.Pointer false false false
+PkgTime -> MyInt false false false
+PkgTime -> MyString false false false
+PkgTime -> MyByte false false false
+PkgTime -> MyRune false false false
+PkgTime -> MyFloat false false false
+PkgTime -> []byte false false false
+PkgTime -> []MyByte false false false
+PkgTime -> []rune false false false
+PkgTime -> []MyRune false false false
+PkgTime -> []int false false false
+PkgTime -> ByteSlice false false false
+PkgTime -> [4]int false false false
+PkgTime -> [2]int false false false
+PkgTime -> *[4]int false false false
+PkgTime -> *[2]int false false false
+PkgTime -> struct{ A int } false false false
+PkgTime -> S1 false false false
+PkgTime -> S2 false false false
+PkgTime -> struct{ A int `json:"a"`} false false false
+PkgTime -> Unexp false false false
+PkgTime -> Unexp2 false false false
+PkgTime -> struct{ a int } false false false
+PkgTime -> time.Time true true false
+PkgTime -> PkgTime true true true
+PkgTime -> LocTime true true false
+PkgTime -> WrapTime false false false
+PkgTime -> sync.Mutex false false false
+PkgTime -> PkgMutex false false false
+PkgTime -> *int false false false
+PkgTime -> *MyInt false false false
+PkgTime -> PInt false false false
+PkgTime -> *S1 false false false
+PkgTime -> *S2 false false false
+PkgTime -> *time.Time false false false
+PkgTime -> *PkgTime false false false
+PkgTime -> chan int false false false
+PkgTime -> <-chan int false false false
+PkgTime -> chan<- int false false false
+PkgTime -> Ch false false false
+PkgTime -> func(int) string false false false
+PkgTime -> Fn false false false
+PkgTime -> map[string]int false false false
+PkgTime -> Mp false false false
+PkgTime -> any true true true
+PkgTime -> error false false false
+PkgTime -> fmt.Stringer false false false
+PkgTime -> Er false false false
+LocTime comparable true
+LocTime -> int false false false
+LocTime -> int8 false false false
+LocTime -> uint8 false false false
+LocTime -> int32 false false false
+LocTime -> uint64 false false false
+LocTime -> uintptr false false false
+LocTime -> float32 false false false
+LocTime -> float64 false false false
+LocTime -> complex128 false false false
+LocTime -> bool false false false
+LocTime -> string false false false
+LocTime -> unsafe.Pointer false false false
+LocTime -> MyInt false false false
+LocTime -> MyString false false false
+LocTime -> MyByte false false false
+LocTime -> MyRune false false false
+LocTime -> MyFloat false false false
+LocTime -> []byte false false false
+LocTime -> []MyByte false false false
+LocTime -> []rune false false false
+LocTime -> []MyRune false false false
+LocTime -> []int false false false
+LocTime -> ByteSlice false false false
+LocTime -> [4]int false false false
+LocTime -> [2]int false false false
+LocTime -> *[4]int false false false
+LocTime -> *[2]int false false false
+LocTime -> struct{ A int } false false false
+LocTime -> S1 false false false
+LocTime -> S2 false false false
+LocTime -> struct{ A int `json:"a"`} false false false
+LocTime -> Unexp false false false
+LocTime -> Unexp2 false false false
+LocTime -> struct{ a int } false false false
+LocTime -> time.Time true true false
+LocTime -> PkgTime true true false
+LocTime -> LocTime true true true
+LocTime -> WrapTime false false false
+LocTime -> sync.Mutex false false false
+LocTime -> PkgMutex false false false
+LocTime -> *int false false false
+LocTime -> *MyInt false false false
+LocTime -> PInt false false false
+LocTime -> *S1 false false false
+LocTime -> *S2 false false false
+LocTime -> *time.Time false false false
+LocTime -> *PkgTime false false false
+LocTime -> chan int false false false
+LocTime -> <-chan int false false false
+LocTime -> chan<- int false false false
+LocTime -> Ch false false false
+LocTime -> func(int) string false false false
+LocTime -> Fn false false false
+LocTime -> map[string]int false false false
+LocTime -> Mp false false false
+LocTime -> any true true true
+LocTime -> error false false false
+LocTime -> fmt.Stringer false false false
+LocTime -> Er false false false
+WrapTime comparable true
+WrapTime -> int false false false
+WrapTime -> int8 false false false
+WrapTime -> uint8 false false false
+WrapTime -> int32 false false false
+WrapTime -> uint64 false false false
+WrapTime -> uintptr false false false
+WrapTime -> float32 false false false
+WrapTime -> float64 false false false
+WrapTime -> complex128 false false false
+WrapTime -> bool false false false
+WrapTime -> string false false false
+WrapTime -> unsafe.Pointer false false false
+WrapTime -> MyInt false false false
+WrapTime -> MyString false false false
+WrapTime -> MyByte false false false
+WrapTime -> MyRune false false false
+WrapTime -> MyFloat false false false
+WrapTime -> []byte false false false
+WrapTime -> []MyByte false false false
+WrapTime -> []rune false false false
+WrapTime -> []MyRune false false false
+WrapTime -> []int false false false
+WrapTime -> ByteSlice false false false
+WrapTime -> [4]int false false false
+WrapTime -> [2]int false false false
+WrapTime -> *[4]int false false false
+WrapTime -> *[2]int false false false
+WrapTime -> struct{ A int } false false false
+WrapTime -> S1 false false false
+WrapTime -> S2 false false false
+WrapTime -> struct{ A int `json:"a"`} false false false
+WrapTime -> Unexp false false false
+WrapTime -> Unexp2 false false false
+WrapTime -> struct{ a int } false false false
+WrapTime -> time.Time false false false
+WrapTime -> PkgTime false false false
+WrapTime -> LocTime false false false
+WrapTime -> WrapTime true true true
+WrapTime -> sync.Mutex false false false
+WrapTime -> PkgMutex false false false
+WrapTime -> *int false false false
+WrapTime -> *MyInt false false false
+WrapTime -> PInt false false false
+WrapTime -> *S1 false false false
+WrapTime -> *S2 false false false
+WrapTime -> *time.Time false false false
+WrapTime -> *PkgTime false false false
+WrapTime -> chan int false false false
+WrapTime -> <-chan int false false false
+WrapTime -> chan<- int false false false
+WrapTime -> Ch false false false
+WrapTime -> func(int) string false false false
+WrapTime -> Fn false false false
+WrapTime -> map[string]int false false false
+WrapTime -> Mp false false false
+WrapTime -> any true true true
+WrapTime -> error false false false
+WrapTime -> fmt.Stringer true true true
+WrapTime -> Er false false false
+sync.Mutex comparable true
+sync.Mutex -> int false false false
+sync.Mutex -> int8 false false false
+sync.Mutex -> uint8 false false false
+sync.Mutex -> int32 false false false
+sync.Mutex -> uint64 false false false
+sync.Mutex -> uintptr false false false
+sync.Mutex -> float32 false false false
+sync.Mutex -> float64 false false false
+sync.Mutex -> complex128 false false false
+sync.Mutex -> bool false false false
+sync.Mutex -> string false false false
+sync.Mutex -> unsafe.Pointer false false false
+sync.Mutex -> MyInt false false false
+sync.Mutex -> MyString false false false
+sync.Mutex -> MyByte false false false
+sync.Mutex -> MyRune false false false
+sync.Mutex -> MyFloat false false false
+sync.Mutex -> []byte false false false
+sync.Mutex -> []MyByte false false false
+sync.Mutex -> []rune false false false
+sync.Mutex -> []MyRune false false false
+sync.Mutex -> []int false false false
+sync.Mutex -> ByteSlice false false false
+sync.Mutex -> [4]int false false false
+sync.Mutex -> [2]int false false false
+sync.Mutex -> *[4]int false false false
+sync.Mutex -> *[2]int false false false
+sync.Mutex -> struct{ A int } false false false
+sync.Mutex -> S1 false false false
+sync.Mutex -> S2 false false false
+sync.Mutex -> struct{ A int `json:"a"`} false false false
+sync.Mutex -> Unexp false false false
+sync.Mutex -> Unexp2 false false false
+sync.Mutex -> struct{ a int } false false false
+sync.Mutex -> time.Time false false false
+sync.Mutex -> PkgTime false false false
+sync.Mutex -> LocTime false false false
+sync.Mutex -> WrapTime false false false
+sync.Mutex -> sync.Mutex true true true
+sync.Mutex -> PkgMutex true true false
+sync.Mutex -> *int false false false
+sync.Mutex -> *MyInt false false false
+sync.Mutex -> PInt false false false
+sync.Mutex -> *S1 false false false
+sync.Mutex -> *S2 false false false
+sync.Mutex -> *time.Time false false false
+sync.Mutex -> *PkgTime false false false
+sync.Mutex -> chan int false false false
+sync.Mutex -> <-chan int false false false
+sync.Mutex -> chan<- int false false false
+sync.Mutex -> Ch false false false
+sync.Mutex -> func(int) string false false false
+sync.Mutex -> Fn false false false
+sync.Mutex -> map[string]int false false false
+sync.Mutex -> Mp false false false
+sync.Mutex -> any true true true
+sync.Mutex -> error false false false
+sync.Mutex -> fmt.Stringer false false false
+sync.Mutex -> Er false false false
+PkgMutex comparable true
+PkgMutex -> int false false false
+PkgMutex -> int8 false false false
+PkgMutex -> uint8 false false false
+PkgMutex -> int32 false false false
+PkgMutex -> uint64 false false false
+PkgMutex -> uintptr false false false
+PkgMutex -> float32 false false false
+PkgMutex -> float64 false false false
+PkgMutex -> complex128 false false false
+PkgMutex -> bool false false false
+PkgMutex -> string false false false
+PkgMutex -> unsafe.Pointer false false false
+PkgMutex -> MyInt false false false
+PkgMutex -> MyString false false false
+PkgMutex -> MyByte false false false
+PkgMutex -> MyRune false false false
+PkgMutex -> MyFloat false false false
+PkgMutex -> []byte false false false
+PkgMutex -> []MyByte false false false
+PkgMutex -> []rune false false false
+PkgMutex -> []MyRune false false false
+PkgMutex -> []int false false false
+PkgMutex -> ByteSlice false false false
+PkgMutex -> [4]int false false false
+PkgMutex -> [2]int false false false
+PkgMutex -> *[4]int false false false
+PkgMutex -> *[2]int false false false
+PkgMutex -> struct{ A int } false false false
+PkgMutex -> S1 false false false
+PkgMutex -> S2 false false false
+PkgMutex -> struct{ A int `json:"a"`} false false false
+PkgMutex -> Unexp false false false
+PkgMutex -> Unexp2 false false false
+PkgMutex -> struct{ a int } false false false
+PkgMutex -> time.Time false false false
+PkgMutex -> PkgTime false false false
+PkgMutex -> LocTime false false false
+PkgMutex -> WrapTime false false false
+PkgMutex -> sync.Mutex true true false
+PkgMutex -> PkgMutex true true true
+PkgMutex -> *int false false false
+PkgMutex -> *MyInt false false false
+PkgMutex -> PInt false false false
+PkgMutex -> *S1 false false false
+PkgMutex -> *S2 false false false
+PkgMutex -> *time.Time false false false
+PkgMutex -> *PkgTime false false false
+PkgMutex -> chan int false false false
+PkgMutex -> <-chan int false false false
+PkgMutex -> chan<- int false false false
+PkgMutex -> Ch false false false
+PkgMutex -> func(int) string false false false
+PkgMutex -> Fn false false false
+PkgMutex -> map[string]int false false false
+PkgMutex -> Mp false false false
+PkgMutex -> any true true true
+PkgMutex -> error false false false
+PkgMutex -> fmt.Stringer false false false
+PkgMutex -> Er false false false
+*int comparable true
+*int -> int false false false
+*int -> int8 false false false
+*int -> uint8 false false false
+*int -> int32 false false false
+*int -> uint64 false false false
+*int -> uintptr false false false
+*int -> float32 false false false
+*int -> float64 false false false
+*int -> complex128 false false false
+*int -> bool false false false
+*int -> string false false false
+*int -> unsafe.Pointer false false false
+*int -> MyInt false false false
+*int -> MyString false false false
+*int -> MyByte false false false
+*int -> MyRune false false false
+*int -> MyFloat false false false
+*int -> []byte false false false
+*int -> []MyByte false false false
+*int -> []rune false false false
+*int -> []MyRune false false false
+*int -> []int false false false
+*int -> ByteSlice false false false
+*int -> [4]int false false false
+*int -> [2]int false false false
+*int -> *[4]int false false false
+*int -> *[2]int false false false
+*int -> struct{ A int } false false false
+*int -> S1 false false false
+*int -> S2 false false false
+*int -> struct{ A int `json:"a"`} false false false
+*int -> Unexp false false false
+*int -> Unexp2 false false false
+*int -> struct{ a int } false false false
+*int -> time.Time false false false
+*int -> PkgTime false false false
+*int -> LocTime false false false
+*int -> WrapTime false false false
+*int -> sync.Mutex false false false
+*int -> PkgMutex false false false
+*int -> *int true true true
+*int -> *MyInt true true false
+*int -> PInt true true true
+*int -> *S1 false false false
+*int -> *S2 false false false
+*int -> *time.Time false false false
+*int -> *PkgTime false false false
+*int -> chan int false false false
+*int -> <-chan int false false false
+*int -> chan<- int false false false
+*int -> Ch false false false
+*int -> func(int) string false false false
+*int -> Fn false false false
+*int -> map[string]int false false false
+*int -> Mp false false false
+*int -> any true true true
+*int -> error false false false
+*int -> fmt.Stringer false false false
+*int -> Er false false false
+*MyInt comparable true
+*MyInt -> int false false false
+*MyInt -> int8 false false false
+*MyInt -> uint8 false false false
+*MyInt -> int32 false false false
+*MyInt -> uint64 false false false
+*MyInt -> uintptr false false false
+*MyInt -> float32 false false false
+*MyInt -> float64 false false false
+*MyInt -> complex128 false false false
+*MyInt -> bool false false false
+*MyInt -> string false false false
+*MyInt -> unsafe.Pointer false false false
+*MyInt -> MyInt false false false
+*MyInt -> MyString false false false
+*MyInt -> MyByte false false false
+*MyInt -> MyRune false false false
+*MyInt -> MyFloat false false false
+*MyInt -> []byte false false false
+*MyInt -> []MyByte false false false
+*MyInt -> []rune false false false
+*MyInt -> []MyRune false false false
+*MyInt -> []int false false false
+*MyInt -> ByteSlice false false false
+*MyInt -> [4]int false false false
+*MyInt -> [2]int false false false
+*MyInt -> *[4]int false false false
+*MyInt -> *[2]int false false false
+*MyInt -> struct{ A int } false false false
+*MyInt -> S1 false false false
+*MyInt -> S2 false false false
+*MyInt -> struct{ A int `json:"a"`} false false false
+*MyInt -> Unexp false false false
+*MyInt -> Unexp2 false false false
+*MyInt -> struct{ a int } false false false
+*MyInt -> time.Time false false false
+*MyInt -> PkgTime false false false
+*MyInt -> LocTime false false false
+*MyInt -> WrapTime false false false
+*MyInt -> sync.Mutex false false false
+*MyInt -> PkgMutex false false false
+*MyInt -> *int true true false
+*MyInt -> *MyInt true true true
+*MyInt -> PInt false false false
+*MyInt -> *S1 false false false
+*MyInt -> *S2 false false false
+*MyInt -> *time.Time false false false
+*MyInt -> *PkgTime false false false
+*MyInt -> chan int false false false
+*MyInt -> <-chan int false false false
+*MyInt -> chan<- int false false false
+*MyInt -> Ch false false false
+*MyInt -> func(int) string false false false
+*MyInt -> Fn false false false
+*MyInt -> map[string]int false false false
+*MyInt -> Mp false false false
+*MyInt -> any true true true
+*MyInt -> error false false false
+*MyInt -> fmt.Stringer false false false
+*MyInt -> Er false false false
+PInt comparable true
+PInt -> int false false false
+PInt -> int8 false false false
+PInt -> uint8 false false false
+PInt -> int32 false false false
+PInt -> uint64 false false false
+PInt -> uintptr false false false
+PInt -> float32 false false false
+PInt -> float64 false false false
+PInt -> complex128 false false false
+PInt -> bool false false false
+PInt -> string false false false
+PInt -> unsafe.Pointer false false false
+PInt -> MyInt false false false
+PInt -> MyString false false false
+PInt -> MyByte false false false
+PInt -> MyRune false false false
+PInt -> MyFloat false false false
+PInt -> []byte false false false
+PInt -> []MyByte false false false
+PInt -> []rune false false false
+PInt -> []MyRune false false false
+PInt -> []int false false false
+PInt -> ByteSlice false false false
+PInt -> [4]int false false false
+PInt -> [2]int false false false
+PInt -> *[4]int false false false
+PInt -> *[2]int false false false
+PInt -> struct{ A int } false false false
+PInt -> S1 false false false
+PInt -> S2 false false false
+PInt -> struct{ A int `json:"a"`} false false false
+PInt -> Unexp false false false
+PInt -> Unexp2 false false false
+PInt -> struct{ a int } false false false
+PInt -> time.Time false false false
+PInt -> PkgTime false false false
+PInt -> LocTime false false false
+PInt -> WrapTime false false false
+PInt -> sync.Mutex false false false
+PInt -> PkgMutex false false false
+PInt -> *int true true true
+PInt -> *MyInt false false false
+PInt -> PInt true true true
+PInt -> *S1 false false false
+PInt -> *S2 false false false
+PInt -> *time.Time false false false
+PInt -> *PkgTime false false false
+PInt -> chan int false false false
+PInt -> <-chan int false false false
+PInt -> chan<- int false false false
+PInt -> Ch false false false
+PInt -> func(int) string false false false
+PInt -> Fn false false false
+PInt -> map[string]int false false false
+PInt -> Mp false false false
+PInt -> any true true true
+PInt -> error false false false
+PInt -> fmt.Stringer false false false
+PInt -> Er false false false
+*S1 comparable true
+*S1 -> int false false false
+*S1 -> int8 false false false
+*S1 -> uint8 false false false
+*S1 -> int32 false false false
+*S1 -> uint64 false false false
+*S1 -> uintptr false false false
+*S1 -> float32 false false false
+*S1 -> float64 false false false
+*S1 -> complex128 false false false
+*S1 -> bool false false false
+*S1 -> string false false false
+*S1 -> unsafe.Pointer false false false
+*S1 -> MyInt false false false
+*S1 -> MyString false false false
+*S1 -> MyByte false false false
+*S1 -> MyRune false false false
+*S1 -> MyFloat false false false
+*S1 -> []byte false false false
+*S1 -> []MyByte false false false
+*S1 -> []rune false false false
+*S1 -> []MyRune false false false
+*S1 -> []int false false false
+*S1 -> ByteSlice false false false
+*S1 -> [4]int false false false
+*S1 -> [2]int false false false
+*S1 -> *[4]int false false false
+*S1 -> *[2]int false false false
+*S1 -> struct{ A int } false false false
+*S1 -> S1 false false false
+*S1 -> S2 false false false
+*S1 -> struct{ A int `json:"a"`} false false false
+*S1 -> Unexp false false false
+*S1 -> Unexp2 false false false
+*S1 -> struct{ a int } false false false
+*S1 -> time.Time false false false
+*S1 -> PkgTime false false false
+*S1 -> LocTime false false false
+*S1 -> WrapTime false false false
+*S1 -> sync.Mutex false false false
+*S1 -> PkgMutex false false false
+*S1 -> *int false false false
+*S1 -> *MyInt false false false
+*S1 -> PInt false false false
+*S1 -> *S1 true true true
+*S1 -> *S2 true true false
+*S1 -> *time.Time false false false
+*S1 -> *PkgTime false false false
+*S1 -> chan int false false false
+*S1 -> <-chan int false false false
+*S1 -> chan<- int false false false
+*S1 -> Ch false false false
+*S1 -> func(int) string false false false
+*S1 -> Fn false false false
+*S1 -> map[string]int false false false
+*S1 -> Mp false false false
+*S1 -> any true true true
+*S1 -> error false false false
+*S1 -> fmt.Stringer false false false
+*S1 -> Er false false false
+*S2 comparable true
+*S2 -> int false false false
+*S2 -> int8 false false false
+*S2 -> uint8 false false false
+*S2 -> int32 false false false
+*S2 -> uint64 false false false
+*S2 -> uintptr false false false
+*S2 -> float32 false false false
+*S2 -> float64 false false false
+*S2 -> complex128 false false false
+*S2 -> bool false false false
+*S2 -> string false false false
+*S2 -> unsafe.Pointer false false false
+*S2 -> MyInt false false false
+*S2 -> MyString false false false
+*S2 -> MyByte false false false
+*S2 -> MyRune false false false
+*S2 -> MyFloat false false false
+*S2 -> []byte false false false
+*S2 -> []MyByte false false false
+*S2 -> []rune false false false
+*S2 -> []MyRune false false false
+*S2 -> []int false false false
+*S2 -> ByteSlice false false false
+*S2 -> [4]int false false false
+*S2 -> [2]int false false false
+*S2 -> *[4]int false false false
+*S2 -> *[2]int false false false
+*S2 -> struct{ A int } false false false
+*S2 -> S1 false false false
+*S2 -> S2 false false false
+*S2 -> struct{ A int `json:"a"`} false false false
+*S2 -> Unexp false false false
+*S2 -> Unexp2 false false false
+*S2 -> struct{ a int } false false false
+*S2 -> time.Time false false false
+*S2 -> PkgTime false false false
+*S2 -> LocTime false false false
+*S2 -> WrapTime false false false
+*S2 -> sync.Mutex false false false
+*S2 -> PkgMutex false false false
+*S2 -> *int false false false
+*S2 -> *MyInt false false false
+*S2 -> PInt false false false
+*S2 -> *S1 true true false
+*S2 -> *S2 true true true
+*S2 -> *time.Time false false false
+*S2 -> *PkgTime false false false
+*S2 -> chan int false false false
+*S2 -> <-chan int false false false
+*S2 -> chan<- int false false false
+*S2 -> Ch false false false
+*S2 -> func(int) string false false false
+*S2 -> Fn false false false
+*S2 -> map[string]int false false false
+*S2 -> Mp false false false
+*S2 -> any true true true
+*S2 -> error false false false
+*S2 -> fmt.Stringer false false false
+*S2 -> Er false false false
+*time.Time comparable true
+*time.Time -> int false false false
+*time.Time -> int8 false false false
+*time.Time -> uint8 false false false
+*time.Time -> int32 false false false
+*time.Time -> uint64 false false false
+*time.Time -> uintptr false false false
+*time.Time -> float32 false false false
+*time.Time -> float64 false false false
+*time.Time -> complex128 false false false
+*time.Time -> bool false false false
+*time.Time -> string false false false
+*time.Time -> unsafe.Pointer false false false
+*time.Time -> MyInt false false false
+*time.Time -> MyString false false false
+*time.Time -> MyByte false false false
+*time.Time -> MyRune false false false
+*time.Time -> MyFloat false false false
+*time.Time -> []byte false false false
+*time.Time -> []MyByte false false false
+*time.Time -> []rune false false false
+*time.Time -> []MyRune false false false
+*time.Time -> []int false false false
+*time.Time -> ByteSlice false false false
+*time.Time -> [4]int false false false
+*time.Time -> [2]int false false false
+*time.Time -> *[4]int false false false
+*time.Time -> *[2]int false false false
+*time.Time -> struct{ A int } false false false
+*time.Time -> S1 false false false
+*time.Time -> S2 false false false
+*time.Time -> struct{ A int `json:"a"`} false false false
+*time.Time -> Unexp false false false
+*time.Time -> Unexp2 false false false
+*time.Time -> struct{ a int } false false false
+*time.Time -> time.Time false false false
+*time.Time -> PkgTime false false false
+*time.Time -> LocTime false false false
+*time.Time -> WrapTime false false false
+*time.Time -> sync.Mutex false false false
+*time.Time -> PkgMutex false false false
+*time.Time -> *int false false false
+*time.Time -> *MyInt false false false
+*time.Time -> PInt false false false
+*time.Time -> *S1 false false false
+*time.Time -> *S2 false false false
+*time.Time -> *time.Time true true true
+*time.Time -> *PkgTime true true false
+*time.Time -> chan int false false false
+*time.Time -> <-chan int false false false
+*time.Time -> chan<- int false false false
+*time.Time -> Ch false false false
+*time.Time -> func(int) string false false false
+*time.Time -> Fn false false false
+*time.Time -> map[string]int false false false
+*time.Time -> Mp false false false
+*time.Time -> any true true true
+*time.Time -> error false false false
+*time.Time -> fmt.Stringer true true true
+*time.Time -> Er false false false
+*PkgTime comparable true
+*PkgTime -> int false false false
+*PkgTime -> int8 false false false
+*PkgTime -> uint8 false false false
+*PkgTime -> int32 false false false
+*PkgTime -> uint64 false false false
+*PkgTime -> uintptr false false false
+*PkgTime -> float32 false false false
+*PkgTime -> float64 false false false
+*PkgTime -> complex128 false false false
+*PkgTime -> bool false false false
+*PkgTime -> string false false false
+*PkgTime -> unsafe.Pointer false false false
+*PkgTime -> MyInt false false false
+*PkgTime -> MyString false false false
+*PkgTime -> MyByte false false false
+*PkgTime -> MyRune false false false
+*PkgTime -> MyFloat false false false
+*PkgTime -> []byte false false false
+*PkgTime -> []MyByte false false false
+*PkgTime -> []rune false false false
+*PkgTime -> []MyRune false false false
+*PkgTime -> []int false false false
+*PkgTime -> ByteSlice false false false
+*PkgTime -> [4]int false false false
+*PkgTime -> [2]int false false false
+*PkgTime -> *[4]int false false false
+*PkgTime -> *[2]int false false false
+*PkgTime -> struct{ A int } false false false
+*PkgTime -> S1 false false false
+*PkgTime -> S2 false false false
+*PkgTime -> struct{ A int `json:"a"`} false false false
+*PkgTime -> Unexp false false false
+*PkgTime -> Unexp2 false false false
+*PkgTime -> struct{ a int } false false false
+*PkgTime -> time.Time false false false
+*PkgTime -> PkgTime false false false
+*PkgTime -> LocTime false false false
+*PkgTime -> WrapTime false false false
+*PkgTime -> sync.Mutex false false false
+*PkgTime -> PkgMutex false false false
+*PkgTime -> *int false false false
+*PkgTime -> *MyInt false false false
+*PkgTime -> PInt false false false
+*PkgTime -> *S1 false false false
+*PkgTime -> *S2 false false false
+*PkgTime -> *time.Time true true false
+*PkgTime -> *PkgTime true true true
+*PkgTime -> chan int false false false
+*PkgTime -> <-chan int false false false
+*PkgTime -> chan<- int false false false
+*PkgTime -> Ch false false false
+*PkgTime -> func(int) string false false false
+*PkgTime -> Fn false false false
+*PkgTime -> map[string]int false false false
+*PkgTime -> Mp false false false
+*PkgTime -> any true true true
+*PkgTime -> error false false false
+*PkgTime -> fmt.Stringer false false false
+*PkgTime -> Er false false false
+chan int comparable true
+chan int -> int false false false
+chan int -> int8 false false false
+chan int -> uint8 false false false
+chan int -> int32 false false false
+chan int -> uint64 false false false
+chan int -> uintptr false false false
+chan int -> float32 false false false
+chan int -> float64 false false false
+chan int -> complex128 false false false
+chan int -> bool false false false
+chan int -> string false false false
+chan int -> unsafe.Pointer false false false
+chan int -> MyInt false false false
+chan int -> MyString false false false
+chan int -> MyByte false false false
+chan int -> MyRune false false false
+chan int -> MyFloat false false false
+chan int -> []byte false false false
+chan int -> []MyByte false false false
+chan int -> []rune false false false
+chan int -> []MyRune false false false
+chan int -> []int false false false
+chan int -> ByteSlice false false false
+chan int -> [4]int false false false
+chan int -> [2]int false false false
+chan int -> *[4]int false false false
+chan int -> *[2]int false false false
+chan int -> struct{ A int } false false false
+chan int -> S1 false false false
+chan int -> S2 false false false
+chan int -> struct{ A int `json:"a"`} false false false
+chan int -> Unexp false false false
+chan int -> Unexp2 false false false
+chan int -> struct{ a int } false false false
+chan int -> time.Time false false false
+chan int -> PkgTime false false false
+chan int -> LocTime false false false
+chan int -> WrapTime false false false
+chan int -> sync.Mutex false false false
+chan int -> PkgMutex false false false
+chan int -> *int false false false
+chan int -> *MyInt false false false
+chan int -> PInt false false false
+chan int -> *S1 false false false
+chan int -> *S2 false false false
+chan int -> *time.Time false false false
+chan int -> *PkgTime false false false
+chan int -> chan int true true true
+chan int -> <-chan int true true true
+chan int -> chan<- int true true true
+chan int -> Ch true true true
+chan int -> func(int) string false false false
+chan int -> Fn false false false
+chan int -> map[string]int false false false
+chan int -> Mp false false false
+chan int -> any true true true
+chan int -> error false false false
+chan int -> fmt.Stringer false false false
+chan int -> Er false false false
+<-chan int comparable true
+<-chan int -> int false false false
+<-chan int -> int8 false false false
+<-chan int -> uint8 false false false
+<-chan int -> int32 false false false
+<-chan int -> uint64 false false false
+<-chan int -> uintptr false false false
+<-chan int -> float32 false false false
+<-chan int -> float64 false false false
+<-chan int -> complex128 false false false
+<-chan int -> bool false false false
+<-chan int -> string false false false
+<-chan int -> unsafe.Pointer false false false
+<-chan int -> MyInt false false false
+<-chan int -> MyString false false false
+<-chan int -> MyByte false false false
+<-chan int -> MyRune false false false
+<-chan int -> MyFloat false false false
+<-chan int -> []byte false false false
+<-chan int -> []MyByte false false false
+<-chan int -> []rune false false false
+<-chan int -> []MyRune false false false
+<-chan int -> []int false false false
+<-chan int -> ByteSlice false false false
+<-chan int -> [4]int false false false
+<-chan int -> [2]int false false false
+<-chan int -> *[4]int false false false
+<-chan int -> *[2]int false false false
+<-chan int -> struct{ A int } false false false
+<-chan int -> S1 false false false
+<-chan int -> S2 false false false
+<-chan int -> struct{ A int `json:"a"`} false false false
+<-chan int -> Unexp false false false
+<-chan int -> Unexp2 false false false
+<-chan int -> struct{ a int } false false false
+<-chan int -> time.Time false false false
+<-chan int -> PkgTime false false false
+<-chan int -> LocTime false false false
+<-chan int -> WrapTime false false false
+<-chan int -> sync.Mutex false false false
+<-chan int -> PkgMutex false false false
+<-chan int -> *int false false false
+<-chan int -> *MyInt false false false
+<-chan int -> PInt false false false
+<-chan int -> *S1 false false false
+<-chan int -> *S2 false false false
+<-chan int -> *time.Time false false false
+<-chan int -> *PkgTime false false false
+<-chan int -> chan int false false false
+<-chan int -> <-chan int true true true
+<-chan int -> chan<- int false false false
+<-chan int -> Ch false false false
+<-chan int -> func(int) string false false false
+<-chan int -> Fn false false false
+<-chan int -> map[string]int false false false
+<-chan int -> Mp false false false
+<-chan int -> any true true true
+<-chan int -> error false false false
+<-chan int -> fmt.Stringer false false false
+<-chan int -> Er false false false
+chan<- int comparable true
+chan<- int -> int false false false
+chan<- int -> int8 false false false
+chan<- int -> uint8 false false false
+chan<- int -> int32 false false false
+chan<- int -> uint64 false false false
+chan<- int -> uintptr false false false
+chan<- int -> float32 false false false
+chan<- int -> float64 false false false
+chan<- int -> complex128 false false false
+chan<- int -> bool false false false
+chan<- int -> string false false false
+chan<- int -> unsafe.Pointer false false false
+chan<- int -> MyInt false false false
+chan<- int -> MyString false false false
+chan<- int -> MyByte false false false
+chan<- int -> MyRune false false false
+chan<- int -> MyFloat false false false
+chan<- int -> []byte false false false
+chan<- int -> []MyByte false false false
+chan<- int -> []rune false false false
+chan<- int -> []MyRune false false false
+chan<- int -> []int false false false
+chan<- int -> ByteSlice false false false
+chan<- int -> [4]int false false false
+chan<- int -> [2]int false false false
+chan<- int -> *[4]int false false false
+chan<- int -> *[2]int false false false
+chan<- int -> struct{ A int } false false false
+chan<- int -> S1 false false false
+chan<- int -> S2 false false false
+chan<- int -> struct{ A int `json:"a"`} false false false
+chan<- int -> Unexp false false false
+chan<- int -> Unexp2 false false false
+chan<- int -> struct{ a int } false false false
+chan<- int -> time.Time false false false
+chan<- int -> PkgTime false false false
+chan<- int -> LocTime false false false
+chan<- int -> WrapTime false false false
+chan<- int -> sync.Mutex false false false
+chan<- int -> PkgMutex false false false
+chan<- int -> *int false false false
+chan<- int -> *MyInt false false false
+chan<- int -> PInt false false false
+chan<- int -> *S1 false false false
+chan<- int -> *S2 false false false
+chan<- int -> *time.Time false false false
+chan<- int -> *PkgTime false false false
+chan<- int -> chan int false false false
+chan<- int -> <-chan int false false false
+chan<- int -> chan<- int true true true
+chan<- int -> Ch false false false
+chan<- int -> func(int) string false false false
+chan<- int -> Fn false false false
+chan<- int -> map[string]int false false false
+chan<- int -> Mp false false false
+chan<- int -> any true true true
+chan<- int -> error false false false
+chan<- int -> fmt.Stringer false false false
+chan<- int -> Er false false false
+Ch comparable true
+Ch -> int false false false
+Ch -> int8 false false false
+Ch -> uint8 false false false
+Ch -> int32 false false false
+Ch -> uint64 false false false
+Ch -> uintptr false false false
+Ch -> float32 false false false
+Ch -> float64 false false false
+Ch -> complex128 false false false
+Ch -> bool false false false
+Ch -> string false false false
+Ch -> unsafe.Pointer false false false
+Ch -> MyInt false false false
+Ch -> MyString false false false
+Ch -> MyByte false false false
+Ch -> MyRune false false false
+Ch -> MyFloat false false false
+Ch -> []byte false false false
+Ch -> []MyByte false false false
+Ch -> []rune false false false
+Ch -> []MyRune false false false
+Ch -> []int false false false
+Ch -> ByteSlice false false false
+Ch -> [4]int false false false
+Ch -> [2]int false false false
+Ch -> *[4]int false false false
+Ch -> *[2]int false false false
+Ch -> struct{ A int } false false false
+Ch -> S1 false false false
+Ch -> S2 false false false
+Ch -> struct{ A int `json:"a"`} false false false
+Ch -> Unexp false false false
+Ch -> Unexp2 false false false
+Ch -> struct{ a int } false false false
+Ch -> time.Time false false false
+Ch -> PkgTime false false false
+Ch -> LocTime false false false
+Ch -> WrapTime false false false
+Ch -> sync.Mutex false false false
+Ch -> PkgMutex false false false
+Ch -> *int false false false
+Ch -> *MyInt false false false
+Ch -> PInt false false false
+Ch -> *S1 false false false
+Ch -> *S2 false false false
+Ch -> *time.Time false false false
+Ch -> *PkgTime false false false
+Ch -> chan int true true true
+Ch -> <-chan int true true true
+Ch -> chan<- int true true true
+Ch -> Ch true true true
+Ch -> func(int) string false false false
+Ch -> Fn false false false
+Ch -> map[string]int false false false
+Ch -> Mp false false false
+Ch -> any true true true
+Ch -> error false false false
+Ch -> fmt.Stringer false false false
+Ch -> Er false false false
+func(int) string comparable false
+func(int) string -> int false false false
+func(int) string -> int8 false false false
+func(int) string -> uint8 false false false
+func(int) string -> int32 false false false
+func(int) string -> uint64 false false false
+func(int) string -> uintptr false false false
+func(int) string -> float32 false false false
+func(int) string -> float64 false false false
+func(int) string -> complex128 false false false
+func(int) string -> bool false false false
+func(int) string -> string false false false
+func(int) string -> unsafe.Pointer false false false
+func(int) string -> MyInt false false false
+func(int) string -> MyString false false false
+func(int) string -> MyByte false false false
+func(int) string -> MyRune false false false
+func(int) string -> MyFloat false false false
+func(int) string -> []byte false false false
+func(int) string -> []MyByte false false false
+func(int) string -> []rune false false false
+func(int) string -> []MyRune false false false
+func(int) string -> []int false false false
+func(int) string -> ByteSlice false false false
+func(int) string -> [4]int false false false
+func(int) string -> [2]int false false false
+func(int) string -> *[4]int false false false
+func(int) string -> *[2]int false false false
+func(int) string -> struct{ A int } false false false
+func(int) string -> S1 false false false
+func(int) string -> S2 false false false
+func(int) string -> struct{ A int `json:"a"`} false false false
+func(int) string -> Unexp false false false
+func(int) string -> Unexp2 false false false
+func(int) string -> struct{ a int } false false false
+func(int) string -> time.Time false false false
+func(int) string -> PkgTime false false false
+func(int) string -> LocTime false false false
+func(int) string -> WrapTime false false false
+func(int) string -> sync.Mutex false false false
+func(int) string -> PkgMutex false false false
+func(int) string -> *int false false false
+func(int) string -> *MyInt false false false
+func(int) string -> PInt false false false
+func(int) string -> *S1 false false false
+func(int) string -> *S2 false false false
+func(int) string -> *time.Time false false false
+func(int) string -> *PkgTime false false false
+func(int) string -> chan int false false false
+func(int) string -> <-chan int false false false
+func(int) string -> chan<- int false false false
+func(int) string -> Ch false false false
+func(int) string -> func(int) string true true true
+func(int) string -> Fn true true true
+func(int) string -> map[string]int false false false
+func(int) string -> Mp false false false
+func(int) string -> any true true true
+func(int) string -> error false false false
+func(int) string -> fmt.Stringer false false false
+func(int) string -> Er false false false
+Fn comparable false
+Fn -> int false false false
+Fn -> int8 false false false
+Fn -> uint8 false false false
+Fn -> int32 false false false
+Fn -> uint64 false false false
+Fn -> uintptr false false false
+Fn -> float32 false false false
+Fn -> float64 false false false
+Fn -> complex128 false false false
+Fn -> bool false false false
+Fn -> string false false false
+Fn -> unsafe.Pointer false false false
+Fn -> MyInt false false false
+Fn -> MyString false false false
+Fn -> MyByte false false false
+Fn -> MyRune false false false
+Fn -> MyFloat false false false
+Fn -> []byte false false false
+Fn -> []MyByte false false false
+Fn -> []rune false false false
+Fn -> []MyRune false false false
+Fn -> []int false false false
+Fn -> ByteSlice false false false
+Fn -> [4]int false false false
+Fn -> [2]int false false false
+Fn -> *[4]int false false false
+Fn -> *[2]int false false false
+Fn -> struct{ A int } false false false
+Fn -> S1 false false false
+Fn -> S2 false false false
+Fn -> struct{ A int `json:"a"`} false false false
+Fn -> Unexp false false false
+Fn -> Unexp2 false false false
+Fn -> struct{ a int } false false false
+Fn -> time.Time false false false
+Fn -> PkgTime false false false
+Fn -> LocTime false false false
+Fn -> WrapTime false false false
+Fn -> sync.Mutex false false false
+Fn -> PkgMutex false false false
+Fn -> *int false false false
+Fn -> *MyInt false false false
+Fn -> PInt false false false
+Fn -> *S1 false false false
+Fn -> *S2 false false false
+Fn -> *time.Time false false false
+Fn -> *PkgTime false false false
+Fn -> chan int false false false
+Fn -> <-chan int false false false
+Fn -> chan<- int false false false
+Fn -> Ch false false false
+Fn -> func(int) string true true true
+Fn -> Fn true true true
+Fn -> map[string]int false false false
+Fn -> Mp false false false
+Fn -> any true true true
+Fn -> error false false false
+Fn -> fmt.Stringer false false false
+Fn -> Er false false false
+map[string]int comparable false
+map[string]int -> int false false false
+map[string]int -> int8 false false false
+map[string]int -> uint8 false false false
+map[string]int -> int32 false false false
+map[string]int -> uint64 false false false
+map[string]int -> uintptr false false false
+map[string]int -> float32 false false false
+map[string]int -> float64 false false false
+map[string]int -> complex128 false false false
+map[string]int -> bool false false false
+map[string]int -> string false false false
+map[string]int -> unsafe.Pointer false false false
+map[string]int -> MyInt false false false
+map[string]int -> MyString false false false
+map[string]int -> MyByte false false false
+map[string]int -> MyRune false false false
+map[string]int -> MyFloat false false false
+map[string]int -> []byte false false false
+map[string]int -> []MyByte false false false
+map[string]int -> []rune false false false
+map[string]int -> []MyRune false false false
+map[string]int -> []int false false false
+map[string]int -> ByteSlice false false false
+map[string]int -> [4]int false false false
+map[string]int -> [2]int false false false
+map[string]int -> *[4]int false false false
+map[string]int -> *[2]int false false false
+map[string]int -> struct{ A int } false false false
+map[string]int -> S1 false false false
+map[string]int -> S2 false false false
+map[string]int -> struct{ A int `json:"a"`} false false false
+map[string]int -> Unexp false false false
+map[string]int -> Unexp2 false false false
+map[string]int -> struct{ a int } false false false
+map[string]int -> time.Time false false false
+map[string]int -> PkgTime false false false
+map[string]int -> LocTime false false false
+map[string]int -> WrapTime false false false
+map[string]int -> sync.Mutex false false false
+map[string]int -> PkgMutex false false false
+map[string]int -> *int false false false
+map[string]int -> *MyInt false false false
+map[string]int -> PInt false false false
+map[string]int -> *S1 false false false
+map[string]int -> *S2 false false false
+map[string]int -> *time.Time false false false
+map[string]int -> *PkgTime false false false
+map[string]int -> chan int false false false
+map[string]int -> <-chan int false false false
+map[string]int -> chan<- int false false false
+map[string]int -> Ch false false false
+map[string]int -> func(int) string false false false
+map[string]int -> Fn false false false
+map[string]int -> map[string]int true true true
+map[string]int -> Mp true true true
+map[string]int -> any true true true
+map[string]int -> error false false false
+map[string]int -> fmt.Stringer false false false
+map[string]int -> Er false false false
+Mp comparable false
+Mp -> int false false false
+Mp -> int8 false false false
+Mp -> uint8 false false false
+Mp -> int32 false false false
+Mp -> uint64 false false false
+Mp -> uintptr false false false
+Mp -> float32 false false false
+Mp -> float64 false false false
+Mp -> complex128 false false false
+Mp -> bool false false false
+Mp -> string false false false
+Mp -> unsafe.Pointer false false false
+Mp -> MyInt false false false
+Mp -> MyString false false false
+Mp -> MyByte false false false
+Mp -> MyRune false false false
+Mp -> MyFloat false false false
+Mp -> []byte false false false
+Mp -> []MyByte false false false
+Mp -> []rune false false false
+Mp -> []MyRune false false false
+Mp -> []int false false false
+Mp -> ByteSlice false false false
+Mp -> [4]int false false false
+Mp -> [2]int false false false
+Mp -> *[4]int false false false
+Mp -> *[2]int false false false
+Mp -> struct{ A int } false false false
+Mp -> S1 false false false
+Mp -> S2 false false false
+Mp -> struct{ A int `json:"a"`} false false false
+Mp -> Unexp false false false
+Mp -> Unexp2 false false false
+Mp -> struct{ a int } false false false
+Mp -> time.Time false false false
+Mp -> PkgTime false false false
+Mp -> LocTime false false false
+Mp -> WrapTime false false false
+Mp -> sync.Mutex false false false
+Mp -> PkgMutex false false false
+Mp -> *int false false false
+Mp -> *MyInt false false false
+Mp -> PInt false false false
+Mp -> *S1 false false false
+Mp -> *S2 false false false
+Mp -> *time.Time false false false
+Mp -> *PkgTime false false false
+Mp -> chan int false false false
+Mp -> <-chan int false false false
+Mp -> chan<- int false false false
+Mp -> Ch false false false
+Mp -> func(int) string false false false
+Mp -> Fn false false false
+Mp -> map[string]int true true true
+Mp -> Mp true true true
+Mp -> any true true true
+Mp -> error false false false
+Mp -> fmt.Stringer false false false
+Mp -> Er false false false
+any comparable true
+any -> int false false false
+any -> int8 false false false
+any -> uint8 false false false
+any -> int32 false false false
+any -> uint64 false false false
+any -> uintptr false false false
+any -> float32 false false false
+any -> float64 false false false
+any -> complex128 false false false
+any -> bool false false false
+any -> string false false false
+any -> unsafe.Pointer false false false
+any -> MyInt false false false
+any -> MyString false false false
+any -> MyByte false false false
+any -> MyRune false false false
+any -> MyFloat false false false
+any -> []byte false false false
+any -> []MyByte false false false
+any -> []rune false false false
+any -> []MyRune false false false
+any -> []int false false false
+any -> ByteSlice false false false
+any -> [4]int false false false
+any -> [2]int false false false
+any -> *[4]int false false false
+any -> *[2]int false false false
+any -> struct{ A int } false false false
+any -> S1 false false false
+any -> S2 false false false
+any -> struct{ A int `json:"a"`} false false false
+any -> Unexp false false false
+any -> Unexp2 false false false
+any -> struct{ a int } false false false
+any -> time.Time false false false
+any -> PkgTime false false false
+any -> LocTime false false false
+any -> WrapTime false false false
+any -> sync.Mutex false false false
+any -> PkgMutex false false false
+any -> *int false false false
+any -> *MyInt false false false
+any -> PInt false false false
+any -> *S1 false false false
+any -> *S2 false false false
+any -> *time.Time false false false
+any -> *PkgTime false false false
+any -> chan int false false false
+any -> <-chan int false false false
+any -> chan<- int false false false
+any -> Ch false false false
+any -> func(int) string false false false
+any -> Fn false false false
+any -> map[string]int false false false
+any -> Mp false false false
+any -> any true true true
+any -> error false false false
+any -> fmt.Stringer false false false
+any -> Er false false false
+error comparable true
+error -> int false false false
+error -> int8 false false false
+error -> uint8 false false false
+error -> int32 false false false
+error -> uint64 false false false
+error -> uintptr false false false
+error -> float32 false false false
+error -> float64 false false false
+error -> complex128 false false false
+error -> bool false false false
+error -> string false false false
+error -> unsafe.Pointer false false false
+error -> MyInt false false false
+error -> MyString false false false
+error -> MyByte false false false
+error -> MyRune false false false
+error -> MyFloat false false false
+error -> []byte false false false
+error -> []MyByte false false false
+error -> []rune false false false
+error -> []MyRune false false false
+error -> []int false false false
+error -> ByteSlice false false false
+error -> [4]int false false false
+error -> [2]int false false false
+error -> *[4]int false false false
+error -> *[2]int false false false
+error -> struct{ A int } false false false
+error -> S1 false false false
+error -> S2 false false false
+error -> struct{ A int `json:"a"`} false false false
+error -> Unexp false false false
+error -> Unexp2 false false false
+error -> struct{ a int } false false false
+error -> time.Time false false false
+error -> PkgTime false false false
+error -> LocTime false false false
+error -> WrapTime false false false
+error -> sync.Mutex false false false
+error -> PkgMutex false false false
+error -> *int false false false
+error -> *MyInt false false false
+error -> PInt false false false
+error -> *S1 false false false
+error -> *S2 false false false
+error -> *time.Time false false false
+error -> *PkgTime false false false
+error -> chan int false false false
+error -> <-chan int false false false
+error -> chan<- int false false false
+error -> Ch false false false
+error -> func(int) string false false false
+error -> Fn false false false
+error -> map[string]int false false false
+error -> Mp false false false
+error -> any true true true
+error -> error true true true
+error -> fmt.Stringer false false false
+error -> Er false false false
+fmt.Stringer comparable true
+fmt.Stringer -> int false false false
+fmt.Stringer -> int8 false false false
+fmt.Stringer -> uint8 false false false
+fmt.Stringer -> int32 false false false
+fmt.Stringer -> uint64 false false false
+fmt.Stringer -> uintptr false false false
+fmt.Stringer -> float32 false false false
+fmt.Stringer -> float64 false false false
+fmt.Stringer -> complex128 false false false
+fmt.Stringer -> bool false false false
+fmt.Stringer -> string false false false
+fmt.Stringer -> unsafe.Pointer false false false
+fmt.Stringer -> MyInt false false false
+fmt.Stringer -> MyString false false false
+fmt.Stringer -> MyByte false false false
+fmt.Stringer -> MyRune false false false
+fmt.Stringer -> MyFloat false false false
+fmt.Stringer -> []byte false false false
+fmt.Stringer -> []MyByte false false false
+fmt.Stringer -> []rune false false false
+fmt.Stringer -> []MyRune false false false
+fmt.Stringer -> []int false false false
+fmt.Stringer -> ByteSlice false false false
+fmt.Stringer -> [4]int false false false
+fmt.Stringer -> [2]int false false false
+fmt.Stringer -> *[4]int false false false
+fmt.Stringer -> *[2]int false false false
+fmt.Stringer -> struct{ A int } false false false
+fmt.Stringer -> S1 false false false
+fmt.Stringer -> S2 false false false
+fmt.Stringer -> struct{ A int `json:"a"`} false false false
+fmt.Stringer -> Unexp false false false
+fmt.Stringer -> Unexp2 false false false
+fmt.Stringer -> struct{ a int } false false false
+fmt.Stringer -> time.Time false false false
+fmt.Stringer -> PkgTime false false false
+fmt.Stringer -> LocTime false false false
+fmt.Stringer -> WrapTime false false false
+fmt.Stringer -> sync.Mutex false false false
+fmt.Stringer -> PkgMutex false false false
+fmt.Stringer -> *int false false false
+fmt.Stringer -> *MyInt false false false
+fmt.Stringer -> PInt false false false
+fmt.Stringer -> *S1 false false false
+fmt.Stringer -> *S2 false false false
+fmt.Stringer -> *time.Time false false false
+fmt.Stringer -> *PkgTime false false false
+fmt.Stringer -> chan int false false false
+fmt.Stringer -> <-chan int false false false
+fmt.Stringer -> chan<- int false false false
+fmt.Stringer -> Ch false false false
+fmt.Stringer -> func(int) string false false false
+fmt.Stringer -> Fn false false false
+fmt.Stringer -> map[string]int false false false
+fmt.Stringer -> Mp false false false
+fmt.Stringer -> any true true true
+fmt.Stringer -> error false false false
+fmt.Stringer -> fmt.Stringer true true true
+fmt.Stringer -> Er false false false
+Er comparable true
+Er -> int true true false
+Er -> int8 true true false
+Er -> uint8 true true false
+Er -> int32 true true false
+Er -> uint64 true true false
+Er -> uintptr true true false
+Er -> float32 true true false
+Er -> float64 true true false
+Er -> complex128 false false false
+Er -> bool false false false
+Er -> string true true false
+Er -> unsafe.Pointer false false false
+Er -> MyInt true true false
+Er -> MyString true true false
+Er -> MyByte true true false
+Er -> MyRune true true false
+Er -> MyFloat true true false
+Er -> []byte false false false
+Er -> []MyByte false false false
+Er -> []rune false false false
+Er -> []MyRune false false false
+Er -> []int false false false
+Er -> ByteSlice false false false
+Er -> [4]int false false false
+Er -> [2]int false false false
+Er -> *[4]int false false false
+Er -> *[2]int false false false
+Er -> struct{ A int } false false false
+Er -> S1 false false false
+Er -> S2 false false false
+Er -> struct{ A int `json:"a"`} false false false
+Er -> Unexp false false false
+Er -> Unexp2 false false false
+Er -> struct{ a int } false false false
+Er -> time.Time false false false
+Er -> PkgTime false false false
+Er -> LocTime false false false
+Er -> WrapTime false false false
+Er -> sync.Mutex false false false
+Er -> PkgMutex false false false
+Er -> *int false false false
+Er -> *MyInt false false false
+Er -> PInt false false false
+Er -> *S1 false false false
+Er -> *S2 false false false
+Er -> *time.Time false false false
+Er -> *PkgTime false false false
+Er -> chan int false false false
+Er -> <-chan int false false false
+Er -> chan<- int false false false
+Er -> Ch false false false
+Er -> func(int) string false false false
+Er -> Fn false false false
+Er -> map[string]int false false false
+Er -> Mp false false false
+Er -> any true true true
+Er -> error true true true
+Er -> fmt.Stringer false false false
+Er -> Er true true true

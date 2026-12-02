@@ -360,7 +360,7 @@ func (m *moduleGen) emitTypeDesc(sym string, t types.Type) {
 			m.constGlobal(fsym, "linkonce_odr", true, cArray(mlir.Struct(tString, tString, mlir.Ptr, mlir.I64), es...))
 			fields = cAddr(fsym)
 		}
-		desc = cStruct(header, m.cString(pkgPathOf(t)), fields, cI64(int64(u.NumFields())))
+		desc = cStruct(header, m.cString(structPkgPath(u)), fields, cI64(int64(u.NumFields())))
 	default:
 		desc = header
 	}
@@ -420,6 +420,21 @@ func structFields(st *types.Struct) []*types.Var {
 
 func stripRecv(sig *types.Signature) *types.Signature {
 	return types.NewSignatureType(nil, nil, nil, sig.Params(), sig.Results(), sig.Variadic())
+}
+
+// structPkgPath is the package path of a struct type descriptor, as gc
+// writes it: the package of the first unexported field (all unexported
+// field names of a struct come from one package), "" when every field is
+// exported. It does not depend on a defined type's name: type T time.Time
+// and time.Time share "time", so reflect finds their underlying types
+// identical (ConvertibleTo, Convert).
+func structPkgPath(u *types.Struct) string {
+	for i := 0; i < u.NumFields(); i++ {
+		if f := u.Field(i); !f.Exported() && f.Pkg() != nil {
+			return rtPath(f.Pkg())
+		}
+	}
+	return ""
 }
 
 // pkgPathOf returns the defining package path for named types, "" otherwise.
