@@ -243,22 +243,32 @@ func pprof_cyclesPerSecond() int64 { return 1e9 }
 //
 //go:linkname runtime_pprof_readProfile runtime/pprof.readProfile
 func runtime_pprof_readProfile() ([]uint64, []unsafe.Pointer, bool) {
-	lock(&cpuprof.lock)
-	if cpuprof.buf == nil {
-		cpuprof.buf = make([]uint64, 1<<16)
-	}
 	var out []uint64
-	if cpuprof.header {
-		out = append(out, 3, 0, uint64(cpuprof.hz))
-		cpuprof.header = false
-	}
-	n := rt_prof_read(&cpuprof.buf[0], len(cpuprof.buf))
 	eof := false
-	if n < 0 {
-		eof, n = true, 0
+	for {
+		lock(&cpuprof.lock)
+		if cpuprof.buf == nil {
+			cpuprof.buf = make([]uint64, 1<<16)
+		}
+		if cpuprof.header {
+			out = append(out, 3, 0, uint64(cpuprof.hz))
+			cpuprof.header = false
+		}
+		n := rt_prof_read(&cpuprof.buf[0], len(cpuprof.buf))
+		if n < 0 {
+			eof, n = true, 0
+		}
+		out = append(out, cpuprof.buf[:n]...)
+		unlock(&cpuprof.lock)
+		// gc's read blocks until there are records; pprof's profileWriter
+		// calls again at once, so returning nothing spun it (69% of the
+		// samples of a profiled server). Sleep and read again instead, as
+		// gc does on darwin with 100 ms.
+		if len(out) > 0 || eof {
+			break
+		}
+		time_Sleep(20e6)
 	}
-	out = append(out, cpuprof.buf[:n]...)
-	unlock(&cpuprof.lock)
 	records := 0
 	for i := 0; i < len(out) && out[i] > 0; i += int(out[i]) {
 		records++
