@@ -41,8 +41,9 @@ type Env struct {
 	Ext       bool // MARMOT_ESCAPE_EXT: the extended rules
 	Devirt1   bool // MARMOT_DEVIRT1: one-type interface receivers
 	CtorSlot  bool // MARMOT_CTORSLOT: slot constructors
-	// Unchecked: with one of these on, Escape skips the function and counts it.
-	StackBox, ByValue bool
+	StackBox  bool // MARMOT_STACKBOX: interface boxes in the frame
+	// Unchecked: with ByValue on, Escape skips the function and counts it.
+	ByValue bool
 
 	Sizes          types.Sizes
 	BodyLinks      func(fn *ssa.Function) bool       // the SSA body of fn is the code that links
@@ -76,7 +77,7 @@ func (e *Env) store(k sumKey, r bool) {
 // when the configuration has rules the checker does not implement) and a reason for each
 // rejected one.
 func Escape(fn *ssa.Function, stack map[ssa.Value]bool, env *Env) (int, []string) {
-	if env.StackBox || env.ByValue {
+	if env.ByValue {
 		return -1, nil
 	}
 	c := &esc{env: env, running: map[sumKey]bool{}}
@@ -96,6 +97,16 @@ func Escape(fn *ssa.Function, stack map[ssa.Value]bool, env *Env) (int, []string
 					continue // a frame variable already
 				}
 			case *ssa.MakeClosure:
+			case *ssa.MakeInterface:
+				// MARMOT_STACKBOX: the box of a non-pointer value in the frame. The
+				// interface value carries the box pointer, followed like any other.
+				if !env.StackBox {
+					bad = append(bad, fmt.Sprintf("%s: interface box %s on the stack, but MARMOT_STACKBOX is off", fn, x.Name()))
+					continue
+				}
+				if isDirectIface(x.X.Type()) {
+					continue // the value is the interface word: no box is made
+				}
 			case *ssa.Call:
 				if why := c.ctorRoot(fn, x); why != "" {
 					bad = append(bad, fmt.Sprintf("%s: call %s on the stack: %s", fn, x.Name(), why))

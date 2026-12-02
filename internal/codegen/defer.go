@@ -149,6 +149,7 @@ func (f *funcGen) deferStmt(v *ssa.Defer) {
 		rec = f.newObject(deferRecordType)
 	} else {
 		rec = f.alloca(tDefer, 8)
+		f.frameDefers = append(f.frameDefers, v)
 	}
 	frame := f.frame
 	// Defers of a range-over-func body go to the enclosing function's

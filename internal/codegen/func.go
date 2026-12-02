@@ -41,6 +41,7 @@ type funcGen struct {
 	open              *openDefers                     // open-coded defers, nil if not used
 	stackOK           map[ssa.Value]bool
 	bigTemps          []string                          // copies made by tempFor (MARMOT_PASSCHECK=bigval)
+	frameDefers       []*ssa.Defer                      // defers whose record is in this frame (MARMOT_PASSCHECK=escape)
 	region            string                            // region clone: the rt_region parameter
 	ctorSlot          string                            // slot clone (ctorslot.go): the slot parameter
 	ctorSites         map[ssa.Value]bool                // slot clone: the instructions that build the object in the slot
@@ -313,6 +314,13 @@ func (f *funcGen) gen(sym string, shared bool) {
 			for _, pl := range f.regionFree[instr] {
 				f.emit("llvm.call @rt_region_free(%s) : (%s) -> ()", f.gcv(pl.r), tP)
 			}
+		}
+	}
+	if f.m.p.passcheck.On("escape") {
+		n, bad := ssacheck.DeferRecords(fn, f.frameDefers)
+		f.m.vc.Defer.Add(int64(n))
+		if len(bad) > 0 {
+			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a defer record: "+strings.Join(bad, "; ")))
 		}
 	}
 	if f.m.p.passcheck.On("bigval") {

@@ -167,6 +167,7 @@ func (f *funcGen) setupOpenDefers() {
 func (f *funcGen) openDefer(v *ssa.Defer) {
 	od := f.open
 	k := od.index[v]
+	f.frameDefers = append(f.frameDefers, v) // its record is od.rec, in the frame
 	for i, c := range od.caps[k] {
 		f.store(f.value(c), f.gep(od.slots, od.slotMT, 0, od.firstF[k]+i), c.Type())
 	}

@@ -168,8 +168,70 @@ func TestEscapeCheckerExtended(t *testing.T) {
 		}
 	}
 	// Unimplemented switches: the function is skipped, not passed.
-	if n, _ := Escape(pkg.Func("stored"), allocsOf(pkg.Func("stored")), &Env{StackBox: true}); n != -1 {
-		t.Fatalf("want a skip under StackBox, got %d", n)
+	if n, _ := Escape(pkg.Func("stored"), allocsOf(pkg.Func("stored")), &Env{ByValue: true}); n != -1 {
+		t.Fatalf("want a skip under ByValue, got %d", n)
+	}
+}
+
+const boxSrc = `package p
+
+var sink any
+
+type S struct{ a, b int }
+
+func (s S) Sum() int { return s.a + s.b }
+
+type Summer interface{ Sum() int }
+
+func boxKept(s S) { sink = s }
+
+func boxCalled(s S) int { var x Summer = s; return x.Sum() }
+
+func boxCompared(s S, y any) bool { return any(s) == y }
+`
+
+// MARMOT_STACKBOX: with the compiler's rule disabled every box is a stack decision; the
+// checker accepts the boxes that do not escape and rejects the kept one.
+func TestEscapeStackBox(t *testing.T) {
+	pkg := buildSSA(t, boxSrc)
+	env := &Env{Summaries: true, XPkg: true, Ext: true, Devirt1: true, CtorSlot: true, StackBox: true,
+		BodyLinks: func(*ssa.Function) bool { return true }}
+	for _, c := range []struct {
+		fn     string
+		reject bool
+	}{{"boxKept", true}, {"boxCalled", false}, {"boxCompared", false}} {
+		fn := pkg.Func(c.fn)
+		stack := map[ssa.Value]bool{}
+		for _, b := range fn.Blocks {
+			for _, in := range b.Instrs {
+				if x, ok := in.(*ssa.MakeInterface); ok {
+					stack[x] = true
+				}
+			}
+		}
+		if len(stack) == 0 {
+			t.Fatalf("%s: no box", c.fn)
+		}
+		n, bad := Escape(fn, stack, env)
+		if n != len(stack) {
+			t.Errorf("%s: checked %d of %d", c.fn, n, len(stack))
+		}
+		if got := len(bad) > 0; got != c.reject {
+			t.Errorf("%s: rejected=%v, want %v: %v", c.fn, got, c.reject, bad)
+		}
+	}
+	// With the switch off, a box on the stack is a decision no rule allows.
+	fn := pkg.Func("boxCalled")
+	stack := map[ssa.Value]bool{}
+	for _, b := range fn.Blocks {
+		for _, in := range b.Instrs {
+			if x, ok := in.(*ssa.MakeInterface); ok {
+				stack[x] = true
+			}
+		}
+	}
+	if _, bad := Escape(fn, stack, &Env{}); len(bad) == 0 {
+		t.Error("a box on the stack without MARMOT_STACKBOX was accepted")
 	}
 }
 
