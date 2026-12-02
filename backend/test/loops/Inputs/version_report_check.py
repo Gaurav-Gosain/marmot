@@ -45,6 +45,9 @@ for line in open(sys.argv[1]):
                     ref(t["step"], "term step")
                     ref(t["count"], "term count")
                     assert t["sign"] in ("nonneg", "nonpos", "check")
+                if a["coefSign"] in ("pos", "neg") and a["terms"]:
+                    want = "nonneg" if a["coefSign"] == "pos" else "nonpos"
+                    assert a["terms"][-1]["sign"] == want, "the (coef, btc) term has coef's sign"
     for p in o["pruned"]:
         assert 0 <= p["cond"] < len(o["conds"]) and 0 <= p["by"] < len(o["conds"])
     assert o["panics"]["original"] - o["panics"]["fast"] == exits, (o["func"], o["panics"], exits)

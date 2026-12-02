@@ -523,6 +523,13 @@ bool Versioner::range(Loop *L, const SCEV *S, const SCEV *&mn, const SCEV *&mx) 
       t.count = SE.getTruncateOrZeroExtend(t.count, ty);
       r.terms.push_back(t);
     }
+    // The last term is (coef, btc) when coef != 0: its sign is coef's.
+    if (!coef->isZero() && !r.terms.empty()) {
+      Term &t = r.terms.back();
+      StringRef cs = r.coefSign;
+      t.sign = cs == "neg" ? Term::SignNonPos : cs == "rtsign" ? Term::SignChecked : Term::SignNonNeg;
+      t.checked = cs == "rtsign" ? coef : nullptr;
+    }
   }
   return true;
 }
