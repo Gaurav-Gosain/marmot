@@ -252,6 +252,12 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 		p.reflectCall = p.opts.ReflectCall
 		p.punAll = true // no whole-program pun analysis: every access may alias
 	}
+	if err := p.checkLinknames(); err != nil {
+		return nil, err
+	}
+	if !opts.Separate {
+		p.dropUnusedPushes()
+	}
 	p.collectFMABlocks()
 	if p.opts.Separate {
 		p.genericPkg = map[string]bool{}
