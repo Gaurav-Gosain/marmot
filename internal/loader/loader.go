@@ -298,9 +298,14 @@ func Load(cfg Config) (*Program, error) {
 	}
 	lp := &Program{SSA: prog, Packages: pkgs, All: all, SSAPkgs: m, GOROOT: goroot, RealGOROOT: realRoot, Sizes: sizes}
 	if incr != nil {
+		// By path, from the packages the program compiles: a test build
+		// also loaded the plain package (p next to p [p.test]), and ranging
+		// over incr gave either variant's entry at random.
 		lp.Incremental = map[string]*IncrementalPackage{}
-		for p, ip := range incr {
-			lp.Incremental[p.PkgPath] = ip
+		for _, p := range all {
+			if ip := incr[p]; ip != nil {
+				lp.Incremental[p.PkgPath] = ip
+			}
 		}
 	}
 	lp.Cgo = cgoPkgs

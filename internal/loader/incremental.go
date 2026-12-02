@@ -144,14 +144,19 @@ type incrState struct {
 	cacheDir string
 	confSig  string
 	fset     *token.FileSet
-	imports  map[string]*types.Package
+	// byID holds the type-checked packages by package ID. A test build has
+	// two packages with one path (p and p [p.test]): keyed by path, the one
+	// that finished last served the importers of both, so the test main or
+	// the external test package could be checked against the plain package
+	// and miss the test functions (caddy, undefined: _test.TestX, at random).
+	byID     map[string]*types.Package
 	overlay  map[string][]byte
 	sizes    types.Sizes
 	needSrc  func(p *packages.Package, key string) bool
 	result   map[*packages.Package]*IncrementalPackage
 	meta     map[*packages.Package]*pkgMeta
-	forceSrc map[string]bool // generic packages a source package instantiates
-	byPath   map[string]*packages.Package
+	forceSrc map[string]bool                // generic packages a source package instantiates
+	byPath   map[string][]*packages.Package // every variant of a path
 	retry    []string
 	srcKeys  map[*packages.Package]string // transitive source (srcKeyOf)
 	apiKeys  map[*packages.Package]string // transitive API and facts (apiKeyOf)
@@ -388,7 +393,31 @@ func (st *incrState) importFromCache(p *packages.Package, key string) (*types.Pa
 		return nil, err
 	}
 	defer func() { _ = f.Close() }() // read only
-	return gcexportdata.Read(f, st.fset, st.imports, p.PkgPath)
+	return gcexportdata.Read(f, st.fset, st.importsOf(p), p.PkgPath)
+}
+
+// importsOf is the package map gcexportdata reads p's export data with:
+// the type-checked packages of p's imports, transitively, by path. Each
+// path maps to the variant p imports (p [p.test] in a test build, not p).
+// Called with st.mu held, after the imports are done.
+func (st *incrState) importsOf(p *packages.Package) map[string]*types.Package {
+	m := map[string]*types.Package{}
+	seen := map[*packages.Package]bool{}
+	var walk func(q *packages.Package)
+	walk = func(q *packages.Package) {
+		for _, d := range q.Imports {
+			if seen[d] {
+				continue
+			}
+			seen[d] = true
+			if t := st.byID[d.ID]; t != nil {
+				m[d.PkgPath] = t
+			}
+			walk(d)
+		}
+	}
+	walk(p)
+	return m
 }
 
 // parseFiles parses the compiled Go files of p (overlays applied).
@@ -457,7 +486,7 @@ func (st *incrState) typeCheck(p *packages.Package, files []*ast.File) (*types.P
 				return nil, fmt.Errorf("%s: import %q not found", p.PkgPath, path)
 			}
 			st.mu.Lock()
-			t := st.imports[d.PkgPath]
+			t := st.byID[d.ID]
 			st.mu.Unlock()
 			if t == nil {
 				return nil, fmt.Errorf("%s: import %q not loaded", p.PkgPath, path)
@@ -638,20 +667,20 @@ func loadIncremental(cfg Config, pcfg *packages.Config, patterns []string, confS
 			cacheDir: cfg.CacheDir,
 			confSig:  confSig,
 			fset:     token.NewFileSet(),
-			imports:  map[string]*types.Package{},
+			byID:     map[string]*types.Package{},
 			overlay:  copyOverlay(pcfg.Overlay),
 			sizes:    target.Sizes(cfg.GOARCH),
 			needSrc:  needSrc,
 			result:   map[*packages.Package]*IncrementalPackage{},
 			meta:     map[*packages.Package]*pkgMeta{},
 			forceSrc: force,
-			byPath:   map[string]*packages.Package{},
+			byPath:   map[string][]*packages.Package{},
 			srcKeys:  map[*packages.Package]string{},
 			apiKeys:  map[*packages.Package]string{},
 			genKeys:  map[*packages.Package]string{},
 		}
 		for _, p := range all {
-			st.byPath[p.PkgPath] = p
+			st.byPath[p.PkgPath] = append(st.byPath[p.PkgPath], p)
 		}
 		// Generic packages that the packages compiled from source used to
 		// instantiate (recorded by package path) come from source too.
@@ -820,7 +849,7 @@ func (st *incrState) setResult(p *packages.Package, m *pkgMeta, r *IncrementalPa
 func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 	if p.PkgPath == "unsafe" {
 		st.mu.Lock()
-		st.imports["unsafe"] = types.Unsafe
+		st.byID[p.ID] = types.Unsafe
 		st.mu.Unlock()
 		// As go/packages does: empty syntax, so SSA gives it an init body.
 		p.Types, p.Syntax, p.TypesInfo, p.Fset = types.Unsafe, []*ast.File{}, new(types.Info), st.fset
@@ -848,7 +877,7 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 		st.mu.Lock()
 		tpkg, err := st.importFromCache(p, k)
 		if err == nil {
-			st.imports[p.PkgPath] = tpkg
+			st.byID[p.ID] = tpkg
 		}
 		st.mu.Unlock()
 		exportMu.Unlock()
@@ -892,7 +921,7 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 		}
 	}
 	st.mu.Lock()
-	st.imports[p.PkgPath] = tpkg
+	st.byID[p.ID] = tpkg
 	st.mu.Unlock()
 	p.Types, p.TypesInfo, p.Syntax, p.Fset, p.TypesSizes = tpkg, info, files, st.fset, st.sizes
 	nm := &pkgMeta{Generic: hasGenerics(tpkg), GenericAPI: genapi.Exposed(tpkg), Facts: factsOf(p, files)}
@@ -906,10 +935,13 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 	st.saveGenericDeps(p.PkgPath, nm.GenericDeps, nm.GenericDepsG)
 	st.mu.Lock()
 	for _, d := range deps {
-		if r := st.byPath[d]; r != nil && st.result[r] != nil && !st.result[r].FromSource {
-			// A dependency imported from export data has generic bodies
-			// this package needs: load again with it from source.
-			st.retry = append(st.retry, d)
+		for _, r := range st.byPath[d] {
+			if st.result[r] != nil && !st.result[r].FromSource {
+				// A dependency imported from export data has generic bodies
+				// this package needs: load again with it from source.
+				st.retry = append(st.retry, d)
+				break
+			}
 		}
 	}
 	st.mu.Unlock()
