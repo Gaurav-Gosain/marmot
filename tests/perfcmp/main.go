@@ -488,7 +488,10 @@ func main() {
 			fmt.Printf("other work on CPUs %s during the timed runs: %.1f%% of one CPU (information only)\n", *flCPUs, 100*max(busy-used, 0)/wall)
 		}
 		t := try{n: n, start: start, gw: gw, gc: gc, gr: gr, ew: ew, ec: ec, load: modeLoad,
-			worse: mark == "WORSE", forced: n == 1 && testNoisy[mode], disturbed: disturbedRuns}
+			worse: mark == "WORSE", forced: n == 1 && testNoisy[mode], disturbed: disturbedRuns, held: heldDuring(start, time.Now())}
+		if t.held != "" {
+			fmt.Printf("memory hold: %s; this try of %s gives no verdict\n", t.held, mode)
+		}
 		if *flRetries > 0 {
 			// In the log before any wait: a run killed at its time limit keeps it.
 			fmt.Printf("try %d of %s: %s\n", n, mode, t.result(o.cpus, t.conclusive(o.cpus)))
@@ -562,6 +565,7 @@ type try struct {
 	worse      bool      // the geomean line said WORSE
 	forced     bool      // PERFCMP_TEST_NOISY counted the try as noisy (tests only)
 	disturbed  []string  // program, mode and side of a run that shared the LLC or its core after its retries
+	held       string    // the queue's host memory holds during the try ("" for none)
 	ident      bool      // -skip-identical left every program out: nothing to judge
 }
 
@@ -602,6 +606,9 @@ func (t try) result(cpus int, decides bool) string {
 	if len(t.disturbed) > 0 {
 		why = append(why, "LLC or core shared: "+strings.Join(t.disturbed, ", "))
 	}
+	if t.held != "" {
+		why = append(why, "memory hold")
+	}
 	s := "no verdict: " + strings.Join(why, ", ")
 	if t.worse {
 		s += "; leaned WORSE"
@@ -611,7 +618,7 @@ func (t try) result(cpus int, decides bool) string {
 
 // conclusive: the try can judge 2%. Only a conclusive try gives a mode its verdict.
 func (t try) conclusive(cpus int) bool {
-	return t.ident || !t.noisy() && !t.loaded(cpus) && len(t.disturbed) == 0
+	return t.ident || !t.noisy() && !t.loaded(cpus) && len(t.disturbed) == 0 && t.held == ""
 }
 
 // outcome is what a run found; verdict turns it into the last line and the exit status.
@@ -681,7 +688,7 @@ func (o outcome) verdict() (string, int) {
 	}
 	if und := o.undecided(); len(und) > 0 {
 		load, noisy, names := 0.0, false, []string{}
-		var dist []string
+		var dist, held []string
 		for _, mi := range und {
 			last := o.tries[mi][len(o.tries[mi])-1]
 			if last.loaded(o.cpus) {
@@ -689,6 +696,9 @@ func (o outcome) verdict() (string, int) {
 			}
 			noisy = noisy || last.noisy()
 			dist = append(dist, last.disturbed...)
+			if last.held != "" {
+				held = append(held, o.modes[mi]+": "+last.held)
+			}
 			worse = worse || last.worse
 			names = append(names, o.modes[mi])
 		}
@@ -701,6 +711,9 @@ func (o outcome) verdict() (string, int) {
 		}
 		if len(dist) > 0 {
 			why = append(why, fmt.Sprintf("other work shared the LLC or the core of a run after %d retries: %s", llcRetries, strings.Join(dist, ", ")))
+		}
+		if len(held) > 0 {
+			why = append(why, strings.Join(held, "; "))
 		}
 		if n := o.tryCount(); n > 1 {
 			why = append(why, fmt.Sprintf("%s after %d tries", strings.Join(names, ", "), n))
