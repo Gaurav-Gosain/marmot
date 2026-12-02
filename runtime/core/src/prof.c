@@ -67,7 +67,14 @@ static void prof_timer_start(rt_m *m, bool self) {
   long ns = 1000000000L / prof_hz;
   its.it_interval.tv_sec = ns / 1000000000L;
   its.it_interval.tv_nsec = ns % 1000000000L;
-  its.it_value = its.it_interval;
+  // The first expiry is random in (0, period], as gc's: each thread's timer
+  // counts that thread's CPU time, so with a full period first a thread that
+  // runs less than one period is never sampled, and a short program that
+  // spreads its work over threads gave a profile with no samples (gc gives
+  // a fraction of a period a matching chance of one sample).
+  long first = 1 + (long)(rt_fastrand() % (uint64_t)ns);
+  its.it_value.tv_sec = first / 1000000000L;
+  its.it_value.tv_nsec = first % 1000000000L;
   void *none = NULL;
   if (!__atomic_compare_exchange_n(&m->prof_timer, &none, (void *)t, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
     timer_delete(t);  // another thread gave m its timer first

@@ -30,3 +30,4 @@ run/std/runtime/func_names@wasm  # wasip1: no pc table on wasm (Callers, Caller,
 run/std/runtime/func_names_kinds@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
 run/std/runtime/goroutines_gc@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
 run/std/runtime/stack_parked_rt@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
+run/std/runtime/pprof_short@wasm  # wasip1: no CPU profiling
