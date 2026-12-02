@@ -240,6 +240,19 @@ func (f *funcGen) gen(sym string, shared bool) {
 		}
 	}
 	f.findRegionCalls()
+	if f.m.p.passcheck.On("escape") && len(f.regionCalls) > 0 {
+		var plans []ssacheck.RegionPlan
+		for in, pl := range f.regionCalls {
+			if c, ok := in.(*ssa.Call); ok {
+				plans = append(plans, ssacheck.RegionPlan{Call: c, Last: pl.last})
+			}
+		}
+		n, bad := ssacheck.RegionCalls(fn, plans, f.m.p.verifyEnv())
+		f.m.vc.Region.Add(int64(n))
+		if len(bad) > 0 {
+			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a region call: "+strings.Join(bad, "; ")))
+		}
+	}
 	f.findFrameRegionCalls()
 	f.findReusableAppends()
 	f.findAppendStack()

@@ -173,15 +173,17 @@ func isInteger(t types.Type) bool {
 func noPtr(t types.Type) bool { return firstPtr(t, map[types.Type]bool{}) == "" }
 
 type sumKey struct {
-	fn  *ssa.Function
-	v   int // parameter i, or -1-i for free variable i
-	ret bool
+	fn   *ssa.Function
+	v    int // parameter i, or -1-i for free variable i
+	ret  bool
+	deep bool // pointers loaded through the value count as the value (region.go)
 }
 
 type esc struct {
 	env     *Env
 	running map[sumKey]bool
 	cycle   bool // the current summary used a recursive assumption
+	deep    bool // the rule of deep summaries: what is loaded through t is t
 }
 
 // summary reports whether v, a parameter or free variable of k.fn, may escape k.fn; with
@@ -196,9 +198,10 @@ func (c *esc) summary(k sumKey, v ssa.Value) bool {
 		return true
 	}
 	c.running[k] = true
-	outer := c.cycle
-	c.cycle = false
+	outer, outerDeep := c.cycle, c.deep
+	c.cycle, c.deep = false, k.deep
 	r := c.leaks(v, false, k.ret) != ""
+	c.deep = outerDeep
 	delete(c.running, k)
 	if !c.cycle {
 		c.env.store(k, r)
@@ -214,7 +217,7 @@ func (c *esc) paramEscapes(fn *ssa.Function, i int) bool {
 	if i >= len(fn.Params) {
 		return true
 	}
-	return c.summary(sumKey{fn, i, false}, fn.Params[i])
+	return c.summary(sumKey{fn, i, false, c.deep}, fn.Params[i])
 }
 
 // paramOnlyToResult: parameter i leaves fn only through its results.
@@ -222,14 +225,14 @@ func (c *esc) paramOnlyToResult(fn *ssa.Function, i int) bool {
 	if len(fn.Blocks) == 0 || i >= len(fn.Params) {
 		return false
 	}
-	return !c.summary(sumKey{fn, i, true}, fn.Params[i])
+	return !c.summary(sumKey{fn, i, true, c.deep}, fn.Params[i])
 }
 
 func (c *esc) freeVarEscapes(fn *ssa.Function, i int) bool {
 	if !c.env.Summaries || i >= len(fn.FreeVars) {
 		return true
 	}
-	return c.summary(sumKey{fn, -1 - i, false}, fn.FreeVars[i])
+	return c.summary(sumKey{fn, -1 - i, false, c.deep}, fn.FreeVars[i])
 }
 
 func pkgOf(fn *ssa.Function) *ssa.Package {
@@ -299,6 +302,9 @@ func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCyc
 		if x.Op == token.ARROW {
 			return "channel receive"
 		}
+		if c.deep && x.Op == token.MUL && !noPtr(x.Type()) {
+			return derive(x) // a pointer loaded out of t's graph
+		}
 		return "" // a load through t, or an operator
 	case *ssa.Store:
 		if x.Val == t {
@@ -335,7 +341,7 @@ func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCyc
 		if !env.Ext {
 			return "a map or string lookup"
 		}
-		if x.X == t && isString(t.Type()) && !noPtr(x.Type()) {
+		if x.X == t && (isString(t.Type()) || c.deep) && !noPtr(x.Type()) {
 			return derive(x)
 		}
 		return ""
@@ -484,7 +490,12 @@ func (c *esc) call(cc *ssa.CallCommon, t ssa.Value, res ssa.Value, seen map[ssa.
 	switch fn := cc.Value.(type) {
 	case *ssa.Builtin:
 		switch fn.Name() {
-		case "len", "cap", "print", "println", "copy", "min", "max", "clear":
+		case "copy":
+			if c.deep && cc.Args[1] == t && !noPtr(t.Type()) {
+				return "its elements copied out by copy" // pointers out of t's graph
+			}
+			return ""
+		case "len", "cap", "print", "println", "min", "max", "clear":
 			return ""
 		case "ssa:wrapnilchk":
 			if res != nil {
@@ -496,6 +507,9 @@ func (c *esc) call(cc *ssa.CallCommon, t ssa.Value, res ssa.Value, seen map[ssa.
 			}
 			if cc.Args[0] != t {
 				if _, isSlice := t.Type().Underlying().(*types.Slice); isSlice || isString(t.Type()) {
+					if c.deep && !noPtr(t.Type()) {
+						return "its elements appended elsewhere" // pointers out of t's graph
+					}
 					return "" // the elements are copied
 				}
 				return "appended as an element"
@@ -513,6 +527,9 @@ func (c *esc) call(cc *ssa.CallCommon, t ssa.Value, res ssa.Value, seen map[ssa.
 		return "an argument of builtin " + fn.Name()
 	case *ssa.Function:
 		if !c.sameUnit(from, fn) {
+			if c.deep {
+				return "an argument of " + fn.String() + ", compiled elsewhere (its tag is not deep)"
+			}
 			tag, ok := uint64(0), false
 			if env.ImportTag != nil {
 				tag, ok = env.ImportTag(fn)
