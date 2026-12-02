@@ -1338,18 +1338,26 @@ std::string Versioner::buildReport(Loop *L, const std::vector<size_t> &runtimeId
   } else {
     btc = nullptr;
   }
+  // The loop's location: the first instruction of its header with a
+  // column (a statement), else the first with any location.
   const Instruction *headLoc = nullptr;
   for (const Instruction &I : *L->getHeader())
-    if (I.getDebugLoc()) {
-      headLoc = &I;
-      break;
+    if (DebugLoc dl = I.getDebugLoc()) {
+      if (!headLoc)
+        headLoc = &I;
+      if (dl.getCol() > 1) {
+        headLoc = &I;
+        break;
+      }
     }
   os << ",\"btc\":" << id(btc) << ",\"checks\":[";
   for (size_t i = 0; i < recs.size(); i++) {
     const CheckRec &r = recs[i];
+    // The compare names the check's source line; the branch often has
+    // only the enclosing scope (column 1).
     const Instruction *at = r.br;
-    if (at && !at->getDebugLoc())
-      if (auto *ci = dyn_cast<Instruction>(r.br->getCondition()))
+    if (r.br)
+      if (auto *ci = dyn_cast<Instruction>(r.br->getCondition()); ci && ci->getDebugLoc())
         at = ci;
     os << (i ? "," : "") << "{\"br\":" << loc(at) << ",\"panic\":" << str(r.growth ? "" : panicCallee(r.exit))
        << ",\"kind\":\"" << r.kind << "\",\"x\":" << sideJSON(r.x);
