@@ -197,6 +197,11 @@ void rt_yield(void);
 // sync_runtime_doSpin): rt_can_spin(i) says whether spin round i (from 0)
 // is worthwhile; rt_procyield(n) executes n CPU pause hints (gc uses 30).
 int32_t rt_can_spin(int32_t iter);
+// Pin the goroutine to its M and P (gc's procPin, for sync.Pool and
+// atomic.Value): m->locks++, so no preemption, yield, stop of the world or
+// collection start until rt_procunpin. Pins nest. Returns the P's id.
+int32_t rt_procpin(void);
+void rt_procunpin(void);
 void rt_procyield(int32_t n);
 // Park the current goroutine until rt_ready(g) is called. If unlock is not
 // NULL it is called with lock after the goroutine is off its stack, so a

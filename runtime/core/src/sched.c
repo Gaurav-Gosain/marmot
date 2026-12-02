@@ -1551,6 +1551,14 @@ RT_API int32_t rt_can_spin(int32_t iter) {
   return 1;
 }
 
+RT_API int32_t rt_procpin(void) {
+  rt_m *m = getm();
+  m->locks++;
+  return m->p ? m->p->id : 0;
+}
+
+RT_API void rt_procunpin(void) { getm()->locks--; }
+
 RT_API void rt_procyield(int32_t n) {
   for (int32_t i = 0; i < n; i++) cpu_relax_sched();
 }

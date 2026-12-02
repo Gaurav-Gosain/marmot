@@ -99,18 +99,14 @@ var poolCleanup func()
 //go:linkname sync_runtime_registerPoolCleanup sync.runtime_registerPoolCleanup
 func sync_runtime_registerPoolCleanup(cleanup func()) { poolCleanup = cleanup }
 
-// procPin pins the goroutine for sync.Pool and atomic.Value. There is one
-// logical P, so pinning is a global lock held for a short critical section.
-var pinLock mutex
+// procPin pins the goroutine to its M and P for sync.Pool and atomic.Value,
+// as gc's procPin (m.locks++): no preemption, no yield, no stop of the world
+// and no collection start until procUnpin. Pins nest (TestPool pins, then
+// Pool.Put pins again), and the result is the P's id. A global lock here
+// deadlocked a nested pin; the goroutine looked running and used no CPU.
+func procPin() int { return int(rt_procpin()) }
 
-func procPin() int {
-	lock(&pinLock)
-	return 0
-}
-
-func procUnpin() {
-	unlock(&pinLock)
-}
+func procUnpin() { rt_procunpin() }
 
 //go:linkname sync_runtime_procPin sync.runtime_procPin
 func sync_runtime_procPin() int { return procPin() }

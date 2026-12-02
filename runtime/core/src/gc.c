@@ -1605,6 +1605,14 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
   sysmon_start();
 #endif
   uint64_t gen = atomic_load(&num_gc);
+  // An allocation in a pinned section (procPin: m->locks > 0; sync.Pool's
+  // poolChain grows there) does not start a cycle, as gc's gcStart returns
+  // when mp.locks > 1: a stop of the world waits for an M with locks held.
+  // A later allocation starts it.
+  if (!forced) {
+    rt_m *pm = getm();
+    if (pm && pm->locks > 0) return;
+  }
   // An allocation whose M holds an rt_mutex does not start or wait for a
   // concurrent cycle: a waiter on that mutex sleeps with its P, and the
   // cycle's goroutine may need that P to come back from its concurrent mark
