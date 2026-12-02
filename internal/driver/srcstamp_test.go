@@ -66,6 +66,7 @@ func TestCheckSources(t *testing.T) {
 	}
 	// A runtime library's stamp is rtcore.src in its directory, as the
 	// Makefile writes it.
+	write("runtime/core/Makefile", "all:\n")
 	write("runtime/core/src/a.c", "int a;\n")
 	write("build/lib/linux-arm64-musl/librtcore.a", "")
 	rh, err := runtimePart.srcHash(root)
