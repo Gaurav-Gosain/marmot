@@ -1301,12 +1301,22 @@ std::string Versioner::buildReport(Loop *L, const std::vector<size_t> &runtimeId
     }
     return "null";
   };
+  // The panic an exit leads to, as leadsToPanic finds it: a noreturn
+  // call, or the last call before an unreachable (a panic function not
+  // marked noreturn at the call).
   auto panicCallee = [](BasicBlock *s) -> std::string {
     for (unsigned steps = 0; s && steps < 8; steps++) {
+      std::string last;
       for (Instruction &I : *s)
-        if (auto *cb = dyn_cast<CallBase>(&I); cb && cb->doesNotReturn())
-          if (Function *f = cb->getCalledFunction())
+        if (auto *cb = dyn_cast<CallBase>(&I)) {
+          Function *f = cb->getCalledFunction();
+          if (f && !f->isIntrinsic())
+            last = f->getName().str();
+          if (cb->doesNotReturn() && f)
             return f->getName().str();
+        }
+      if (isa<UnreachableInst>(s->getTerminator()))
+        return last.empty() ? "unreachable" : last;
       s = s->getSingleSuccessor();
     }
     return "";
