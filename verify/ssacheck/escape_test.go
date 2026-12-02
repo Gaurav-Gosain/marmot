@@ -167,10 +167,6 @@ func TestEscapeCheckerExtended(t *testing.T) {
 			t.Errorf("%s: rejected=%v, want %v: %v", c.fn, got, c.reject, bad)
 		}
 	}
-	// Unimplemented switches: the function is skipped, not passed.
-	if n, _ := Escape(pkg.Func("stored"), allocsOf(pkg.Func("stored")), &Env{ByValue: true}); n != -1 {
-		t.Fatalf("want a skip under ByValue, got %d", n)
-	}
 }
 
 const boxSrc = `package p

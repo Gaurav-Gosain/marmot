@@ -42,8 +42,9 @@ type Env struct {
 	Devirt1   bool // MARMOT_DEVIRT1: one-type interface receivers
 	CtorSlot  bool // MARMOT_CTORSLOT: slot constructors
 	StackBox  bool // MARMOT_STACKBOX: interface boxes in the frame
-	// Unchecked: with ByValue on, Escape skips the function and counts it.
-	ByValue bool
+	// ByValue: the free variables of closure fn the compiler captures by value
+	// (MARMOT_BYVALUE); nil when none are. These are decisions: ByValueCaptures checks them.
+	ByValue func(fn *ssa.Function) map[int]bool
 
 	Sizes          types.Sizes
 	BodyLinks      func(fn *ssa.Function) bool       // the SSA body of fn is the code that links
@@ -82,9 +83,6 @@ func (e *Env) store(k sumKey, r bool) {
 // when the configuration has rules the checker does not implement) and a reason for each
 // rejected one.
 func Escape(fn *ssa.Function, stack map[ssa.Value]bool, env *Env) (int, []string) {
-	if env.ByValue {
-		return -1, nil
-	}
 	c := &esc{env: env, running: map[sumKey]bool{}}
 	var bad []string
 	n := 0
@@ -399,8 +397,19 @@ func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCyc
 		if !ok || !c.sameUnit(x.Parent(), fn) {
 			return "captured by a closure of unknown code"
 		}
+		var byv map[int]bool
+		if c.env.ByValue != nil {
+			byv = c.env.ByValue(fn)
+		}
 		byRef := false
 		for i, b := range x.Bindings {
+			if b == t && byv[i] {
+				// A copy of the contents (byvalue.go): a load of t.
+				if c.deep && !noPtr(x.Bindings[i].Type().(*types.Pointer).Elem()) {
+					return fmt.Sprintf("its contents copied into %s", fn) // pointers out of t's graph
+				}
+				continue
+			}
 			if b == t {
 				byRef = true
 				if c.freeVarEscapes(fn, i) {

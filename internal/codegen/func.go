@@ -240,6 +240,11 @@ func (f *funcGen) gen(sym string, shared bool) {
 		if len(bad) > 0 {
 			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a stack decision: "+strings.Join(bad, "; ")))
 		}
+		n, bad = ssacheck.ByValueCaptures(fn, f.m.p.verifyEnv())
+		f.m.vc.ByValue.Add(int64(n))
+		if len(bad) > 0 {
+			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a capture by value: "+strings.Join(bad, "; ")))
+		}
 	}
 	f.findRegionCalls()
 	if f.m.p.passcheck.On("escape") && len(f.regionCalls) > 0 {

@@ -113,8 +113,12 @@ func (c *esc) ctorCaptures(fn *ssa.Function) string {
 		if !ok {
 			return "the closure of unknown code"
 		}
+		var byv map[int]bool
+		if c.env.ByValue != nil {
+			byv = c.env.ByValue(body) // a copy, no slot (byvalue.go)
+		}
 		for i, b := range mc.Bindings {
-			if _, byRef := b.(*ssa.Alloc); byRef && c.freeVarEscapes(body, i) {
+			if _, byRef := b.(*ssa.Alloc); byRef && !byv[i] && c.freeVarEscapes(body, i) {
 				return fmt.Sprintf("%s captures variable %s, built in this frame, and it escapes in %s", fn, b.Name(), body)
 			}
 		}

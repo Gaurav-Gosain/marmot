@@ -11,6 +11,10 @@ import (
 // its own rules and summaries; only these inputs are shared.
 func (p *Program) verifyEnv() *ssacheck.Env {
 	p.verifyOnce.Do(func() {
+		var byValue func(*ssa.Function) map[int]bool
+		if optByValue {
+			byValue = p.byValueFreeVars
+		}
 		p.verifyEnvV = &ssacheck.Env{
 			Summaries: optEscSummary,
 			XPkg:      optXPkgEscape,
@@ -18,7 +22,7 @@ func (p *Program) verifyEnv() *ssacheck.Env {
 			Devirt1:   optDevirt1,
 			CtorSlot:  optCtorSlot,
 			StackBox:  optStackBox,
-			ByValue:   optByValue,
+			ByValue:   byValue,
 			Sizes:     p.opts.Sizes,
 			BodyLinks: p.bodyLinks,
 			SameUnit:  p.sameUnit,
