@@ -128,7 +128,7 @@ func runTestHuman(rep *diag.Reporter, cmd *exec.Cmd, pkg string, start time.Time
 	if code != 0 {
 		color, word = st.Error, "FAIL"
 	}
-	fmt.Fprintf(w, "\n%s%s%s %s: %s in %s\n", color, word, st.Reset, pkg, summary, elapsed.Round(time.Millisecond))
+	fmt.Fprintf(w, "\n%s%s%s %s: %s in %s%s\n", color, word, st.Reset, pkg, summary, elapsed.Round(time.Millisecond), exitSignal(err))
 	return code
 }
 

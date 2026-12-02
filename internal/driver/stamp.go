@@ -39,6 +39,7 @@ func (b *build) buildStamp(goos, goarch string) string {
 	}
 	lcfg := loader.Config{
 		Dir: b.cfg.Dir, Root: b.cfg.Root, Tags: b.loaderTags(), GOOS: goos, GOARCH: goarch, Patterns: b.cfg.Patterns,
+		ModFlag: b.cfg.ModFlag,
 	}
 	vcsKey := func() string { return "" }
 	if buildInfoOn() {

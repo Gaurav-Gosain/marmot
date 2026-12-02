@@ -44,6 +44,9 @@ type Config struct {
 	// Overlay replaces or adds source files: absolute path to contents
 	// (packages.Config.Overlay, as go build -overlay).
 	Overlay map[string][]byte
+	// ModFlag is go build's -mod (readonly, mod or vendor), "" for the go
+	// command's default. It goes to go list in GOFLAGS.
+	ModFlag string
 	// AllErrors reports every load and type error: no caps per package or
 	// overall, and no "could not import" follow-ons of a package that
 	// already has errors.
@@ -112,7 +115,7 @@ func setup(cfg Config) (pcfg *packages.Config, patterns []string, goroot, realRo
 		"CGO_ENABLED=0",
 		"GOOS="+cfg.GOOS,
 		"GOARCH="+cfg.GOARCH,
-		"GOFLAGS=-tags="+strings.Join(tags, ","),
+		"GOFLAGS="+goFlags(tags, cfg.ModFlag),
 		"GOTOOLCHAIN=local",
 	)
 	pcfg = &packages.Config{
@@ -135,7 +138,7 @@ func setup(cfg Config) (pcfg *packages.Config, patterns []string, goroot, realRo
 			}
 		}
 		first := patterns[0]
-		name, err := packageName(first)
+		name, err := packageName(first, cfg.Overlay)
 		if err != nil {
 			return nil, nil, "", "", err
 		}
@@ -339,9 +342,25 @@ func goEnv(name string) (string, error) {
 
 var goEnvMemo sync.Map // go env results by variable and environment (MARMOT_FASTSTART=0: none)
 
-// packageName reads the package clause of a Go file.
-func packageName(file string) (string, error) {
-	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.PackageClauseOnly)
+// goFlags is the GOFLAGS of marmot's go list: the build tags, and -mod
+// when the build sets one.
+func goFlags(tags []string, mod string) string {
+	s := "-tags=" + strings.Join(tags, ",")
+	if mod != "" {
+		s += " -mod=" + mod
+	}
+	return s
+}
+
+// packageName is the package clause of file, read from the overlay when it
+// replaces or adds the file (go build -overlay can name files that exist
+// only there).
+func packageName(file string, overlay map[string][]byte) (string, error) {
+	var src any
+	if b, ok := overlay[file]; ok {
+		src = b
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), file, src, parser.PackageClauseOnly)
 	if err != nil {
 		return "", err
 	}
@@ -392,7 +411,7 @@ func InputFiles(cfg Config) ([]string, string, error) {
 	}
 	tags := append([]string{"marmot", "purego", "noasm", "math_big_pure_go"}, cfg.Tags...)
 	env := append(os.Environ(), "GOROOT="+goroot, "GOCACHE="+GoCache(cfg.Root), "CGO_ENABLED=0", "GOOS="+cfg.GOOS,
-		"GOARCH="+cfg.GOARCH, "GOFLAGS=-tags="+strings.Join(tags, ","), "GOTOOLCHAIN=local")
+		"GOARCH="+cfg.GOARCH, "GOFLAGS="+goFlags(tags, cfg.ModFlag), "GOTOOLCHAIN=local")
 	list := func(patterns ...string) (string, error) {
 		cmd := exec.Command("go", append([]string{"list", "-e", "-deps", "-f",
 			"{{.Dir}}{{range .GoFiles}}\t{{.}}{{end}}{{range .EmbedFiles}}\t{{.}}{{end}}{{if not .Standard}}{{range .IgnoredGoFiles}}\t{{.}}{{end}}{{range .IgnoredOtherFiles}}\t{{.}}{{end}}{{range .HFiles}}\t{{.}}{{end}}{{end}}{{if .Error}}\tERROR{{end}}"}, patterns...)...)

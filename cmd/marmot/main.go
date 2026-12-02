@@ -31,6 +31,9 @@ const version = "marmot devel"
 
 func main() {
 	stop := startProfile()
+	if wd, err := os.Getwd(); err == nil {
+		loadMarmotEnv(wd, os.Stderr)
+	}
 	code := run(os.Args[1:])
 	stop()
 	os.Exit(code)
@@ -39,6 +42,7 @@ func main() {
 // buildFlags are the flags of build and run.
 type buildFlags struct {
 	out, opt, trace, pgo, emit, tags, gc, target, dialect, buildmode, buildvcs  *string
+	overlay, mod, asmflags                                                      *string
 	strip, pgoGen, release, work, verbose, printCmd, nocache, allocs, allocsAll *bool
 	static, trimpath, gpuRemarks, race                                          *bool
 	gpu                                                                         *gpuFlag
@@ -98,6 +102,9 @@ func newBuildFlags(name string) (*flag.FlagSet, *buildFlags) {
 	b.buildmode = fs.String("buildmode", "exe", "exe (on Linux at a fixed address), or pie: a position independent executable on Linux, with ASLR of the image")
 	b.target = fs.String("target", "", "target triple (default: host)")
 	b.dialect = fs.String("dialect", os.Getenv("MARMOT_DIALECT"), "MLIR dialect level: llvm or go (default: go with -release, llvm otherwise, or $MARMOT_DIALECT)")
+	b.overlay = fs.String("overlay", "", "JSON file of source files to replace or add, as go build -overlay ({\"Replace\": {path: file}})")
+	b.mod = fs.String("mod", "", "module mode of the go command: readonly, mod or vendor (as go build -mod)")
+	b.asmflags = fs.String("asmflags", "", "accepted as go build takes it, and not used: marmot assembles no Go assembly outside the standard library")
 	b.output = addOutputFlags(fs)
 	return fs, b
 }
@@ -106,6 +113,11 @@ func cmdBuild(args []string, run bool) int {
 	name := "build"
 	if run {
 		name = "run"
+	} else if os.Getenv("GO111MODULE") == "off" {
+		// GOPATH mode, which marmot does not build. Turbopack builds its
+		// own Go source parser this way, a tool it runs on the build
+		// machine and never ships: gc builds it.
+		return forwardGo(append([]string{"build"}, args...))
 	}
 	fs, b := newBuildFlags(name)
 	fs.SetOutput(io.Discard)
@@ -183,6 +195,21 @@ func cmdBuild(args []string, run bool) int {
 	}
 	if *tags != "" {
 		cfg.Tags = strings.Split(*tags, ",")
+	}
+	switch *b.mod {
+	case "", "readonly", "mod", "vendor":
+		cfg.ModFlag = *b.mod
+	default:
+		return rep.Usage(fmt.Sprintf("marmot: bad -mod %q (want readonly, mod or vendor)", *b.mod))
+	}
+	if *b.overlay != "" {
+		if cfg.Overlay, err = readOverlay(*b.overlay); err != nil {
+			fmt.Fprintln(os.Stderr, "marmot:", err)
+			return 1
+		}
+	}
+	if *printCmd {
+		printMarmotEnv(os.Stderr)
 	}
 	cfg.AllErrors = rep.Mode == diag.ModeJSON
 	var tmpDir string
@@ -426,6 +453,9 @@ func testOne(buildArgs []string, pkg string, testArgs []string) int {
 	}
 	opt, tags, printCmd, work, release, dialect, out, of := t.opt, t.tags, t.printCmd, t.work, t.release, t.dialect, t.out, t.output
 	rep := of.reporter("test")
+	if *printCmd {
+		printMarmotEnv(os.Stderr)
+	}
 	if *t.compile && *out == "" {
 		// As go test -c: ELEM.test, ELEM the last element of the package.
 		dir := filepath.Clean(pkg)
@@ -541,7 +571,7 @@ func testOne(buildArgs []string, pkg string, testArgs []string) int {
 	err = cmd.Run()
 	elapsed := time.Since(start).Seconds()
 	if err != nil {
-		fmt.Printf("FAIL\t%s\t%.3fs\n", pkg, elapsed)
+		fmt.Printf("FAIL\t%s\t%.3fs%s\n", pkg, elapsed, exitSignal(err))
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && ee.ExitCode() > 0 {
 			return ee.ExitCode()
@@ -550,6 +580,19 @@ func testOne(buildArgs []string, pkg string, testArgs []string) int {
 	}
 	fmt.Printf("ok  \t%s\t%.3fs\n", pkg, elapsed)
 	return 0
+}
+
+// exitSignal is " (signal: NAME)" when err is the exit of a process that a
+// signal ended (a test binary killed with SIGQUIT or SIGKILL), else "".
+func exitSignal(err error) string {
+	ee, ok := errors.AsType[*exec.ExitError](err)
+	if !ok {
+		return ""
+	}
+	if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		return " (signal: " + ws.Signal().String() + ")"
+	}
+	return ""
 }
 
 // parseExplore reads an -explore value: random or pct, with an optional

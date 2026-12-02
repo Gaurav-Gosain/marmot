@@ -69,6 +69,8 @@ type Config struct {
 	// go build -overlay). Builds with one skip the stamp and incremental
 	// caches, which read files from disk.
 	Overlay map[string][]byte
+	// ModFlag is go build's -mod for go list (loader.Config.ModFlag).
+	ModFlag string
 	Stderr  io.Writer
 	// AllErrors reports every load and type error (loader.Config.AllErrors).
 	AllErrors bool
@@ -320,7 +322,7 @@ func (b *build) run1() (string, error) {
 	defer releaseSlot()
 	lcfg := loader.Config{
 		Dir: cfg.Dir, Root: cfg.Root, Tags: b.loaderTags(), GOOS: goos, GOARCH: goarch, Patterns: cfg.Patterns,
-		Log: b.logf, Tests: cfg.Test, AllErrors: cfg.AllErrors, Overlay: cfg.Overlay, CC: llvmTool("clang"), CCFlags: b.cgoLoaderFlags(),
+		Log: b.logf, Tests: cfg.Test, AllErrors: cfg.AllErrors, Overlay: cfg.Overlay, ModFlag: cfg.ModFlag, CC: llvmTool("clang"), CCFlags: b.cgoLoaderFlags(),
 		BeforeSSA: func(all []*packages.Package) error {
 			if !cfg.Race {
 				dropRaceOff(all)

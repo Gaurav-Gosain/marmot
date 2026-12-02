@@ -1,0 +1,12 @@
+//line app/api/hello/route.go:1:1
+package route
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+func GET(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"hello": r.URL.Query().Get("name")})
+}

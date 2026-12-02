@@ -25,6 +25,7 @@ marmot follows the `go` command where it can. Run it inside a Go module.
 | `marmot cgo show main.go` | List a file's C functions with their prototypes and call paths, its C types and exports. |
 | `marmot bind HEADER` | Generate Go bindings (a plain cgo file) from a C header; see [Bindings from C headers](#bindings-from-c-headers). |
 | `marmot doctor` | Check the installation and the environment and say what to fix. |
+| `marmot env`, `marmot list`, `marmot mod` | Run `go env`, `go list` or `go mod` with the same arguments, for tools that run marmot in place of `go` (see [marmot in place of go](#marmot-in-place-of-go)). |
 | `marmot completion SHELL` | Print shell completion for bash, zsh, fish or powershell. |
 | `marmot cache` | Show the build cache size. `cache trim` and `cache clean` shrink or remove it. |
 | `marmot version` | Print the version. |
@@ -154,6 +155,29 @@ change the cap.
 | `MARMOT_STD_AUTO=1` | Opt-in. A dev build starts `marmot install-std` in the background once per toolchain, so first builds of other programs link the standard library at -O2. It does not run under CI, without a terminal, with a keyed `MARMOT_` switch set, or with under 1 GB of free cache space. |
 | `MARMOT_KEEP_SYMBOLS=1` | Keep the whole symbol table in the binary, local symbols included. Profilers and `nm` then show every function. The binary is larger. |
 | `MARMOT_DWARF=1` | Linux: keep DWARF line tables and the function symbols in the binary. gdb and lldb can then stop at file:line, and `perf report` shows function names and lines. The binary is larger. `MARMOT_DWARF=raw` does not compress the sections. Delve does not work with marmot binaries. |
+
+### marmot.env
+
+A `marmot.env` file in the root of the main module (the directory of `go.mod`) sets `MARMOT_` variables for every marmot command in that module. Write one `MARMOT_NAME=VALUE` per line. A line that starts with `#` is a comment. A variable that the environment sets keeps the value of the environment. marmot reports other lines and does not use them.
+
+```
+# marmot.env
+MARMOT_RELEASE=1
+```
+
+`marmot doctor` shows each setting of the file. `marmot build -x` and `marmot test -x` print them before the commands.
+
+## marmot in place of go
+
+Some tools run the `go` command to build Go code. Give them the path of marmot instead. marmot builds the program. `marmot env`, `marmot list` and `marmot mod` run the go command with the same arguments, so the tool sees the same packages that marmot compiles. `marmot build` takes the go flags `-overlay`, `-mod`, `-trimpath`, `-buildvcs` and `-tags`. It accepts `-asmflags` and does not use it. With `GO111MODULE=off`, `marmot build` runs `go build`, because marmot does not build in GOPATH mode.
+
+Next.js Go route handlers (`route.go`, Next.js 16.5 and later):
+
+```
+TURBOPACK_GO=$(command -v marmot) next build
+```
+
+Turbopack runs marmot with a cleared environment. Put settings such as `MARMOT_RELEASE=1` in [marmot.env](#marmotenv).
 
 ## Tests, benchmarks and profiles
 

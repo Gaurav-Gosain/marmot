@@ -206,6 +206,9 @@ func cmdDoctor(args []string) int {
 		why = "stderr is a terminal"
 	}
 	add("output", "ok", fmt.Sprintf("%s (%s)", map[diag.Mode]string{diag.ModePlain: "plain", diag.ModeHuman: "human", diag.ModeJSON: "json"}[rep.Mode], why), "")
+	if l := marmotEnvLines(); len(l) > 0 {
+		add("marmot.env", "ok", strings.Join(l, "; "), "")
+	}
 	var env []string
 	for _, kv := range os.Environ() {
 		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "MARMOT_") && k != "MARMOT_OUTPUT" {
