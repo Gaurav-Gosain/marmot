@@ -29,7 +29,7 @@ model/ring_test.go lib/src/runtime/chanring.go ringPop 20918b2ebcb760ec
 
 model/runq_test.go runtime/core/src/sched.c runqput e9550a68ce9a8e3c
 model/runq_test.go runtime/core/src/sched.c runqputslow 722953a71fc757e5
-model/runq_test.go runtime/core/src/sched.c runqget 2afa88cb88bbe1b4
+model/runq_test.go runtime/core/src/sched.c runqget 12b2dcff7888f909
 model/runq_test.go runtime/core/src/sched.c runqgrab 9087ac3aad5d072c
 model/runq_test.go runtime/core/src/sched.c runqsteal 557465bcae36e8b9
 
@@ -63,7 +63,7 @@ model/gcconc_test.go runtime/core/src/sched.c retake d666b0c20c28aade pp
 model/gcconc_test.go runtime/core/src/sched.c handoffp 3442e99b807a6b47
 
 model/preempt_test.go runtime/core/src/preempt.c preempt_signal 444ec2f291366f17 pp
-model/preempt_test.go runtime/core/src/preempt.c preempt_sysmon 0ebba1e00495b605 pp
+model/preempt_test.go runtime/core/src/preempt.c preempt_sysmon be2ff7ffc56b2283 pp
 model/preempt_test.go runtime/core/src/preempt.c rt_preempt_park e5b53f84e6e7c0a1
 model/preempt_test.go runtime/core/src/preempt.c preempt_trap d2792d8714d1e529 pp
 model/preempt_test.go runtime/core/src/sched.c sched_any_async_parked 3889d9c225364f95

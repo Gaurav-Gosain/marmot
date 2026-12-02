@@ -3,7 +3,9 @@ package model
 // runq: the per-P run queue of runtime/core sched.c (runqput, runqputslow, runqget,
 // runqgrab, runqsteal; RUNQ_SIZE 256, here a parameter) with one owner and one thief, each
 // atomic access one step (sequential consistency). The owner runs a script: 'p' put, 'n'
-// put into runnext, 'g' get and run. The thief tries to steal (stealnext true) and runs
+// put into runnext, 'g' get and run, 'G' a get whose runnext chain has used up its time slice
+// (9fb3341e: with others in the queue it skips runnext; when the queue turns out empty, a
+// stealer having taken it, it takes runnext after all). The thief tries to steal (stealnext true) and runs
 // what it gets. At the end everything left is drained. Checked: every goroutine runs exactly
 // once (none lost, none run twice).
 
@@ -116,9 +118,13 @@ func (s *rqstate) ownerStep() (*rqstate, bool) {
 			t.glob = append(t.glob, t.og)
 			done()
 		}
-	case 'g':
+	case 'g', 'G':
 		switch t.ost {
-		case 0: // runnext CAS
+		case 0: // runnext CAS (a 'G' with others in the queue skips it: the chain slice is spent)
+			if op == 'G' && q.next != 0 && q.tail != q.head {
+				t.ost = 1
+				break
+			}
 			if q.next != 0 {
 				t.run(q.next)
 				q.next = 0
@@ -132,7 +138,12 @@ func (s *rqstate) ownerStep() (*rqstate, bool) {
 		case 2:
 			t.ot = q.tail
 			if t.ot == t.oh {
-				done() // empty
+				// empty (a stealer took it): runnext after all
+				if q.next != 0 {
+					t.run(q.next)
+					q.next = 0
+				}
+				done()
 				break
 			}
 			t.ost = 3
@@ -300,6 +311,9 @@ func TestRunq(t *testing.T) {
 		{4, "npnpgg", 2},
 		{4, "ppppppg", 3},
 		{2, "pppng", 3},
+		{4, "npnpGG", 2},
+		{2, "pnpGgG", 3},
+		{4, "nppGnGg", 2},
 	} {
 		n, err := runqCheck(c.size, c.script, c.steals)
 		t.Logf("size %d, owner %q, %d steals: %d states", c.size, c.script, c.steals, n)
