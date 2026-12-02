@@ -109,6 +109,9 @@
     "pingpong": {
       "class": "C"
     },
+    "cgocall": {
+      "class": "C"
+    },
     "workerpool": {
       "class": "C"
     },
