@@ -134,7 +134,7 @@ HDRS    := $(wildcard src/*.h) include/rt.h
 
 .PHONY: all test test-asan test-tsan bench clean check-targets race tracev2
 
-all: $(OUT)/librtcore.a $(OUT)/rtcore.bc $(if $(WASM),$(OUT)/wasm-callers.o)
+all: $(OUT)/librtcore.a $(OUT)/rtcore.bc $(if $(WASM),$(OUT)/wasm-callers.o) $(OUT)/rtcore.src
 
 vpath %.c src gpu
 
@@ -157,6 +157,18 @@ $(OUT)/rtcore.bc: $(BCS) | $(OUT)
 # wasm: the host imports for tracebacks, linked only on request (wasm/callers.c).
 $(OUT)/wasm-callers.o: wasm/callers.c | $(OUT)
 	$(CC) $(ALL_CFLAGS) -c $< -o $@
+
+# The source stamp, written on every make after the library: marmot stops
+# when runtime/core is newer than this library (scripts/srcstamp.sh). Before
+# make reads any time, the files that changed since the last build are
+# touched: a git archive can bring them with older times.
+SRCLIST := $(OBJ)/srcfiles.sha256
+_ := $(shell sh $(ROOT)/scripts/srcstamp.sh touch runtime $(SRCLIST))
+$(OUT)/rtcore.src: $(OUT)/librtcore.a $(OUT)/rtcore.bc FORCE | $(OBJ)
+	sh $(ROOT)/scripts/srcstamp.sh write runtime $(SRCLIST) $@
+
+.PHONY: FORCE
+FORCE:
 
 $(OBJ) $(OUT):
 	mkdir -p $@

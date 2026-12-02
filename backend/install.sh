@@ -27,4 +27,8 @@ mkdir -p "$ROOT/build/bin"
 for t in marmot-backend marmot-opt marmot-pcln; do
   cp "$SRC/$t" "$ROOT/build/bin/$t.new" && mv "$ROOT/build/bin/$t.new" "$ROOT/build/bin/$t"
 done
+# The source stamp (builds before scripts/srcstamp.sh have none).
+if [ -f "$SRC/marmot-backend.src" ]; then
+  cp "$SRC/marmot-backend.src" "$ROOT/build/bin/marmot-backend.src.new" && mv "$ROOT/build/bin/marmot-backend.src.new" "$ROOT/build/bin/marmot-backend.src"
+fi
 echo "installed backend $(git -C "$ROOT" rev-parse --short HEAD)"

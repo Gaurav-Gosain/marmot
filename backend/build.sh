@@ -85,4 +85,8 @@ if [ ! -f "$BUILD/build.ninja" ] || [ ! -f "$BUILD/CMakeCache.txt" ] || [ $# -gt
     -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$OUT" \
     -DLLVM_DIR="$LLVM_DIR" -DMLIR_DIR="$MLIR_DIR" $static ${lto:+"$lto"} "$@"
 fi
+# The source stamp (scripts/srcstamp.sh): touch what changed since the last
+# build, so ninja sees it even with older times, and stamp what was built.
+sh "$ROOT/scripts/srcstamp.sh" touch backend "$BUILD/srcfiles.sha256"
 cmake --build "$BUILD"
+sh "$ROOT/scripts/srcstamp.sh" write backend "$BUILD/srcfiles.sha256" "$OUT/marmot-backend.src"

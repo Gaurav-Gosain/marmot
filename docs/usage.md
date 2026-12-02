@@ -146,6 +146,7 @@ change the cap.
 | `MARMOT_CACHE_MAX_MB` | Size cap of the build cache in megabytes. |
 | `MARMOT_RELEASE=1` | Make `-release` the default. |
 | `MARMOT_STATIC_NOCGO=1` | With `CGO_ENABLED=0` in the environment, link a static Linux executable with musl, as `go build` does. Run `marmot sysroot add -libc musl GOOS/GOARCH` first. Without the musl sysroot, the executable is dynamic and `-v` says why. |
+| `MARMOT_MIXED=1` | Do not stop when `build/bin/marmot-backend` or a runtime library is older than its sources in the marmot root. Use it only for a deliberate mix, for example to bisect one side. `marmot doctor` shows the state of each product. |
 | `MARMOT_OUTPUT` | Diagnostic output: `json`, `human` or `plain`. See below. |
 | `NO_COLOR` | Turn off color in human output. |
 | `MARMOT_ALLOC_REPORT=FILE` | Write the code generator's allocation decisions to FILE, one JSON object per line (see [Allocation report](#allocation-report)). |

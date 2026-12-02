@@ -75,6 +75,21 @@ func cmdDoctor(args []string) int {
 			first, _, _ := strings.Cut(out, "\n")
 			add("backend", "ok", "marmot-backend on "+strings.TrimPrefix(first, "Homebrew "), "")
 		}
+		// Source stamps: is each product as new as the sources in the root?
+		for _, s := range driver.SourceStamps(root) {
+			rel, err := filepath.Rel(root, s.Product)
+			if err != nil {
+				rel = s.Product
+			}
+			switch s.Status {
+			case "match", "no sources":
+				add("stamp "+rel, "ok", s.Status+": "+s.Detail, "")
+			case "no stamp":
+				add("stamp "+rel, "warn", "no source stamp: "+s.Detail, "rebuild it (backend/build.sh or make -C runtime/core), so marmot can check it")
+			default:
+				add("stamp "+rel, "fail", "older than its sources: "+s.Detail, "rebuild it (backend/build.sh or make -C runtime/core), or set MARMOT_MIXED=1 for a deliberate mix")
+			}
+		}
 		for _, t := range []string{"linux-amd64", "linux-arm64", "darwin-amd64"} {
 			if t == runtime.GOOS+"-"+runtime.GOARCH {
 				continue // the host's own runtime is build/lib/librtcore.a, checked above

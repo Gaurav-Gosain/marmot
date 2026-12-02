@@ -314,6 +314,10 @@ func (b *build) run1() (string, error) {
 	if err := b.checkRuntime(); err != nil {
 		return "", err
 	}
+	// A backend or runtime older than its sources fails far from the cause.
+	if err := b.checkSources(); err != nil {
+		return "", err
+	}
 	stamp := ""
 	if cfg.Output != "" && cfg.Emit == "exe" && !cfg.Test {
 		stamp = b.buildStamp(goos, goarch)
