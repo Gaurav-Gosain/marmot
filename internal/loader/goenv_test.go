@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// MARMOT_FASTSTART=1: go env runs once per variable and environment;
-// without the switch, every call runs go env. A fake go on PATH counts.
+// By default go env runs once per variable and environment; with
+// MARMOT_FASTSTART=0, every call runs go env. A fake go on PATH counts.
 func TestGoEnvMemo(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script fake")
@@ -28,7 +28,7 @@ func TestGoEnvMemo(t *testing.T) {
 	for _, c := range []struct {
 		fast string
 		want int
-	}{{"", 3}, {"1", 1}} {
+	}{{"0", 3}, {"", 1}} {
 		os.Remove(count)
 		t.Setenv("MARMOT_FASTSTART", c.fast)
 		goEnvMemo.Clear()

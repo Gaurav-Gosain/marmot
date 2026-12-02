@@ -308,13 +308,14 @@ func Load(cfg Config) (*Program, error) {
 }
 
 func goEnv(name string) (string, error) {
-	// MARMOT_FASTSTART=1 (opt-in): one go env per variable and process. A
+	// One go env per variable and process (on by default; MARMOT_FASTSTART=0
+	// turns it off). A
 	// build asked twice for GOROOT (the up-to-date stamp, then the load),
 	// about 5 ms each. The key holds what go env reads from the
 	// environment, so a daemon serving builds with another environment
 	// asks again.
 	key := ""
-	if os.Getenv("MARMOT_FASTSTART") == "1" {
+	if os.Getenv("MARMOT_FASTSTART") != "0" {
 		key = name + "\x00" + os.Getenv("GOROOT") + "\x00" + os.Getenv("PATH") + "\x00" + os.Getenv("GOTOOLCHAIN") + "\x00" + os.Getenv("GOENV") + "\x00" + os.Getenv(name)
 		if v, ok := goEnvMemo.Load(key); ok {
 			return v.(string), nil
@@ -331,7 +332,7 @@ func goEnv(name string) (string, error) {
 	return v, nil
 }
 
-var goEnvMemo sync.Map // MARMOT_FASTSTART=1: go env results by variable and environment
+var goEnvMemo sync.Map // go env results by variable and environment (MARMOT_FASTSTART=0: none)
 
 // packageName reads the package clause of a Go file.
 func packageName(file string) (string, error) {
