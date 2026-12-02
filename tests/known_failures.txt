@@ -15,3 +15,13 @@ run/std/runtime/callers_inline@O2  # same as release: the inlined caller has no 
 world/panicnil_go117  # GODEBUG defaults from the go.mod go version (panicnil=1 for go 1.17) are not applied
 run/sched/deep_recursion_goroutine@wasm  # wasip1: the 100000-deep recursion overflows the call stack of node (RangeError: Maximum call stack size exceeded)
 run/std/runtime/pprof_idle@wasm  # wasip1: no getrusage and no CPU profiling
+run/std/runtime/caller_fileline_rt@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
+run/std/runtime/callers_bottom@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
+run/std/runtime/callers_inline@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
+run/std/runtime/callers_panicstack@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
+run/std/runtime/callers_wrapper@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
+run/std/runtime/callers_wrappers_rt@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
+run/std/runtime/func_names@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
+run/std/runtime/func_names_kinds@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
+run/std/runtime/goroutines_gc@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
+run/std/runtime/stack_parked_rt@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
