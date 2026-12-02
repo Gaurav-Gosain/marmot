@@ -174,6 +174,10 @@ func applyCgo(cfg Config, goroot string, roots []*packages.Package,
 	var changes []change
 	done := map[string]bool{} // package IDs already looked at
 	var extra []string
+	rootIDs := map[string]bool{} // the roots go list gave for the patterns
+	for _, r := range roots {
+		rootIDs[r.ID] = true
+	}
 	for {
 		for _, p := range all {
 			if done[p.ID] || isStdPkg(p, goroot) {
@@ -281,10 +285,19 @@ func applyCgo(cfg Config, goroot string, roots []*packages.Package,
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		var keep []*packages.Package
+		// The roots are the patterns' own: in a test build go list also
+		// gives each extra path its test variant, external test and test
+		// main, which are not part of the program (go-sqlite3: a cgo test
+		// file's import made "build of 3 packages"). The graph keeps the
+		// plain extra packages only, so a path names one package.
+		var keep, visit []*packages.Package
 		for _, r := range nroots {
-			if !contains(extra, r.PkgPath) {
+			switch {
+			case rootIDs[r.ID]:
 				keep = append(keep, r)
+				visit = append(visit, r)
+			case contains(extra, r.PkgPath) && r.ID == r.PkgPath:
+				visit = append(visit, r)
 			}
 		}
 		byID := map[string]*packages.Package{}
@@ -295,7 +308,7 @@ func applyCgo(cfg Config, goroot string, roots []*packages.Package,
 		roots = keep
 		// The packages listed again are roots of the new graph until the changes import them.
 		all = nil
-		packages.Visit(nroots, nil, func(p *packages.Package) { all = append(all, p) })
+		packages.Visit(visit, nil, func(p *packages.Package) { all = append(all, p) })
 	}
 	byPath := map[string]*packages.Package{}
 	for _, p := range all {

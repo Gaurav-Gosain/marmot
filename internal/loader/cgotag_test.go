@@ -29,7 +29,11 @@ func TestCgoTagFiles(t *testing.T) {
 	}
 	dir := t.TempDir()
 	write := func(name, src string) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -37,7 +41,11 @@ func TestCgoTagFiles(t *testing.T) {
 	write("p.go", "package p\n\n// static int seven(void) { return 7; }\nimport \"C\"\n\nfunc Seven() int { return int(C.seven()) }\n")
 	write("tag_cgo.go", "//go:build cgo\n\npackage p\n\nfunc Tag() string { return \"cgo\" }\n")
 	write("tag_nocgo.go", "//go:build !cgo\n\npackage p\n\nfunc Tag() string { return \"nocgo\" }\n")
-	write("cgo_test.go", "//go:build cgo\n\npackage p\n\nfunc tempName() string { return \"cgo\" }\n")
+	// cgo_test.go imports dep, which nothing else imports: go list's cgo-off view misses it, so the cgo pass lists
+	// it again. dep has tests of its own, which a test build must not take in (go-sqlite3: "build of 3 packages").
+	write("cgo_test.go", "//go:build cgo\n\npackage p\n\nimport \"cgotag/dep\"\n\nfunc tempName() string { return dep.Name() }\n")
+	write("dep/dep.go", "package dep\n\nfunc Name() string { return \"cgo\" }\n")
+	write("dep/dep_test.go", "package dep\n\nimport \"testing\"\n\nfunc TestName(t *testing.T) { _ = Name() }\n")
 	write("nocgo_test.go", "//go:build !cgo\n\npackage p\n\nfunc tempName() string { return \"nocgo\" }\n")
 	write("in_test.go", "package p\n\nimport \"testing\"\n\nfunc TestIn(t *testing.T) { _ = tempName() + Tag() }\n")
 	write("x_test.go", "package p_test\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) { _ = helperX() }\n")
@@ -73,6 +81,23 @@ func TestCgoTagFiles(t *testing.T) {
 		lp, err := Load(cfg)
 		if err != nil {
 			t.Fatalf("tests=%v incremental=%v: %v", tests, incr, err)
+		}
+		// One program: one main package in a test build, and one package for dep (its tests are not part of it).
+		var mains, deps []string
+		for _, p := range lp.All {
+			if p.Name == "main" {
+				mains = append(mains, p.ID)
+			}
+			if p.PkgPath == "cgotag/dep" || strings.HasPrefix(p.PkgPath, "cgotag/dep.") || p.PkgPath == "cgotag/dep_test" {
+				deps = append(deps, p.ID)
+			}
+		}
+		if tests && len(mains) != 1 {
+			t.Errorf("tests=%v incremental=%v: main packages %v, want one", tests, incr, mains)
+		}
+		// Only a cgo test file imports dep: a load without tests has none.
+		if tests && (len(deps) != 1 || deps[0] != "cgotag/dep") || !tests && len(deps) != 0 {
+			t.Errorf("tests=%v incremental=%v: dep packages %v, want [cgotag/dep] with tests, none without", tests, incr, deps)
 		}
 		got := map[string][]string{}
 		for _, p := range lp.All {
