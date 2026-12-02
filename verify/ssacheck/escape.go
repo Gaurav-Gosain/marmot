@@ -21,7 +21,7 @@ package ssacheck
 //
 // Trusted (Env): which body links for a function, whether two functions are compiled
 // together, the escape tags of functions compiled elsewhere, and //go:noescape on body-less
-// functions. They are the contracts of code this compile does not analyze, as go.noescape
+// functions, and internal/abi.NoEscape (NoEscapeFunc). They are the contracts of code this compile does not analyze, as go.noescape
 // on declarations is for go-escape (Escape.lean's trusted clause).
 
 import (
@@ -50,6 +50,11 @@ type Env struct {
 	SameUnit       func(from, fn *ssa.Function) bool // from may look into fn's body
 	ImportTag      func(fn *ssa.Function) (uint64, bool)
 	NoEscapePragma func(fn *ssa.Function) bool // body-less fn with //go:noescape
+	// NoEscapeFunc: fn is internal/abi.NoEscape under MARMOT_NOESCAPEFN. As for gc, its
+	// arguments do not escape and its result is not followed: its callers promise that the
+	// pointer it hides does not outlive them (its body, a uintptr round trip, would make
+	// every argument escape).
+	NoEscapeFunc func(fn *ssa.Function) bool
 
 	// Summaries that did not depend on a recursive assumption depend on the code alone, so
 	// every function of the compile shares them (they were recomputed per function).
@@ -543,6 +548,9 @@ func (c *esc) call(cc *ssa.CallCommon, t ssa.Value, res ssa.Value, seen map[ssa.
 		}
 		return "an argument of builtin " + fn.Name()
 	case *ssa.Function:
+		if env.NoEscapeFunc != nil && env.NoEscapeFunc(fn) {
+			return "" // trusted: the callers' promise (Env.NoEscapeFunc)
+		}
 		if !c.sameUnit(from, fn) {
 			if c.deep {
 				return "an argument of " + fn.String() + ", compiled elsewhere (its tag is not deep)"

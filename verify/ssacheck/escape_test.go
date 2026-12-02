@@ -347,3 +347,42 @@ func TestNoptr(t *testing.T) {
 		}
 	}
 }
+
+const noEscSrc = `package p
+
+import "unsafe"
+
+// noEscape is internal/abi.NoEscape: the uintptr round trip hides p from escape analysis.
+func noEscape(p unsafe.Pointer) unsafe.Pointer {
+	x := uintptr(p)
+	return unsafe.Pointer(x ^ 0)
+}
+
+func hidden() int {
+	x := 1
+	p := (*int)(noEscape(unsafe.Pointer(&x)))
+	return *p
+}
+`
+
+// MARMOT_NOESCAPEFN: with the trusted fact, the argument of noEscape does not escape; without
+// it, the uintptr conversion in its body makes every argument escape.
+func TestEscapeNoEscapeFunc(t *testing.T) {
+	pkg := buildSSA(t, noEscSrc)
+	fn := pkg.Func("hidden")
+	stack := allocsOf(fn)
+	if len(stack) == 0 {
+		t.Fatal("no heap alloc in hidden")
+	}
+	env := func() *Env {
+		return &Env{Summaries: true, XPkg: true, Ext: true, BodyLinks: func(*ssa.Function) bool { return true }}
+	}
+	trusted := env()
+	trusted.NoEscapeFunc = func(f *ssa.Function) bool { return f.Name() == "noEscape" }
+	if _, bad := Escape(fn, stack, trusted); len(bad) > 0 {
+		t.Errorf("with NoEscapeFunc: rejected: %v", bad)
+	}
+	if _, bad := Escape(fn, stack, env()); len(bad) == 0 {
+		t.Error("without NoEscapeFunc: accepted an argument of the uintptr round trip")
+	}
+}

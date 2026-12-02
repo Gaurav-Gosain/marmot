@@ -28,7 +28,10 @@ allocation is named in T, no memory cell ever holds such a value, and no sink re
 So nothing outside the frame can reach the object when the function returns, and it can live
 on the stack. Trusted: the summary contract of go.noescape callees (for functions in the
 module it is the greatest fixpoint the pass computes; for declarations it is the frontend's
-or a previous compile's promise).
+or a previous compile's promise). internal/abi.NoEscape under MARMOT_NOESCAPEFN is such a
+call although it returns its argument: as for gc, its callers promise that the pointer it
+returns does not outlive their frame, so the model's call row (no provenance in d) holds by
+that promise alone (verify/ssacheck Env.NoEscapeFunc).
 
 The cycle rule (one stack slot reused by every execution of an allocation in a CFG cycle) is
 `Cycle.cycle_inv` and `Cycle.read_current` below.
