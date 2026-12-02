@@ -516,6 +516,7 @@ package graph. With no packages it checks every module of the `go.work`, or the 
 | Check | Reports | Fails the run |
 | --- | --- | --- |
 | `fmt` | files gofmt or goimports would change | yes |
+| `mgo` | errors of `.mgo` files that `marmot gen` reports, and checked-in `NAME.mgo.go` files that `marmot gen` would write differently. Only modules with `.mgo` files have this check | yes |
 | `vet` | the analyzers of the installed `go vet` | yes |
 | `lint` | the golangci-lint standard set (staticcheck, errcheck, govet, ineffassign, unused) and the gosec file permission rules; reads a v2 `.golangci.yml` | yes |
 | `gopls` | what `gopls check` reports | yes |

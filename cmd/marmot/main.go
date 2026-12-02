@@ -25,6 +25,7 @@ import (
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
 	"github.com/Gaurav-Gosain/marmot/internal/driver"
+	"github.com/Gaurav-Gosain/marmot/internal/mgo"
 )
 
 const version = "marmot devel"
@@ -382,8 +383,14 @@ func expandTestPatterns(pats []string) []testPkg {
 			out = append(out, testPkg{path: p})
 			continue
 		}
-		cmd := exec.Command("go", "list", "-e", "-f", "{{.ImportPath}} {{len .TestGoFiles}} {{len .XTestGoFiles}}", p)
+		args := []string{"list", "-e", "-f", "{{.ImportPath}} {{len .TestGoFiles}} {{len .XTestGoFiles}}"}
+		ov, done := mgoListOverlay(p)
+		if ov != "" {
+			args = append(args, "-overlay="+ov)
+		}
+		cmd := exec.Command("go", append(args, p)...)
 		data, err := cmd.Output()
+		done()
 		if err != nil {
 			out = append(out, testPkg{path: p}) // let the build report the error
 			continue
@@ -397,6 +404,31 @@ func expandTestPatterns(pats []string) []testPkg {
 		}
 	}
 	return out
+}
+
+// mgoListOverlay returns a go -overlay file that shows go list the
+// packages of .mgo files the pattern reaches (MARMOT_MGO=1), or "", and a
+// function that removes it.
+func mgoListOverlay(pattern string) (string, func()) {
+	none := func() {}
+	if os.Getenv("MARMOT_MGO") != "1" {
+		return "", none
+	}
+	over, err := mgo.ListOverlay(".", []string{pattern})
+	if err != nil || len(over) == 0 {
+		return "", none
+	}
+	tmp, err := os.MkdirTemp("", "marmot-mgo-list")
+	if err != nil {
+		return "", none
+	}
+	done := func() { os.RemoveAll(tmp) }
+	p, err := mgo.WriteOverlay(over, tmp)
+	if err != nil {
+		done()
+		return "", none
+	}
+	return p, done
 }
 
 // exploreFlag is -explore with an optional value: -explore alone is

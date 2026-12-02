@@ -109,7 +109,7 @@ func (sc *scope) treeFiles() map[string]string {
 	return out
 }
 
-var listedExt = map[string]bool{".go": true, ".s": true, ".c": true, ".h": true, ".syso": true, ".cc": true, ".cpp": true, ".m": true}
+var listedExt = map[string]bool{".go": true, ".s": true, ".c": true, ".h": true, ".syso": true, ".cc": true, ".cpp": true, ".m": true, ".mgo": true}
 
 // walkModule visits the files of a module go list reads, skipping the
 // directories go skips (hidden, _ prefixed, testdata) and nested modules.

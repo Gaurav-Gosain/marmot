@@ -70,6 +70,7 @@ const (
 	CodeMgoPattern  = "M0413"
 	CodeMgoFall     = "M0414"
 	CodeMgoEnumDecl = "M0415"
+	CodeMgoStale    = "M0416"
 )
 
 // CodeInfo describes one code for marmot explain.
@@ -134,6 +135,10 @@ var codeTable = []CodeInfo{
 		Text:  "An enum needs at least one variant. An enum whose variants have no payloads lowers to an integer type with constants, so it cannot have type parameters.",
 		Fix:   "Add a variant, or remove the type parameters.",
 		match: lazy(`^(an enum needs at least one variant|an enum without payloads cannot have type parameters|expected \{ after the enum name|expected a comma or a new line after an enum variant|expected an enum variant name)`)},
+	{Code: CodeMgoStale, Title: "stale marmot gen output",
+		Text:  "A library checks in the NAME.mgo.go files that marmot gen writes, so that gc and go get build it. marmot check reports an output on disk that is not what marmot gen writes from its .mgo file now.",
+		Fix:   "Run marmot gen ./... and commit the outputs.",
+		match: lazy(`is not what marmot gen writes from`)},
 	{Code: CodeMgoCImport, Title: "bad C header import",
 		Wrong: "import z \"c:zlib.h?pkgconfig=zlib\"",
 		Right: "import z \"c:zlib.h?pkg-config=zlib\"",

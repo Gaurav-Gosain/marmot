@@ -202,7 +202,12 @@ func Run(opts Options) (*Result, error) {
 		want[n] = true
 	}
 	lc, lcErr := findLintConfig(dir)
-	on := func(n string) bool { return selected(n, want, lc) || (n == "verify" && opts.Verify) }
+	on := func(n string) bool {
+		if n == "mgo" && !sc.hasMgo() {
+			return false // only modules with .mgo files have the check
+		}
+		return selected(n, want, lc) || (n == "verify" && opts.Verify)
+	}
 	res := &Result{Dir: dir}
 	results := map[string]*CheckResult{}
 	for _, n := range Names {
@@ -263,6 +268,7 @@ func Run(opts Options) (*Result, error) {
 		})
 	}
 	run("fmt", func(r *CheckResult) { runFmt(sc, st, r) })
+	run("mgo", func(r *CheckResult) { runMgo(sc, opts, r) })
 	run("tidy", func(r *CheckResult) { runTidy(sc, st, r) })
 	run("vuln", func(r *CheckResult) { runVuln(sc, opts, st, r) })
 	run("cross", func(r *CheckResult) { runCross(sc, opts, st, r) })

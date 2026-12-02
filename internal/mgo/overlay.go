@@ -2,10 +2,12 @@ package mgo
 
 import (
 	"bytes"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -69,16 +71,60 @@ func ModuleRoot(dir string) (string, error) {
 	}
 }
 
-// ModuleOverlay lowers every .mgo file of the module that holds dir and
-// returns a build overlay: the path of each output to its text. env is
+// ListOverlay returns an overlay for go list over patterns in dir: the
+// outputs of the reached .mgo files as the type pass lowers them, which
+// have the right package clauses and imports without running the go
+// command. WriteOverlay turns it into a go -overlay file.
+func ListOverlay(dir string, patterns []string) (map[string][]byte, error) {
+	files, err := ModuleFiles(dir)
+	if err != nil || len(files) == 0 {
+		return nil, err
+	}
+	if files, err = Reached(dir, patterns, files); err != nil || len(files) == 0 {
+		return nil, err
+	}
+	over := map[string][]byte{}
+	for _, o := range TypePass(files) {
+		over[o.Name] = o.Src
+	}
+	return over, nil
+}
+
+// WriteOverlay writes over to files under tmp and returns the path of a go
+// -overlay JSON file that names them.
+func WriteOverlay(over map[string][]byte, tmp string) (string, error) {
+	repl := map[string]string{}
+	i := 0
+	for name, src := range over {
+		p := filepath.Join(tmp, strconv.Itoa(i)+".go")
+		i++
+		if err := os.WriteFile(p, src, 0o644); err != nil {
+			return "", err
+		}
+		repl[name] = p
+	}
+	data, err := json.Marshal(map[string]any{"Replace": repl})
+	if err != nil {
+		return "", err
+	}
+	p := filepath.Join(tmp, "overlay.json")
+	return p, os.WriteFile(p, data, 0o644)
+}
+
+// ModuleOverlay lowers the .mgo files of the module that holds dir that a
+// build of patterns can use (Reached) and returns a build overlay: the
+// path of each output to its text. env is
 // the environment of the go command for the type pass. cache, when not
 // empty, is the directory of the type pass cache, and salt names what
 // else its answers depend on (the tool and the target). The files with gen
 // errors are left out of the overlay, and their errors returned in errs:
 // they matter only when the build needs their package.
-func ModuleOverlay(dir string, env []string, cache, salt string) (over map[string][]byte, errs ErrorList, err error) {
+func ModuleOverlay(dir string, patterns, env []string, cache, salt string) (over map[string][]byte, errs ErrorList, err error) {
 	files, err := ModuleFiles(dir)
 	if err != nil || len(files) == 0 {
+		return nil, nil, err
+	}
+	if files, err = Reached(dir, patterns, files); err != nil || len(files) == 0 {
 		return nil, nil, err
 	}
 	arity := PackagesArity(dir, env, files)

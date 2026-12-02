@@ -65,13 +65,13 @@ func (b *build) mgoOverlay() error {
 	// The type pass runs the stock go command: it only asks how many
 	// results a call has, which marmot's GOROOT does not change.
 	env := append(os.Environ(),
-		"GOFLAGS=-tags="+strings.Join(b.loaderTags(), ","),
+		"GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -tags="+strings.Join(b.loaderTags(), ",")),
 		"GOCACHE="+loader.GoCache(b.cfg.Root),
 		"GOOS="+b.goos, "GOARCH="+b.goarch, "GOTOOLCHAIN=local")
 	// The type pass answers are cached by content (mgo.CachedArity); the
 	// salt holds the marmot binary, the target and the tags.
 	salt := fmt.Sprintf("%s %s %s %v", toolID(), b.goos, b.goarch, b.loaderTags())
-	over, errs, err := mgo.ModuleOverlay(dir, env, filepath.Join(b.cfg.Root, "build", "cache", "mgo"), salt)
+	over, errs, err := mgo.ModuleOverlay(dir, b.cfg.Patterns, env, filepath.Join(b.cfg.Root, "build", "cache", "mgo"), salt)
 	if err != nil {
 		return err
 	}
