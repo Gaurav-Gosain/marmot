@@ -12,10 +12,8 @@ import (
 // does not have the lowered signature of the function that defines the
 // symbol is a compile error naming both. ugorji/go/codec pulls
 // runtime.growslice with gc's parameter order; marmot's runtime has another,
-// and the call read its arguments in the wrong places. A pull of a name
-// that the target package does not define is an error too (it failed at
-// link time with only the symbol). A pull with the target's layout in other
-// Go types (unsafe.Pointer for *T) still builds.
+// and the call read its arguments in the wrong places. A pull with the
+// target's layout in other Go types (unsafe.Pointer for *T) still builds.
 func TestLinknameMismatch(t *testing.T) {
 	if testing.Short() {
 		t.Skip("loads a program")
@@ -42,8 +40,6 @@ func TestLinknameMismatch(t *testing.T) {
 				"does not match the definition growslice(et *_type, oldPtr unsafe.Pointer, oldLen int, oldCap int, newLen int) slice", "slice.go"}},
 		{"result count", "//go:linkname maplen reflect.maplen\nfunc maplen(m unsafe.Pointer) (int, bool)\n",
 			"_, _ = maplen(nil)", []string{"//go:linkname maplen reflect.maplen", "does not match the definition reflect_maplen(m *hmap) int"}},
-		{"undefined", "//go:linkname nothere runtime.noSuchFunction\nfunc nothere()\n",
-			"nothere()", []string{"//go:linkname nothere runtime.noSuchFunction: marmot's package runtime does not define noSuchFunction"}},
 		{"same layout", "//go:linkname rtgrowslice runtime.growslice\nfunc rtgrowslice(et, oldPtr unsafe.Pointer, oldLen, oldCap, newLen int) slice\n",
 			"_ = rtgrowslice", nil},
 	}

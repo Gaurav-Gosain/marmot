@@ -15,11 +15,11 @@ import (
 // written by tests/gen/linkscan). A missing one failed only at link time, one
 // project at a time (reflect2's reflect.mapiterinit in the Prometheus client).
 // A probe program blank-imports the targets' packages and pulls each target
-// twice, with two signatures no definition has: the linkname check reports a
-// defined target as a mismatch and an undefined one as such. Targets marmot
-// does not define yet are listed in tests/world/linknames_missing.txt: the
-// test fails on an undefined target not in that list, on a listed target that
-// is now defined, and on a target the probe could not check.
+// twice, with two signatures no definition has: the linkname check reports
+// each defined target as a mismatch. Targets marmot does not define yet are
+// listed in tests/world/linknames_missing.txt: the test fails on a target
+// with no report that is not in that list, and on a listed target that is
+// now defined.
 func TestWorldLinknames(t *testing.T) {
 	if testing.Short() {
 		t.Skip("loads a program")
@@ -64,7 +64,7 @@ func TestWorldLinknames(t *testing.T) {
 			imports[pkg] = true
 		}
 	}
-	defined, undefined := map[string]bool{}, map[string]bool{}
+	defined := map[string]bool{}
 	for i, sig := range []string{"()", "(a, b, c, d, e, f, g, h, i, j, k [3]complex128) [5]string"} {
 		var b strings.Builder
 		b.WriteString("package main\n\nimport (\n\t_ \"unsafe\"\n")
@@ -100,26 +100,22 @@ func TestWorldLinknames(t *testing.T) {
 		if err == nil {
 			t.Fatalf("probe %d built; every pull should be reported", i)
 		}
-		re := regexp.MustCompile(`//go:linkname f(\d+) (\S+): (the declaration|marmot's package)`)
+		re := regexp.MustCompile(`//go:linkname f(\d+) (\S+): the declaration`)
 		for _, m := range re.FindAllStringSubmatch(err.Error(), -1) {
-			if m[3] == "the declaration" {
-				defined[m[2]] = true
-			} else {
-				undefined[m[2]] = true
-			}
+			defined[m[2]] = true
 		}
 	}
+	// The check reports a defined target as a mismatch; a missing one draws
+	// no report (export data and copied GOROOTs make "undefined" unsafe to
+	// report), so a target without one must be listed as missing.
 	for _, s := range syms {
 		_, listed := missing[s]
 		switch {
 		case defined[s] && listed:
 			t.Errorf("%s is defined now: remove it from tests/world/linknames_missing.txt", s)
-		case defined[s]:
-		case undefined[s] && !listed:
-			t.Errorf("%s (pulled by %s) is not defined by marmot", s, targets[s])
-		case undefined[s]:
+		case defined[s], listed:
 		default:
-			t.Errorf("%s (pulled by %s): the probe did not check it (its package is not in the program)", s, targets[s])
+			t.Errorf("%s (pulled by %s): no definition answered the probe; marmot does not define it, or its package is not in the program", s, targets[s])
 		}
 	}
 	for s := range missing {

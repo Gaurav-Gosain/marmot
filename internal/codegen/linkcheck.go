@@ -12,7 +12,9 @@ import (
 
 // checkLinknames reports each body-less function whose symbol (its
 // //go:linkname target, or its own name when a push defines it) is defined
-// in the program with another lowered signature. A call through
+// in the program with another lowered signature. A target that is not
+// defined is not reported here: export data and copied GOROOTs make
+// "defined" hard to see, and std's unused pulls of undefined names link. A call through
 // the declaration passes its arguments in the declaration's layout and the
 // definition reads them in its own, so the mismatch is a silent miscompile:
 // ugorji/go/codec pulls runtime.growslice with gc's (oldPtr, newLen, oldCap,
@@ -23,25 +25,11 @@ import (
 func (p *Program) checkLinknames() error {
 	tm := newTypeMapper(p.opts.Sizes)
 	defs := map[string]*ssa.Function{}
-	// Symbols declared without a body and without a directive: the C core
-	// or assembly provides them under the package's name.
-	declared := map[string]bool{}
-	byPath := map[string]*ssa.Package{}
 	for _, pkg := range p.pkgs {
-		byPath[pkg.Pkg.Path()] = pkg
 		for _, mem := range pkg.Members {
 			fn, ok := mem.(*ssa.Function)
-			if !ok {
-				continue
-			}
-			if fn.TypeParams().Len() > 0 {
-				declared[p.computeSymbol(fn)] = true // instances carry type arguments
-				continue
-			}
-			if !p.bodyless(fn) {
+			if ok && fn.TypeParams().Len() == 0 && !p.bodyless(fn) {
 				defs[p.computeSymbol(fn)] = fn
-			} else if _, pull := p.linkname[fn]; !pull {
-				declared[p.computeSymbol(fn)] = true
 			}
 		}
 	}
@@ -57,23 +45,7 @@ func (p *Program) checkLinknames() error {
 			// (sync.runtime_Semacquire, defined in runtime).
 			sym := p.computeSymbol(fn)
 			def := defs[sym]
-			if def == nil {
-				// A pull of a package in the program that has no such
-				// function fails at link time with only the symbol; say
-				// which declaration wants it.
-				if _, pull := p.linkname[fn]; pull && !declared[sym] {
-					// A member of that name may itself pull another symbol
-					// (marmot's reflect.typedmemmove is runtime.typedmemmove).
-					if path, name, ok := splitSymbol(sym); ok && byPath[path] != nil {
-						if _, isVar := byPath[path].Members[name].(*ssa.Global); isVar {
-							continue
-						}
-						errs = append(errs, p.errorf(fn.Pos(), "//go:linkname %s %s: marmot's package %s does not define %s", fn.Name(), sym, path, name))
-					}
-				}
-				continue
-			}
-			if def == fn {
+			if def == nil || def == fn {
 				continue
 			}
 			if a, b := lowered(tm, fn), lowered(tm, def); a != b {
@@ -94,17 +66,6 @@ func (p *Program) checkLinknames() error {
 		out[i] = e
 	}
 	return errors.Join(out...)
-}
-
-// splitSymbol splits "path.Name" at its last dot. For a method symbol
-// (path.T.M, path.(*T).M) the path part names no package of the program,
-// and the caller skips it.
-func splitSymbol(sym string) (path, name string, ok bool) {
-	i := strings.LastIndex(sym, ".")
-	if i <= 0 || i == len(sym)-1 {
-		return "", "", false
-	}
-	return sym[:i], sym[i+1:], true
 }
 
 // lowered is fn's signature as LLVM types: the receiver and the parameters,
