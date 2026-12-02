@@ -91,6 +91,9 @@ var explainSkip = map[string]string{
 	CodeMgoReserved: "reported by marmot gen",
 	CodeMgoTryFunc:  "reported by marmot gen",
 	CodeMgoTryCall:  "reported by marmot gen",
+	CodeMgoCImport:  "reported by marmot gen",
+	CodeMgoMissing:  "reported by marmot gen",
+	CodeMgoPattern:  "reported by marmot gen",
 }
 
 // TestExplainExamples type checks a program for every explain example and

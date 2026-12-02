@@ -1,0 +1,1 @@
+main.mgo:7:7: [M0412] match on an enum of another package is not supported yet

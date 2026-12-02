@@ -22,10 +22,14 @@ func PackagesArity(dir string, env []string, files []File) Arity {
 		for _, o := range outs {
 			over[o.Name] = o.Src
 		}
-		want := map[Site]bool{}
+		type pos struct {
+			file      string
+			line, col int
+		}
+		want := map[pos]Site{}
 		dirs := map[string]bool{}
 		for _, s := range sites {
-			want[s] = true
+			want[pos{s.File, s.Line, s.Col}] = s
 			dirs[filepath.Dir(s.File)] = true
 		}
 		var pats []string
@@ -55,9 +59,9 @@ func PackagesArity(dir string, env []string, files []File) Arity {
 				if !ok {
 					continue
 				}
-				pos := p.Fset.Position(c.Rparen)
-				s := Site{File: filepath.Clean(pos.Filename), Line: pos.Line, Col: pos.Column}
-				if !want[s] {
+				at := p.Fset.Position(c.Rparen)
+				s, ok := want[pos{filepath.Clean(at.Filename), at.Line, at.Column}]
+				if !ok {
 					continue
 				}
 				var r Result

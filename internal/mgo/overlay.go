@@ -1,6 +1,7 @@
 package mgo
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,21 +14,9 @@ import (
 // the go command skips: testdata and vendor directories, names that start
 // with a dot or an underscore, and nested modules.
 func ModuleFiles(dir string) ([]File, error) {
-	dir, err := filepath.Abs(dir)
+	root, err := ModuleRoot(dir)
 	if err != nil {
 		return nil, err
-	}
-	root := dir
-	for d := dir; ; {
-		if _, err := os.Stat(filepath.Join(d, "go.mod")); err == nil {
-			root = d
-			break
-		}
-		up := filepath.Dir(d)
-		if up == d {
-			break
-		}
-		d = up
 	}
 	var files []File
 	err = filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
@@ -61,17 +50,46 @@ func ModuleFiles(dir string) ([]File, error) {
 	return files, err
 }
 
+// ModuleRoot returns the directory of the go.mod that holds dir, or dir
+// itself outside a module.
+func ModuleRoot(dir string) (string, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	for d := dir; ; {
+		if _, err := os.Stat(filepath.Join(d, "go.mod")); err == nil {
+			return d, nil
+		}
+		up := filepath.Dir(d)
+		if up == d {
+			return dir, nil
+		}
+		d = up
+	}
+}
+
 // ModuleOverlay lowers every .mgo file of the module that holds dir and
 // returns a build overlay: the path of each output to its text. env is
-// the environment of the go command for the type pass. The files with gen
+// the environment of the go command for the type pass. cache, when not
+// empty, is the directory of the type pass cache, and salt names what
+// else its answers depend on (the tool and the target). The files with gen
 // errors are left out of the overlay, and their errors returned in errs:
 // they matter only when the build needs their package.
-func ModuleOverlay(dir string, env []string) (over map[string][]byte, errs ErrorList, err error) {
+func ModuleOverlay(dir string, env []string, cache, salt string) (over map[string][]byte, errs ErrorList, err error) {
 	files, err := ModuleFiles(dir)
 	if err != nil || len(files) == 0 {
 		return nil, nil, err
 	}
-	outs, err := Gen(files, PackagesArity(dir, env, files))
+	arity := PackagesArity(dir, env, files)
+	if cache != "" {
+		root, err := ModuleRoot(dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		arity = CachedArity(cache, root, salt, files, arity)
+	}
+	outs, err := Gen(files, arity)
 	if el, ok := err.(ErrorList); ok {
 		errs, err = el, nil
 	}
@@ -80,7 +98,21 @@ func ModuleOverlay(dir string, env []string) (over map[string][]byte, errs Error
 	}
 	over = make(map[string][]byte, len(outs))
 	for _, o := range outs {
+		if o.Cgo {
+			// The cgo steps of the build read their files from disk, not
+			// from the overlay: a file with a C import builds from the
+			// output marmot gen wrote.
+			if disk, err := os.ReadFile(o.Name); err != nil || !bytes.Equal(disk, o.Src) {
+				errs = append(errs, Error{File: o.Mgo, Line: 1, Col: 1, Code: CodeCImport,
+					Msg: "a .mgo file with a C import builds from its output on disk: run marmot gen to write " + filepath.Base(o.Name)})
+			}
+			continue
+		}
 		over[o.Name] = o.Src
+	}
+	errs.sort()
+	if len(errs) == 0 {
+		errs = nil
 	}
 	return over, errs, nil
 }

@@ -64,6 +64,12 @@ const (
 	CodeMgoReserved = "M0407"
 	CodeMgoTryFunc  = "M0408"
 	CodeMgoTryCall  = "M0409"
+	CodeMgoCImport  = "M0410"
+	CodeMgoMissing  = "M0401"
+	CodeMgoOther    = "M0412"
+	CodeMgoPattern  = "M0413"
+	CodeMgoFall     = "M0414"
+	CodeMgoEnumDecl = "M0415"
 )
 
 // CodeInfo describes one code for marmot explain.
@@ -104,6 +110,36 @@ var codeTable = []CodeInfo{
 		Text:  "? returns the error from the enclosing function. So the last result of that function must have type error. A function without results cannot use ?.",
 		Fix:   "Move the code into a function that returns an error, or handle the error with an if statement.",
 		match: lazy(`^\? returns an error, but the enclosing function`)},
+	{Code: CodeMgoMissing, Title: "match misses variants",
+		Wrong: "match s {\ncase Circle{R: r}:\n\ta = r * r\n}",
+		Right: "match s {\ncase Circle{R: r}:\n\ta = r * r\ncase Rect, Empty:\n}",
+		Text:  "A match statement without a default clause must name every variant of its enum. The message lists the variants it does not handle.",
+		Fix:   "Add a case for each missing variant, or a default clause.",
+		match: lazy(`^match on \S+ does not handle`)},
+	{Code: CodeMgoOther, Title: "match on an enum of another package",
+		Text:  "A match statement works on the enums of its own package for now. An enum of another package is a sealed interface or a constant set in its lowered Go: use a type switch or a switch there.",
+		Fix:   "Use a type switch (union enum) or a switch (plain enum) on the value.",
+		match: lazy(`^match on an enum of another package`)},
+	{Code: CodeMgoPattern, Title: "bad match pattern",
+		Wrong: "case Circle{Radius: r}:",
+		Right: "case Circle{R: r}:",
+		Text:  "A case of a match names variants of the enum, nil for a union enum, or one variant with field patterns Field: name. Each field must be a field of the variant.",
+		Fix:   "Name a variant of the enum, and fields that the variant declares.",
+		match: lazy(`^(\S+ is not (an enum variant|a variant)|match needs a case|a value of \S+ cannot be nil|\S+ has no field|bind fields only|write a field pattern)`)},
+	{Code: CodeMgoFall, Title: "fallthrough in match",
+		Text:  "A match clause cannot fall through to the next one, as in a type switch.",
+		Fix:   "Name both variants in one case: case Red, Green:.",
+		match: lazy(`^fallthrough is not allowed in match`)},
+	{Code: CodeMgoEnumDecl, Title: "bad enum declaration",
+		Text:  "An enum needs at least one variant. An enum whose variants have no payloads lowers to an integer type with constants, so it cannot have type parameters.",
+		Fix:   "Add a variant, or remove the type parameters.",
+		match: lazy(`^(an enum needs at least one variant|an enum without payloads cannot have type parameters|expected \{ after the enum name|expected a comma or a new line after an enum variant|expected an enum variant name)`)},
+	{Code: CodeMgoCImport, Title: "bad C header import",
+		Wrong: "import z \"c:zlib.h?pkgconfig=zlib\"",
+		Right: "import z \"c:zlib.h?pkg-config=zlib\"",
+		Text:  "In a .mgo file, `import NAME \"c:HEADER?OPTIONS\"` imports a C header through cgo. The options are pkg-config, cflags and ldflags. Each one becomes a #cgo line. The file uses NAME for the C names, so the import needs a name other than _ or the dot.",
+		Fix:   "Use one of the options pkg-config, cflags or ldflags, and give the import a name.",
+		match: lazy(`^(bad C header name|bad C import options|unknown C import option|a C import needs a name|a \.mgo file with a C import builds)`)},
 	{Code: CodeMgoTryCall, Title: "? on something other than a call with an error result",
 		Wrong: "n := strconv.Itoa(1)?",
 		Right: "n := strconv.Atoi(s)?",

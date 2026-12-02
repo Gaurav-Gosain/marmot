@@ -1,0 +1,13 @@
+package main
+
+enum Color { Red, Green }
+
+func f(c Color) {
+	match c {
+	case Red:
+		fallthrough
+	case Green:
+	}
+}
+
+func main() {}

@@ -1,0 +1,5 @@
+package main
+
+import z "c:zlib.h?pkgconfig=zlib"
+
+func main() { _ = z.Z_OK }

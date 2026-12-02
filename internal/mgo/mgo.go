@@ -108,10 +108,12 @@ const (
 // lowered as a call with one result.
 type Arity func(sites []Site) (map[Site]Result, error)
 
-// Site is the position of the closing parenthesis of a call in a .mgo file.
+// Site is the position of the closing parenthesis of a call in a .mgo
+// file, and the text of the call.
 type Site struct {
 	File      string
 	Line, Col int
+	Call      string
 }
 
 // Result is what the type pass knows about the call at a Site.
@@ -124,6 +126,12 @@ type Result struct {
 type Output struct {
 	Name string // path of NAME.mgo.go
 	Src  []byte
+	Map  SourceMap // positions between the .mgo file and Src
+	// Cgo is set when the file imports a C header: the output is a cgo
+	// file.
+	Cgo bool
+	// Mgo is the path of the .mgo file.
+	Mgo string
 }
 
 // Gen lowers .mgo files. arity may be nil when no file has a statement of
@@ -131,16 +139,10 @@ type Output struct {
 // returns the outputs of the files without errors, and an ErrorList with
 // the errors of the others (nil when there are none).
 func Gen(files []File, arity Arity) ([]Output, error) {
-	var errs ErrorList
-	var lows []*lowered
+	lows, errs := lowerAll(files)
 	var sites []Site
-	for _, f := range files {
-		l, e := lowerFile(f)
-		errs = append(errs, e...)
-		if l != nil {
-			lows = append(lows, l)
-			sites = append(sites, l.sites()...)
-		}
+	for _, l := range lows {
+		sites = append(sites, l.sites()...)
 	}
 	var info map[Site]Result
 	if len(sites) > 0 && arity != nil {
@@ -151,12 +153,12 @@ func Gen(files []File, arity Arity) ([]Output, error) {
 	}
 	var out []Output
 	for _, l := range lows {
-		src, e := l.finish(info)
+		src, sm, e := l.finish(info)
 		if e != nil {
 			errs = append(errs, e...)
 			continue
 		}
-		out = append(out, Output{Name: OutputName(l.file.Name), Src: src})
+		out = append(out, Output{Name: OutputName(l.file.Name), Src: src, Map: sm, Cgo: l.cgo, Mgo: l.file.Name})
 	}
 	if len(errs) > 0 {
 		errs.sort()
@@ -170,14 +172,11 @@ func Gen(files []File, arity Arity) ([]Output, error) {
 // the call returns. Everything else is lowered as in the final output.
 // Files with errors are left out.
 func TypePass(files []File) []Output {
+	lows, _ := lowerAll(files)
 	var out []Output
-	for _, f := range files {
-		l, e := lowerFile(f)
-		if e != nil {
-			continue
-		}
+	for _, l := range lows {
 		if src, e := l.typePass(); e == nil {
-			out = append(out, Output{Name: OutputName(f.Name), Src: src})
+			out = append(out, Output{Name: OutputName(l.file.Name), Src: src})
 		}
 	}
 	return out

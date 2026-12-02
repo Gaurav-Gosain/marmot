@@ -1,0 +1,12 @@
+package main
+
+enum Color { Red, Green }
+
+func f(c Color) {
+	match c {
+	case nil:
+	default:
+	}
+}
+
+func main() {}

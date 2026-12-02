@@ -1,0 +1,416 @@
+package mgolsp
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/Gaurav-Gosain/marmot/internal/mgo"
+)
+
+// Config sets up a proxy.
+type Config struct {
+	// Env is the environment of the go command of the type pass.
+	Env []string
+	// TypePass, if set, replaces the type pass (mgo.PackagesArity); tests
+	// use it.
+	TypePass func(dir string, files []mgo.File) mgo.Arity
+	// Log, if set, gets one line per event worth a trace.
+	Log func(format string, args ...any)
+}
+
+// doc is a .mgo file the proxy knows: open in the editor, or read from disk.
+type doc struct {
+	text []byte
+	open bool
+	errs []mgo.Error // gen errors
+}
+
+// gen is an output that gopls sees as an open document.
+type gen struct {
+	mgo     string // path of the .mgo file
+	text    []byte
+	sm      mgo.SourceMap
+	version int
+	diags   []any // the last diagnostics gopls published for it, mapped
+}
+
+type proxy struct {
+	cfg     Config
+	client  *writer
+	server  *writer
+	mu      sync.Mutex
+	docs    map[string]*doc // by .mgo path
+	gens    map[string]*gen // by output path
+	byMgo   map[string]*gen // by .mgo path
+	roots   map[string]bool // module roots with .mgo files open
+	arity   map[string]mgo.Result
+	pending map[string]*gen // client request id: the gen of its document, or nil
+	typing  map[string]bool // module roots whose type pass runs
+}
+
+// Serve runs the proxy until the client or the server stops. client is the
+// editor's side; server is gopls (its stdin and stdout).
+func Serve(cfg Config, clientIn io.Reader, clientOut io.Writer, serverIn io.Writer, serverOut io.Reader) error {
+	if cfg.Log == nil {
+		cfg.Log = func(string, ...any) {}
+	}
+	p := &proxy{
+		cfg: cfg, client: &writer{w: clientOut}, server: &writer{w: serverIn},
+		docs: map[string]*doc{}, gens: map[string]*gen{}, byMgo: map[string]*gen{},
+		roots: map[string]bool{}, arity: map[string]mgo.Result{}, pending: map[string]*gen{}, typing: map[string]bool{},
+	}
+	errc := make(chan error, 2)
+	go func() { errc <- p.fromServer(newReader(serverOut)) }()
+	go func() { errc <- p.fromClient(newReader(clientIn)) }()
+	err := <-errc
+	if err == io.EOF {
+		err = nil
+	}
+	return err
+}
+
+// fromClient handles the editor's messages.
+func (p *proxy) fromClient(r *reader) error {
+	for {
+		m, err := r.read()
+		if err != nil {
+			return err
+		}
+		method := m.method()
+		id, isReq := m.id()
+		var td struct {
+			TextDocument struct {
+				URI string `json:"uri"`
+			} `json:"textDocument"`
+		}
+		_ = json.Unmarshal(m["params"], &td)
+		path := uriPath(td.TextDocument.URI)
+		if !isMgo(path) {
+			if isReq && method != "" {
+				p.mu.Lock()
+				p.pending[id] = nil
+				p.mu.Unlock()
+			}
+			if method == "exit" {
+				_ = p.server.write(m)
+				return nil
+			}
+			if err := p.server.write(m); err != nil {
+				return err
+			}
+			continue
+		}
+		switch method {
+		case "textDocument/didOpen", "textDocument/didChange", "textDocument/didClose", "textDocument/didSave":
+			p.document(method, path, m["params"])
+		case "textDocument/semanticTokens/full", "textDocument/semanticTokens/range", "textDocument/semanticTokens/full/delta",
+			"textDocument/formatting", "textDocument/rangeFormatting", "textDocument/onTypeFormatting":
+			if isReq {
+				_ = p.client.write(message{"jsonrpc": raw("2.0"), "id": m["id"], "result": raw(nil)})
+			}
+		default:
+			if !isReq {
+				continue // notifications on .mgo files gopls cannot use
+			}
+			p.mu.Lock()
+			g := p.byMgo[path]
+			var params any
+			if g != nil {
+				params = p.toGo(decode(m["params"]), g, path)
+			}
+			p.pending[id] = g
+			p.mu.Unlock()
+			if g == nil {
+				_ = p.client.write(message{"jsonrpc": raw("2.0"), "id": m["id"], "result": raw(nil)})
+				continue
+			}
+			m["params"] = raw(params)
+			if err := p.server.write(m); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// fromServer handles gopls's messages.
+func (p *proxy) fromServer(r *reader) error {
+	for {
+		m, err := r.read()
+		if err != nil {
+			return err
+		}
+		method := m.method()
+		id, hasID := m.id()
+		switch {
+		case method == "" && hasID: // a response
+			p.mu.Lock()
+			g := p.pending[id]
+			delete(p.pending, id)
+			if res, ok := m["result"]; ok && string(res) != "null" {
+				m["result"] = raw(p.toMgo(decode(res), g))
+			}
+			p.mu.Unlock()
+		case method == "textDocument/publishDiagnostics":
+			if p.diagnostics(m["params"]) {
+				continue
+			}
+		default:
+			if prm, ok := m["params"]; ok {
+				p.mu.Lock()
+				m["params"] = raw(p.toMgo(decode(prm), nil))
+				p.mu.Unlock()
+			}
+		}
+		if err := p.client.write(m); err != nil {
+			return err
+		}
+	}
+}
+
+func decode(b json.RawMessage) any {
+	var v any
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	_ = d.Decode(&v)
+	return v
+}
+
+// document handles the editor's notifications on a .mgo file.
+func (p *proxy) document(method, path string, params json.RawMessage) {
+	var v struct {
+		TextDocument struct {
+			Text string `json:"text"`
+		} `json:"textDocument"`
+		ContentChanges []struct {
+			Range *rng   `json:"range"`
+			Text  string `json:"text"`
+		} `json:"contentChanges"`
+	}
+	_ = json.Unmarshal(params, &v)
+	p.mu.Lock()
+	d := p.docs[path]
+	if d == nil {
+		d = &doc{}
+		p.docs[path] = d
+	}
+	switch method {
+	case "textDocument/didOpen":
+		d.text, d.open = []byte(v.TextDocument.Text), true
+	case "textDocument/didChange":
+		for _, c := range v.ContentChanges {
+			if c.Range == nil {
+				d.text = []byte(c.Text)
+				continue
+			}
+			a, b := offset(d.text, c.Range.Start), offset(d.text, c.Range.End)
+			d.text = append(append(append([]byte{}, d.text[:a]...), c.Text...), d.text[b:]...)
+		}
+	case "textDocument/didClose":
+		d.open = false
+		if src, err := os.ReadFile(path); err == nil {
+			d.text = src
+		}
+	}
+	root, err := mgo.ModuleRoot(filepath.Dir(path))
+	if err != nil {
+		p.mu.Unlock()
+		return
+	}
+	p.roots[root] = true
+	first := method == "textDocument/didOpen" && !p.typing[root] && len(p.arity) == 0
+	p.mu.Unlock()
+	p.regen(root)
+	if method == "textDocument/didSave" || first {
+		go p.typePass(root)
+	}
+}
+
+// files returns the .mgo files of a module: the editor's text for open
+// ones, the disk for the others.
+func (p *proxy) files(root string) []mgo.File {
+	disk, _ := mgo.ModuleFiles(root)
+	seen := map[string]bool{}
+	var out []mgo.File
+	for _, f := range disk {
+		if d := p.docs[f.Name]; d != nil && d.open {
+			f.Src = d.text
+		}
+		seen[f.Name] = true
+		out = append(out, f)
+	}
+	for path, d := range p.docs {
+		if d.open && !seen[path] && strings.HasPrefix(path, root+string(filepath.Separator)) {
+			out = append(out, mgo.File{Name: path, Src: d.text})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// regen lowers the module's .mgo files and updates gopls and the editor.
+func (p *proxy) regen(root string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	files := p.files(root)
+	cached := func(sites []mgo.Site) (map[mgo.Site]mgo.Result, error) {
+		res := map[mgo.Site]mgo.Result{}
+		for _, s := range sites {
+			if r, ok := p.arity[s.File+"\x00"+s.Call]; ok {
+				res[s] = r
+			}
+		}
+		return res, nil
+	}
+	outs, err := mgo.Gen(files, cached)
+	errs, _ := err.(mgo.ErrorList)
+	byFile := map[string][]mgo.Error{}
+	for _, e := range errs {
+		byFile[e.File] = append(byFile[e.File], e)
+	}
+	for _, f := range files {
+		d := p.docs[f.Name]
+		if d == nil {
+			d = &doc{text: f.Src}
+			p.docs[f.Name] = d
+		}
+		d.errs = byFile[f.Name]
+	}
+	for _, o := range outs {
+		g := p.gens[o.Name]
+		mgoPath := mgoMatch(files, o.Name)
+		if g == nil {
+			g = &gen{mgo: mgoPath, version: 1}
+			p.gens[o.Name], p.byMgo[mgoPath] = g, g
+			g.text, g.sm = o.Src, o.Map
+			_ = p.server.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": map[string]any{
+				"textDocument": map[string]any{"uri": pathURI(o.Name), "languageId": "go", "version": g.version, "text": string(o.Src)}}})
+			continue
+		}
+		g.sm = o.Map
+		if bytes.Equal(g.text, o.Src) {
+			continue
+		}
+		g.text = o.Src
+		g.version++
+		_ = p.server.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didChange", "params": map[string]any{
+			"textDocument":   map[string]any{"uri": pathURI(o.Name), "version": g.version},
+			"contentChanges": []any{map[string]any{"text": string(o.Src)}}}})
+	}
+	for _, f := range files {
+		p.publish(f.Name)
+	}
+}
+
+// mgoMatch returns the .mgo file whose output is out.
+func mgoMatch(files []mgo.File, out string) string {
+	for _, f := range files {
+		if mgo.OutputName(f.Name) == out {
+			return f.Name
+		}
+	}
+	return ""
+}
+
+// typePass asks the go command for the result counts of bare call?
+// statements, then lowers again with them.
+func (p *proxy) typePass(root string) {
+	p.mu.Lock()
+	if p.typing[root] {
+		p.mu.Unlock()
+		return
+	}
+	p.typing[root] = true
+	files := p.files(root)
+	p.mu.Unlock()
+	defer func() { p.mu.Lock(); p.typing[root] = false; p.mu.Unlock() }()
+	tp := p.cfg.TypePass
+	if tp == nil {
+		tp = func(dir string, files []mgo.File) mgo.Arity { return mgo.PackagesArity(dir, p.cfg.Env, files) }
+	}
+	var sites []mgo.Site
+	// Gen with an arity that records the sites and answers nothing.
+	_, _ = mgo.Gen(files, func(s []mgo.Site) (map[mgo.Site]mgo.Result, error) { sites = s; return nil, nil })
+	if len(sites) == 0 {
+		return
+	}
+	res, err := tp(root, files)(sites)
+	if err != nil {
+		p.cfg.Log("type pass: %v", err)
+		return
+	}
+	p.mu.Lock()
+	for s, r := range res {
+		p.arity[s.File+"\x00"+s.Call] = r
+	}
+	p.mu.Unlock()
+	p.regen(root)
+}
+
+// publish sends the diagnostics of a .mgo file: its gen errors and what
+// gopls reported on its output.
+func (p *proxy) publish(path string) {
+	d := p.docs[path]
+	if d == nil {
+		return
+	}
+	diags := []any{}
+	for _, e := range d.errs {
+		at := position(d.text, lineColOffset(d.text, e.Line, e.Col))
+		diags = append(diags, map[string]any{
+			"range": rng{at, at}, "severity": 1, "code": e.Code, "source": "marmot", "message": e.Msg})
+	}
+	if g := p.byMgo[path]; g != nil && len(d.errs) == 0 {
+		diags = append(diags, g.diags...)
+	}
+	_ = p.client.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
+		"params": map[string]any{"uri": pathURI(path), "diagnostics": diags}})
+}
+
+// lineColOffset is the byte offset of a 1-based line and byte column.
+func lineColOffset(text []byte, line, col int) int {
+	off := 0
+	for l := 1; l < line; l++ {
+		i := indexByte(text[off:], '\n')
+		if i < 0 {
+			return len(text)
+		}
+		off += i + 1
+	}
+	return min(off+col-1, len(text))
+}
+
+// diagnostics maps gopls's diagnostics of an output to its .mgo file. It
+// reports whether the message was an output's (and was handled).
+func (p *proxy) diagnostics(params json.RawMessage) bool {
+	var v struct {
+		URI         string `json:"uri"`
+		Diagnostics []any  `json:"diagnostics"`
+	}
+	if json.Unmarshal(params, &v) != nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	g := p.gens[uriPath(v.URI)]
+	if g == nil {
+		return false
+	}
+	var ds []any
+	for _, d := range v.Diagnostics {
+		ds = append(ds, p.toMgo(decodeAny(d), g))
+	}
+	g.diags = ds
+	p.publish(g.mgo)
+	return true
+}
+
+func decodeAny(v any) any {
+	b, _ := json.Marshal(v)
+	return decode(b)
+}

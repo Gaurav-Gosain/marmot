@@ -52,11 +52,12 @@ func TestGolden(t *testing.T) {
 	}
 	for _, dir := range dirs {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
-			_, outs, err := genDir(t, dir)
+			files, outs, err := genDir(t, dir)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, o := range outs {
+			for i, o := range outs {
+				checkMap(t, files[i].Src, o)
 				golden := strings.TrimSuffix(o.Name, ".go") + ".go.golden"
 				golden = filepath.Join(dir, filepath.Base(golden))
 				check(t, golden, o.Src)
@@ -107,6 +108,32 @@ func TestErrors(t *testing.T) {
 			}
 			check(t, filepath.Join(dir, "err.golden"), []byte(b.String()))
 		})
+	}
+}
+
+// checkMap checks the source map of an output: every byte outside an
+// edit maps to the same byte of the output, and back.
+func checkMap(t *testing.T, src []byte, o Output) {
+	t.Helper()
+	in := func(off int) bool {
+		for _, s := range o.Map.Spans {
+			if off >= s.O0 && off < s.O1 {
+				return true
+			}
+		}
+		return false
+	}
+	for off := range src {
+		if in(off) {
+			continue
+		}
+		g := o.Map.ToGo(off)
+		if g >= len(o.Src) || o.Src[g] != src[off] {
+			t.Fatalf("%s: offset %d maps to %d, a different byte", o.Name, off, g)
+		}
+		if back := o.Map.ToMgo(g); back != off {
+			t.Fatalf("%s: offset %d maps to %d and back to %d", o.Name, off, g, back)
+		}
 	}
 }
 

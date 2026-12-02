@@ -1,0 +1,7 @@
+Red Green Blue Color(7)
+true false
+3.14 6.00 0.00
+round or square nothing empty
+4 none
+20
+recovered: mgo: match on nil Shape at main.mgo:29

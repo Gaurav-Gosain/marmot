@@ -1,0 +1,12 @@
+package main
+
+import "go/token"
+
+func f(t token.Token) {
+	match t {
+	case token.ADD:
+	default:
+	}
+}
+
+func main() {}

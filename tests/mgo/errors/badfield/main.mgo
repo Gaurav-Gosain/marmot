@@ -1,0 +1,17 @@
+package main
+
+enum Shape {
+	Circle{R float64}
+	Empty
+}
+
+func f(s Shape) {
+	match s {
+	case Circle{Radius: r}:
+		_ = r
+	case Empty{X: y}:
+		_ = y
+	}
+}
+
+func main() {}

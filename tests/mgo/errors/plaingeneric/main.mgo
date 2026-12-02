@@ -1,0 +1,5 @@
+package main
+
+enum Color[T any] { Red, Green }
+
+func main() {}

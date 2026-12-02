@@ -1,0 +1,101 @@
+// enum and match: plain, union and generic enums, bindings, nil and default.
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+enum Color { Red, Green, Blue }
+
+enum Shape {
+	Circle{R float64}
+	Rect{W, H float64}
+	Empty
+}
+
+enum Option[T any] {
+	Some{V T}
+	None
+}
+
+enum Token {
+	Num{N int}, Op{C byte}
+	End
+}
+
+func area(s Shape) float64 {
+	var a float64
+	match s {
+	case Circle{R: r}:
+		a = math.Pi * r * r
+	case Rect{W: w, H: h}:
+		a = w * h
+	case Empty:
+		a = 0
+	}
+	return a
+}
+
+func describe(s Shape) string {
+	match (s) {
+	case Circle, Rect:
+		return "round or square"
+	case nil:
+		return "nothing"
+	default:
+		return "empty"
+	}
+}
+
+func warm(c Color) bool {
+	match c {
+	case Red:
+		return true
+	case Green, Blue:
+		return false
+	}
+	return false
+}
+
+func get[T any](o Option[T], def T) T {
+	match o {
+	case Some[T]{V: v}:
+		return v
+	case None[T]:
+		return def
+	}
+	return def
+}
+
+func eval(ts []Token) int {
+	stack := []int{}
+	for _, t := range ts {
+		match t {
+		case Num{N: n}:
+			stack = append(stack, n)
+		case Op{C: c}:
+			a, b := stack[len(stack)-2], stack[len(stack)-1]
+			stack = stack[:len(stack)-2]
+			if c == '+' {
+				stack = append(stack, a+b)
+			} else {
+				stack = append(stack, a*b)
+			}
+		case End:
+			return stack[0]
+		}
+	}
+	return -1
+}
+
+func main() {
+	fmt.Println(Red, Green, Blue, Color(7))
+	fmt.Println(warm(Red), warm(Blue))
+	fmt.Printf("%.2f %.2f %.2f\n", area(Circle{R: 1}), area(Rect{W: 2, H: 3}), area(Empty{}))
+	fmt.Println(describe(Circle{}), describe(nil), describe(Empty{}))
+	fmt.Println(get[int](Some[int]{V: 4}, 0), get[string](None[string]{}, "none"))
+	fmt.Println(eval([]Token{Num{N: 2}, Num{N: 3}, Op{C: '+'}, Num{N: 4}, Op{C: '*'}, End{}}))
+	defer func() { fmt.Println("recovered:", recover()) }()
+	area(nil)
+}

@@ -73,7 +73,20 @@ func TestSupersetTricky(t *testing.T) {
 		"// a comment with f()? in it\n" +
 		"/* and g()? here */\n" +
 		"var s = \"f()?\" + `raw ?\n?` + string('?')\n" +
-		"func f() (int, error) { return 0, nil } // f()?\n")
+		"func f() (int, error) { return 0, nil } // f()?\n" +
+		// enum and match as names, in every position of design section 2.5.
+		"type enum struct{ match int }\n" +
+		"var match, enum2 = func(int) int { return 0 }, enum{}\n" +
+		"func g(enum enum) (match int) {\n" +
+		"\tmatch = 1\n\tmatch := enum.match\n\tmatch++\n\tmatch += 2\n" +
+		"\t_ = match\n\tvar m map[int]int\n\t_ = m\n" +
+		"\tenum.match = match * 2\n\tenum = enum\n\t_ = []int{match, match * 2}\n" +
+		"\tswitch match {\n\tcase 1:\n\t}\n" +
+		"\tch := make(chan int)\n\tgo func() { <-ch }()\n\tch <- match\n" +
+		"\treturn\n}\n" +
+		"func h() {\n\tmatch := func(int) {}\n\tmatch(1)\n\t(match)(2)\nmatch:\n\tgoto match\n}\n" +
+		"func k() { var match []int; match[0] = 1; _ = match[1:]; enum := 1; enum--; _ = enum }\n" +
+		"func l() (enum, match int) { return }\n")
 	outs, err := Gen([]File{{Name: "/x/p.mgo", Src: src}}, nil)
 	if err != nil {
 		t.Fatal(err)

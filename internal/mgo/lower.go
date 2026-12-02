@@ -7,6 +7,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"go/types"
+	"path/filepath"
 	"strings"
 )
 
@@ -32,6 +33,7 @@ type try struct {
 	q      int // the ?
 	stmt   int // start of the statement
 	lhsEnd int // end of the last left-hand expression (define and assign)
+	call   int // the start of the call
 	rparen int // the closing parenthesis of the call
 	zeros  []string
 	k      int // number of the hidden error variable
@@ -40,10 +42,56 @@ type try struct {
 // lowered is a .mgo file after pass 2: the edits that are known without
 // types, and the ? sites whose lowering needs the result count.
 type lowered struct {
-	file  File
-	m     *marked
-	edits []edit
-	tries []try
+	file    File
+	m       *marked
+	tf      *token.File // the marked text, parsed
+	edits   []edit
+	tries   []try
+	enums   []*enumDecl
+	matches []*matchSite
+	cgo     bool // the file imports a C header (cimport.go)
+}
+
+// lowerAll runs passes 1 and 2 over files, then lowers the match
+// statements with the enums of each package (the files of one directory).
+// It returns the files without errors.
+func lowerAll(files []File) ([]*lowered, ErrorList) {
+	var errs ErrorList
+	var lows []*lowered
+	for _, f := range files {
+		l, e := lowerFile(f)
+		errs = append(errs, e...)
+		if l != nil {
+			lows = append(lows, l)
+		}
+	}
+	enums := map[string]map[string]*enumDecl{} // dir, variant name
+	for _, l := range lows {
+		d := filepath.Dir(l.file.Name)
+		if enums[d] == nil {
+			enums[d] = map[string]*enumDecl{}
+		}
+		for _, e := range l.enums {
+			for _, v := range e.variants {
+				enums[d][v.name] = e
+			}
+		}
+	}
+	ok := lows[:0]
+	for _, l := range lows {
+		var fe ErrorList
+		for k, s := range l.matches {
+			eds, e := l.matchEdits(s, l.tf, enums[filepath.Dir(l.file.Name)], k+1)
+			fe = append(fe, e...)
+			l.edits = append(l.edits, eds...)
+		}
+		if fe != nil {
+			errs = append(errs, fe...)
+			continue
+		}
+		ok = append(ok, l)
+	}
+	return ok, errs
 }
 
 // lowerFile runs passes 1 and 2 over one file.
@@ -53,7 +101,7 @@ func lowerFile(f File) (*lowered, ErrorList) {
 		return nil, errs
 	}
 	l := &lowered{file: f, m: m}
-	if len(m.segs) == 0 {
+	if len(m.segs) == 0 && !m.cimport {
 		// No construct: the file is Go, and lowers to itself. go/parser and
 		// gc report its errors.
 		return l, nil
@@ -64,6 +112,7 @@ func lowerFile(f File) (*lowered, ErrorList) {
 		return nil, l.syntaxErrors(err)
 	}
 	tf := fset.File(af.Pos())
+	l.tf = tf
 	off := func(p token.Pos) int { return m.orig(tf.Offset(p)) }
 	var stack []ast.Node
 	n := 0
@@ -76,6 +125,23 @@ func lowerFile(f File) (*lowered, ErrorList) {
 		if id, ok := nd.(*ast.Ident); ok && reserved(id.Name) && !m.inMarker(tf.Offset(id.Pos())) {
 			errs = append(errs, m.errAt(off(id.Pos()), CodeReserved,
 				fmt.Sprintf("the name %s is reserved in .mgo files; rename it", id.Name)))
+		}
+		switch x := nd.(type) {
+		case *ast.GenDecl:
+			if x.Tok == token.TYPE && len(x.Specs) == 1 {
+				e, ee := l.enumOf(x, x.Specs[0].(*ast.TypeSpec), tf)
+				errs = append(errs, ee...)
+				if e != nil {
+					l.enums = append(l.enums, e)
+					l.edits = append(l.edits, l.enumEdits(e)...)
+				}
+			}
+		case *ast.SwitchStmt:
+			if c, ok := x.Tag.(*ast.CallExpr); ok && len(c.Args) == 1 {
+				if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "mgoMatch_" && m.inMarker(tf.Offset(id.Pos())) {
+					l.matches = append(l.matches, &matchSite{sw: x, subject: c.Args[0], kw: off(x.Switch), rbrace: off(x.Body.Rbrace)})
+				}
+			}
 		}
 		c, ok := nd.(*ast.CallExpr)
 		if !ok || len(c.Args) != 0 {
@@ -91,7 +157,7 @@ func lowerFile(f File) (*lowered, ErrorList) {
 			errs = append(errs, m.errAt(q, CodeTryCall, "? applies only to a call whose last result is an error"))
 			return true
 		}
-		t := try{q: q, rparen: off(call.Rparen)}
+		t := try{q: q, call: off(call.Pos()), rparen: off(call.Rparen)}
 		if !l.siteForm(&t, stack, c, off) {
 			errs = append(errs, m.errAt(q, CodeNested, "use ? only at the end of a statement"))
 			return true
@@ -109,6 +175,13 @@ func lowerFile(f File) (*lowered, ErrorList) {
 	})
 	if len(errs) > 0 {
 		return nil, errs
+	}
+	if m.cimport {
+		eds, e := l.cImports(af, tf)
+		if e != nil {
+			return nil, e
+		}
+		l.edits = append(l.edits, eds...)
 	}
 	return l, nil
 }
@@ -211,7 +284,7 @@ func (l *lowered) sites() []Site {
 	for _, t := range l.tries {
 		if t.form == tryBare {
 			line, col := l.m.pos(t.rparen)
-			s = append(s, Site{File: l.file.Name, Line: line, Col: col})
+			s = append(s, Site{File: l.file.Name, Line: line, Col: col, Call: string(l.m.src[t.call : t.rparen+1])})
 		}
 	}
 	return s
@@ -241,7 +314,7 @@ func (l *lowered) tryEdits(info map[Site]Result, typePass bool) ([]edit, ErrorLi
 			}
 			n := 1
 			line, col := l.m.pos(t.rparen)
-			if r, ok := info[Site{l.file.Name, line, col}]; ok {
+			if r, ok := info[Site{l.file.Name, line, col, string(l.m.src[t.call : t.rparen+1])}]; ok {
 				if r.N == 0 || !r.LastError {
 					errs = append(errs, l.m.errAt(t.q, CodeTryCall, "? applies only to a call whose last result is an error"))
 					continue
@@ -255,12 +328,13 @@ func (l *lowered) tryEdits(info map[Site]Result, typePass bool) ([]edit, ErrorLi
 	return eds, errs
 }
 
-func (l *lowered) finish(info map[Site]Result) ([]byte, ErrorList) {
+func (l *lowered) finish(info map[Site]Result) ([]byte, SourceMap, ErrorList) {
 	eds, errs := l.tryEdits(info, false)
 	if errs != nil {
-		return nil, errs
+		return nil, SourceMap{}, errs
 	}
-	return apply(l.file.Name, l.file.Src, l.m, append(l.edits, eds...)), nil
+	src, sm := apply(l.file.Name, l.file.Src, l.m, append(l.edits, eds...))
+	return src, sm, nil
 }
 
 func (l *lowered) typePass() ([]byte, ErrorList) {
@@ -268,5 +342,6 @@ func (l *lowered) typePass() ([]byte, ErrorList) {
 	if errs != nil {
 		return nil, errs
 	}
-	return apply(l.file.Name, l.file.Src, l.m, append(l.edits, eds...)), nil
+	src, _ := apply(l.file.Name, l.file.Src, l.m, append(l.edits, eds...))
+	return src, nil
 }

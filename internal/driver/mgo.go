@@ -39,6 +39,20 @@ func (b *build) withMgoErrors(err error) error {
 	return fmt.Errorf("%v\n%s", el, strings.Join(keep, "\n"))
 }
 
+// toolID identifies the running marmot binary: a gen fix never reuses an
+// answer of an older binary.
+func toolID() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	st, err := os.Stat(exe)
+	if err != nil {
+		return exe
+	}
+	return fmt.Sprintf("%s %d %d", exe, st.Size(), st.ModTime().UnixNano())
+}
+
 // mgoOverlay lowers the .mgo files of the module (MARMOT_MGO=1) and adds
 // the outputs to the build overlay, where they replace any NAME.mgo.go on
 // disk. A build with an overlay is neither stamped nor incremental, so a
@@ -54,7 +68,10 @@ func (b *build) mgoOverlay() error {
 		"GOFLAGS=-tags="+strings.Join(b.loaderTags(), ","),
 		"GOCACHE="+loader.GoCache(b.cfg.Root),
 		"GOOS="+b.goos, "GOARCH="+b.goarch, "GOTOOLCHAIN=local")
-	over, errs, err := mgo.ModuleOverlay(dir, env)
+	// The type pass answers are cached by content (mgo.CachedArity); the
+	// salt holds the marmot binary, the target and the tags.
+	salt := fmt.Sprintf("%s %s %s %v", toolID(), b.goos, b.goarch, b.loaderTags())
+	over, errs, err := mgo.ModuleOverlay(dir, env, filepath.Join(b.cfg.Root, "build", "cache", "mgo"), salt)
 	if err != nil {
 		return err
 	}

@@ -6,6 +6,10 @@ import (
 	"sort"
 )
 
+// Pass 1 markers. enum and match are contextual keywords: they start a
+// construct only where no Go statement or declaration can start with an
+// identifier, so a .go file that uses them as names keeps its meaning.
+//
 // tryMarker replaces a postfix ?: a selector binds like a postfix operator,
 // so call?.mgoTry_() keeps the precedence of the call.
 const tryMarker = ".mgoTry_()"
@@ -22,6 +26,11 @@ type marked struct {
 	text []byte // the marked text
 	segs []segment
 	file *token.File // positions of the original
+	// commas are the offsets of the commas between enum variants.
+	commas []int
+	// cimport is set when a string starts with c:, which a C header
+	// import does (cimport.go).
+	cimport bool
 }
 
 // mark runs pass 1 over a .mgo file.
@@ -41,32 +50,69 @@ func mark(name string, src []byte) (*marked, ErrorList) {
 	var errs ErrorList
 	var edits []segment // in original offsets; mStart unused until built
 	var repl []string
-	prev := token.ILLEGAL
+	add := func(off, n int, s string) {
+		edits = append(edits, segment{oStart: off, oLen: n})
+		repl = append(repl, s)
+	}
+	// code holds the indices of the tokens that are not comments.
+	var code []int
 	for i, t := range toks {
-		if t.tok == token.COMMENT {
-			continue
+		if t.tok != token.COMMENT {
+			code = append(code, i)
 		}
-		if t.tok == token.ILLEGAL && t.lit == "?" {
-			if prev != token.RPAREN {
+	}
+	at := func(k int) tok {
+		if k < 0 || k >= len(code) {
+			return tok{off: len(src), tok: token.EOF}
+		}
+		return toks[code[k]]
+	}
+	depth := 0
+	for k := 0; k < len(code); k++ {
+		t := at(k)
+		switch t.tok {
+		case token.LBRACE:
+			depth++
+		case token.RBRACE:
+			depth--
+		case token.STRING:
+			if len(t.lit) > 3 && t.lit[1:3] == "c:" {
+				m.cimport = true
+			}
+		case token.ILLEGAL:
+			if t.lit != "?" {
+				break
+			}
+			if at(k-1).tok != token.RPAREN {
 				errs = append(errs, m.errAt(t.off, CodeTryCall, "? applies only to a call whose last result is an error"))
 			}
-			if next := nextTok(toks, i); next != nil {
-				switch next.tok {
-				case token.SEMICOLON, token.RBRACE, token.EOF,
-					// inside a larger expression: lower.go reports M0400.
-					token.RPAREN, token.RBRACK, token.COMMA, token.COLON:
-				default:
-					errs = append(errs, m.errAt(next.off, CodeAfterTry, "nothing may follow ? yet"))
+			switch at(k + 1).tok {
+			case token.SEMICOLON, token.RBRACE, token.EOF,
+				// inside a larger expression: lower.go reports M0400.
+				token.RPAREN, token.RBRACK, token.COMMA, token.COLON:
+			default:
+				errs = append(errs, m.errAt(at(k+1).off, CodeAfterTry, "nothing may follow ? yet"))
+			}
+			add(t.off, 1, tryMarker)
+		case token.IDENT:
+			switch {
+			case t.lit == "enum" && depth == 0 && (k == 0 || at(k-1).tok == token.SEMICOLON) &&
+				at(k+1).tok == token.IDENT && (at(k+2).tok == token.LBRACE || at(k+2).tok == token.LBRACK):
+				end, e := markEnum(m, at, k, add)
+				errs = append(errs, e...)
+				k = end // the closing brace: depth is unchanged
+			case t.lit == "match" && depth > 0 && isStmtStart(at(k-1).tok):
+				if open := matchOpen(at, k); open > 0 {
+					add(t.off, len("match"), "switch mgoMatch_(")
+					add(at(open).off, 0, ")")
 				}
 			}
-			edits = append(edits, segment{oStart: t.off, oLen: 1})
-			repl = append(repl, tryMarker)
 		}
-		prev = t.tok
 	}
 	if len(errs) > 0 {
 		return nil, errs
 	}
+	sortEdits(edits, repl)
 	m.build(edits, repl)
 	return m, nil
 }
@@ -77,14 +123,128 @@ type tok struct {
 	lit string
 }
 
-// nextTok is the first token after toks[i] that is not a comment.
-func nextTok(toks []tok, i int) *tok {
-	for j := i + 1; j < len(toks); j++ {
-		if toks[j].tok != token.COMMENT {
-			return &toks[j]
+// sortEdits sorts the pass 1 edits by offset, keeping the order of edits
+// at the same offset, with their replacements.
+func sortEdits(edits []segment, repl []string) {
+	idx := make([]int, len(edits))
+	for i := range idx {
+		idx[i] = i
+	}
+	sort.SliceStable(idx, func(a, b int) bool { return edits[idx[a]].oStart < edits[idx[b]].oStart })
+	e2 := make([]segment, len(edits))
+	r2 := make([]string, len(edits))
+	for i, j := range idx {
+		e2[i], r2[i] = edits[j], repl[j]
+	}
+	copy(edits, e2)
+	copy(repl, r2)
+}
+
+// isStmtStart reports whether a token before an identifier puts the
+// identifier at the start of a statement.
+func isStmtStart(t token.Token) bool {
+	return t == token.SEMICOLON || t == token.LBRACE || t == token.COLON
+}
+
+// matchOpen returns the index of the brace that opens the body of a match
+// statement whose keyword is token k, or -1 when the tokens after the
+// identifier match continue a Go statement (match(x), match.f, match = 1,
+// match := 1, match[i], match <- v, match:, match++). A subject in
+// parentheses is a match only when a brace follows it.
+func matchOpen(at func(int) tok, k int) int {
+	switch at(k + 1).tok {
+	case token.IDENT, token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING,
+		token.MUL, token.AND, token.SUB, token.ADD, token.NOT, token.XOR, token.LPAREN:
+	default:
+		return -1
+	}
+	depth := 0
+	for j := k + 1; ; j++ {
+		switch at(j).tok {
+		case token.LPAREN, token.LBRACK:
+			depth++
+		case token.RPAREN, token.RBRACK:
+			depth--
+			if depth == 0 && at(k+1).tok == token.LPAREN && j == closeOf(at, k+1) && at(j+1).tok != token.LBRACE {
+				return -1 // match(x) is a call
+			}
+		case token.LBRACE:
+			if depth == 0 {
+				return j
+			}
+		case token.SEMICOLON, token.EOF, token.RBRACE:
+			if depth == 0 {
+				return -1
+			}
+		}
+		if at(j).tok == token.EOF {
+			return -1
 		}
 	}
-	return nil
+}
+
+// closeOf returns the index of the bracket that closes the one at k.
+func closeOf(at func(int) tok, k int) int {
+	depth := 0
+	for j := k; ; j++ {
+		switch at(j).tok {
+		case token.LPAREN, token.LBRACK, token.LBRACE:
+			depth++
+		case token.RPAREN, token.RBRACK, token.RBRACE:
+			if depth--; depth == 0 {
+				return j
+			}
+		case token.EOF:
+			return j
+		}
+	}
+}
+
+// markEnum marks the enum declaration whose keyword is token k:
+//
+//	enum N[P] { A, B{X int} }  =>  type N[P] struct { mgoEnum_ struct{}; A struct{}; B struct{X int} }
+//
+// The lowering (enum.go) reads the variants back from this struct.
+//
+// It returns the index of the closing brace.
+func markEnum(m *marked, at func(int) tok, k int, add func(off, n int, s string)) (int, ErrorList) {
+	add(at(k).off, len("enum"), "type")
+	j := k + 2
+	if at(j).tok == token.LBRACK {
+		j = closeOf(at, j) + 1
+	}
+	if at(j).tok != token.LBRACE {
+		return j, ErrorList{m.errAt(at(j).off, CodeEnumDecl, "expected { after the enum name")}
+	}
+	add(at(j).off, 0, "struct ")
+	add(at(j).off+1, 0, " mgoEnum_ struct{};")
+	for j++; ; {
+		switch t := at(j); t.tok {
+		case token.RBRACE:
+			return j, nil
+		case token.SEMICOLON:
+			j++
+		case token.IDENT:
+			if at(j+1).tok == token.LBRACE {
+				add(at(j+1).off, 0, " struct")
+				j = closeOf(at, j+1) + 1
+			} else {
+				add(t.off+len(t.lit), 0, " struct{}")
+				j++
+			}
+			switch at(j).tok {
+			case token.COMMA:
+				add(at(j).off, 1, ";")
+				m.commas = append(m.commas, at(j).off)
+				j++
+			case token.SEMICOLON, token.RBRACE:
+			default:
+				return j, ErrorList{m.errAt(at(j).off, CodeEnumDecl, "expected a comma or a new line after an enum variant")}
+			}
+		default:
+			return j, ErrorList{m.errAt(t.off, CodeEnumDecl, "expected an enum variant name")}
+		}
+	}
 }
 
 // build makes the marked text from edits (sorted, in original offsets).

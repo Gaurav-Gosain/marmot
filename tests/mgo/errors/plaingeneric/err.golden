@@ -1,0 +1,1 @@
+main.mgo:3:1: [M0415] an enum without payloads cannot have type parameters

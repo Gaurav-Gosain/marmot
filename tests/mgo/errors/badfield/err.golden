@@ -1,0 +1,2 @@
+main.mgo:10:14: [M0413] Circle has no field Radius
+main.mgo:12:12: [M0413] Empty has no fields

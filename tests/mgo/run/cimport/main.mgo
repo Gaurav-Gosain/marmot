@@ -1,0 +1,20 @@
+// C header imports: libc through in-file cgo, under the names the file picks.
+package main
+
+import (
+	"fmt"
+	"unsafe"
+
+	libc "c:stdlib.h"
+	str "c:string.h"
+)
+
+func length(s string) int {
+	cs := libc.CString(s)
+	defer libc.free(unsafe.Pointer(cs))
+	return int(str.strlen(cs))
+}
+
+func main() {
+	fmt.Println(length("hello, mgo"), libc.abs(-7))
+}

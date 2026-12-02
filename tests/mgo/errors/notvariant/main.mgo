@@ -1,0 +1,14 @@
+package main
+
+enum Color { Red, Green }
+
+const Purple = 3
+
+func f(c Color) {
+	match c {
+	case Red, Purple:
+	default:
+	}
+}
+
+func main() {}
