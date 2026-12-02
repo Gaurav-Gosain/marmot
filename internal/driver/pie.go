@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/Gaurav-Gosain/marmot/internal/loader"
 )
 
 // pieArgs are the ELF linker arguments for the kind of executable.
@@ -105,24 +107,47 @@ func (b *build) relrOK(args []string) bool {
 	key := hex.EncodeToString(h.Sum(nil))[:24]
 	dir := filepath.Join(b.cfg.Root, "build", "cache")
 	cache := filepath.Join(dir, "relr-"+key)
-	if data, err := os.ReadFile(cache); err == nil {
-		ok := strings.TrimSpace(string(data)) == "1"
+	if ok, found := readRELRCache(cache); found {
 		relrMemo.Store(mk, ok)
 		return ok
 	}
 	ok := libcHasRELR(libc) && probeRELR(clang, args)
 	if err := os.MkdirAll(dir, 0o755); err == nil {
-		v := "0"
-		if ok {
-			v = "1"
-		}
-		_ = os.WriteFile(cache, []byte(v+"\n"), 0o644)
+		writeRELRCache(cache, ok)
 	}
 	relrMemo.Store(mk, ok)
 	if !ok {
 		b.logf("-buildmode=pie: a PIE without packed relative relocations (the C library or the linker of this link has no DT_RELR)")
 	}
 	return ok
+}
+
+// readRELRCache reads a cached relrOK answer. Only "0" or "1" is an
+// answer: anything else (a file another build is writing, a damaged one) is
+// a miss, and the probe runs again. Before, an empty file read as "no RELR"
+// and gave a PIE without packed relocations, a silent output difference.
+func readRELRCache(path string) (ok, found bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, false
+	}
+	switch strings.TrimSpace(string(data)) {
+	case "1":
+		return true, true
+	case "0":
+		return false, true
+	}
+	return false, false
+}
+
+// writeRELRCache stores a relrOK answer through a temporary file and a
+// rename, so that a concurrent reader sees the whole answer or none.
+func writeRELRCache(path string, ok bool) {
+	v := "0\n"
+	if ok {
+		v = "1\n"
+	}
+	_ = loader.WriteAtomic(path, []byte(v)) // a missing answer only costs a probe
 }
 
 // clangFile is the file of that name the link would use (clang

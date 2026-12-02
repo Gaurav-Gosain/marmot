@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sync"
 	"testing"
 )
 
@@ -320,5 +321,52 @@ func TestDefaultExeNoPIE(t *testing.T) {
 				t.Errorf("backend image base %#x, lowest PT_LOAD %#x: tracebacks would name wrong lines", base&^0xfff, load)
 			}
 		})
+	}
+}
+
+// The relr cache answers only with a whole "0" or "1". An empty or partial
+// file is a miss: it once read as "no RELR" and gave another executable.
+// Concurrent writers and readers never see anything but an answer or a miss.
+func TestRELRCache(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "relr-x")
+	for _, c := range []struct {
+		text      string
+		ok, found bool
+	}{{"1\n", true, true}, {"0\n", false, true}, {"", false, false}, {"1x", false, false}, {"\n", false, false}} {
+		if err := os.WriteFile(p, []byte(c.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if ok, found := readRELRCache(p); ok != c.ok || found != c.found {
+			t.Errorf("%q: readRELRCache = %v, %v, want %v, %v", c.text, ok, found, c.ok, c.found)
+		}
+	}
+	os.Remove(p)
+	if _, found := readRELRCache(p); found {
+		t.Error("a missing file is an answer")
+	}
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for range 4 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					writeRELRCache(p, true)
+				}
+			}
+		})
+	}
+	for range 20000 {
+		if ok, found := readRELRCache(p); found && !ok {
+			t.Fatal("a reader saw a false answer while only true was written")
+		}
+	}
+	close(stop)
+	wg.Wait()
+	if ok, found := readRELRCache(p); !ok || !found {
+		t.Errorf("after the writers: %v, %v", ok, found)
 	}
 }
