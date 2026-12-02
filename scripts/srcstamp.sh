@@ -40,9 +40,11 @@ case $mode in
 print) stamp "$(listing)" ;;
 touch)
 	[ -f "$2" ] || exit 0
-	listing > "$2.now"
-	LC_ALL=C comm -13 "$2" "$2.now" | cut -c67- | while IFS= read -r f; do touch "$ROOT/$f"; done
-	rm -f "$2.now" ;;
+	# comm needs both sides sorted as whole lines (the listing is sorted by path).
+	LC_ALL=C sort "$2" > "$2.old"
+	listing | LC_ALL=C sort > "$2.now"
+	LC_ALL=C comm -13 "$2.old" "$2.now" | cut -c67- | while IFS= read -r f; do touch "$ROOT/$f"; done
+	rm -f "$2.old" "$2.now" ;;
 write)
 	l=$(listing)
 	printf '%s\n' "$l" > "$2.new" && mv "$2.new" "$2"

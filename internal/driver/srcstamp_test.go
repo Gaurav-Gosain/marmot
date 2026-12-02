@@ -64,6 +64,20 @@ func TestCheckSources(t *testing.T) {
 	if s := SourceStamps(root); len(s) != 1 || s[0].Status != "no stamp" {
 		t.Fatalf("SourceStamps = %+v", s)
 	}
+	// A runtime library's stamp is rtcore.src in its directory, as the
+	// Makefile writes it.
+	write("runtime/core/src/a.c", "int a;\n")
+	write("build/lib/linux-arm64-musl/librtcore.a", "")
+	rh, err := runtimePart.srcHash(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("build/lib/linux-arm64-musl/rtcore.src", "src "+rh+" rev abc\n")
+	for _, s := range SourceStamps(root) {
+		if strings.HasSuffix(s.Product, "librtcore.a") && s.Status != "match" {
+			t.Errorf("runtime stamp: %+v", s)
+		}
+	}
 }
 
 // The cache keyed by the fingerprint must not hide a change of content

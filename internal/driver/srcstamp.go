@@ -161,10 +161,20 @@ type StampState struct {
 	Detail  string
 }
 
+// stampFile is the stamp of a product: marmot-backend.src next to the
+// backend, rtcore.src in the directory of a runtime core library (the
+// runtime/core Makefile writes it for the library and its bitcode).
+func stampFile(p srcPart, product string) string {
+	if p.name == "runtime" {
+		return filepath.Join(filepath.Dir(product), "rtcore.src")
+	}
+	return product + ".src"
+}
+
 // stampCheck compares the stamp of product with the sources of p in root.
 func stampCheck(root string, p srcPart, product string) StampState {
 	st := StampState{Product: product}
-	s, ok := readSrcStamp(product + ".src")
+	s, ok := readSrcStamp(stampFile(p, product))
 	if !ok {
 		st.Status, st.Detail = "no stamp", "built before source stamps, or by hand"
 		return st
