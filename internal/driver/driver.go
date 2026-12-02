@@ -288,6 +288,10 @@ func (b *build) run1() (string, error) {
 		}
 		cfg.Overlay = b.cfg.Overlay
 	}
+	if b.staticNoCgo() {
+		b.cfg.Static, cfg.Static = true, true
+		b.logf("CGO_ENABLED=0: a static executable with musl (MARMOT_STATIC_NOCGO=1)")
+	}
 	if cfg.GPU != "" && goarch == "wasm" {
 		return "", fmt.Errorf("-gpu needs a native target: %s/%s programs cannot load the CUDA driver", goos, goarch)
 	}
