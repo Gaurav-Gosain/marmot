@@ -480,11 +480,12 @@ static void dropUnused(ModuleOp module) {
         if (auto c = g.getComdatAttr()) mark(c.getRootReference());
         if (!g.getValueOrNull() || isa<StringAttr, IntegerAttr, FloatAttr>(g.getValueOrNull())) {
           for (NamedAttribute a : inner->getDiscardableAttrs())
-            a.getValue().walk([&](FlatSymbolRefAttr r) { mark(r.getAttr()); });
+            a.getValue().walk([&](FlatSymbolRefAttr r) { mark(r.getAttr()); });  // walk-ok: mark never throws
           return;
         }
       }
-      for (NamedAttribute a : inner->getAttrs()) a.getValue().walk([&](FlatSymbolRefAttr r) { mark(r.getAttr()); });
+      for (NamedAttribute a : inner->getAttrs())
+        a.getValue().walk([&](FlatSymbolRefAttr r) { mark(r.getAttr()); });  // walk-ok: mark never throws
     });
   }
   std::vector<Operation *> dead;
@@ -567,7 +568,8 @@ bool ModuleGen::run(std::string &fragment, std::vector<std::string> &fallback,
         // llvm.compiler.used only keeps them in this object (they are all
         // emitted anyway). The list stays in the module for a fallback object.
         if (g.getSymName() == "llvm.used")
-          g.getInitializerRegion().walk([&](LL::AddressOfOp a) { w.retain(symName(a.getGlobalName())); });
+          for (Block &b : g.getInitializerRegion())
+            for (Operation &o : b) walkOf<LL::AddressOfOp>(&o, [&](LL::AddressOfOp a) { w.retain(symName(a.getGlobalName())); });
         continue;
       }
       try {

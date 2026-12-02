@@ -151,3 +151,8 @@ fi
 "$L/clang++" -std=c++17 -O2 -I"$src/.." "$src/divconst_test.cpp" -o dct
 ./dct > dct.txt || { echo "divconst model:"; cat dct.txt; exit 1; }
 echo "divconst: ok ($(cat dct.txt | sed 's/divconst: //'); div instructions ${n0:-?} -> ${n1:-?})"
+# tier0 throws Unsupported to fall back. A throw must not unwind through MLIR's out-of-line walk (with the macOS
+# LLVM release the process aborts), so tier0 walks operations with walkOps and walkOf (Common.h). Every other
+# walk is marked walk-ok with the reason its callback cannot throw.
+bad=$(grep -nE '(\.|->)walk\(' "$src"/../*.cpp "$src"/../*.h | grep -v 'walk-ok' || true)
+[ -z "$bad" ] && echo "walks: ok" || { echo "walks: a library walk without walk-ok: $bad"; exit 1; }
