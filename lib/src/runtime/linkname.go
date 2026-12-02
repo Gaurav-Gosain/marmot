@@ -4,7 +4,10 @@
 
 package runtime
 
-import "unsafe"
+import (
+	"internal/abi"
+	"unsafe"
+)
 
 // sync and internal/sync.
 
@@ -97,7 +100,20 @@ func sync_runtime_randn(n uint32) uint32 { return cheaprandn(n) }
 var poolCleanup func()
 
 //go:linkname sync_runtime_registerPoolCleanup sync.runtime_registerPoolCleanup
-func sync_runtime_registerPoolCleanup(cleanup func()) { poolCleanup = cleanup }
+func sync_runtime_registerPoolCleanup(cleanup func()) {
+	poolCleanup = cleanup
+	rt_gc_set_poolcleanup(cfuncPC(abi.FuncPCABI0(clearpool)))
+}
+
+// clearpool empties every sync.Pool, as gc's clearpool: the C core calls it
+// at the start of each collection with the world stopped, before marking.
+// Objects in a pool survive one collection in its victim cache and go at
+// the next.
+func clearpool() {
+	if poolCleanup != nil {
+		poolCleanup()
+	}
+}
 
 // procPin pins the goroutine to its M and P for sync.Pool and atomic.Value,
 // as gc's procPin (m.locks++): no preemption, no yield, no stop of the world

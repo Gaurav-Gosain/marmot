@@ -65,6 +65,9 @@ func rt_alloc(size uintptr, kind uint32, ptrmap unsafe.Pointer, elemsize uintptr
 //go:linkname rt_gc_collect rt_gc_collect
 func rt_gc_collect()
 
+//go:linkname rt_gc_set_poolcleanup rt_gc_set_poolcleanup
+func rt_gc_set_poolcleanup(fn unsafe.Pointer)
+
 //go:linkname rt_procpin rt_procpin
 func rt_procpin() int32
 

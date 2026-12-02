@@ -228,6 +228,19 @@ void gc_idle_start(void) {
 // when it first runs).
 void gc_idle_init(void) { idle_gc_g = new_system_g(idle_gc_proc, NULL); }
 
+// sync.Pool's cleanup, set when package sync registers it. Each cycle calls
+// it once, with the world stopped and before marking starts, as gc's
+// clearpool in gcStart: pools drop their victim caches and move their
+// contents there, so pooled objects survive one collection.
+static void (*_Atomic poolcleanup_fn)(void);
+
+RT_API void rt_gc_set_poolcleanup(void (*fn)(void)) { atomic_store(&poolcleanup_fn, fn); }
+
+static void pool_cleanup(void) {
+  void (*fn)(void) = atomic_load(&poolcleanup_fn);
+  if (fn) fn();
+}
+
 RT_API void rt_gc_set_finalizer(void *obj, void (*fn)(void *)) {
   uintptr_t p = (uintptr_t)obj;
   if (p - rt_arena_start >= rt_arena_used - rt_arena_start) return;  // not a heap object
@@ -1665,6 +1678,7 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
   bool conc = gc_conc && !rt_poison && gc_trace < 3;
   uint64_t mark_live0 = 0;
   int64_t c0 = 0;
+  bool pools_cleared = false;  // pool_cleanup ran at the first stop
   if (conc) {
     pace_idle = atomic_load(&sched.npidle);
     pace_procs = atomic_load(&sched.nprocs);
@@ -1707,6 +1721,8 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
     m->stop_hi = m->curg->stack_hi;
     m->stop_fp = fp;
     before = atomic_load(&heap_live);
+    pool_cleanup();
+    pools_cleared = true;
     mcache_flush_all();
     mark_live0 = atomic_load(&heap_live);
     cards_clear();
@@ -1735,6 +1751,7 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
   m->stop_hi = m->curg->stack_hi;
   m->stop_fp = fp;
   if (!conc) before = atomic_load(&heap_live);
+  if (!pools_cleared) pool_cleanup();
   mcache_flush_all();  // while marking is on, objects allocated since the first stop are black
   if (conc) {
     wb_flush_all();
