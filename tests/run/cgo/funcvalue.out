@@ -1,0 +1,4 @@
+exported non-nil: true
+exported callback: 5
+same as C's address: true
+libc callback: 5 true

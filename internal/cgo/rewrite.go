@@ -167,6 +167,21 @@ func rewrite(dir string, bp *build.Package, mk marks) error {
 					continue // type _ _cgopackage.Incomplete
 				}
 			case token.VAR:
+				// C.f used as a value: cgo (gccgo mode) declares var Cfpvar_fp_f
+				// unsafe.Pointer and sets it from a C constructor in
+				// _cgo_defun.c, which marmot does not compile, so it stayed nil
+				// (go-sqlite3 passed NULL callbacks for its exported Go
+				// functions). A C getter returns the function's address.
+				if v := cfpvar(d); v != nil {
+					name := v.Names[0].Name
+					c := strings.TrimPrefix(name, "Cfpvar_fp_")
+					getter := fmt.Sprintf("_cgo_%s_Cfpvar_%s", hashOf(externs), c)
+					fmt.Fprintf(&out, "\n//go:linkname %s %s\nfunc %s() unsafe.Pointer\n\nvar %s = (%s)(%s())\n",
+						getter, getter, getter, name, src(v.Type), getter)
+					file := cgo2For(dir, bp, name)
+					addC(file, fmt.Sprintf("\nvoid *%s(void) { return (void *)%s; }\n", getter, c))
+					continue
+				}
 				if v := cvar(d); v != nil {
 					name := v.Names[0].Name
 					c := strings.TrimPrefix(name, "Cvar_")
@@ -548,6 +563,18 @@ func cvar(d *ast.GenDecl) *ast.ValueSpec {
 		if _, ok := v.Type.(*ast.StarExpr); ok {
 			return v
 		}
+	}
+	return nil
+}
+
+// cfpvar matches cgo's var Cfpvar_fp_f unsafe.Pointer (C.f as a value).
+func cfpvar(d *ast.GenDecl) *ast.ValueSpec {
+	if len(d.Specs) != 1 {
+		return nil
+	}
+	v := d.Specs[0].(*ast.ValueSpec)
+	if len(v.Names) == 1 && strings.HasPrefix(v.Names[0].Name, "Cfpvar_fp_") && len(v.Values) == 0 {
+		return v
 	}
 	return nil
 }
