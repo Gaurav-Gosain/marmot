@@ -2049,6 +2049,16 @@ static void procs_poll(int64_t now) {
 
 // From the runtime package's init, with the GODEBUG settings (the program's
 // default GODEBUG comes from its go.mod, which only Go code reads).
+// Whether the cgroup CPU limit gives another default GOMAXPROCS than the
+// CPU count: with containermaxprocs=0, the program then runs with a
+// non-default behavior, which gc counts in runtime/metrics.
+RT_API int32_t rt_cgroup_procs_differ(void) {
+  int32_t n = os_ncpu(), l = os_cgroup_cpu_limit();
+  if (l <= 0) return 0;
+  if (l < 2) l = 2;
+  return l < n;
+}
+
 RT_API void rt_maxprocs_config(int32_t container, int32_t update) {
   procs_container = container != 0;
   procs_update = update != 0;

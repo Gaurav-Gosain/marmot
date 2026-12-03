@@ -365,8 +365,62 @@ func godebug_registerMetric(name string, read func() uint64) {
 	unlock(&godebugMetricsMu)
 }
 
+// godebugNewIncNonDefault is internal/godebug's newIncNonDefault, set once
+// that package is initialized: the runtime counts its own non-default
+// behaviors (runtime/metrics /godebug/non-default-behavior/NAME:events)
+// through it, as gc does. godebugIncMu guards it and every godebugInc.
+var (
+	godebugIncMu            mutex
+	godebugNewIncNonDefault func(string) func()
+)
+
 //go:linkname godebug_setNewIncNonDefault internal/godebug.setNewIncNonDefault
-func godebug_setNewIncNonDefault(newIncNonDefault func(string) func()) {}
+func godebug_setNewIncNonDefault(newIncNonDefault func(string) func()) {
+	lock(&godebugIncMu)
+	godebugNewIncNonDefault = newIncNonDefault
+	unlock(&godebugIncMu)
+	// The settings the runtime read at start, counted as gc counts them.
+	// (gc's updatemaxprocs=0 count happens before this registration and is
+	// dropped, so updatemaxprocs stays at 0 there; marmot does the same.)
+	if godebugValue("containermaxprocs") == "0" && rt_cgroup_procs_differ() != 0 {
+		containermaxprocsInc.IncNonDefault()
+	}
+}
+
+//go:linkname rt_cgroup_procs_differ rt_cgroup_procs_differ
+func rt_cgroup_procs_differ() int32
+
+// A godebugInc counts the non-default uses of one GODEBUG setting; uses
+// before internal/godebug registered itself are dropped, as in gc.
+type godebugInc struct {
+	name string
+	inc  func()
+}
+
+func (d *godebugInc) IncNonDefault() {
+	lock(&godebugIncMu)
+	inc, newInc := d.inc, godebugNewIncNonDefault
+	unlock(&godebugIncMu)
+	if inc == nil {
+		if newInc == nil {
+			return
+		}
+		// Outside the lock: newIncNonDefault takes internal/godebug's own.
+		inc = newInc(d.name)
+		lock(&godebugIncMu)
+		if d.inc == nil {
+			d.inc = inc
+		}
+		inc = d.inc
+		unlock(&godebugIncMu)
+	}
+	inc()
+}
+
+var (
+	panicnilInc          = &godebugInc{name: "panicnil"}
+	containermaxprocsInc = &godebugInc{name: "containermaxprocs"}
+)
 
 // runtime/debug.
 
