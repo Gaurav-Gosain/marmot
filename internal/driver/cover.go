@@ -26,9 +26,9 @@ import (
 // package variable registers the meta-data (rtcov.AddMeta, as
 // runtime.addCovMeta) before any other variable initializer can run an
 // instrumented function, and its init function registers the counter
-// arrays. Counters have no linker section: the runtime keeps the
-// registered arrays (runtime.marmotAddCovCounters) and gives them to
-// internal/coverage/cfile. In package main the file also runs
+// arrays. Counters have no linker section: internal/coverage/rtcov keeps
+// the registered arrays (marmotAddCovCounters, in lib/src) and gives them
+// to internal/coverage/cfile. In package main the file also runs
 // runtime/coverage's init hook, which writes the meta-data file and
 // adds the exit hook that writes the counters (the runtime runs exit hooks
 // on return from main and on os.Exit).
@@ -376,7 +376,7 @@ func coverInitFile(p coverPackage, mode string, fix coverFixup, meta []byte, cou
 	w.WriteString("import (\n\t_ \"runtime/coverage\"\n\t\"unsafe\"\n)\n\n")
 	w.WriteString("//go:linkname marmotCovAddMeta internal/coverage/rtcov.AddMeta\n")
 	w.WriteString("func marmotCovAddMeta(p unsafe.Pointer, dlen uint32, hash [16]byte, pkgpath string, pkgid int, cmode uint8, cgran uint8) uint32\n\n")
-	w.WriteString("//go:linkname marmotCovAddCounters runtime.marmotAddCovCounters\n")
+	w.WriteString("//go:linkname marmotCovAddCounters internal/coverage/rtcov.marmotAddCovCounters\n")
 	w.WriteString("func marmotCovAddCounters(p unsafe.Pointer, n int)\n\n")
 	if main {
 		w.WriteString("//go:linkname marmotCovInitHook runtime/coverage.initHook\n")
