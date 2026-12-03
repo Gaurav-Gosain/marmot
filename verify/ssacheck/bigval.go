@@ -63,7 +63,11 @@ func BigVal(fn, text string, temps, params []string) (int, []string) {
 		return 0, []string{fmt.Sprintf("%s: %v", fn, err)}
 	}
 	uses := map[string][]*bvOp{}
+	defs := map[string]*bvOp{}
 	for _, op := range ops {
+		for _, r := range op.results {
+			defs[r] = op
+		}
 		seen := map[string]bool{}
 		add := func(v string) {
 			if !seen[v] {
@@ -82,7 +86,7 @@ func BigVal(fn, text string, temps, params []string) (int, []string) {
 	}
 	var bad []string
 	check := func(root string, writes int) {
-		if why := bvFollow(root, writes, uses, blockArgs); why != "" {
+		if why := bvFollow(root, writes, uses, defs, blockArgs); why != "" {
 			bad = append(bad, fmt.Sprintf("%s: big value %s: %s", fn, root, why))
 		}
 	}
@@ -99,7 +103,7 @@ func BigVal(fn, text string, temps, params []string) (int, []string) {
 // index path path (as "2" or "1,0") of an aggregate value.
 type bvItem struct{ v, path string }
 
-func bvFollow(root string, writes int, uses map[string][]*bvOp, blockArgs map[string][]string) string {
+func bvFollow(root string, writes int, uses map[string][]*bvOp, defs map[string]*bvOp, blockArgs map[string][]string) string {
 	seen := map[bvItem]bool{{root, ""}: true}
 	work := []bvItem{{root, ""}}
 	derive := func(v, path string) {
@@ -162,6 +166,9 @@ func bvFollow(root string, writes int, uses map[string][]*bvOp, blockArgs map[st
 					writes--
 				}
 			case "llvm.store":
+				if pos == 0 && path == "1" && bvSelectSend(op, defs, uses) {
+					continue // the value of a select send case: selectgo reads it
+				}
 				if pos == 0 {
 					return "its pointer is stored as a value"
 				}
@@ -217,6 +224,61 @@ func bvFollow(root string, writes int, uses map[string][]*bvOp, blockArgs map[st
 		}
 	}
 	return ""
+}
+
+// bvSelectSend reports whether store op puts a select send case into a cases array: the stored
+// aggregate is a case {chan, elem, 1} (chanmap.go selectStmt, tScase), the destination is an
+// element of a stack array, and that array is only filled by stores and passed to
+// runtime.selectgo. selectgo only reads through the elem of a send case (it pushes from it, or
+// a receiver copies from it while the sender is parked in the select); it writes only through
+// the elem of a receive case, whose flag is 0.
+func bvSelectSend(op *bvOp, defs map[string]*bvOp, uses map[string][]*bvOp) bool {
+	if len(op.operands) != 2 || !strings.Contains(op.text, "!llvm.struct<(ptr, ptr, i8)>") {
+		return false
+	}
+	flag := ""
+	for agg := op.operands[0]; flag == ""; {
+		d := defs[agg]
+		if d == nil || d.name != "llvm.insertvalue" || len(d.operands) != 2 {
+			return false
+		}
+		if idx, ok := bvIndex(d.text); ok && idx == "2" {
+			flag = d.operands[0]
+		} else {
+			agg = d.operands[1]
+		}
+	}
+	if c := defs[flag]; c == nil || c.name != "llvm.mlir.constant" || !strings.HasPrefix(strings.TrimSpace(c.text), "(1 : i8)") {
+		return false
+	}
+	base := op.operands[1] // case 0 may be stored at the array itself
+	if g := defs[base]; g != nil && g.name == "llvm.getelementptr" && len(g.operands) > 0 {
+		base = g.operands[0]
+	}
+	if a := defs[base]; a == nil || a.name != "llvm.alloca" {
+		return false
+	}
+	called := false
+	for _, u := range uses[base] {
+		switch {
+		case u.name == "llvm.store" && len(u.operands) == 2 && u.operands[1] == base && u.operands[0] != base:
+		case u.name == "llvm.getelementptr" && len(u.results) == 1:
+			for _, s := range uses[u.results[0]] {
+				if s.name != "llvm.store" || len(s.operands) != 2 || s.operands[1] != u.results[0] || s.operands[0] == u.results[0] {
+					return false
+				}
+			}
+		case u.name == "llvm.call":
+			m := reBVCall.FindStringSubmatch(u.text)
+			if m == nil || strings.Trim(m[1], `"`) != "runtime.selectgo" || len(u.operands) == 0 || u.operands[0] != base {
+				return false
+			}
+			called = true
+		default:
+			return false
+		}
+	}
+	return called
 }
 
 // bvIndex reads the index path of an llvm.insertvalue or llvm.extractvalue ("%a[1, 0]" gives
