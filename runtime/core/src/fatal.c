@@ -41,6 +41,8 @@
 
 #include <pthread.h>
 #include <signal.h>
+#include <time.h>
+#include <unistd.h>
 #if RT_OS_LINUX
 #include <ucontext.h>
 #endif
@@ -298,18 +300,130 @@ static void fatal_other(int sig, siginfo_t *info, void *ctx) {
   fatal_report(sig, ctx);
 }
 
+static const char *const wait_names[] = {
+    "waiting",       "chan receive", "chan send", "select",         "select (no cases)", "chan receive (nil chan)",
+    "chan send (nil chan)", "sleep", "semacquire", "sync.Cond.Wait", "IO wait",           "coroutine",
+    "synctest.Wait",
+};
+
+// One goroutine of the SIGQUIT dump, as gc prints it: the header with the
+// state (the wait reason for a waiting one), then the frames the pc table
+// knows (the scheduler's own C frames are left out).
+static void dump_g(rt_g *g, uint32_t st, const uintptr_t *pc, int32_t n) {
+  if (st == G_RUNNING && g->dumped) return;
+  rt_print("\ngoroutine ");
+  rt_printi(g->id);
+  rt_print(" [");
+  if (st == G_RUNNABLE) rt_print("runnable");
+  else if (st == G_RUNNING) rt_print("running");
+  else if (st == G_SYSCALL) rt_print("syscall");
+  else if (st == G_WAITING)
+    rt_print(g->waitreason < sizeof wait_names / sizeof wait_names[0] ? wait_names[g->waitreason] : "waiting");
+  else rt_print("unknown");
+  rt_print("]:\n");
+  if (st == G_RUNNING) {
+    // Not on an M a moment ago (dump_m printed those): between a switch
+    // and its first instruction.
+    rt_print("\tgoroutine running on other thread; stack unavailable\n");
+    return;
+  }
+  int shown = 0;
+  for (int32_t i = 0; i < n; i++)
+    if (pt_contains(pc[i] - 1)) {
+      print_pc(pc[i], false);
+      shown++;
+    }
+  if (!shown) rt_print("\t(no Go frames)\n");
+}
+
+// The handoff to a running M: the dumping thread sets quit_target and
+// signals the M; the M's handler moves quit_state from ASKED to PRINTING,
+// prints its own goroutine from its signal context, then sets DONE. A
+// dumper that waits 1 s moves ASKED back to IDLE and names the M; an M
+// that answers later finds IDLE and prints nothing, so no output mixes.
+enum { QUIT_IDLE, QUIT_ASKED, QUIT_PRINTING, QUIT_DONE };
+static rt_m *_Atomic quit_target;
+static _Atomic int quit_state;
+
+static void quit_answer(rt_m *m, ucontext_t *uc) {
+  int want = QUIT_ASKED;
+  if (atomic_load(&quit_target) != m || !atomic_compare_exchange_strong(&quit_state, &want, QUIT_PRINTING)) return;
+  rt_print("\ngoroutine ");
+  rt_printi(m->curg ? m->curg->id : -1);
+  rt_print(" [running]:\n");
+  if (pt) walk(m, uc);
+  atomic_store(&quit_state, QUIT_DONE);
+}
+
+static void dump_m(rt_m *m, rt_g *g) {
+  g->dumped = 1;
+  atomic_store(&quit_target, m);
+  atomic_store(&quit_state, QUIT_ASKED);
+  if (pthread_kill((pthread_t)m->thread, SIGQUIT) == 0) {
+    int64_t end = os_nanotime() + 1000000000LL;
+    struct timespec ms = {0, 1000000};
+    while (atomic_load(&quit_state) != QUIT_DONE && (atomic_load(&quit_state) == QUIT_PRINTING || os_nanotime() < end))
+      nanosleep(&ms, NULL);
+  }
+  int want = QUIT_ASKED;
+  if (atomic_compare_exchange_strong(&quit_state, &want, QUIT_IDLE)) {
+    rt_print("\ngoroutine ");
+    rt_printi(g->id);
+    rt_print(" [running]:\n\tM ");
+    rt_printi(m->id);
+    rt_print(" did not answer the dump signal in 1 s; stack unavailable\n");
+  }
+  atomic_store(&quit_target, NULL);
+}
+
 // SIGQUIT, unless the program asks for it (signal.Notify) or it was ignored
-// at startup: print the scheduler state (every M, P and goroutine) and exit
-// 2, as gc dumps its goroutines. It is a debugging aid for a hung process
-// whose scheduler still makes progress (the deadlock watchdog stays quiet);
-// sched_dump reads the scheduler without its locks.
+// at startup: print every goroutine and exit 2, as gc does. The handler
+// reads the scheduler without its locks and does not stop the world, so it
+// works in a hung process: the goroutine the signal interrupted from its
+// signal context, every other one from its saved frames (one running on
+// another thread without frames, as gc when it cannot get them). At
+// GOTRACEBACK=system and above, system goroutines too, and then marmot's
+// scheduler state (every M and P).
 static void fatal_quit(int sig, siginfo_t *info, void *ctx) {
-  (void)info;
+  ucontext_t *uc = ctx;
+  rt_m *m = getm();
+  #ifdef SI_TKILL
+  bool own = info->si_code == SI_TKILL && info->si_pid == getpid();
+#else
+  bool own = info->si_pid == getpid();
+#endif
+  if (m && own && atomic_load(&quit_target) == m) {
+    quit_answer(m, uc);
+    return;
+  }
+  // A second SIGQUIT from outside while the dump runs: exit at once.
   if (atomic_fetch_add(&fatal_busy, 1) != 0) os_exit(2);
   rt_print("SIGQUIT: quit\nPC=");
-  rt_printx(F_PC((ucontext_t *)ctx));
-  rt_print("\n\n");
-  sched_dump();
+  rt_printx(F_PC(uc));
+  rt_print(" m=");
+  rt_printi(m ? m->id : -1);
+  rt_print("\n");
+  pt_init();
+  rt_g *self = m ? m->curg : NULL;
+  if (self && fatal_traceback > 0) {
+    rt_print("\ngoroutine ");
+    rt_printi(self->id);
+    rt_print(" [running]:\n");
+    if (pt) walk(m, uc);
+  }
+  if (fatal_traceback > 0) {
+    sched_each_running_m(m, fatal_traceback >= 3, dump_m);
+    sched_each_g(self, fatal_traceback >= 3, dump_g);
+  }
+  if (pt) {
+    rt_print("\npc table base=");
+    rt_printx(pt_base);
+    rt_print("\n");
+  }
+  if (fatal_traceback >= 3) {
+    rt_print("\n");
+    sched_dump();
+  }
   if (fatal_traceback == 4) {
     signal(sig, SIG_DFL);
     raise(sig);
@@ -324,8 +438,11 @@ void fatal_install(void) {
     sa.sa_sigaction = fatal_quit;
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigfillset(&sa.sa_mask);
-    if (sigaction(SIGQUIT, NULL, &old) == 0 && !(!(old.sa_flags & SA_SIGINFO) && old.sa_handler == SIG_IGN))
-      sigaction(SIGQUIT, &sa, NULL);
+    // Installed even when SIGQUIT was ignored at startup (a background
+    // shell ignores it): gc keeps an inherited SIG_IGN only for SIGHUP and
+    // SIGINT.
+    (void)old;
+    sigaction(SIGQUIT, &sa, NULL);
   }
   int sigs[] = {SIGILL, SIGFPE, SIGABRT};
   for (int i = 0; i < 3; i++) {

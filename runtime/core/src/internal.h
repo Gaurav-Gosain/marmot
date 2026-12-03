@@ -410,6 +410,7 @@ struct rt_g {
   uint8_t waitreason;     // why it waits (WAIT_*), for runtime.Stack; set before a park
   uint8_t sysnest;        // rt_entersyscall calls inside the outermost one (syscall.Syscall
                           // brackets rt_syscall, which brackets itself)
+  uint8_t dumped;         // the SIGQUIT dump printed it from its M (fatal.c)
   struct rt_group *group; // rt_group_join: counted in this group, NULL if none
   _Atomic bool durable;   // parked with rt_park_durable (not counted as running)
   int32_t cgo_errno;      // errno after the last C call (cgo.c)
@@ -657,6 +658,9 @@ void fatal_init(void);
 void fatal_install(void);
 void fatal_signal_line(int sig, int code, uintptr_t addr, uintptr_t pc);
 void fatal_report(int sig, void *ctx) NORETURN;
+#define FATAL_DUMP_FRAMES 100
+void sched_each_g(rt_g *self, bool system, void (*fn)(rt_g *g, uint32_t st, const uintptr_t *pc, int32_t n));
+void sched_each_running_m(rt_m *self, bool system, void (*fn)(rt_m *m, rt_g *g));
 bool sched_any_async_parked(void);
 void signal_raise_sigpipe(void);
 // Ready the goroutine in rt_signal_recv if signals are pending (sysmon).

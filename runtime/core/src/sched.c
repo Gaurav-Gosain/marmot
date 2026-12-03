@@ -1733,6 +1733,63 @@ static int32_t gstack_walk(rt_g *g, uintptr_t first, uintptr_t fp, uintptr_t *pc
   return n;
 }
 
+// The return addresses of a goroutine that is not running: from the frame
+// rt_ctx_switch saved (arch_*.S), or the one rt_entersyscall saved.
+static int32_t g_frames(rt_g *g, uint32_t st, uintptr_t *pc, int32_t max) {
+#if !RT_OS_WASI
+  if ((st == G_WAITING || st == G_RUNNABLE) && g->sp) {
+    uintptr_t *f = g->sp;
+#if RT_ARCH_ARM64
+    return gstack_walk(g, f[11], f[10], pc, max);
+#else
+    return gstack_walk(g, f[6], f[5], pc, max);
+#endif
+  }
+  if (st == G_SYSCALL && g->syscallsp) {
+#if RT_ARCH_ARM64
+    return gstack_walk(g, ((uintptr_t *)g->syscallregs)[11], ((uintptr_t *)g->syscallregs)[10], pc, max);
+#else
+    return gstack_walk(g, 0, ((uintptr_t *)g->syscallregs)[1], pc, max);
+#endif
+  }
+#endif
+  (void)g, (void)st, (void)pc, (void)max;
+  return 0;
+}
+
+// For the SIGQUIT dump (fatal.c): each goroutine but self, read without
+// locks and without stopping the world (a hung program may never stop).
+// fn gets the goroutine, its status and its frames; a goroutine that
+// starts running while it is read can give stale frames, which the walk's
+// bounds keep inside its stack.
+void sched_each_g(rt_g *self, bool system, void (*fn)(rt_g *g, uint32_t st, const uintptr_t *pc, int32_t n)) {
+  uint32_t total = __atomic_load_n(&nallg, __ATOMIC_ACQUIRE);
+  uintptr_t pc[FATAL_DUMP_FRAMES];
+  for (uint32_t i = 0; i < total && gchunks; i++) {
+    gchunk *c = gchunks[i / GCHUNK];
+    if (!c) break;
+    uint64_t live = atomic_load_explicit(&c->live[(i % GCHUNK) / 64], memory_order_relaxed);
+    if (!(live >> (i % 64) & 1)) continue;
+    rt_g *g = c->g[i % GCHUNK];
+    if (!g || g == self || (g->system && !system)) continue;
+    uint32_t st = atomic_load(&g->status);
+    if (st == G_IDLE || st == G_DEAD) continue;
+    int32_t n = st == G_RUNNING ? 0 : g_frames(g, st, pc, FATAL_DUMP_FRAMES);
+    fn(g, st, pc, n);
+  }
+}
+
+// For the SIGQUIT dump: each M other than self that runs a goroutine (a
+// system one only with system), read without locks.
+void sched_each_running_m(rt_m *self, bool system, void (*fn)(rt_m *m, rt_g *g)) {
+  for (rt_m *m = __atomic_load_n(&sched.allm, __ATOMIC_ACQUIRE); m; m = m->alllink) {
+    rt_g *g = __atomic_load_n(&m->curg, __ATOMIC_ACQUIRE);
+    if (m == self || !g || !m->thread || (g->system && !system)) continue;
+    if (atomic_load(&g->status) != G_RUNNING) continue;
+    fn(m, g);
+  }
+}
+
 // With the world stopped, the stacks of the program's goroutines other
 // than the caller's, up to n into out; returns how many there are. A
 // goroutine running on another M (stopped at a safepoint) is listed without
@@ -1756,24 +1813,7 @@ RT_API intptr_t rt_gstacks(rt_gstack *out, intptr_t n) {
       rt_gstack *r = &out[k];
       r->id = g->id;
       r->status = (int32_t)(st | (st == G_WAITING ? (uint32_t)g->waitreason << 8 : 0));  // reason in bits 8-15
-      r->n = 0;
-#if !RT_OS_WASI
-      if ((st == G_WAITING || st == G_RUNNABLE) && g->sp) {
-        // The frame rt_ctx_switch saved (arch_*.S).
-        uintptr_t *f = g->sp;
-#if RT_ARCH_ARM64
-        r->n = gstack_walk(g, f[11], f[10], r->pc, 64);
-#else
-        r->n = gstack_walk(g, f[6], f[5], r->pc, 64);
-#endif
-      } else if (st == G_SYSCALL && g->syscallsp) {
-#if RT_ARCH_ARM64
-        r->n = gstack_walk(g, ((uintptr_t *)g->syscallregs)[11], ((uintptr_t *)g->syscallregs)[10], r->pc, 64);
-#else
-        r->n = gstack_walk(g, 0, ((uintptr_t *)g->syscallregs)[1], r->pc, 64);
-#endif
-      }
-#endif
+      r->n = g_frames(g, st, r->pc, 64);
     }
     k++;
   }
