@@ -2,6 +2,7 @@ package driver
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,16 +11,25 @@ import (
 	"testing"
 )
 
-// TestWorldLinknames checks that marmot defines every standard library
-// symbol the world corpus pulls with //go:linkname (tests/world/linknames.txt,
-// written by tests/gen/linkscan). A missing one failed only at link time, one
-// project at a time (reflect2's reflect.mapiterinit in the Prometheus client).
-// A probe program blank-imports the targets' packages and pulls each target
-// twice, with two signatures no definition has: the linkname check reports
-// each defined target as a mismatch. Targets marmot does not define yet are
-// listed in tests/world/linknames_missing.txt: the test fails on a target
-// with no report that is not in that list, and on a listed target that is
-// now defined.
+// TestWorldLinknames checks how marmot serves every standard library symbol
+// the world corpus pulls with //go:linkname (tests/world/linknames.txt,
+// written by tests/gen/linkscan). A missing one failed only at link time,
+// one project at a time (reflect2's reflect.mapiterinit in the Prometheus
+// client). A probe program blank-imports the targets' packages and pulls
+// each target twice, with two signatures no definition has, so the
+// linkname check reports every target, and the report says which way it
+// is served:
+//
+//	native    marmot's function of that name (signature checked at each pull)
+//	gccompat  a gc-compatible version (runtime/gccompat.go)
+//	layout    refused: a runtime struct in gc's layout, or runtime.getg
+//	missing   no report: marmot does not define it (an undefined target is
+//	          not an error), or its package is not in the program
+//
+// tests/world/linknames_status.txt holds the reviewed statuses; the test
+// fails on any difference (a target newly served natively must be looked
+// at: the rule cannot see a buffer typed unsafe.Pointer).
+// MARMOT_UPDATE_GOLDEN=1 rewrites the file.
 func TestWorldLinknames(t *testing.T) {
 	if testing.Short() {
 		t.Skip("loads a program")
@@ -35,28 +45,21 @@ func TestWorldLinknames(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "build", "bin", "marmot-backend")); err != nil {
 		t.Skip("no installed backend")
 	}
-	read := func(name string) map[string]string {
-		data, err := os.ReadFile(filepath.Join("..", "..", "tests", "world", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		out := map[string]string{}
-		for line := range strings.Lines(string(data)) {
-			line = strings.TrimSpace(line)
-			if line == "" || strings.HasPrefix(line, "#") {
-				continue
-			}
-			sym, mods, _ := strings.Cut(line, " ")
-			out[sym] = mods
-		}
-		return out
+	world := filepath.Join("..", "..", "tests", "world")
+	data, err := os.ReadFile(filepath.Join(world, "linknames.txt"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	targets, missing := read("linknames.txt"), read("linknames_missing.txt")
-	syms := make([]string, 0, len(targets))
-	for s := range targets {
-		syms = append(syms, s)
+	targets := map[string]string{}
+	for line := range strings.Lines(string(data)) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		sym, mods, _ := strings.Cut(line, " ")
+		targets[sym] = mods
 	}
-	slices.Sort(syms)
+	syms := slices.Sorted(maps.Keys(targets))
 	imports := map[string]bool{}
 	for _, s := range syms {
 		pkg := s[:strings.LastIndex(s, ".")]
@@ -64,17 +67,12 @@ func TestWorldLinknames(t *testing.T) {
 			imports[pkg] = true
 		}
 	}
-	defined := map[string]bool{}
+	status := map[string]string{}
+	re := regexp.MustCompile(`//go:linkname f\d+ (\S+): (.*)`)
 	for i, sig := range []string{"()", "(a, b, c, d, e, f, g, h, i, j, k [3]complex128) [5]string"} {
 		var b strings.Builder
 		b.WriteString("package main\n\nimport (\n\t_ \"unsafe\"\n")
-		for _, p := range slices.Sorted(func(yield func(string) bool) {
-			for p := range imports {
-				if !yield(p) {
-					return
-				}
-			}
-		}) {
+		for _, p := range slices.Sorted(maps.Keys(imports)) {
 			fmt.Fprintf(&b, "\t_ %q\n", p)
 		}
 		b.WriteString(")\n\n")
@@ -100,27 +98,55 @@ func TestWorldLinknames(t *testing.T) {
 		if err == nil {
 			t.Fatalf("probe %d built; every pull should be reported", i)
 		}
-		re := regexp.MustCompile(`//go:linkname f(\d+) (\S+): the declaration`)
 		for _, m := range re.FindAllStringSubmatch(err.Error(), -1) {
-			defined[m[2]] = true
+			var st string
+			switch msg := m[2]; {
+			case strings.Contains(msg, "gc-compatible") && strings.Contains(msg, "matches none"):
+				st = "gccompat"
+			case strings.Contains(msg, "in gc's layout") || strings.Contains(msg, "is not gc's g"):
+				st = "layout"
+			case strings.Contains(msg, "does not match the definition"):
+				st = "native"
+			default:
+				continue
+			}
+			if old, ok := status[m[1]]; !ok || old == "native" {
+				status[m[1]] = st
+			}
 		}
 	}
-	// The check reports a defined target as a mismatch; a missing one draws
-	// no report (export data and copied GOROOTs make "undefined" unsafe to
-	// report), so a target without one must be listed as missing.
+	var b strings.Builder
+	b.WriteString("# How marmot serves each target of tests/world/linknames.txt (TestWorldLinknames): symbol, status, modules.\n")
 	for _, s := range syms {
-		_, listed := missing[s]
-		switch {
-		case defined[s] && listed:
-			t.Errorf("%s is defined now: remove it from tests/world/linknames_missing.txt", s)
-		case defined[s], listed:
-		default:
-			t.Errorf("%s (pulled by %s): no definition answered the probe; marmot does not define it, or its package is not in the program", s, targets[s])
+		st := status[s]
+		if st == "" {
+			st = "missing"
 		}
+		fmt.Fprintf(&b, "%s %s %s\n", s, st, targets[s])
 	}
-	for s := range missing {
-		if _, ok := targets[s]; !ok {
-			t.Errorf("%s is listed in tests/world/linknames_missing.txt but the corpus does not pull it", s)
+	path := filepath.Join(world, "linknames_status.txt")
+	if os.Getenv("MARMOT_UPDATE_GOLDEN") == "1" {
+		if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
 		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := b.String(); got != string(want) {
+		gl, wl := strings.Split(got, "\n"), strings.Split(string(want), "\n")
+		for _, l := range gl {
+			if !slices.Contains(wl, l) {
+				t.Errorf("now:  %s", l)
+			}
+		}
+		for _, l := range wl {
+			if !slices.Contains(gl, l) {
+				t.Errorf("was:  %s", l)
+			}
+		}
+		t.Errorf("tests/world/linknames_status.txt differs; review, then rewrite it with MARMOT_UPDATE_GOLDEN=1")
 	}
 }

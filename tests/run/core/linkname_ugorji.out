@@ -1,0 +1,5 @@
+5 true a 7 b true
+20 1900
+30 435 [k0 k1 k10]
+true true
+runtime.growslice

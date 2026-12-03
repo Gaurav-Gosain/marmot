@@ -1,0 +1,63 @@
+# How marmot serves each target of tests/world/linknames.txt (TestWorldLinknames): symbol, status, modules.
+reflect.ifaceE2I native github.com/modern-go/reflect2
+reflect.ifaceIndir missing github.com/goccy/go-json
+reflect.makemap missing github.com/bytedance/sonic github.com/goccy/go-json github.com/modern-go/reflect2
+reflect.mapaccess native github.com/modern-go/reflect2
+reflect.mapassign native github.com/goccy/go-json github.com/modern-go/reflect2
+reflect.mapiterelem native github.com/goccy/go-json
+reflect.mapiterinit native github.com/modern-go/reflect2
+reflect.mapiterkey native github.com/goccy/go-json
+reflect.mapiternext native github.com/goccy/go-json github.com/modern-go/reflect2
+reflect.maplen native github.com/bytedance/sonic github.com/goccy/go-json
+reflect.resolveTypeOff missing github.com/modern-go/reflect2
+reflect.rtypeOff missing github.com/goccy/go-json
+reflect.toType native github.com/goccy/go-json
+reflect.typedmemclr native github.com/ugorji/go/codec
+reflect.typedmemmove native github.com/goccy/go-json github.com/modern-go/reflect2 github.com/ugorji/go/codec
+reflect.typedslicecopy native github.com/goccy/go-json github.com/modern-go/reflect2 github.com/ugorji/go/codec
+reflect.typelinks missing github.com/goccy/go-json github.com/modern-go/reflect2
+reflect.unsafe_New native github.com/goccy/go-json github.com/modern-go/reflect2
+reflect.unsafe_NewArray native github.com/goccy/go-json github.com/modern-go/reflect2
+runtime.atomicwb missing github.com/bytedance/gopkg
+runtime.cheaprand native github.com/bytedance/gopkg
+runtime.cmpstring native github.com/bytedance/gopkg
+runtime.convT64 native github.com/bytedance/sonic
+runtime.convTslice native github.com/bytedance/sonic
+runtime.convTstring native github.com/bytedance/sonic
+runtime.getAuxv native golang.org/x/sys
+runtime.getitab native github.com/bytedance/sonic
+runtime.growslice gccompat github.com/bytedance/sonic github.com/bytedance/sonic/loader github.com/ugorji/go/codec
+runtime.makemap gccompat github.com/ugorji/go/codec
+runtime.makemap_small native github.com/bytedance/sonic
+runtime.makeslice native github.com/bytedance/sonic
+runtime.mallocgc gccompat github.com/bytedance/gopkg github.com/bytedance/sonic github.com/bytedance/sonic/loader github.com/ugorji/go/codec
+runtime.mapaccess2 native github.com/ugorji/go/codec
+runtime.mapaccess2_fast32 native github.com/ugorji/go/codec
+runtime.mapaccess2_fast64 native github.com/ugorji/go/codec
+runtime.mapaccess2_faststr native github.com/ugorji/go/codec
+runtime.mapassign native github.com/bytedance/sonic github.com/ugorji/go/codec
+runtime.mapassign_fast32 native github.com/bytedance/sonic github.com/ugorji/go/codec
+runtime.mapassign_fast32ptr gccompat github.com/ugorji/go/codec
+runtime.mapassign_fast64 native github.com/bytedance/sonic github.com/ugorji/go/codec
+runtime.mapassign_fast64ptr gccompat github.com/bytedance/sonic github.com/ugorji/go/codec
+runtime.mapassign_faststr native github.com/bytedance/sonic github.com/goccy/go-json github.com/ugorji/go/codec
+runtime.mapiterinit gccompat github.com/bytedance/sonic github.com/goccy/go-json github.com/ugorji/go/codec
+runtime.mapiternext gccompat github.com/bytedance/sonic github.com/ugorji/go/codec
+runtime.memclrHasPointers missing github.com/bytedance/sonic
+runtime.memclrNoHeapPointers native github.com/bytedance/sonic github.com/bytedance/sonic/loader
+runtime.memequal native github.com/bytedance/sonic
+runtime.memmove native github.com/bytedance/sonic
+runtime.moduledataverify1 missing github.com/bytedance/sonic/loader
+runtime.morestack_noctxt missing github.com/bytedance/sonic/loader
+runtime.newarray native github.com/bytedance/sonic github.com/ugorji/go/codec
+runtime.noescape missing github.com/bytedance/gopkg
+runtime.procPin native github.com/bytedance/gopkg
+runtime.procUnpin native github.com/bytedance/gopkg
+runtime.strhash native github.com/bytedance/sonic
+runtime.throw native github.com/bytedance/sonic
+runtime.vgetrandom native golang.org/x/sys
+sync.poolCleanup native github.com/bytedance/gopkg
+sync.runtime_registerPoolCleanup native github.com/bytedance/gopkg
+syscall.getsockopt native golang.org/x/net
+syscall.prlimit native golang.org/x/sys
+syscall.setsockopt native golang.org/x/net

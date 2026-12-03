@@ -8,12 +8,15 @@ import (
 	"testing"
 )
 
-// TestLinknameMismatch checks that a //go:linkname pull whose declaration
-// does not have the lowered signature of the function that defines the
-// symbol is a compile error naming both. ugorji/go/codec pulls
-// runtime.growslice with gc's parameter order; marmot's runtime has another,
-// and the call read its arguments in the wrong places. A pull with the
-// target's layout in other Go types (unsafe.Pointer for *T) still builds.
+// TestLinknameMismatch checks the //go:linkname check. A pull whose
+// declaration does not have the lowered signature of the function that
+// defines the symbol is a compile error naming both. A pull from outside the
+// standard library of a runtime function with gc-compatible versions
+// (runtime/gccompat.go) gets the one with its signature (ugorji's
+// growslice) or fails; one that passes or returns a runtime struct the
+// caller lays out as gc does fails (an iterator buffer), and so does
+// runtime.getg. A pull with the target's layout in other Go types
+// (unsafe.Pointer for *T) still builds.
 func TestLinknameMismatch(t *testing.T) {
 	if testing.Short() {
 		t.Skip("loads a program")
@@ -34,14 +37,23 @@ func TestLinknameMismatch(t *testing.T) {
 		name, decl, call string
 		want             []string // in the error; none: the build succeeds
 	}{
+		// ugorji/go/codec's declaration: gc's order, sent to runtime.growslice@gccompat.
 		{"ugorji growslice", "//go:linkname rtgrowslice runtime.growslice\nfunc rtgrowslice(oldPtr unsafe.Pointer, newLen, oldCap, num int, typ unsafe.Pointer) slice\n",
-			"_ = rtgrowslice(nil, 1, 0, 1, nil)",
-			[]string{"//go:linkname rtgrowslice runtime.growslice", "rtgrowslice(oldPtr unsafe.Pointer, newLen int, oldCap int, num int, typ unsafe.Pointer) slice",
-				"does not match the definition growslice(et *_type, oldPtr unsafe.Pointer, oldLen int, oldCap int, newLen int) slice", "slice.go"}},
+			"_ = rtgrowslice", nil},
+		// marmot's own order from outside the standard library: no gc-compatible version has it.
+		{"marmot growslice order", "//go:linkname rtgrowslice runtime.growslice\nfunc rtgrowslice(et, oldPtr unsafe.Pointer, oldLen, oldCap, newLen int) slice\n",
+			"_ = rtgrowslice", []string{"//go:linkname rtgrowslice runtime.growslice: the declaration rtgrowslice(et unsafe.Pointer, oldPtr unsafe.Pointer, oldLen int, oldCap int, newLen int) slice",
+				"matches none of marmot's gc-compatible runtime.growslice: (oldPtr unsafe.Pointer, newLen int, oldCap int, num int, et *_type) slice"}},
 		{"result count", "//go:linkname maplen reflect.maplen\nfunc maplen(m unsafe.Pointer) (int, bool)\n",
 			"_, _ = maplen(nil)", []string{"//go:linkname maplen reflect.maplen", "does not match the definition reflect_maplen(m *hmap) int"}},
-		{"same layout", "//go:linkname rtgrowslice runtime.growslice\nfunc rtgrowslice(et, oldPtr unsafe.Pointer, oldLen, oldCap, newLen int) slice\n",
-			"_ = rtgrowslice", nil},
+		// A buffer in the caller's (gc's) layout: the signature matches, the memory does not.
+		{"iterator buffer", "//go:linkname iterstart runtime.mapiterstart\nfunc iterstart(t, m, it unsafe.Pointer)\n",
+			"_ = iterstart", []string{"//go:linkname iterstart runtime.mapiterstart: the caller passes a *hiter in gc's layout"}},
+		{"getg", "//go:linkname getg runtime.getg\nfunc getg() unsafe.Pointer\n",
+			"_ = getg", []string{"//go:linkname getg runtime.getg: marmot's g is not gc's g"}},
+		// The target's layout in other Go types (unsafe.Pointer for *_type).
+		{"same layout", "//go:linkname clr runtime.typedmemclr\nfunc clr(t, p unsafe.Pointer)\n",
+			"_ = clr", nil},
 	}
 	for _, c := range cases {
 		t.Run(strings.ReplaceAll(c.name, " ", "_"), func(t *testing.T) {

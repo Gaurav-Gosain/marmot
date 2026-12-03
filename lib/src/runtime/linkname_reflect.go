@@ -97,6 +97,9 @@ func reflect_maplen(m *hmap) int {
 //go:linkname reflect_typedmemmove reflect.typedmemmove
 func reflect_typedmemmove(t *_type, dst, src unsafe.Pointer) { typedmemmove(t, dst, src) }
 
+//go:linkname reflect_typedmemclr reflect.typedmemclr
+func reflect_typedmemclr(t *_type, p unsafe.Pointer) { typedmemclr(t, p) }
+
 //go:linkname reflect_typedslicecopy reflect.typedslicecopy
 func reflect_typedslicecopy(et *_type, dst, src slice) int {
 	return typedslicecopy(et, dst.array, dst.len, src.array, src.len)

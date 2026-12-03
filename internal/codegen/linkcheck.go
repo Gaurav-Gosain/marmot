@@ -24,6 +24,7 @@ import (
 // (unsafe.Pointer and *T, int and uintptr) pass.
 func (p *Program) checkLinknames() error {
 	tm := newTypeMapper(p.opts.Sizes)
+	errs, failed := p.redirectGCCompat(tm)
 	defs := map[string]*ssa.Function{}
 	for _, pkg := range p.pkgs {
 		for _, mem := range pkg.Members {
@@ -33,20 +34,30 @@ func (p *Program) checkLinknames() error {
 			}
 		}
 	}
-	var errs []*Error
 	for _, pkg := range p.pkgs {
 		for _, mem := range pkg.Members {
 			fn, ok := mem.(*ssa.Function)
-			if !ok || !p.bodyless(fn) {
+			if !ok || !p.bodyless(fn) || failed[fn] {
 				continue
 			}
 			// A pull names its target (//go:linkname local target); a
 			// declaration without a directive takes a push's symbol
 			// (sync.runtime_Semacquire, defined in runtime).
 			sym := p.computeSymbol(fn)
+			if sym == "runtime.getg" && p.outsideStd(fn) {
+				// Whether marmot's getg has a Go body or the C core's.
+				errs = append(errs, p.errorf(fn.Pos(), "//go:linkname %s %s: %s", fn.Name(), sym, gcLayoutProblem(sym, nil)))
+				continue
+			}
 			def := defs[sym]
 			if def == nil || def == fn {
 				continue
+			}
+			if p.outsideStd(fn) {
+				if why := gcLayoutProblem(sym, def); why != "" {
+					errs = append(errs, p.errorf(fn.Pos(), "//go:linkname %s %s: %s", fn.Name(), sym, why))
+					continue
+				}
 			}
 			if a, b := lowered(tm, fn), lowered(tm, def); a != b {
 				e := p.errorf(fn.Pos(), "//go:linkname %s %s: the declaration %s%s (%s) does not match the definition %s%s at %s (%s)",
@@ -97,11 +108,12 @@ var compatPushes = map[string]bool{
 	"reflect.mapiterinit": true, "reflect.mapiternext": true, "reflect.mapiterkey": true, "reflect.mapiterelem": true,
 	"reflect.mapaccess": true, "reflect.mapaccess_faststr": true, "reflect.mapassign": true, "reflect.mapassign0": true,
 	"reflect.mapassign_faststr0": true, "reflect.maplen": true, "reflect.typedmemmove": true, "reflect.typedslicecopy": true,
-	"reflect.unsafe_New": true, "reflect.unsafe_NewArray": true, "reflect.ifaceE2I": true,
+	"reflect.unsafe_New": true, "reflect.unsafe_NewArray": true, "reflect.ifaceE2I": true, "reflect.typedmemclr": true,
 }
 
 // dropUnusedPushes removes from a whole-program build the functions that
-// push a compatPushes symbol when nothing in the program declares it.
+// push a compatPushes or gc-compatible (@gccompat) symbol when nothing in
+// the program declares it.
 // Emitted unused, they are roots that change inlining in -release and data
 // in every binary, also when the target package is not in the program
 // (sha256 has no reflect). A separate (incremental) build compiles runtime
@@ -119,7 +131,7 @@ func (p *Program) dropUnusedPushes() {
 	for _, pkg := range p.pkgs {
 		for _, fn := range p.byPkg[pkg] {
 			sym, ok := p.linkname[fn]
-			if ok && compatPushes[sym] && !p.bodyless(fn) && !wanted[sym] {
+			if ok && (compatPushes[sym] || strings.Contains(sym, gcCompatSuffix)) && !p.bodyless(fn) && !wanted[sym] {
 				drop[fn] = true
 			}
 		}
