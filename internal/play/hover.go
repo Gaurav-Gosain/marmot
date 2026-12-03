@@ -3,12 +3,14 @@ package play
 import (
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -300,14 +302,66 @@ func sorted(c []Completion) []Completion {
 }
 
 // Complete answers a completion request for src at line:col (1-based; col counts bytes) as
-// main.go of package main, loaded as the compile service loads it (frontEnd: the standard
-// library from export data). The program may have errors: it is type checked as far as it goes.
+// main.go of package main. The code at the cursor is usually unfinished, so main.go is not
+// loaded as it is: the imports are loaded as the compile service loads them (frontEnd: from
+// export data), through a stub main.go that only imports them, and main.go is then type
+// checked here, as far as it goes, against them.
 func Complete(root, src string, line, col int, frontEnd bool) ([]Completion, error) {
 	off, ok := offsetOf(src, line, col)
 	if !ok {
 		return nil, fmt.Errorf("position %d:%d is outside the file", line, col)
 	}
-	files := map[string][]byte{"main.go": []byte(src)}
+	fset := token.NewFileSet()
+	file, _ := parser.ParseFile(fset, "main.go", src, parser.AllErrors|parser.ParseComments)
+	if file == nil {
+		return nil, fmt.Errorf("main.go does not parse")
+	}
+	var paths []string
+	for _, im := range file.Imports {
+		if p, err := strconv.Unquote(im.Path.Value); err == nil && p != "C" && p != "unsafe" {
+			paths = append(paths, p)
+		}
+	}
+	imported, err := loadImports(root, paths, frontEnd)
+	if err != nil && len(paths) > 0 {
+		// an import that does not load (one being typed): complete without the imports
+		imported, err = map[string]*types.Package{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
+		Uses: map[*ast.Ident]types.Object{}, Scopes: map[ast.Node]*types.Scope{}}
+	conf := types.Config{
+		Importer: importerFunc(func(path string) (*types.Package, error) {
+			if path == "unsafe" {
+				return types.Unsafe, nil
+			}
+			if p := imported[path]; p != nil {
+				return p, nil
+			}
+			return nil, fmt.Errorf("%s not loaded", path)
+		}),
+		Error: func(error) {}, // unfinished code: check as far as it goes
+	}
+	pkg, _ := conf.Check("play", fset, []*ast.File{file}, info)
+	return completeAt(fset, file, info, pkg, []byte(src), off), nil
+}
+
+type importerFunc func(path string) (*types.Package, error)
+
+func (f importerFunc) Import(path string) (*types.Package, error) { return f(path) }
+
+// loadImports loads the packages of paths through a stub package main that imports each of
+// them for its side effects only, and returns them by path.
+func loadImports(root string, paths []string, frontEnd bool) (map[string]*types.Package, error) {
+	var b strings.Builder
+	b.WriteString("package main\n\n")
+	for _, p := range paths {
+		fmt.Fprintf(&b, "import _ %q\n", p)
+	}
+	b.WriteString("\nfunc main() {}\n")
+	files := map[string][]byte{"main.go": []byte(b.String())}
 	var dir string
 	var err error
 	if frontEnd {
@@ -319,15 +373,27 @@ func Complete(root, src string, line, col int, frontEnd bool) ([]Completion, err
 	if err != nil {
 		return nil, err
 	}
-	p, err := loadTypes(root, dir, frontEnd)
+	cfg := loaderConfig(root, dir, frontEnd)
+	cfg.TypesOnly = true
+	lp, err := loader.Load(cfg)
 	if err != nil {
 		return nil, err
 	}
-	f := fileNamed(p, "main.go")
-	if f == nil {
-		return nil, fmt.Errorf("main.go was not loaded")
+	out := map[string]*types.Package{}
+	for _, p := range lp.Packages {
+		if p.Name != "main" {
+			continue
+		}
+		for path, d := range p.Imports {
+			if d.Types != nil {
+				out[path] = d.Types
+			}
+		}
+		for _, e := range p.Errors {
+			return out, e
+		}
 	}
-	return completeAt(p.Fset, f, p.TypesInfo, p.Types, []byte(src), off), nil
+	return out, nil
 }
 
 // fileNamed is the syntax of p's file with base name name, or nil. The loader does not ask
@@ -339,22 +405,6 @@ func fileNamed(p *packages.Package, name string) *ast.File {
 		}
 	}
 	return nil
-}
-
-// loadTypes type checks package main in dir, errors and all.
-func loadTypes(root, dir string, frontEnd bool) (*packages.Package, error) {
-	cfg := loaderConfig(root, dir, frontEnd)
-	cfg.TypesOnly = true
-	lp, err := loader.Load(cfg)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range lp.Packages {
-		if p.Name == "main" && p.TypesInfo != nil {
-			return p, nil
-		}
-	}
-	return nil, fmt.Errorf("no package main")
 }
 
 // offsetOf is the byte offset of line:col in src.
