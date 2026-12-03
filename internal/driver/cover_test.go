@@ -13,7 +13,9 @@ import (
 
 // coverProg is a module with two packages: branches, a loop, a switch, a
 // closure, a function never called, and a main that ends with os.Exit(3),
-// so the counters come from the exit hook. Each package has a test.
+// so the counters come from the exit hook. Package variables of lib and
+// main call instrumented code while their package initializes: those counts
+// need the package's meta-data registered first. Each package has a test.
 var coverProg = map[string]string{
 	"go.mod": "module example.com/cov\n\ngo 1.24\n",
 	"lib/lib.go": `package lib
@@ -39,6 +41,17 @@ func Classify(n int) string {
 }
 
 func Never() int { return 42 }
+
+// Table is set while the package initializes.
+var Table = NewTable(4)
+
+func NewTable(n int) []string {
+	t := make([]string, n)
+	for i := range t {
+		t[i] = Classify(i - 1)
+	}
+	return t
+}
 `,
 	"main.go": `package main
 
@@ -56,7 +69,20 @@ func main() {
 	if len(os.Args) > 5 {
 		fmt.Println("unreached")
 	}
+	fmt.Println(banner)
 	os.Exit(3)
+}
+
+// banner is set while main initializes, after lib: its counts need main's
+// meta-data registered first.
+var banner = makeBanner(3)
+
+func makeBanner(n int) string {
+	s := ""
+	for i := 0; i < n; i++ {
+		s += "="
+	}
+	return s
 }
 `,
 	"lib/lib_test.go": `package lib
@@ -131,6 +157,10 @@ func TestCoverMatchesGC(t *testing.T) {
 		out, err := run.CombinedOutput()
 		if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 {
 			t.Fatalf("%s program: exit %v, want 3\n%s", tool[0], err, out)
+		}
+		// cfile reports counters written before their package registered.
+		if strings.Contains(string(out), "bad pkgID") {
+			t.Errorf("%s program: counters without a package id:\n%s", tool[0], out)
 		}
 		txt := filepath.Join(dir, "cov.txt")
 		if out, err := exec.Command("go", "tool", "covdata", "textfmt", "-i="+cov, "-o="+txt).CombinedOutput(); err != nil {

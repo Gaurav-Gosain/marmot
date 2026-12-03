@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -23,10 +24,10 @@ import (
 // packages by content. What cmd/compile's coverage fixup adds to a package
 // comes from a generated file in the overlay (coverInitFile): its first
 // package variable registers the meta-data (rtcov.AddMeta, as
-// runtime.addCovMeta) and the counter arrays, before any other variable
-// initializer can run an instrumented function. Counters have no linker
-// section: the runtime keeps the registered arrays
-// (runtime.marmotAddCovCounters) and gives them to
+// runtime.addCovMeta) before any other variable initializer can run an
+// instrumented function, and its init function registers the counter
+// arrays. Counters have no linker section: the runtime keeps the
+// registered arrays (runtime.marmotAddCovCounters) and gives them to
 // internal/coverage/cfile. In package main the file also runs
 // runtime/coverage's init hook, which writes the meta-data file and
 // adds the exit hook that writes the counters (the runtime runs exit hooks
@@ -236,6 +237,7 @@ func (b *build) coverPackage(tool, mode string, local bool, p coverPackage) (map
 	}
 	files := map[string][]byte{}
 	var counters []string
+	var meta []byte
 	for i, o := range outs {
 		src, err := os.ReadFile(o)
 		if err != nil {
@@ -244,6 +246,14 @@ func (b *build) coverPackage(tool, mode string, local bool, p coverPackage) (map
 		name := filepath.Join(p.Dir, "zz_marmotcover_vars.go")
 		if i > 0 {
 			name = ins[i-1]
+		}
+		if i == 0 {
+			if src, meta, err = takeMeta(o, src, fix.MetaVar); err != nil {
+				return nil, err
+			}
+			if len(meta) != fix.MetaLen {
+				return nil, fmt.Errorf("the cover tool's meta-data: %d bytes, its config says %d", len(meta), fix.MetaLen)
+			}
 		}
 		files[name] = src
 		for _, c := range counterVars(o, src, fix.CounterPrefix) {
@@ -256,7 +266,7 @@ func (b *build) coverPackage(tool, mode string, local bool, p coverPackage) (map
 	sort.Strings(counters)
 	// In a test the package under test is not the program's main package,
 	// even when its name is main: the test main runs the hook.
-	init, err := coverInitFile(p, mode, fix, counters, p.Name == "main" && !b.cfg.Test)
+	init, err := coverInitFile(p, mode, fix, meta, counters, p.Name == "main" && !b.cfg.Test)
 	if err != nil {
 		return nil, err
 	}
@@ -295,11 +305,65 @@ func counterVars(name string, src []byte, prefix string) []string {
 	return out
 }
 
+// takeMeta removes the meta-data variable metaVar from src, the cover
+// tool's variables file, and returns the file and the meta-data bytes.
+// coverInitFile gives the bytes as a constant: an initializer that read the
+// variable would depend on it, and Go's initialization order could then run
+// other initializers of the package first (cmd/compile registers the
+// meta-data before any of them, outside that order).
+func takeMeta(name string, src []byte, metaVar string) ([]byte, []byte, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, d := range f.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok || g.Tok != token.VAR || len(g.Specs) != 1 {
+			continue
+		}
+		vs := g.Specs[0].(*ast.ValueSpec)
+		if len(vs.Names) != 1 || vs.Names[0].Name != metaVar || len(vs.Values) != 1 {
+			continue
+		}
+		lit, ok := vs.Values[0].(*ast.CompositeLit)
+		if !ok {
+			break
+		}
+		meta := make([]byte, 0, len(lit.Elts))
+		for _, e := range lit.Elts {
+			b, ok := e.(*ast.BasicLit)
+			if !ok {
+				return nil, nil, fmt.Errorf("%s: meta-data element %T", name, e)
+			}
+			v, err := strconv.ParseUint(b.Value, 0, 8)
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s: meta-data element: %v", name, err)
+			}
+			meta = append(meta, byte(v))
+		}
+		start, end := fset.Position(g.Pos()).Offset, fset.Position(g.End()).Offset
+		out := append(append([]byte{}, src[:start]...), src[end:]...)
+		return out, meta, nil
+	}
+	return nil, nil, fmt.Errorf("%s: no meta-data variable %s", name, metaVar)
+}
+
 // coverInitFile is the Go source of what cmd/compile's coverage fixup adds
 // to package p: the meta-data registration (runtime.addCovMeta), the
 // counter registration, and in the program's main package (main)
 // runtime/coverage's init hook.
-func coverInitFile(p coverPackage, mode string, fix coverFixup, counters []string, main bool) ([]byte, error) {
+//
+// cmd/compile registers the meta-data first in the package's init, before
+// any variable initializer, as instrumented functions that such an
+// initializer calls write the package id into their counters. Here the
+// registration is the initializer of the first variable of the package
+// (the file sorts first), and it reads only the package id variable. Every
+// instrumented function reads that variable too, so Go's initialization
+// order puts the registration before any initializer that calls one. The
+// counter arrays are registered in an init function: only the exit hook
+// reads the list, and counts written before that are in the arrays.
+func coverInitFile(p coverPackage, mode string, fix coverFixup, meta []byte, counters []string, main bool) ([]byte, error) {
 	if len(fix.MetaHash) != 32 {
 		return nil, fmt.Errorf("meta-data hash %q", fix.MetaHash)
 	}
@@ -317,21 +381,27 @@ func coverInitFile(p coverPackage, mode string, fix coverFixup, counters []strin
 	if main {
 		w.WriteString("//go:linkname marmotCovInitHook runtime/coverage.initHook\n")
 		w.WriteString("func marmotCovInitHook(istest bool)\n\n")
-		w.WriteString("func init() { marmotCovInitHook(false) }\n\n")
 	}
+	fmt.Fprintf(&w, "const marmotCovMeta = %q\n\n", meta)
 	w.WriteString("var _ = marmotCovRegister()\n\n")
 	w.WriteString("func marmotCovRegister() int {\n")
-	// The meta-data is registered first, as cmd/compile prepends it to
-	// the package's init. pkgid -1: not one of the runtime packages that
-	// have fixed ids (internal/coverage HardCodedPkgID), as std is not
-	// covered.
-	fmt.Fprintf(&w, "\tid := marmotCovAddMeta(unsafe.Pointer(&%s), %d, [16]byte{%s}, %q, -1, %d, 1)\n",
-		fix.MetaVar, fix.MetaLen, hash.String(), p.ImportPath, coverModes[mode])
+	// The data pointer of the string, without unsafe.StringData (Go 1.20):
+	// the module's go version may be older.
+	w.WriteString("\tm := marmotCovMeta\n")
+	// pkgid -1: not one of the runtime packages that have fixed ids
+	// (internal/coverage HardCodedPkgID), as std is not covered.
+	fmt.Fprintf(&w, "\tid := marmotCovAddMeta(*(*unsafe.Pointer)(unsafe.Pointer(&m)), %d, [16]byte{%s}, %q, -1, %d, 1)\n",
+		len(meta), hash.String(), p.ImportPath, coverModes[mode])
 	w.WriteString("\tif id == 0 {\n\t\tpanic(\"coverage: package map collision\")\n\t}\n")
 	fmt.Fprintf(&w, "\t%s = id\n", fix.PkgIdVar)
+	w.WriteString("\treturn 0\n}\n\n")
+	w.WriteString("func init() {\n")
 	for _, c := range counters {
 		fmt.Fprintf(&w, "\tmarmotCovAddCounters(unsafe.Pointer(&%s[0]), len(%s))\n", c, c)
 	}
-	w.WriteString("\treturn 0\n}\n")
+	if main {
+		w.WriteString("\tmarmotCovInitHook(false)\n")
+	}
+	w.WriteString("}\n")
 	return []byte(w.String()), nil
 }
