@@ -2079,7 +2079,7 @@ RT_API int64_t rt_gc_set_memory_limit(int64_t limit) {
   int64_t old = mem_limit == UINT64_MAX ? INT64_MAX : (int64_t)mem_limit;
   if (limit >= 0) {
     mem_limit = limit == INT64_MAX ? UINT64_MAX : (uint64_t)limit;
-    set_goal(atomic_load(&heap_live));
+    set_goal(last_live);
   }
   rt_unlock_nocount(&gc_mu);
   return old;
@@ -2089,7 +2089,10 @@ RT_API int32_t rt_gc_set_percent(int32_t percent) {
   rt_lock_nocount(&gc_mu);
   int32_t old = gc_percent;
   gc_percent = percent < 0 ? -1 : percent;
-  set_goal(atomic_load(&heap_live));
+  // From the heap the last collection marked, as gc: the current heap
+  // holds the garbage made while collection was off, and a goal from it
+  // let that much garbage again grow before the next cycle.
+  set_goal(last_live);
   rt_unlock_nocount(&gc_mu);
   return old;
 }

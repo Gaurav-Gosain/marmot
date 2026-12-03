@@ -81,6 +81,23 @@ func main() {
 		fmt.Println("GOMAXPROCS stayed", runtime.GOMAXPROCS(0), "want", n)
 		return
 	}
+	if os.Getenv("GOMAXPROCS") != "" && len(os.Args) == 1 && os.Getenv("MAXPROCS_CLEAN") == "" {
+		// The checks below are for the default: run again without the
+		// variable (a test runner may set it).
+		var env []string
+		for _, e := range os.Environ() {
+			if !strings.HasPrefix(e, "GOMAXPROCS=") {
+				env = append(env, e)
+			}
+		}
+		cmd := exec.Command(os.Args[0])
+		cmd.Env = append(env, "MAXPROCS_CLEAN=1")
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			fmt.Println(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "child" {
 		g := runtime.GOMAXPROCS(0)
 		if os.Getenv("GOMAXPROCS") == "" {

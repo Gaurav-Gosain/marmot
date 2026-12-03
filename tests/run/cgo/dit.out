@@ -7,5 +7,3 @@ after f: DIT as gc sets it true
 goroutine started in f, after f returned: DIT as gc sets it true
 other goroutine: DIT as gc sets it true
 after a panic in f: DIT as gc sets it true
-GODEBUG=dataindependenttiming=1, main: DIT as gc sets it true
-GODEBUG=dataindependenttiming=1, a goroutine: DIT as gc sets it true

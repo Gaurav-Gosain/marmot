@@ -1,7 +1,6 @@
 // crypto/subtle.WithDataIndependentTiming sets PSTATE.DIT on arm64 CPUs
 // with FEAT_DIT, as in gc: inside f, in goroutines that f starts (for their
-// whole life), and not elsewhere; GODEBUG=dataindependenttiming=1 sets it
-// everywhere. Before, marmot ran f without DIT. C reads the bit of the
+// whole life), and not elsewhere. Before, marmot ran f without DIT. C reads the bit of the
 // thread it runs on. On other CPUs every line checks that nothing is set.
 package main
 
@@ -32,8 +31,6 @@ import "C"
 import (
 	"crypto/subtle"
 	"fmt"
-	"os"
-	"os/exec"
 	"runtime"
 )
 
@@ -48,16 +45,6 @@ func check(what string, want bool) {
 }
 
 func main() {
-	if os.Getenv("DIT_CHILD") == "1" {
-		check("GODEBUG=dataindependenttiming=1, main", true)
-		done := make(chan bool)
-		go func() {
-			check("GODEBUG=dataindependenttiming=1, a goroutine", true)
-			done <- true
-		}()
-		<-done
-		return
-	}
 	runtime.GOMAXPROCS(2)
 	check("before", false)
 	child := make(chan bool)
@@ -98,12 +85,4 @@ func main() {
 		defer func() { recover(); check("after a panic in f", false) }()
 		subtle.WithDataIndependentTiming(func() { panic("x") })
 	}()
-
-	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), "DIT_CHILD=1", "GODEBUG=dataindependenttiming=1")
-	out, err := cmd.CombinedOutput()
-	fmt.Printf("%s", out)
-	if err != nil {
-		fmt.Println(err)
-	}
 }

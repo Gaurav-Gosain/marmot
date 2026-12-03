@@ -18,6 +18,19 @@ RT_API intptr_t rt_write(int32_t fd, const void *buf, uintptr_t n) {
   } while (r < 0 && errno == EINTR);
   if (r < 0) r = -(intptr_t)errno;
   rt_exitsyscall();
+  // runtime/debug.SetCrashOutput: a fatal report that Go code prints (an
+  // unrecovered panic) goes to the crash file too, as os_write_err does
+  // for the C core's reports.
+  if (fd == 2 && r > 0 && UNLIKELY(atomic_load(&rt_crashing)) && rt_crash_fd >= 0) {
+    const char *p = buf;
+    for (intptr_t left = r; left > 0;) {
+      intptr_t w = write(rt_crash_fd, p, (size_t)left);
+      if (w < 0 && errno == EINTR) continue;
+      if (w <= 0) break;
+      p += w;
+      left -= w;
+    }
+  }
   if (r == -EPIPE && (fd == 1 || fd == 2)) signal_raise_sigpipe();
   return r;
 }
