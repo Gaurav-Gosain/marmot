@@ -804,3 +804,21 @@ cross fail it, modernize and nil only report. Run it by hand, or opt in to it as
 
 The first run fills the caches (about 15 s); later commits take about a second. `git commit
 --no-verify` skips the hook; `PRECOMMIT_ONLY` and `PRECOMMIT_PACKAGES` narrow what it checks.
+
+### linux/arm64 programs on an Apple silicon Mac
+
+The runtime has code for each target: signal handling, preemption and the stack
+switch. To run linux/arm64 programs without arm64 Linux hardware, use a Linux virtual
+machine on an Apple silicon Mac. With OrbStack, four commands build and run one:
+
+    orb create debian marmot-arm64
+    marmot sysroot add linux/arm64
+    marmot build -target linux/arm64 -o prog.arm64 .
+    orb run -m marmot-arm64 ./prog.arm64
+
+The machine sees the Mac's home directory at the same path, so the program runs from the
+directory where you built it. The sysroot is the glibc of Debian stable, so use a glibc
+distribution such as Debian. For a static program that runs on any distribution, use
+`marmot sysroot add -libc musl linux/arm64` and `marmot build -static`. Put environment
+variables on the `orb run` line, for example
+`orb run -m marmot-arm64 env MARMOT_ASYNCPREEMPT=1 GOMAXPROCS=1 ./prog.arm64`.
