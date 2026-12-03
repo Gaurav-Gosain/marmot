@@ -580,7 +580,6 @@ static void checkdead(void) {
 
 // ---- Ms ----
 
-#if !RT_OS_WASI  // one thread on WASI
 // ---- data independent timing (arm64 PSTATE.DIT), as in gc: a goroutine
 // in crypto/subtle.WithDataIndependentTiming, and the goroutines it starts,
 // run with DIT set; the scheduler sets the bit of the thread to match the
@@ -647,6 +646,7 @@ RT_API int32_t rt_dit_set(int32_t on) {
   return was;
 }
 
+#if !RT_OS_WASI  // one thread on WASI
 static void mstart(void *arg) {
   rt_m *m = arg;
   setm(m);
