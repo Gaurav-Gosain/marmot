@@ -53,7 +53,6 @@ type moduleGen struct {
 	queue        []*ssa.Function
 	strs         map[string]string
 	nstr         int
-	nthunk       int
 	regionQueue  []*ssa.Function
 	slotQueue    []*ssa.Function // slot clones to emit (ctorslot.go)
 	static       *staticInit

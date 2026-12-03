@@ -286,10 +286,10 @@ func (f *funcGen) popDeferRecord(od *openDefers) {
 // the record before the call, so a panic raised by the call still finds
 // them, and the runtime calls the runner again for the next one.
 func (m *moduleGen) openDeferRunner(parent *funcGen, od *openDefers) string {
-	m.nthunk++
-	sym := fmt.Sprintf("%s$opendefer%d", m.p.symbol(parent.fn), m.nthunk)
+	sym, linkage := parent.helperSym("opendefer")
 	m.defined[sym] = true
-	t := &funcGen{m: m, fn: parent.fn, tm: m.tm, vals: map[ssa.Value]string{}, blkName: map[*ssa.BasicBlock]string{}, deferThunk: true, selfSym: sym}
+	t := &funcGen{m: m, fn: parent.fn, tm: m.tm, vals: map[ssa.Value]string{}, blkName: map[*ssa.BasicBlock]string{}, deferThunk: true, selfSym: sym,
+		shared: parent.shared, helperSeq: parent.helperSeq}
 	m.initBufs(t)
 	at3 := t.gepByte("%ctx", t.m.p.ptrSize())
 	slots := t.op("llvm.load %s "+t.ptrAlign()+" : %s -> %s", at3, t.pty(at3), tP)
@@ -338,7 +338,7 @@ func (m *moduleGen) openDeferRunner(parent *funcGen, od *openDefers) string {
 		fmt.Fprintf(t.b, "  %s:\n", next)
 	}
 	t.emit("llvm.return")
-	fmt.Fprintf(&m.defs, "  llvm.func internal %s(%%ctx: %s) attributes {no_unwind, passthrough = [[\"frame-pointer\", \"non-leaf\"]]} {\n", mlir.Symbol(sym), tP)
+	fmt.Fprintf(&m.defs, "  llvm.func %s %s(%%ctx: %s) attributes {no_unwind, passthrough = [[\"frame-pointer\", \"non-leaf\"]]} {\n", linkage, mlir.Symbol(sym), tP)
 	t.flushBufs(&m.defs)
 	m.defs.WriteString("  }\n")
 	return sym

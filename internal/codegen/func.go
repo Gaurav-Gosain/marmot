@@ -84,6 +84,8 @@ type funcGen struct {
 	recoverTok        string                         // wasm: 1 when the function was called directly by a deferred call, else 2 (wasmRecoverToken)
 	wrapClaim         string                         // wasm: in a compiler wrapper, i1 true when the deferred call invoked it (wasmClaim)
 	selfSym           string                         // a defer thunk's or open defer runner's own symbol (wasm recover token)
+	shared            bool                           // emitted with linkonce_odr linkage (a shared function), and so are its helpers
+	helperSeq         *int                           // helpers made so far for this function and its helpers (helperSym)
 	constOperands     bool                           // the binary op being emitted has two constant operands
 	fuseLookup        map[*ssa.Lookup]*ssa.MapUpdate // map read-modify-write pairs (mapfuse.go)
 	fuseSlot          map[*ssa.MapUpdate]string
@@ -131,6 +133,27 @@ func (m *moduleGen) function(fn *ssa.Function, shared bool) {
 	f.gen(sym, shared)
 }
 
+// helperSym names the next helper (a defer thunk or an open defer runner) of
+// the function f emits, and returns its linkage. The number counts the
+// helpers of that one function in emission order, so every module that emits
+// a shared function (a generic instance, a wrapper) names its helpers alike,
+// and they share its linkonce_odr linkage: a copy of the function that the
+// linker or the whole-program pass keeps refers to a name that every copy
+// defines. A module-wide counter gave each copy its own internal helper
+// names, which release builds could leave undefined
+// (buffer.(*Unbounded[T]).Close[interface{}]$opendefer4 in grpc).
+func (f *funcGen) helperSym(kind string) (sym, linkage string) {
+	if f.helperSeq == nil {
+		f.helperSeq = new(int)
+	}
+	*f.helperSeq++
+	sym = fmt.Sprintf("%s$%s%d", f.m.p.symbol(f.fn), kind, *f.helperSeq)
+	if f.shared {
+		return sym, "linkonce_odr"
+	}
+	return sym, "internal"
+}
+
 func (f *funcGen) fail(pos token.Pos, format string, args ...any) {
 	name := "compiler generated code"
 	if f.fn != nil {
@@ -147,6 +170,7 @@ func (f *funcGen) fail(pos token.Pos, format string, args ...any) {
 
 func (f *funcGen) gen(sym string, shared bool) {
 	f.statSym = sym
+	f.shared = shared
 	fn := f.fn
 	params, ret := f.m.signature(fn)
 	if f.region != "" || f.ctorSlot != "" {

@@ -243,15 +243,16 @@ func (f *funcGen) callClosure(c *ssa.CallCommon, isDefer bool) (fv string, wrapp
 // thunk emits a function taking a closure context that loads the captured
 // values and performs call c.
 func (m *moduleGen) thunk(parent *funcGen, c *ssa.CallCommon, caps []ssa.Value, st *types.Struct) string {
-	m.nthunk++
-	sym := fmt.Sprintf("%s$thunk%d", m.p.symbol(parent.fn), m.nthunk)
+	sym, linkage := parent.helperSym("thunk")
 	m.defined[sym] = true
 	t := &funcGen{
-		m:       m,
-		fn:      parent.fn,
-		tm:      m.tm,
-		vals:    map[ssa.Value]string{},
-		blkName: map[*ssa.BasicBlock]string{},
+		m:         m,
+		fn:        parent.fn,
+		tm:        m.tm,
+		vals:      map[ssa.Value]string{},
+		blkName:   map[*ssa.BasicBlock]string{},
+		shared:    parent.shared,
+		helperSeq: parent.helperSeq,
 	}
 	m.initBufs(t)
 	t.ctx = "%ctx"
@@ -265,7 +266,7 @@ func (m *moduleGen) thunk(parent *funcGen, c *ssa.CallCommon, caps []ssa.Value, 
 	}
 	t.call(c, nil)
 	t.emit("llvm.return")
-	fmt.Fprintf(&m.defs, "  llvm.func internal %s(%%ctx: %s) attributes {no_unwind, no_inline, passthrough = [[\"disable-tail-calls\", \"true\"], [\"frame-pointer\", \"all\"], \"nooutline\"]} {\n", mlir.Symbol(sym), tP)
+	fmt.Fprintf(&m.defs, "  llvm.func %s %s(%%ctx: %s) attributes {no_unwind, no_inline, passthrough = [[\"disable-tail-calls\", \"true\"], [\"frame-pointer\", \"all\"], \"nooutline\"]} {\n", linkage, mlir.Symbol(sym), tP)
 	t.flushBufs(&m.defs)
 	m.defs.WriteString("  }\n")
 	return sym
