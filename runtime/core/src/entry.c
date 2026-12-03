@@ -36,6 +36,7 @@ RT_API uintptr_t *rt_auxv(intptr_t *n) {
 // exits directly, as gc does there. Fatal errors use os_exit, which never
 // runs user code (it can be reached from a signal handler).
 RT_API void rt_exit(int32_t code) {
+  preempt_report();
 #if RT_RACE
   // gc: a program that found races exits 66 (TSan's fini may exit itself).
   if (race_fini() && code == 0) code = 66;

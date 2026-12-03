@@ -45,6 +45,7 @@ bool preempt_trap(void *ctx) {
   (void)ctx;
   return false;
 }
+void preempt_report(void) {}
 
 #else
 
@@ -66,6 +67,7 @@ _Atomic uint64_t preempt_sent, preempt_done, preempt_refused[8];
 enum { RF_STATE, RF_STACK, RF_NOTABLE, RF_CCODE, RF_RUNTIME, RF_ASM, RF_ROOM, RF_WRAPPER };
 
 static uintptr_t asm_lo, asm_hi;  // translated Go assembly (section marmot_asm)
+static bool preempt_stats;        // MARMOT_PREEMPT_STATS=1: preempt_report at exit
 
 #if RT_OS_LINUX
 extern char __start_marmot_asm[] __attribute__((weak, visibility("hidden")));
@@ -97,8 +99,10 @@ static bool c_file(const char *name) {
   return false;
 }
 
-// Why the pc may not be stopped at (RF_*), or -1 when it may.
-static int pc_unsafe(uintptr_t pc) {
+// Why the pc may not be stopped at (RF_*), or -1 when it may. *entry: the
+// entry of the function the pc is in, when the pc table knows it.
+static int pc_unsafe_at(uintptr_t pc, uintptr_t *entry) {
+  *entry = 0;
   if (pc >= asm_lo && pc < asm_hi) return RF_ASM;
   if (!pt || pc < pt_base || pc - pt_base >= pt_text_end) return RF_NOTABLE;
   uint32_t off = (uint32_t)(pc - pt_base);
@@ -110,6 +114,7 @@ static int pc_unsafe(uintptr_t pc) {
     else hi = mid;
   }
   uint32_t k = lo, start = pt_u32(pt_func_off + 12 * k);
+  *entry = pt_base + start;
   const char *pre, *name;
   pt_record(pt_u32(pt_func_off + 12 * k + 4), pt_pkg_off, pt_npkgs, &pre, &name);
   if (runtime_pkg(pre)) return RF_RUNTIME;
@@ -178,6 +183,16 @@ static int pc_unsafe(uintptr_t pc) {
   return -1;
 }
 
+static void stat_add(uintptr_t key, uintptr_t pc, int why);
+
+// pc_unsafe_at, counted per function for MARMOT_PREEMPT_STATS.
+static int pc_unsafe(uintptr_t pc) {
+  uintptr_t entry;
+  int why = pc_unsafe_at(pc, &entry);
+  if (why >= 0 && preempt_stats) stat_add(entry ? entry : pc & ~(uintptr_t)63, pc, why);
+  return why;
+}
+
 // ---- setup ----
 
 #if RT_ARCH_AMD64
@@ -198,6 +213,8 @@ void preempt_init(void) {
   // The rest waits for the first preemption sysmon wants to send
   // (preempt_setup): a program that never needs one pays nothing at startup.
   preempt_on = true;
+  const char *st = rt_getenv("MARMOT_PREEMPT_STATS");
+  preempt_stats = st && st[0] == '1' && st[1] == 0;
 }
 
 // The pc table, the assembly bounds and the save area size, read once on
@@ -275,6 +292,85 @@ void preempt_sysmon(int64_t now) {
 // ---- the signal handler side ----
 
 static void refuse(int why) { atomic_fetch_add_explicit(&preempt_refused[why], 1, memory_order_relaxed); }
+
+// MARMOT_PREEMPT_STATS=1 (with the opt-in): at exit, the counters and the
+// functions whose pcs were refused most, to find the loops that preemption
+// cannot stop. The table is filled from the signal handler without locks:
+// a key (the function entry, or the pc's 64-byte block without one) is
+// claimed by compare and swap, and a full table drops new keys.
+#define PSTAT_N 512
+static _Atomic uintptr_t pstat_key[PSTAT_N];
+static uintptr_t pstat_pc[PSTAT_N];  // a refused pc in the function, for its name
+static _Atomic uint32_t pstat_cnt[PSTAT_N];
+static uint8_t pstat_why[PSTAT_N];
+
+static void stat_add(uintptr_t key, uintptr_t pc, int why) {
+  uint32_t h = (uint32_t)((key >> 4) * 0x9E3779B1u) % PSTAT_N;
+  for (int i = 0; i < 32; i++, h = (h + 1) % PSTAT_N) {
+    uintptr_t k = atomic_load_explicit(&pstat_key[h], memory_order_acquire);
+    if (k == 0) {
+      uintptr_t zero = 0;
+      if (atomic_compare_exchange_strong(&pstat_key[h], &zero, key)) {
+        pstat_pc[h] = pc;
+        pstat_why[h] = (uint8_t)why;
+        k = key;
+      } else {
+        k = zero;
+      }
+    }
+    if (k == key) {
+      atomic_fetch_add_explicit(&pstat_cnt[h], 1, memory_order_relaxed);
+      return;
+    }
+  }
+}
+
+static const char *const why_names[] = {"state", "stack", "notable", "ccode", "runtime", "asm", "room", "wrapper"};
+
+void preempt_report(void) {
+  if (!preempt_stats) return;
+  rt_print("marmot: preempt stats: sent=");
+  rt_printu(atomic_load(&preempt_sent));
+  rt_print(" done=");
+  rt_printu(atomic_load(&preempt_done));
+  for (int i = 0; i < 8; i++) {
+    rt_print(" ");
+    rt_print(why_names[i]);
+    rt_print("=");
+    rt_printu(atomic_load(&preempt_refused[i]));
+  }
+  rt_print("\n");
+  // The top 15 by count: a selection, the table is small.
+  bool shown[PSTAT_N] = {0};
+  for (int r = 0; r < 15; r++) {
+    int best = -1;
+    for (int i = 0; i < PSTAT_N; i++)
+      if (!shown[i] && atomic_load(&pstat_cnt[i]) && (best < 0 || atomic_load(&pstat_cnt[i]) > atomic_load(&pstat_cnt[best])))
+        best = i;
+    if (best < 0) break;
+    shown[best] = true;
+    rt_print("marmot: preempt refused ");
+    rt_printu(atomic_load(&pstat_cnt[best]));
+    rt_print(" ");
+    rt_print(why_names[pstat_why[best]]);
+    rt_print(" ");
+    pt_frame fr[16];
+    int n = pt_frames(pstat_pc[best], fr, 16);
+    if (n > 0) {
+      rt_print(fr[0].pkg);
+      rt_print(fr[0].name);
+      if (n > 1) {
+        rt_print(" in ");
+        rt_print(fr[n - 1].pkg);
+        rt_print(fr[n - 1].name);
+      }
+    } else {
+      rt_print("pc=");
+      rt_printx(pstat_pc[best]);
+    }
+    rt_print("\n");
+  }
+}
 
 #if RT_OS_LINUX && RT_ARCH_AMD64
 #define CTX_PC(uc) ((uc)->uc_mcontext.gregs[REG_RIP])
