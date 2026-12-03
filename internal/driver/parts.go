@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Gaurav-Gosain/marmot/internal/codegen"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // Large packages are generated as several modules (codegen.GenerateParts),
@@ -197,6 +198,15 @@ func (b *build) cachedParts(k string) (paths []string, esc string, ok bool) {
 			return nil, "", false
 		}
 		paths = append(paths, p)
+	}
+	if cacheChaos == "nopin" && rootdir.PinHook != nil {
+		// The race window: after the lookup and the header read, before
+		// the backend opens the file. A hook right after the lookup made a
+		// removed entry a miss (no header, so other escape tags, so a
+		// rebuild), and the control passed on a fast machine.
+		for _, p := range paths {
+			rootdir.PinHook(p)
+		}
 	}
 	return paths, esc, true
 }

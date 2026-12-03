@@ -317,12 +317,9 @@ func (b *build) srcKeyLocked(p *packages.Package) string {
 func (b *build) cachedModule(k string) (string, bool) {
 	p := filepath.Join(b.cfg.Root, "build", "cache", "mlir", k+".mlir")
 	if b.pins == nil || cacheChaos == "nopin" {
-		// Without pins (tests of the chaos switch): the entry itself.
-		ok := rootdir.Use(b.cfg.Root, p)
-		if ok && rootdir.PinHook != nil {
-			rootdir.PinHook(p)
-		}
-		return p, ok
+		// Without pins: the entry itself (cachedParts runs the chaos of
+		// "nopin" after it has read the header).
+		return p, rootdir.Use(b.cfg.Root, p)
 	}
 	return b.pins.Pin(p)
 }
