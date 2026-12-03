@@ -30,7 +30,11 @@ const types = { ".html": "text/html", ".mjs": "text/javascript", ".js": "text/ja
 const adapterInfo = `
 async function adapterInfo() {
   if (!navigator.gpu) return "no navigator.gpu";
-  const a = await navigator.gpu.requestAdapter();
+  let a = null;
+  for (let i = 0; i < 10 && !a; i++) {
+    a = await navigator.gpu.requestAdapter();
+    if (!a) await new Promise((r) => setTimeout(r, 50 * (i + 1)));
+  }
   if (!a) return "no adapter";
   const i = a.info || {};
   return [i.vendor, i.architecture, i.description].filter(Boolean).join(" ") || "adapter";
@@ -78,19 +82,50 @@ const canvas = document.querySelector("canvas");
 const cerr = console.error;
 console.error = (...a) => { lines.push("console: " + a.join(" ")); cerr(...a); };
 let sent = false;
-// Read the canvas in the frame that drew it (afterFrame), after 30 frames.
-function check() {
-  if (sent || stats.frames < 30) return;
-  sent = true;
+// A WebGPU canvas is read on the GPU: its textures can be copied
+// (COPY_SRC), and the current texture is copied to a buffer in the frame
+// that drew it. drawImage of a WebGPU canvas gives zeros in headless
+// Chromium. A WebGL or 2D canvas is read with drawImage.
+const devices = new WeakMap();
+if (globalThis.GPUCanvasContext) {
+  const configure = GPUCanvasContext.prototype.configure;
+  GPUCanvasContext.prototype.configure = function (c) {
+    devices.set(this, c.device);
+    return configure.call(this, { ...c, usage: (c.usage ?? GPUTextureUsage.RENDER_ATTACHMENT) | GPUTextureUsage.COPY_SRC });
+  };
+}
+async function gpuPixels(ctx) {
+  const dev = devices.get(ctx), tex = ctx.getCurrentTexture();
+  const w = tex.width, h = tex.height, bpr = Math.ceil((w * 4) / 256) * 256;
+  const buf = dev.createBuffer({ size: bpr * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  const e = dev.createCommandEncoder();
+  e.copyTextureToBuffer({ texture: tex }, { buffer: buf, bytesPerRow: bpr }, [w, h]);
+  dev.queue.submit([e.finish()]);
+  await buf.mapAsync(GPUMapMode.READ);
+  const d = new Uint8Array(buf.getMappedRange());
+  const bgra = tex.format.startsWith("bgra");
+  const px = (x, y) => { const o = y * bpr + x * 4; return bgra ? [d[o + 2], d[o + 1], d[o], d[o + 3]] : Array.from(d.subarray(o, o + 4)); };
+  return { size: [w, h], center: px(w >> 1, (h >> 1) + 2), corner: px(1, 1), format: tex.format };
+}
+function canvasPixels() {
   const c2 = document.createElement("canvas");
   c2.width = canvas.width;
   c2.height = canvas.height;
   const g = c2.getContext("2d");
   g.drawImage(canvas, 0, 0);
   const px = (x, y) => Array.from(g.getImageData(x, y, 1, 1).data);
-  const center = px(c2.width >> 1, (c2.height >> 1) + 2), corner = px(1, 1);
-  const ok = center.join() !== corner.join() && corner[3] === 255;
-  post({ adapter, lines, frames: stats.frames, size: [c2.width, c2.height], center, corner, ok, error: ok ? undefined : "the canvas shows no shape in the middle" });
+  return { size: [c2.width, c2.height], center: px(c2.width >> 1, (c2.height >> 1) + 2), corner: px(1, 1) };
+}
+// Read the canvas in the frame that drew it (afterFrame), after 30 frames.
+async function check() {
+  if (sent || stats.frames < 30) return;
+  sent = true;
+  try {
+    const ctx = globalThis.GPUCanvasContext && canvas.getContext("webgpu");
+    const r = ctx && devices.has(ctx) ? await gpuPixels(ctx) : canvasPixels();
+    const ok = r.center.join() !== r.corner.join() && r.corner[3] === 255;
+    post({ adapter, lines, frames: stats.frames, ...r, ok, error: ok ? undefined : "the canvas shows no shape in the middle" });
+  } catch (e) { post({ adapter, lines, error: String(e && e.stack || e) }); }
 }
 try {
   await run({ output: (fd, l) => lines.push((fd === 2 ? "stderr: " : "") + l), afterFrame: check });
@@ -104,26 +139,35 @@ ${adapterInfo}
 const canvas = document.querySelector("canvas");
 canvas.width = 320; canvas.height = 240;
 try {
-  const adapter = await navigator.gpu.requestAdapter();
+  let adapter = null, tries = 0;
+  while (!adapter && tries++ < 20) {
+    adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) await new Promise((r) => setTimeout(r, 100));
+  }
   const device = await adapter.requestDevice();
   const ctx = canvas.getContext("webgpu");
   const format = navigator.gpu.getPreferredCanvasFormat();
-  ctx.configure({ device, format, alphaMode: "opaque" });
+  ctx.configure({ device, format, alphaMode: "opaque", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
   const m = device.createShaderModule({ code: "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { var p = array(vec2f(0, 0.8), vec2f(-0.7, -0.5), vec2f(0.7, -0.5)); return vec4f(p[i], 0, 1); } @fragment fn fs() -> @location(0) vec4f { return vec4f(1, 0.5, 0, 1); }" });
   const pipe = device.createRenderPipeline({ layout: "auto", vertex: { module: m, entryPoint: "vs" }, fragment: { module: m, entryPoint: "fs", targets: [{ format }] } });
   let n = 0;
-  const frame = () => {
+  const frame = async () => {
     const e = device.createCommandEncoder();
     const pass = e.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0.07, g: 0.07, b: 0.09, a: 1 } }] });
     pass.setPipeline(pipe); pass.draw(3); pass.end();
     device.queue.submit([e.finish()]);
     if (++n < 30) { requestAnimationFrame(frame); return; }
-    const c2 = document.createElement("canvas"); c2.width = 320; c2.height = 240;
-    const g = c2.getContext("2d"); g.drawImage(canvas, 0, 0);
-    const px = (x, y) => Array.from(g.getImageData(x, y, 1, 1).data);
+    const tex = ctx.getCurrentTexture(), bpr = 320 * 4;
+    const buf = device.createBuffer({ size: bpr * 240, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const e2 = device.createCommandEncoder();
+    e2.copyTextureToBuffer({ texture: tex }, { buffer: buf, bytesPerRow: bpr }, [320, 240]);
+    device.queue.submit([e2.finish()]);
+    await buf.mapAsync(GPUMapMode.READ);
+    const d = new Uint8Array(buf.getMappedRange());
+    const px = (x, y) => Array.from(d.subarray(y * bpr + x * 4, y * bpr + x * 4 + 4));
     const center = px(160, 122), corner = px(1, 1);
     const ok = center.join() !== corner.join() && corner[3] === 255;
-    post({ adapter: String(adapter && adapter.info && adapter.info.architecture), format, center, corner, ok, error: ok ? undefined : "no shape" });
+    post({ adapter: String(adapter && adapter.info && adapter.info.architecture), tries, format, center, corner, ok, error: ok ? undefined : "no shape" });
   };
   requestAnimationFrame(frame);
 } catch (e) { post({ error: String(e && e.stack || e) }); }

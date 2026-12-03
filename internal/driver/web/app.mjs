@@ -426,6 +426,16 @@ function watchDevice(d) {
 const waits = new Set(["request_adapter", "adapter_request_device", "queue_work_done", "buffer_map_async"]);
 
 const gpu = () => globalThis.navigator && navigator.gpu;
+// requestAdapter asks again when the browser has no adapter yet: headless
+// Chromium answers the first request of a page with null while its GPU
+// process starts.
+async function requestAdapter(opts) {
+  for (let i = 0; ; i++) {
+    const a = await gpu().requestAdapter(opts);
+    if (a || i === 10) return a;
+    await new Promise((r) => setTimeout(r, 50 * (i + 1)));
+  }
+}
 const wgpuImports = {
   available: () => (gpu() ? 1 : 0),
   release(h) {
@@ -435,7 +445,7 @@ const wgpuImports = {
     }
   },
   request_adapter: (power, fallback) =>
-    trackObject(gpu().requestAdapter({ powerPreference: en(E.PowerPreference, power), forceFallbackAdapter: !!fallback })),
+    trackObject(requestAdapter({ powerPreference: en(E.PowerPreference, power), forceFallbackAdapter: !!fallback })),
   adapter_request_device: (a, lp, ln) => trackObject(objs[a].requestDevice({ label: label(lp, ln) }).then(watchDevice)),
   device_queue: (d) => put(objs[d].queue),
   device_create_buffer: (d, usage, size, mapped, lp, ln) =>
