@@ -63,7 +63,7 @@ func cmdFmt(args []string) int {
 		}
 		var out []byte
 		if isMgoSource(f) {
-			out, err = mgo.Format(f, in, func(b []byte) ([]byte, error) { return src.FormatFile(f+".go", b) })
+			out, err = formatMgo(f, in)
 		} else {
 			out, err = src.FormatFile(f, in)
 		}
@@ -164,6 +164,12 @@ func goFiles(targets []string) ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// formatMgo formats a .mgo file: mgo.Format over gofmt with sorted
+// imports. It never adds or removes an import (diag.FormatSource).
+func formatMgo(name string, src []byte) ([]byte, error) {
+	return mgo.Format(name, src, func(b []byte) ([]byte, error) { return diag.FormatSource(name+".go", b) })
 }
 
 // isMgoSource reports whether name is a .mgo file marmot fmt formats.
