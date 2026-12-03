@@ -28,7 +28,7 @@ var WebGL = Config{
 		"readPixels":              {"ReadPixels", "ReadPixelsOffset", ""},
 	},
 	ExtraJS: `    get_context: (sp, sn, v2) => {
-      const c = globalThis.document && document.querySelector(str(sp, sn));
+      const c = rt.canvas(str(sp, sn));
       return put(c && c.getContext(v2 ? "webgl2" : "webgl"));
     },
 `,

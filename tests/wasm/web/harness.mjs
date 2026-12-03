@@ -6,8 +6,10 @@
 //   node tests/wasm/web/harness.mjs MODE DIR
 //
 // MODE: run (print the program's output and exit code), frames (run for 600
-// frames and print Go's time per frame), gc (run DIR/main.wasm, a gc
-// GOOS=js build, with DIR/wasm_exec.js).
+// frames and print Go's time per frame), stop (give run a canvas element
+// that is not the first canvas, then stop the program with an AbortSignal
+// after 30 frames), gc (run DIR/main.wasm, a gc GOOS=js build, with
+// DIR/wasm_exec.js).
 // Environment: CHROMIUM (default chromium), WEBGPU_ADAPTER (gpu, default, or
 // swiftshader), TIMEOUT_MS (default 60000).
 import { createServer } from "node:http";
@@ -62,6 +64,27 @@ try {
     }
   }, 100);
 } catch (e) { post({ adapter, lines, error: String(e && e.stack || e) }); }
+</script>`,
+  stop: `<!doctype html><style>canvas{width:200px;height:100px}</style><canvas id="decoy"></canvas><canvas id="mine"></canvas><script type="module">
+${adapterInfo}
+import { run, stats, exit } from "./app.mjs";
+const lines = [];
+const mine = document.getElementById("mine"), decoy = document.getElementById("decoy");
+const ac = new AbortController();
+try {
+  await run({ output: (fd, l) => lines.push(l), canvas: mine, signal: ac.signal });
+  const timer = setInterval(async () => {
+    if (stats.frames < 30) return;
+    clearInterval(timer);
+    ac.abort();
+    const at = stats.frames;
+    const code = await exit;
+    await new Promise((r) => setTimeout(r, 300));
+    const sizes = { mine: [mine.width, mine.height], decoy: [decoy.width, decoy.height] };
+    const ok = code === 130 && stats.frames === at && mine.width === Math.round(200 * devicePixelRatio) && decoy.width === 300;
+    post({ lines, code, framesAtStop: at, framesAfter: stats.frames, sizes, ok, error: ok ? undefined : "canvas or stop check failed" });
+  }, 50);
+} catch (e) { post({ lines, error: String(e && e.stack || e) }); }
 </script>`,
   bench: `<!doctype html><script type="module">
 ${adapterInfo}

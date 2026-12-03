@@ -14,7 +14,8 @@ import (
 func getContext(selector string, webgl2 bool) int32
 
 // GetContext returns the WebGL 2 context of the canvas that selector
-// finds (a CSS selector, such as "canvas").
+// finds (a CSS selector). "canvas" is the program's canvas: the canvas
+// that the page gives run, else the first canvas of the page.
 func GetContext(selector string) (Context, error) {
 	h := getContext(selector, true)
 	if h == 0 {

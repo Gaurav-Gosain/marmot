@@ -85,7 +85,7 @@ func run() error {
 	aspect := gl.GetUniformLocation(p, "aspect")
 
 	web.OnFrame(func(t float64) {
-		w, h, _ := web.CanvasSize("")
+		w, h, _ := web.FitCanvas("")
 		gl.Viewport(0, 0, int32(w), int32(h))
 		gl.ClearColor(0.07, 0.07, 0.1, 1)
 		gl.Clear(webgl.COLOR_BUFFER_BIT)

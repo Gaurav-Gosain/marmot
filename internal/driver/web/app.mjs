@@ -200,6 +200,15 @@ const marmot_host = {
 
 // ---- the page ----
 
+// The canvas that options.canvas gives (an element or a selector): it
+// replaces the one that the selector "canvas" finds, the default of
+// web.CanvasSize, wgpu surfaces and webgl.GetContext.
+let pageCanvas = null;
+function findCanvas(sel) {
+  if (sel === "canvas" && pageCanvas) return typeof pageCanvas === "string" ? document.querySelector(pageCanvas) : pageCanvas;
+  return globalThis.document ? document.querySelector(sel) : null;
+}
+
 let framePending = false;
 const web = {
   request_frame() {
@@ -213,13 +222,19 @@ const web = {
       if (stats.frameMs.length < 100000) stats.frameMs.push(performance.now() - t0);
     });
   },
-  canvas_size(sp, sn, wh) {
-    const c = document.querySelector(str(sp, sn));
+  canvas_size(sp, sn, wh, fit) {
+    const c = findCanvas(str(sp, sn));
     if (!c) return 0;
     const dpr = globalThis.devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(c.clientWidth * dpr));
+    const h = Math.max(1, Math.round(c.clientHeight * dpr));
+    if (fit && (c.width !== w || c.height !== h)) {
+      c.width = w;
+      c.height = h;
+    }
     const v = view();
-    v.setUint32(wh, Math.max(1, Math.round(c.clientWidth * dpr)), true);
-    v.setUint32(wh + 4, Math.max(1, Math.round(c.clientHeight * dpr)), true);
+    v.setUint32(wh, w, true);
+    v.setUint32(wh + 4, h, true);
     return 1;
   },
 };
@@ -461,7 +476,7 @@ const wgpuImports = {
   buffer_unmap: (b) => objs[b].unmap(),
   buffer_destroy: (b) => objs[b].destroy(),
   canvas_context(sp, sn) {
-    const c = document.querySelector(str(sp, sn));
+    const c = findCanvas(str(sp, sn));
     return c ? put(c.getContext("webgpu")) : 0;
   },
   context_configure(ctx, d, format, usage, alphaMode, width, height) {
@@ -497,10 +512,6 @@ for (const k of Object.keys(wgpuImports)) if (k !== "release" && k !== "availabl
 
 // ---- start ----
 
-// run starts the program. Options: url (of app.wasm), imports (more import
-// modules, for tests), output(fd, line) (in place of the console). It
-// resolves to the instance's exports when main has started; exit resolves
-// to the exit code when the program ends.
 // rt is what a generated import module (package webidl) gets: the object
 // table, strings in and out, and typed views of memory.
 const glTypes = {
@@ -519,6 +530,7 @@ const rt = {
   guarded: (name, m) => Object.fromEntries(Object.entries(m).map(([k, f]) => [k, k === "release" ? f : guard(f, 0, name)])),
   str,
   mem: () => ex.memory.buffer,
+  canvas: (sel) => findCanvas(sel),
   // view(type, p, n): n bytes at p as the typed array that WebGL type
   // names (a Uint8Array for 0 and unknown types).
   view: (type, p, n) => {
@@ -534,9 +546,17 @@ const rt = {
   },
 };
 
+// run starts the program. Options: url (of app.wasm), imports (more import
+// modules, for tests), output(fd, line) (in place of the console), canvas
+// (an element or a selector: the program's canvas, which the selector
+// "canvas" finds), signal (an AbortSignal that stops the program). It
+// resolves to the instance's exports when main has started; exit resolves
+// to the exit code when the program ends.
 export async function run(options = {}) {
   const url = options.url || new URL("app.wasm", import.meta.url);
   onOutput = options.output || null;
+  pageCanvas = options.canvas || null;
+  if (options.signal) options.signal.addEventListener("abort", () => stop());
   const imports = {
     wasi_snapshot_preview1: new Proxy(wasi, { get: (t, k) => t[k] || (() => ENOSYS) }),
     marmot_host,
@@ -554,3 +574,14 @@ export async function run(options = {}) {
 }
 
 export const exit = exitCode;
+
+// stop ends the program: Go code does not run again (frames, timers and
+// promise results are ignored), and exit resolves to code (default 130).
+// A module runs one program: import app.mjs again (with a new query
+// string) to run another.
+export function stop(code = 130) {
+  if (exited) return;
+  exited = true;
+  if (timer !== null) clearTimeout(timer);
+  exitResolve(code);
+}

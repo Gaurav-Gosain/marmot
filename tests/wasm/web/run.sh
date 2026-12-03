@@ -59,6 +59,13 @@ for mode in $modes; do
 		"$NODE" $H frames "$work/webgl-example-$mode" > "$work/webgl-example.out" 2>&1 || fail=1
 		echo "frames webgl-example $mode:"
 		cat "$work/webgl-example.out"
+		if "$NODE" $H stop "$work/webgl-example-$mode" > "$work/stop.out" 2>&1; then
+			echo "ok   stop $mode: run({canvas, signal})"
+		else
+			echo "FAIL stop $mode"
+			fail=1
+		fi
+		cat "$work/stop.out"
 	fi
 	if build triangle ./web/examples/triangle "$mode"; then
 		"$NODE" $H frames "$work/triangle-$mode" > "$work/triangle.out" 2>&1 || fail=1

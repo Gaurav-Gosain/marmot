@@ -15,7 +15,7 @@ import (
 func requestFrame()
 
 //go:wasmimport web canvas_size
-func canvasSize(selector string, wh *[2]uint32) bool
+func canvasSize(selector string, wh *[2]uint32, fit bool) bool
 
 // mainMain is the program's main.main. -target web links a reactor that
 // does not run it (codegen's Reactor without ReactorMain); marmot_web_start
@@ -71,14 +71,26 @@ func OnFrame(f func(t float64)) {
 }
 
 // CanvasSize returns the size in device pixels of the canvas that selector
-// names (a CSS selector; "" is the first canvas of the page). ok is false
-// when there is no such canvas.
+// names (a CSS selector; "" is the program's canvas: the canvas that the
+// page gives run, else the first canvas of the page). ok is false when
+// there is no such canvas.
 func CanvasSize(selector string) (width, height int, ok bool) {
+	return size(selector, false)
+}
+
+// FitCanvas is CanvasSize, and it also sets the canvas's drawing size
+// (its width and height) to that size. A WebGL program calls it each
+// frame. A WebGPU surface sets the drawing size itself.
+func FitCanvas(selector string) (width, height int, ok bool) {
+	return size(selector, true)
+}
+
+func size(selector string, fit bool) (int, int, bool) {
 	if selector == "" {
 		selector = "canvas"
 	}
 	var wh [2]uint32
-	if !canvasSize(selector, &wh) {
+	if !canvasSize(selector, &wh, fit) {
 		return 0, 0, false
 	}
 	return int(wh[0]), int(wh[1]), true
