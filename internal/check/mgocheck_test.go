@@ -8,8 +8,10 @@ import (
 )
 
 // TestRunMgo checks .mgo files without gopls: a match that misses a
-// variant (M0401) and a checked in output that is stale (M0416). A module
-// without .mgo files has no mgo check.
+// variant (M0401), a redundant ? (M0402), a library file without its
+// output (M0405) and a checked in output that is stale (M0416). A program
+// file without its output and a module without .mgo files have no
+// findings.
 func TestRunMgo(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
@@ -23,6 +25,10 @@ func TestRunMgo(t *testing.T) {
 	write("a.mgo", "package m\n\nenum Shape {\n\tCircle{R float64}\n\tEmpty\n}\n\nfunc f(s Shape) int {\n\tmatch s {\n\tcase Circle:\n\t\treturn 1\n\t}\n\treturn 0\n}\n")
 	write("b.mgo", "package m\n\nfunc g() int { return 1 }\n")
 	write("b.mgo.go", "package m\n\nfunc g() int { return 2 }\n")
+	write("c.mgo.go", "x")
+	write("c.mgo", "package m\n\nimport \"os\"\n\nfunc h(p string) ([]byte, error) {\n\treturn os.ReadFile(p)?\n}\n")
+	os.Mkdir(filepath.Join(dir, "cmd"), 0o755)
+	write("cmd/main.mgo", "package main\n\nfunc main() {}\n")
 	r, err := Run(Options{Dir: dir, Only: []string{"mgo"}})
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +42,7 @@ func TestRunMgo(t *testing.T) {
 			t.Errorf("mgo status %s, want failed", c.Status)
 		}
 	}
-	if want := []string{"mgo M0401 a.mgo", "mgo M0416 b.mgo"}; !slices.Equal(got, want) {
+	if want := []string{"mgo M0405 a.mgo", "mgo M0401 a.mgo", "mgo M0416 b.mgo", "mgo M0416 c.mgo", "mgo M0402 c.mgo"}; !slices.Equal(got, want) {
 		t.Errorf("findings %v, want %v", got, want)
 	}
 

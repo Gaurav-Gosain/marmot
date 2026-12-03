@@ -59,18 +59,21 @@ const (
 
 	// .mgo superset errors, reported by marmot gen and by builds with
 	// MARMOT_MGO=1.
-	CodeMgoNested   = "M0400"
-	CodeMgoAfterTry = "M0404"
-	CodeMgoReserved = "M0407"
-	CodeMgoTryFunc  = "M0408"
-	CodeMgoTryCall  = "M0409"
-	CodeMgoCImport  = "M0410"
-	CodeMgoMissing  = "M0401"
-	CodeMgoOther    = "M0412"
-	CodeMgoPattern  = "M0413"
-	CodeMgoFall     = "M0414"
-	CodeMgoEnumDecl = "M0415"
-	CodeMgoStale    = "M0416"
+	CodeMgoNested    = "M0400"
+	CodeMgoAfterTry  = "M0404"
+	CodeMgoReserved  = "M0407"
+	CodeMgoTryFunc   = "M0408"
+	CodeMgoTryCall   = "M0409"
+	CodeMgoCImport   = "M0410"
+	CodeMgoMissing   = "M0401"
+	CodeMgoOther     = "M0412"
+	CodeMgoPattern   = "M0413"
+	CodeMgoFall      = "M0414"
+	CodeMgoEnumDecl  = "M0415"
+	CodeMgoStale     = "M0416"
+	CodeMgoRedundant = "M0402"
+	CodeMgoNoOutput  = "M0405"
+	CodeMgoParen     = "M0406"
 )
 
 // CodeInfo describes one code for marmot explain.
@@ -135,6 +138,22 @@ var codeTable = []CodeInfo{
 		Text:  "An enum needs at least one variant. An enum whose variants have no payloads lowers to an integer type with constants, so it cannot have type parameters.",
 		Fix:   "Add a variant, or remove the type parameters.",
 		match: lazy(`^(an enum needs at least one variant|an enum without payloads cannot have type parameters|expected \{ after the enum name|expected a comma or a new line after an enum variant|expected an enum variant name)`)},
+	{Code: CodeMgoRedundant, Title: "redundant ? after return",
+		Wrong: "func load(p string) ([]byte, error) {\n\treturn os.ReadFile(p)?\n}",
+		Right: "func load(p string) ([]byte, error) {\n\treturn os.ReadFile(p)\n}",
+		Text:  "return call? lowers to return call: the call's error goes back unchanged with or without ?. marmot check reports the ? as redundant. The build is not affected.",
+		Fix:   "Remove the ?.",
+		match: lazy(`^\? after return call changes nothing`)},
+	{Code: CodeMgoNoOutput, Title: "library .mgo file without its output",
+		Text:  "A library checks in the NAME.mgo.go files that marmot gen writes, because module zips hold only checked in files. Without them, gc and go get cannot build the package. marmot check reports a .mgo file outside package main whose output is not on disk.",
+		Fix:   "Run marmot gen ./... and commit the outputs. Add marmot gen -check to the CI of the library.",
+		match: lazy(`is in a library package without`)},
+	{Code: CodeMgoParen, Title: "match subject with a brace",
+		Wrong: "match Point{1, 2} {",
+		Right: "match (Point{1, 2}) {",
+		Text:  "The first { after match opens the body of the match. A subject that contains { itself, such as a composite literal or a function literal, must be in parentheses, as in the header of a Go switch.",
+		Fix:   "Put the subject in parentheses.",
+		match: lazy(`^put the match subject in parentheses`)},
 	{Code: CodeMgoStale, Title: "stale marmot gen output",
 		Text:  "A library checks in the NAME.mgo.go files that marmot gen writes, so that gc and go get build it. marmot check reports an output on disk that is not what marmot gen writes from its .mgo file now.",
 		Fix:   "Run marmot gen ./... and commit the outputs.",

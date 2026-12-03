@@ -2,6 +2,8 @@ package check
 
 import (
 	"bytes"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,10 +14,11 @@ import (
 
 // runMgo checks the .mgo files under the checked directory with marmot
 // gen alone, with no gopls and no build: the gen errors (M0400 and up,
-// with the exhaustiveness of match), and outputs on disk that marmot gen
-// would write differently (M0416). Outputs that are not on disk are not
-// checked: a program builds them from the .mgo files. The check runs only
-// in modules that have .mgo files.
+// with the exhaustiveness of match), the gen warnings (M0402), outputs on
+// disk that marmot gen would write differently (M0416), and library files
+// without an output on disk (M0405: gc users of the library need it). A
+// program (package main) needs no outputs on disk: it builds them from the
+// .mgo files. The check runs only in modules that have .mgo files.
 func runMgo(sc *scope, opts Options, r *CheckResult) {
 	for _, m := range sc.modules {
 		all, err := mgo.ModuleFiles(m.Dir)
@@ -55,7 +58,22 @@ func runMgo(sc *scope, opts Options, r *CheckResult) {
 		} else if err != nil {
 			r.Notes = append(r.Notes, err.Error())
 		}
+		// Files with gen errors have no output: M0405 looks at the files.
+		for _, f := range files {
+			out := mgo.OutputName(f.Name)
+			if _, err := os.Stat(out); os.IsNotExist(err) && !strings.HasSuffix(f.Name, "_test"+mgo.Ext) && !isMain(f.Name) {
+				d := mgoDiag(f.Name, 1, 1, diag.CodeMgoNoOutput,
+					filepath.Base(f.Name)+" is in a library package without "+filepath.Base(out)+": run marmot gen and commit the output, so gc users can build the package")
+				d.Severity = diag.Warning
+				r.Findings = append(r.Findings, d)
+			}
+		}
 		for _, o := range outs {
+			for _, w := range o.Warnings {
+				d := mgoDiag(w.File, w.Line, w.Col, w.Code, w.Msg)
+				d.Severity = diag.Warning
+				r.Findings = append(r.Findings, d)
+			}
 			disk, err := os.ReadFile(o.Name)
 			if err != nil || bytes.Equal(disk, o.Src) {
 				continue
@@ -64,6 +82,16 @@ func runMgo(sc *scope, opts Options, r *CheckResult) {
 				filepath.Base(o.Name)+" is not what marmot gen writes from "+filepath.Base(o.Mgo)+": run marmot gen"))
 		}
 	}
+}
+
+// isMain reports whether the .mgo file belongs to package main.
+func isMain(name string) bool {
+	src, err := os.ReadFile(name)
+	if err != nil {
+		return false
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), name, src, parser.PackageClauseOnly)
+	return err == nil && f.Name.Name == "main"
 }
 
 func mgoDiag(file string, line, col int, code, msg string) diag.Diagnostic {

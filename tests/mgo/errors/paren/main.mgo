@@ -1,0 +1,14 @@
+package main
+
+type Point struct{ X, Y int }
+
+func main() {
+	match Point{1, 2} {
+	case Point{}:
+	}
+	match func() int { return 1 }() {
+	}
+	match (Point{1, 2}) {
+	case Point{}:
+	}
+}

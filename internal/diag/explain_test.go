@@ -79,21 +79,23 @@ func main() {
 // explainSkip are codes whose example is not a single program's build
 // error, with the reason.
 var explainSkip = map[string]string{
-	CodeImportCycle: "needs two packages",
-	CodePkgNotFound: "needs a module and the network",
-	CodeShadow:      "reported by vet, not the type checker",
-	CodeExhaustive:  "reported by marmot check",
-	CodeNil:         "reported by marmot check",
-	CodeHeapAlloc:   "reported by marmot build -allocs",
-	CodeVerify:      "reported by marmot verify",
-	CodeMgoNested:   "reported by marmot gen",
-	CodeMgoAfterTry: "reported by marmot gen",
-	CodeMgoReserved: "reported by marmot gen",
-	CodeMgoTryFunc:  "reported by marmot gen",
-	CodeMgoTryCall:  "reported by marmot gen",
-	CodeMgoCImport:  "reported by marmot gen",
-	CodeMgoMissing:  "reported by marmot gen",
-	CodeMgoPattern:  "reported by marmot gen",
+	CodeImportCycle:  "needs two packages",
+	CodePkgNotFound:  "needs a module and the network",
+	CodeShadow:       "reported by vet, not the type checker",
+	CodeExhaustive:   "reported by marmot check",
+	CodeNil:          "reported by marmot check",
+	CodeHeapAlloc:    "reported by marmot build -allocs",
+	CodeVerify:       "reported by marmot verify",
+	CodeMgoNested:    "reported by marmot gen",
+	CodeMgoAfterTry:  "reported by marmot gen",
+	CodeMgoReserved:  "reported by marmot gen",
+	CodeMgoTryFunc:   "reported by marmot gen",
+	CodeMgoTryCall:   "reported by marmot gen",
+	CodeMgoCImport:   "reported by marmot gen",
+	CodeMgoMissing:   "reported by marmot gen",
+	CodeMgoPattern:   "reported by marmot gen",
+	CodeMgoRedundant: "reported by marmot check",
+	CodeMgoParen:     "reported by marmot gen",
 }
 
 // TestExplainExamples type checks a program for every explain example and

@@ -94,11 +94,13 @@ func (l ErrorList) sort() {
 
 // Diagnostic codes of gen errors.
 const (
-	CodeNested   = "M0400" // ? inside a larger expression or a statement header
-	CodeAfterTry = "M0404" // a token after ?
-	CodeReserved = "M0407" // a declared name in the reserved _mgo / mgo..._ space
-	CodeTryFunc  = "M0408" // ? in a function whose last result is not error
-	CodeTryCall  = "M0409" // ? on something other than a call returning an error
+	CodeNested     = "M0400" // ? inside a larger expression or a statement header
+	CodeAfterTry   = "M0404" // a token after ?
+	CodeRedundant  = "M0402" // return call? (a warning: ? changes nothing there)
+	CodeMatchParen = "M0406" // a match subject with { outside parentheses
+	CodeReserved   = "M0407" // a declared name in the reserved _mgo / mgo..._ space
+	CodeTryFunc    = "M0408" // ? in a function whose last result is not error
+	CodeTryCall    = "M0409" // ? on something other than a call returning an error
 )
 
 // Arity reports how many results the calls at the given positions return.
@@ -132,6 +134,9 @@ type Output struct {
 	Cgo bool
 	// Mgo is the path of the .mgo file.
 	Mgo string
+	// Warnings are findings that do not stop the lowering (M0402).
+	// marmot check reports them.
+	Warnings ErrorList
 }
 
 // Gen lowers .mgo files. arity may be nil when no file has a statement of
@@ -158,7 +163,7 @@ func Gen(files []File, arity Arity) ([]Output, error) {
 			errs = append(errs, e...)
 			continue
 		}
-		out = append(out, Output{Name: OutputName(l.file.Name), Src: src, Map: sm, Cgo: l.cgo, Mgo: l.file.Name})
+		out = append(out, Output{Name: OutputName(l.file.Name), Src: src, Map: sm, Cgo: l.cgo, Mgo: l.file.Name, Warnings: l.warnings()})
 	}
 	if len(errs) > 0 {
 		errs.sort()

@@ -337,6 +337,18 @@ func (l *lowered) finish(info map[Site]Result) ([]byte, SourceMap, ErrorList) {
 	return src, sm, nil
 }
 
+// warnings returns the findings of the file that do not stop the
+// lowering: return call? is return call, so the ? is redundant (M0402).
+func (l *lowered) warnings() ErrorList {
+	var out ErrorList
+	for _, t := range l.tries {
+		if t.form == tryReturn {
+			out = append(out, l.m.errAt(t.q, CodeRedundant, "? after return call changes nothing: return call returns the error unchanged"))
+		}
+	}
+	return out
+}
+
 func (l *lowered) typePass() ([]byte, ErrorList) {
 	eds, errs := l.tryEdits(nil, true)
 	if errs != nil {

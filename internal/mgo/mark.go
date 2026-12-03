@@ -103,6 +103,13 @@ func mark(name string, src []byte) (*marked, ErrorList) {
 				k = end // the closing brace: depth is unchanged
 			case t.lit == "match" && depth > 0 && isStmtStart(at(k-1).tok):
 				if open := matchOpen(at, k); open > 0 {
+					// The brace after a subject such as T{1} or a func literal
+					// opens the subject, not the body: the body's closing brace
+					// ends the statement.
+					if c := at(closeOf(at, open) + 1).tok; c != token.SEMICOLON && c != token.RBRACE && c != token.EOF {
+						errs = append(errs, m.errAt(t.off, CodeMatchParen, "put the match subject in parentheses: it contains {"))
+						break
+					}
 					add(t.off, len("match"), "switch mgoMatch_(")
 					add(at(open).off, 0, ")")
 				}
@@ -154,7 +161,8 @@ func isStmtStart(t token.Token) bool {
 func matchOpen(at func(int) tok, k int) int {
 	switch at(k + 1).tok {
 	case token.IDENT, token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING,
-		token.MUL, token.AND, token.SUB, token.ADD, token.NOT, token.XOR, token.LPAREN:
+		token.MUL, token.AND, token.SUB, token.ADD, token.NOT, token.XOR, token.LPAREN,
+		token.FUNC: // a func literal subject: M0406 asks for parentheses
 	default:
 		return -1
 	}
