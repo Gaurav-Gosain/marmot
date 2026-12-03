@@ -7,13 +7,14 @@
 // needs an engine with JSPI (wasi.js jspiSupported). The standard library is the same.
 //
 //   const b = new Builder(assets, { cache, mode, fs });
-//   const r = await b.build(src, { onProgress, switches });  // {ok, wasm, diagnostics, error, times}
+//   const r = await b.build(src, { onProgress, switches, mode });  // {ok, wasm, diagnostics, error, times}
 //
 // assets holds loaders, each called at most once, on the first build that needs it:
 //   front(): WebAssembly.Module of marmot-play.wasm   bundle(): Uint8Array of its tar (not
 //   needed when fs, a MemFS with the tar loaded, is given)
 //   tools(): the createTools factory of play-tools.mjs   toolsModule(): its WebAssembly.Module
-//   std(), rt(), rtBitcode(): Uint8Array of std-<mode>.a, librtcore.a, rtcore.bc
+//   std(mode), rt(), rtBitcode(): Uint8Array of std-<mode>.a, librtcore.a, rtcore.bc
+//   modes (optional): the modes std has (default ['dev'])
 //   rtJSPI(), rtBitcodeJSPI(): the same for the JSPI runtime (only for switches: 'jspi')
 //   binaryen(): the binaryen.js module
 //   prefetch(name) (optional): download an asset without evaluating it (into the HTTP cache)
@@ -22,10 +23,17 @@
 import { runWasi } from './wasi.js';
 import { MemFS } from './memfs.js';
 
-// The backend arguments of the driver for a wasip1/wasm dev build (marmot build -target
-// wasip1/wasm -x), minus the batch, job and cache options: the same as for the prebuilt std.
-export const backendArgs = ['-O', '2', '--emit=obj', '--rt-bitcode=/rtcore.bc', '--target=wasip1/wasm',
-  '-fast-isel=false', '-split-large=20000', '-tier0', '-keep-call-sites'];
+// The backend arguments of the driver for a wasip1/wasm build (marmot build -target
+// wasip1/wasm -x), minus the batch, job and cache options: the same as for the prebuilt std
+// of the mode. A dev build goes through the tier0 code generator, an -O 2 build does not
+// (driver: build.tier0).
+const commonArgs = ['-O', '2', '--emit=obj', '--rt-bitcode=/rtcore.bc', '--target=wasip1/wasm',
+  '-fast-isel=false', '-split-large=20000'];
+export const backendArgsFor = (mode) => [...commonArgs, ...(mode === 'dev' ? ['-tier0'] : []), '-keep-call-sites'];
+export const backendArgs = backendArgsFor('dev');
+// the modes the page can build: -release optimizes the whole program at once, and the page
+// links the program's own package with a prebuilt standard library
+export const buildModes = ['dev', 'O2'];
 
 export class Builder {
   constructor(assets, { cache, mode = 'dev', fs } = {}) {
@@ -36,41 +44,48 @@ export class Builder {
     this.memo = new Map();
   }
 
-  // load: an asset, loaded once.
+  // load: an asset, loaded once; 'std:MODE' is std of that mode.
   load(name) {
-    if (!this.memo.has(name)) this.memo.set(name, Promise.resolve().then(() => this.assets[name]()));
+    const [base, arg] = name.split(':');
+    if (!this.memo.has(name)) this.memo.set(name, Promise.resolve().then(() => this.assets[base](arg)));
     return this.memo.get(name);
   }
 
-  async build(src, { onProgress = () => {}, switches = 'asyncify' } = {}) {
+  // modes: the modes this builder's assets can build
+  modes() {
+    return (this.assets.modes ?? ['dev']).filter((m) => buildModes.includes(m));
+  }
+
+  async build(src, { onProgress = () => {}, switches = 'asyncify', mode = this.mode } = {}) {
     const jspi = switches === 'jspi';
+    if (!this.modes().includes(mode)) return { ok: false, diagnostics: [], error: 'the page cannot build in mode ' + mode, times: {} };
     const times = {};
     const step = async (stage, fn) => {
       onProgress({ stage });
       const t0 = performance.now();
       try { return await fn(); } finally { times[stage] = Math.round(performance.now() - t0); }
     };
-    const key = await sha256(this.assets.version + '\0' + this.mode + '\0' + switches + '\0' + src);
+    const key = await sha256(this.assets.version + '\0' + mode + '\0' + switches + '\0' + src);
     if (this.cache) {
       const hit = await this.cache.get(key);
       if (hit) return { ok: true, wasm: hit, diagnostics: [], times, cached: true };
     }
-    const front = await step('compile', () => this.front(src));
+    const front = await step('compile', () => this.front(src, mode));
     if (!front.ok || !front.runMlir) return { ok: false, diagnostics: front.diagnostics || [], error: front.error, times };
     // the link and switch steps' assets load while the backend runs (binaryen.js is 13 MB).
     // Not earlier: Firefox stalled with every asset loading at once beside the front end.
     // binaryen.js is only downloaded here (assets.prefetch): evaluating it beside a start of
     // the play tools stalled the worker in Chrome and in Firefox.
-    for (const a of ['std', jspi ? 'rtJSPI' : 'rt']) this.load(a).catch(() => {});
+    for (const a of ['std:' + mode, jspi ? 'rtJSPI' : 'rt']) this.load(a).catch(() => {});
     this.assets.prefetch?.('binaryen')?.catch(() => {});
     const obj = await step('codegen', async () => {
-      const r = await this.tool([...backendArgs, '-o', '/u.o', '/u.mlir'],
+      const r = await this.tool([...backendArgsFor(mode), '-o', '/u.o', '/u.mlir'],
         { '/u.mlir': front.runMlir, '/rtcore.bc': await this.load(jspi ? 'rtBitcodeJSPI' : 'rtBitcode') }, '/u.o');
       return r;
     });
     if (!obj.out) return { ok: false, diagnostics: [], error: 'codegen failed (exit ' + obj.code + '):\n' + obj.err, times };
     const linked = await step('link', async () => this.tool(['wasm-ld', '-o', '/p.wasm', ...(jspi ? ['--export=marmot_gorun'] : []), '/u.o', '/std.a', '/rt.a'],
-      { '/u.o': obj.out, '/std.a': await this.load('std'), '/rt.a': await this.load(jspi ? 'rtJSPI' : 'rt') }, '/p.wasm'));
+      { '/u.o': obj.out, '/std.a': await this.load('std:' + mode), '/rt.a': await this.load(jspi ? 'rtJSPI' : 'rt') }, '/p.wasm'));
     if (!linked.out) return { ok: false, diagnostics: [], error: 'link failed (exit ' + linked.code + '):\n' + linked.err, times };
     const wasm = jspi
       ? await step('spill', async () => spillPointers(await this.load('binaryen'), linked.out))
@@ -81,14 +96,14 @@ export class Builder {
 
   // preload: start loading everything a build with these switches needs (the page calls it
   // when the user starts editing, so a Run waits for none of it). Errors show at the build.
-  preload(switches = 'asyncify') {
+  preload(switches = 'asyncify', mode = this.mode) {
     const jspi = switches === 'jspi';
-    for (const a of ['toolsModule', 'tools', 'std', jspi ? 'rtJSPI' : 'rt', jspi ? 'rtBitcodeJSPI' : 'rtBitcode', 'binaryen'])
+    for (const a of ['toolsModule', 'tools', 'std:' + (this.modes().includes(mode) ? mode : 'dev'), jspi ? 'rtJSPI' : 'rt', jspi ? 'rtBitcodeJSPI' : 'rtBitcode', 'binaryen'])
       this.load(a).catch(() => this.memo.delete(a));
   }
 
   // front: marmot-play -run on the source; the parsed reply.
-  async front(src) {
+  async front(src, mode = this.mode) {
     if (!this.fs) {
       const [bundle] = await Promise.all([this.load('bundle'), this.load('front')]);
       this.fs = new MemFS();
@@ -98,7 +113,7 @@ export class Builder {
     let out = '', err = '';
     const code = await runWasi(await this.load('front'), {
       fs: this.fs, preopens: ['/'],
-      args: ['marmot-play', '-mode', this.mode, '-run', '/play/main.go'],
+      args: ['marmot-play', '-mode', mode, '-run', '/play/main.go'],
       env: { HOME: '/tmp', PWD: '/play', TMPDIR: '/tmp', MARMOT_ROOT: '/root', MARMOT_MERGED_GOROOT: '/goroot' },
       onStdout: (t) => (out += t), onStderr: (t) => (err += t),
     });

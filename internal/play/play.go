@@ -242,6 +242,27 @@ type Diagnostic struct {
 	EndLine  int    `json:"endLine,omitempty"`
 	EndCol   int    `json:"endCol,omitempty"`
 	Rendered string `json:"rendered,omitempty"`
+	// Fixes are marmot's suggested changes in the diagnostic's own file (the page offers
+	// each as a button); fixes with placeholders or edits in other files are left out.
+	Fixes []Fix `json:"fixes,omitempty"`
+}
+
+// Fix is one suggested change: applying all its edits resolves the diagnostic.
+// Applicability is marmot's (diag.MachineApplicable or diag.MaybeIncorrect).
+type Fix struct {
+	Title         string    `json:"title"`
+	Applicability string    `json:"applicability"`
+	Edits         []FixEdit `json:"edits"`
+}
+
+// FixEdit replaces the text from Line:Col to EndLine:EndCol (1-based, columns in bytes)
+// with NewText.
+type FixEdit struct {
+	Line    int    `json:"line"`
+	Col     int    `json:"col"`
+	EndLine int    `json:"endLine"`
+	EndCol  int    `json:"endCol"`
+	NewText string `json:"newText"`
 }
 
 // Modes are the build modes.
@@ -649,6 +670,7 @@ func parseDiagnostics(out []byte) ([]Diagnostic, string) {
 				File                       string
 				Line, Col, EndLine, EndCol int
 			} `json:"span"`
+			Fixes []diag.Fix `json:"fixes"`
 		}
 		if json.Unmarshal([]byte(l), &d) != nil {
 			if strings.TrimSpace(l) != "" {
@@ -666,10 +688,32 @@ func parseDiagnostics(out []byte) ([]Diagnostic, string) {
 			dg.File = filepath.Base(d.Span.File)
 			dg.Line, dg.Col, dg.EndLine, dg.EndCol = d.Span.Line, d.Span.Col, d.Span.EndLine, d.Span.EndCol
 			dg.Rendered = strings.ReplaceAll(dg.Rendered, filepath.Dir(d.Span.File)+string(filepath.Separator), "")
+			dg.Fixes = ownFixes(d.Fixes, d.Span.File)
 		}
 		diags = append(diags, dg)
 	}
 	return diags, strings.Join(other, "\n")
+}
+
+// ownFixes are the fixes whose edits are all in file, without placeholders.
+func ownFixes(fixes []diag.Fix, file string) []Fix {
+	var out []Fix
+next:
+	for _, fx := range fixes {
+		if fx.Applicability == diag.HasPlaceholders || len(fx.Edits) == 0 {
+			continue
+		}
+		f := Fix{Title: fx.Title, Applicability: fx.Applicability}
+		for _, e := range fx.Edits {
+			if e.File != file && e.Span.File != file {
+				continue next
+			}
+			s := e.Span
+			f.Edits = append(f.Edits, FixEdit{Line: s.Line, Col: s.Col, EndLine: s.EndLine, EndCol: s.EndCol, NewText: e.NewText})
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // humanText renders marmot's JSON diagnostics as it prints them for a
