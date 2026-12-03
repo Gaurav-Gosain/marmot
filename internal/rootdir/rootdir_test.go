@@ -206,3 +206,25 @@ func TestTrimDeadRegistration(t *testing.T) {
 		t.Error("the trim kept a dead registration")
 	}
 }
+
+// The first trim of a new cache runs although a lookup (Use) has just made
+// the lock file: the time of the last trim is the stamp's. Before, the new
+// lock file counted as a trim, and the build that made the cache did not
+// trim it.
+func TestFirstTrimAfterUse(t *testing.T) {
+	root := t.TempDir()
+	e := oldEntry(t, root, "mlir/e.mlir", 2<<20)
+	Use(root, e)
+	usedAt(t, e, time.Hour)
+	t.Setenv("MARMOT_CACHE_MAX_MB", "1")
+	if before, after, err := TrimCache(root, false); err != nil {
+		t.Fatal(err)
+	} else if before == after {
+		t.Errorf("the first trim of a new cache did nothing (%d bytes, cap 1 MB)", before)
+	}
+	// A second trim at once does not walk the cache (trimInterval).
+	oldEntry(t, root, "mlir/f.mlir", 2<<20)
+	if before, _, _ := TrimCache(root, false); before != 0 {
+		t.Error("a trim right after a trim walked the cache")
+	}
+}

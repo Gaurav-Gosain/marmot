@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
@@ -16,12 +17,13 @@ import (
 // another on one cache with a small MARMOT_CACHE_MAX_MB, with background
 // tier 1 in sync mode (its -O 2 objects go into the cache too), and checks
 // after each build, when no build or runner is left, that the cache is
-// within the cap. Before, a trim kept every file used in the last 10
-// minutes, so builds in quick succession grew the cache without bound
-// (golars: 12 GB under a 4 GB cap in 6 test builds).
+// within the cap. The builds start 31 s apart: a build trims at its end,
+// at most once in 30 s (rootdir trimInterval). Before, a trim kept every
+// file used in the last 10 minutes, so builds in quick succession grew the
+// cache without bound (golars: 12 GB under a 4 GB cap in 6 test builds).
 func TestCacheCapBuilds(t *testing.T) {
 	if testing.Short() || os.Getenv("MARMOT_TEST_SLOW") != "1" {
-		t.Skip("builds 4 programs with tier 1 (2 to 6 min): set MARMOT_TEST_SLOW=1 to run it")
+		t.Skip("builds 4 programs with tier 1, 31 s apart (3 to 6 min): set MARMOT_TEST_SLOW=1 to run it")
 	}
 	real, err := filepath.Abs("../..")
 	if err != nil {
@@ -43,6 +45,9 @@ func TestCacheCapBuilds(t *testing.T) {
 		{"compress/gzip", "crypto/sha256", "encoding/hex"},
 	}
 	for i, imports := range progs {
+		if i > 0 {
+			time.Sleep(31 * time.Second)
+		}
 		src := t.TempDir()
 		var b strings.Builder
 		fmt.Fprintf(&b, "package main\n\nimport (\n")

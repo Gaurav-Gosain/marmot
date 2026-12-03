@@ -240,9 +240,12 @@ func TrimCache(root string, force bool) (before, after int64, err error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 0, 0, err
 	}
-	lockPath := filepath.Join(dir, ".trim.lock")
+	lockPath, stampPath := filepath.Join(dir, ".trim.lock"), filepath.Join(dir, ".trim.stamp")
+	// The time of the last trim is the stamp's, not the lock file's: Use
+	// creates the lock file, and its new time made the first trim of a new
+	// cache wait trimInterval.
 	if !force {
-		if info, err := os.Stat(lockPath); err == nil && time.Since(info.ModTime()) < trimInterval {
+		if info, err := os.Stat(stampPath); err == nil && time.Since(info.ModTime()) < trimInterval {
 			return 0, 0, nil
 		}
 	}
@@ -255,7 +258,9 @@ func TrimCache(root string, force bool) (before, after int64, err error) {
 		return 0, 0, nil
 	}
 	defer unlockFile(lf) // closing the file releases it anyway
-	Touch(lockPath)
+	if err := os.WriteFile(stampPath, nil, 0o644); err != nil {
+		return 0, 0, err
+	}
 	entries, total := cacheEntries(dir)
 	before, after = total, total
 	if limit == 0 || total <= limit {
