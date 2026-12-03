@@ -1,0 +1,4 @@
+stderr has the panic: true
+file has the panic: true
+file has the goroutine: true
+file has no program output: true

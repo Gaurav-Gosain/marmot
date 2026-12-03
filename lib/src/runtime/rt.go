@@ -93,6 +93,32 @@ func rt_gc_stats(out *rtMemstats)
 //go:linkname rt_gc_set_percent rt_gc_set_percent
 func rt_gc_set_percent(percent int32) int32
 
+//go:linkname rt_gc_set_memory_limit rt_gc_set_memory_limit
+func rt_gc_set_memory_limit(limit int64) int64
+
+// runtime/debug settings and fatal reports in the C core.
+
+//go:linkname rt_set_max_threads rt_set_max_threads
+func rt_set_max_threads(n int32) int32
+
+//go:linkname rt_set_max_stack rt_set_max_stack
+func rt_set_max_stack(n uintptr) uintptr
+
+//go:linkname rt_set_traceback rt_set_traceback
+func rt_set_traceback(level int32)
+
+//go:linkname rt_traceback_level rt_traceback_level
+func rt_traceback_level() int32
+
+//go:linkname rt_set_crash_fd rt_set_crash_fd
+func rt_set_crash_fd(fd uintptr) uintptr
+
+//go:linkname rt_crash_begin rt_crash_begin
+func rt_crash_begin()
+
+//go:linkname rt_dump_others rt_dump_others
+func rt_dump_others()
+
 // Goroutines.
 
 //go:linkname rt_go rt_go

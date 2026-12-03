@@ -75,6 +75,7 @@ static void json_string(const char *s, uintptr_t n) {
 // A fatal error: "fatal error: msg" and exit status 2, or with
 // MARMOT_OUTPUT=json one JSON object (schema 1, kind fatal).
 RT_API void rt_fatal(const char *msg, uintptr_t len) {
+  rt_crash_begin();
   if (rt_output_json()) {
     int64_t st[3];
     rt_gstates(st);

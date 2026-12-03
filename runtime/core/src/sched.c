@@ -189,7 +189,10 @@ INLINE uintptr_t *stack_link(uintptr_t base) {
   return (uintptr_t *)(base + rt_pagesize + g_stacksize - 16);
 }
 
+static void stack_unlimit(rt_g *g);
+
 static void stack_give(rt_p *p, rt_g *g) {
+  stack_unlimit(g);
   uintptr_t base = g->map_base;
   g->map_base = g->map_size = g->stack_lo = g->stack_hi = 0;
   if (p->nstackcache < 32) {
@@ -212,6 +215,30 @@ static void stack_give(rt_p *p, rt_g *g) {
   p->stackcache[p->nstackcache++] = base;
 }
 
+// runtime/debug.SetMaxStack: a goroutine started after the call faults on
+// a guard page at the limit, when the limit is below the reservation
+// (stack_limit). Goroutines already running keep their stacks.
+static _Atomic uintptr_t max_stack;  // 0: the reservation is the limit
+
+RT_API uintptr_t rt_set_max_stack(uintptr_t n) {
+  uintptr_t old = atomic_exchange(&max_stack, n);
+  return old ? old : (uintptr_t)1000000000;  // gc's default on 64-bit
+}
+
+static void stack_limit(rt_g *g) {
+  uintptr_t lim = atomic_load_explicit(&max_stack, memory_order_relaxed), ps = rt_pagesize;
+  if (!lim || lim + ps >= g->stack_hi - g->stack_lo) return;
+  uintptr_t lo = (g->stack_hi - lim) & ~(ps - 1);
+  os_protect_none((void *)(lo - ps), ps);
+  g->stack_lo = lo;
+}
+
+// Undo stack_limit before the stack is cached for another goroutine.
+static void stack_unlimit(rt_g *g) {
+  uintptr_t ps = rt_pagesize;
+  if (g->stack_lo != g->map_base + ps) os_protect_rw((void *)(g->stack_lo - ps), ps);
+}
+
 static void stack_take(rt_p *p, rt_g *g) {
   uintptr_t base = 0;
   if (p && p->nstackcache == 0 && __atomic_load_n(&ngstack_free, __ATOMIC_RELAXED) > 0) {
@@ -231,9 +258,11 @@ static void stack_take(rt_p *p, rt_g *g) {
     g->map_size = g_stacksize + ps;
     g->stack_lo = base + ps;
     g->stack_hi = base + ps + g_stacksize;
+    stack_limit(g);
     return;
   }
   if (!stack_alloc(g, g_stacksize)) rt_throw("out of memory allocating goroutine stack");
+  stack_limit(g);
 }
 
 // Free goroutine structures: per P, overflow to global.
@@ -566,8 +595,22 @@ static void mstart(void *arg) {
   schedule_loop(m);
 }
 
+// runtime/debug.SetMaxThreads: more Ms than this is fatal, as in gc.
+static int32_t max_threads = 10000;
+
+RT_API int32_t rt_set_max_threads(int32_t n) { return __atomic_exchange_n(&max_threads, n, __ATOMIC_RELAXED); }
+
 static void newm(rt_p *p, bool spinning) {
   spin_lock(&sched.lock);
+  int32_t lim = __atomic_load_n(&max_threads, __ATOMIC_RELAXED);
+  if (sched.mcount + 1 > lim) {
+    spin_unlock(&sched.lock);
+    rt_crash_begin();
+    rt_print("runtime: program exceeds ");
+    rt_printi(lim);
+    rt_print("-thread limit\n");
+    rt_throw("thread exhaustion");
+  }
   rt_m *m = fixalloc_alloc(&m_alloc);
   m->id = sched.mcount++;
   m->alllink = sched.allm;

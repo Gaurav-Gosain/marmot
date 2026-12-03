@@ -181,6 +181,14 @@ extern uint8_t *rt_card_table __attribute__((visibility("hidden")));
 RT_PRESERVE_ALL void rt_card_range(void *dst, uintptr_t n);
 // GOGC style pacing percent. Negative disables collection. Returns the old value.
 int32_t rt_gc_set_percent(int32_t percent);
+int64_t rt_gc_set_memory_limit(int64_t limit);
+int32_t rt_set_max_threads(int32_t n);
+uintptr_t rt_set_max_stack(uintptr_t n);
+void rt_set_traceback(int32_t level);
+int32_t rt_traceback_level(void);
+uintptr_t rt_set_crash_fd(uintptr_t fd);
+void rt_crash_begin(void);
+void rt_dump_others(void);
 // Hold collections while frames are out of the collector's sight (a call
 // from the wasm host inside an import); counted, atomic.
 void rt_gc_hold(void);

@@ -775,7 +775,7 @@ static void *alloc_slow(uintptr_t size, uint32_t kind, const uint8_t *ptrmap, ui
     }
     m->locks--;
   }
-  if (atomic_load_explicit(&heap_live, memory_order_relaxed) >= gc_trigger && gc_percent >= 0)
+  if (atomic_load_explicit(&heap_live, memory_order_relaxed) >= gc_trigger && gc_trigger != UINT64_MAX)
     gc_collect(false);
   memprof_maybe(p, size, __builtin_frame_address(0));
   return p;

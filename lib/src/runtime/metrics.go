@@ -81,7 +81,7 @@ func readMetrics(samplesp unsafe.Pointer, n int, _ int) {
 		case "/gc/gogc:percent":
 			v = uint64(st.gcPercent) // as gc: GOGC=off reads as uint64(-1)
 		case "/gc/gomemlimit:bytes":
-			v = uint64(memoryLimit)
+			v = uint64(rt_gc_set_memory_limit(-1))
 		case "/gc/cycles/total:gc-cycles":
 			v = st.numGC
 		case "/gc/cycles/automatic:gc-cycles":

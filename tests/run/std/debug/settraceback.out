@@ -1,0 +1,4 @@
+SetTraceback("all") GOTRACEBACK="": panic line true, running goroutine true, waiting goroutine true
+SetTraceback("none") GOTRACEBACK="": panic line true, running goroutine true, waiting goroutine false
+SetTraceback("") GOTRACEBACK="none": panic line true, running goroutine false, waiting goroutine false
+SetTraceback("all") GOTRACEBACK="none": panic line true, running goroutine true, waiting goroutine true

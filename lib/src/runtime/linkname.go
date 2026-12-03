@@ -366,22 +366,19 @@ func debug_setGCPercent(in int32) int32 { return rt_gc_set_percent(in) }
 //go:linkname debug_freeOSMemory runtime/debug.freeOSMemory
 func debug_freeOSMemory() { rt_gc_free_os_memory() }
 
-var maxStack = 1 << 30
-
+// debug_setMaxStack applies to goroutines started after the call (the C
+// core puts a guard page at the limit); gc applies it at the next stack
+// growth of any goroutine.
+//
 //go:linkname debug_setMaxStack runtime/debug.setMaxStack
-func debug_setMaxStack(in int) int {
-	old := maxStack
-	maxStack = in
-	return old
-}
-
-var maxThreads = 10000
+func debug_setMaxStack(in int) int { return int(rt_set_max_stack(uintptr(in))) }
 
 //go:linkname debug_setMaxThreads runtime/debug.setMaxThreads
 func debug_setMaxThreads(in int) int {
-	old := maxThreads
-	maxThreads = in
-	return old
+	if in > 1<<31-1 {
+		in = 1<<31 - 1
+	}
+	return int(rt_set_max_threads(int32(in)))
 }
 
 // debug_setPanicOnFault sets the flag of the calling goroutine only, as in
@@ -395,16 +392,11 @@ func debug_setPanicOnFault(new bool) bool {
 	return old
 }
 
-var memoryLimit int64 = 1<<63 - 1
-
+// debug_setMemoryLimit sets the soft heap limit of the C core's pacer
+// (also from GOMEMLIMIT); a negative value only reads it.
+//
 //go:linkname debug_setMemoryLimit runtime/debug.setMemoryLimit
-func debug_setMemoryLimit(in int64) int64 {
-	old := memoryLimit
-	if in >= 0 {
-		memoryLimit = in
-	}
-	return old
-}
+func debug_setMemoryLimit(in int64) int64 { return rt_gc_set_memory_limit(in) }
 
 // debug_readGCStats fills the buffer as the gc runtime lays it out:
 // pauses, pause end times, then the time of the last GC, the number of
@@ -425,11 +417,48 @@ func debug_modinfo() string { return modinfoText }
 //go:linkname debug_WriteHeapDump runtime/debug.WriteHeapDump
 func debug_WriteHeapDump(fd uintptr) {}
 
+// debug_SetTraceback sets the level of fatal reports, never below
+// GOTRACEBACK: none, single, all, system, crash (wer counts as crash).
+//
 //go:linkname debug_SetTraceback runtime/debug.SetTraceback
-func debug_SetTraceback(level string) {}
+func debug_SetTraceback(level string) {
+	var l int32
+	switch level {
+	case "none":
+		l = 0
+	case "single", "":
+		l = 1
+	case "all":
+		l = 2
+	case "system":
+		l = 3
+	case "crash", "wer":
+		l = 4
+	default:
+		// A number N, as in gc: every goroutine at detail N (0 none).
+		n := 0
+		for i := 0; i < len(level); i++ {
+			if level[i] < '0' || level[i] > '9' {
+				throw("SetTraceback: unknown level " + level)
+			}
+			n = n*10 + int(level[i]-'0')
+		}
+		switch {
+		case n == 0:
+			l = 0
+		case n == 1:
+			l = 2
+		default:
+			l = 3
+		}
+	}
+	rt_set_traceback(l)
+}
 
-// setCrashFD is pulled by runtime/debug.
-func setCrashFD(fd uintptr) uintptr { return ^uintptr(0) }
+// setCrashFD is pulled by runtime/debug (SetCrashOutput): the descriptor
+// that a fatal report also goes to; ^0 for none. It returns the old one,
+// which the caller closes.
+func setCrashFD(fd uintptr) uintptr { return rt_set_crash_fd(fd) }
 
 // os/signal, on the C core's signal queue.
 

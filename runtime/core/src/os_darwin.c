@@ -88,6 +88,7 @@ void os_reuse(void *p, uintptr_t n) {
 }
 
 void os_protect_none(void *p, uintptr_t n) { mprotect(p, n, PROT_NONE); }
+void os_protect_rw(void *p, uintptr_t n) { mprotect(p, n, PROT_READ | PROT_WRITE); }
 
 int32_t os_ncpu(void) {
   int n = 0;
@@ -110,10 +111,19 @@ void os_walltime(int64_t *sec, int32_t *nsec) {
   *nsec = (int32_t)ts.tv_nsec;
 }
 
+static void write_all(int fd, const char *p, uintptr_t n);
+
 void os_write_err(const void *buf, uintptr_t n) {
-  const char *p = buf;
+  write_all(2, buf, n);
+  if (atomic_load_explicit(&rt_crashing, memory_order_relaxed)) {
+    int fd = __atomic_load_n(&rt_crash_fd, __ATOMIC_ACQUIRE);
+    if (fd >= 0) write_all(fd, buf, n);
+  }
+}
+
+static void write_all(int fd, const char *p, uintptr_t n) {
   while (n > 0) {
-    ssize_t r = write(2, p, n);
+    ssize_t r = write(fd, p, n);
     if (r < 0) {
       if (errno == EINTR) continue;
       return;

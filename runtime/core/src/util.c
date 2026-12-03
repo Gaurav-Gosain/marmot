@@ -39,6 +39,18 @@ void rt_printx(uint64_t v) {
 
 void rt_throw(const char *msg) { rt_fatal(msg, __builtin_strlen(msg)); }
 
+// runtime/debug.SetCrashOutput: once a fatal report starts (rt_crash_begin),
+// os_write_err also writes everything to this descriptor, as gc does.
+int rt_crash_fd = -1;
+_Atomic bool rt_crashing;
+
+RT_API uintptr_t rt_set_crash_fd(uintptr_t fd) {
+  int old = __atomic_exchange_n(&rt_crash_fd, fd == ~(uintptr_t)0 ? -1 : (int)fd, __ATOMIC_ACQ_REL);
+  return old < 0 ? ~(uintptr_t)0 : (uintptr_t)old;
+}
+
+RT_API void rt_crash_begin(void) { atomic_store(&rt_crashing, true); }
+
 const char *rt_getenv(const char *name) {
   char **env = rt_envp();
   if (!env) return NULL;

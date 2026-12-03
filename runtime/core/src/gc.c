@@ -1568,9 +1568,50 @@ NOINLINE static void gc_print_trace(uint64_t before, uint64_t live, int64_t t0, 
 // mark costs the program little, so the goal comes down to half the
 // growth, but not under GOGC=50 (MARMOT_GC_ADAPT=0 turns this off).
 
+// runtime/debug.SetMemoryLimit and GOMEMLIMIT: a soft limit on the heap.
+// The goal never passes 95% of the limit (the rest for stacks and runtime
+// structures), also with GOGC=off, so the heap stays near the limit as in
+// gc. Above the limit the goal stays a sixteenth over the live heap, so
+// the program keeps running (gc caps the GC CPU at 50% instead).
+static uint64_t mem_limit = UINT64_MAX;
+
+// GOMEMLIMIT: a byte count with an optional unit (B, KiB, MiB, GiB, TiB),
+// or "off". A value gc rejects (gc stops at startup) is ignored here.
+static uint64_t parse_memlimit(const char *s) {
+  if (!s || !*s || !__builtin_strcmp(s, "off")) return UINT64_MAX;
+  uint64_t n = 0;
+  const char *p = s;
+  for (; *p >= '0' && *p <= '9'; p++) {
+    if (n > UINT64_MAX / 10) return UINT64_MAX;
+    n = n * 10 + (uint64_t)(*p - '0');
+  }
+  if (p == s) return UINT64_MAX;
+  static const char *const units[] = {"", "B", "KiB", "MiB", "GiB", "TiB"};
+  static const uint8_t shift[] = {0, 0, 10, 20, 30, 40};
+  for (int i = 0; i < 6; i++)
+    if (!__builtin_strcmp(p, units[i])) {
+      if (shift[i] && n > (UINT64_MAX >> shift[i])) return UINT64_MAX;
+      n <<= shift[i];
+      return n >= (uint64_t)INT64_MAX ? UINT64_MAX : n;
+    }
+  return UINT64_MAX;
+}
+
+static uint64_t limit_goal(uint64_t live) {
+  if (mem_limit == UINT64_MAX) return UINT64_MAX;
+  uint64_t g = mem_limit - mem_limit / 20, floor = live + live / 16 + (1 << 20);
+  return g > floor ? g : floor;
+}
+
 static void set_goal(uint64_t live) {
-  if (gc_percent < 0) {
+  uint64_t lg = limit_goal(live);
+  if (gc_percent < 0 && lg == UINT64_MAX) {
     next_gc = gc_trigger = UINT64_MAX;
+    return;
+  }
+  if (gc_percent < 0) {
+    next_gc = lg;
+    gc_trigger = gc_conc ? live + (lg - live) / 2 : lg;
     return;
   }
   int32_t pct = gc_percent;
@@ -1582,6 +1623,7 @@ static void set_goal(uint64_t live) {
   pace_percent = pct;
   uint64_t goal = live + live * (uint64_t)pct / 100;
   next_gc = goal < (4 << 20) ? (4 << 20) : goal;
+  if (next_gc > lg) next_gc = lg;
   if (!gc_conc) {
     gc_trigger = next_gc;
     return;
@@ -1899,6 +1941,17 @@ RT_API void rt_gc_stats(rt_memstats *out) {
   out->gc_percent = __atomic_load_n(&gc_percent, __ATOMIC_RELAXED);
 }
 
+RT_API int64_t rt_gc_set_memory_limit(int64_t limit) {
+  rt_lock_nocount(&gc_mu);
+  int64_t old = mem_limit == UINT64_MAX ? INT64_MAX : (int64_t)mem_limit;
+  if (limit >= 0) {
+    mem_limit = limit == INT64_MAX ? UINT64_MAX : (uint64_t)limit;
+    set_goal(atomic_load(&heap_live));
+  }
+  rt_unlock_nocount(&gc_mu);
+  return old;
+}
+
 RT_API int32_t rt_gc_set_percent(int32_t percent) {
   rt_lock_nocount(&gc_mu);
   int32_t old = gc_percent;
@@ -1926,8 +1979,9 @@ void gc_init(void) {
 #endif
   const char *a = rt_getenv("MARMOT_GC_ADAPT");
   pace_adapt = !(a && *a == '0');
+  mem_limit = parse_memlimit(rt_getenv("GOMEMLIMIT"));
   if (gc_percent < 0) {
-    next_gc = gc_trigger = UINT64_MAX;
+    set_goal(0);
   } else if (gc_conc) {
     gc_trigger = next_gc - next_gc / 4;
   }

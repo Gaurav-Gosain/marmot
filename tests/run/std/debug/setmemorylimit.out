@@ -1,0 +1,4 @@
+old limit is MaxInt64: true
+collected: true heap under 256 MiB: true
+limit from GOMEMLIMIT: 67108864
+collected: true heap under 256 MiB: true

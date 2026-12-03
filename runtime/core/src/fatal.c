@@ -398,6 +398,7 @@ static void fatal_quit(int sig, siginfo_t *info, void *ctx) {
   }
   // A second SIGQUIT from outside while the dump runs: exit at once.
   if (atomic_fetch_add(&fatal_busy, 1) != 0) os_exit(2);
+  rt_crash_begin();
   rt_print("SIGQUIT: quit\nPC=");
   rt_printx(F_PC(uc));
   rt_print(" m=");
@@ -460,9 +461,20 @@ void fatal_install(void) {
   }
 }
 
+// An unrecovered panic (panicprint.go) at GOTRACEBACK=all and above: every
+// other goroutine, as the SIGQUIT dump prints them.
+RT_API void rt_dump_others(void) {
+  rt_m *m = getm();
+  pt_init();
+  rt_g *self = m ? m->curg : NULL;
+  sched_each_running_m(m, fatal_traceback >= 3, dump_m);
+  sched_each_g(self, fatal_traceback >= 3, dump_g);
+}
+
 #else
 
 int fatal_traceback = 1;
+RT_API void rt_dump_others(void) {}
 void fatal_init(void) {}
 void fatal_install(void) {}
 void fatal_signal_line(int sig, int code, uintptr_t addr, uintptr_t pc) {
@@ -482,3 +494,14 @@ void fatal_report(int sig, void *ctx) {
 }
 
 #endif
+
+// runtime/debug.SetTraceback: the level of a fatal report, never below the
+// one GOTRACEBACK set at startup (gc ORs the two).
+static int traceback_env = -1;
+
+RT_API void rt_set_traceback(int32_t level) {
+  if (traceback_env < 0) traceback_env = fatal_traceback;
+  fatal_traceback = level > traceback_env ? level : traceback_env;
+}
+
+RT_API int32_t rt_traceback_level(void) { return fatal_traceback; }

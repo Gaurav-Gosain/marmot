@@ -266,6 +266,7 @@ static void sigfault(int sig, siginfo_t *info, void *ctxp) {
   rt_g *g = m ? m->curg : NULL;
   // Stack overflow: the address is in a goroutine's guard page.
   if (g && addr >= g->map_base && addr < g->stack_lo) {
+    rt_crash_begin();
     if (!rt_output_json()) {
       rt_print("runtime: goroutine stack exceeds ");
       rt_printu(g->stack_hi - g->stack_lo);
@@ -276,6 +277,7 @@ static void sigfault(int sig, siginfo_t *info, void *ctxp) {
   // A fault inside a C call of a cgo package is fatal, as in gc: a Go panic
   // must not unwind through C frames.
   if (m && m->incgo) {
+    rt_crash_begin();
     // gc's shape for a signal in C code: the signal, then PC= and the code.
     rt_print(sig == SIGBUS ? "SIGBUS: bus error" : "SIGSEGV: segmentation violation");
     rt_print("\nPC=");
@@ -329,6 +331,7 @@ static void sigfault(int sig, siginfo_t *info, void *ctxp) {
   }
   // A fault in the runtime core, with a runtime lock held, or off a
   // goroutine: fatal, with the frames from the context (fatal.c).
+  rt_crash_begin();
   if (addr < 0x10000) {
     fault_print("panic: runtime error: invalid memory address or nil pointer dereference", sig,
                 info->si_code, addr, pc);

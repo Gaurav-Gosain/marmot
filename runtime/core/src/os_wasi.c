@@ -92,6 +92,7 @@ void *os_map(uintptr_t n) { return grow(n); }
 void os_unmap(void *p, uintptr_t n) {}
 void os_release(void *p, uintptr_t n) {}
 void os_protect_none(void *p, uintptr_t n) {}
+void os_protect_rw(void *p, uintptr_t n) {}
 
 int32_t os_ncpu(void) { return 1; }
 

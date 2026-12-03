@@ -118,6 +118,7 @@ extern bool rt_madv_reuse;
 #define os_reuse(p, n) ((void)0)
 #endif
 void os_protect_none(void *p, uintptr_t n);
+void os_protect_rw(void *p, uintptr_t n);
 int32_t os_ncpu(void);
 int64_t os_nanotime(void);
 void os_walltime(int64_t *sec, int32_t *nsec);
@@ -630,6 +631,10 @@ void stop_the_world(void);
 void start_the_world(void);
 // Safepoint for STW: call where it is safe to stop (no runtime locks).
 void rt_safepoint(void);
+// util.c: runtime/debug.SetCrashOutput (os_write_err mirrors a fatal report).
+extern int rt_crash_fd;
+extern _Atomic bool rt_crashing;
+RT_API void rt_crash_begin(void);
 // Called by an M that sees gcwaiting set (from a safepoint or signal).
 void sched_stop_self(void *sp, uintptr_t hi, void *fp);
 void wakep(void);

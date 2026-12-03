@@ -277,6 +277,7 @@ func fatalpanic(p *_panic, goid int64) {
 	}
 	gp.printingPanic = true
 	preprintpanics(p)
+	rt_crash_begin() // runtime/debug.SetCrashOutput gets the report from here
 	switch panicMode() {
 	case panicJSON:
 		printlock()
@@ -291,10 +292,18 @@ func fatalpanic(p *_panic, goid int64) {
 	}
 	printlock()
 	printpanics(p)
-	printstring("\ngoroutine ")
-	printint(goid)
-	printstring(" [running]:\n")
-	printTraceback(getcallerfp())
+	// GOTRACEBACK and runtime/debug.SetTraceback: none prints no
+	// goroutine, all and above every goroutine, as in gc.
+	level := rt_traceback_level()
+	if level > 0 {
+		printstring("\ngoroutine ")
+		printint(goid)
+		printstring(" [running]:\n")
+		printTraceback(getcallerfp())
+	}
 	printunlock()
+	if level >= 2 {
+		rt_dump_others()
+	}
 	exit(2)
 }
