@@ -68,6 +68,7 @@ func unmarkMatches(src []byte) []byte {
 type enumLayout struct {
 	oneLine bool
 	joined  []bool
+	short   []bool // the payload of the variant is on one line
 }
 
 // enumLayouts reads the layout of each enum, in order, from the marked
@@ -90,6 +91,8 @@ func enumLayouts(name string, text []byte) []enumLayout {
 				j = !bytes.ContainsRune(between, '\n')
 			}
 			l.joined = append(l.joined, j)
+			pst, _ := fl.Type.(*ast.StructType)
+			l.short = append(l.short, pst != nil && tf.Line(pst.Fields.Opening) == tf.Line(pst.Fields.Closing))
 		}
 		out = append(out, l)
 	}
@@ -163,7 +166,9 @@ func unmarkEnums(name string, src []byte, layouts []enumLayout) ([]byte, error) 
 		vars := st.Fields.List[1:]
 		oneLine := lay.oneLine
 		joined := func(i int) bool { return i < len(lay.joined) && lay.joined[i] }
-		variant := func(fl *ast.Field) string {
+		short := func(i int) bool { return i < len(lay.short) && lay.short[i] }
+		variant := func(i int) string {
+			fl := vars[i]
 			v := fl.Names[0].Name
 			pst := fl.Type.(*ast.StructType)
 			if len(pst.Fields.List) == 0 && pst.Fields.Closing-pst.Fields.Opening <= 1 {
@@ -173,15 +178,36 @@ func unmarkEnums(name string, src []byte, layouts []enumLayout) ([]byte, error) 
 			if bytes.IndexByte(inner, '\n') < 0 {
 				return v + "{" + strings.TrimSpace(string(inner)) + "}"
 			}
+			// gofmt puts a struct with more than one field on several
+			// lines. A payload written on one line stays on one line,
+			// its fields joined by semicolons, unless it has comments.
+			if short(i) && !hasComment(f, pst) {
+				fs := make([]string, len(pst.Fields.List))
+				for k, fd := range pst.Fields.List {
+					var names []string
+					for _, n := range fd.Names {
+						names = append(names, n.Name)
+					}
+					s := string(src[off(fd.Type.Pos()):off(fd.Type.End())])
+					if len(names) > 0 {
+						s = strings.Join(names, ", ") + " " + s
+					}
+					if fd.Tag != nil {
+						s += " " + fd.Tag.Value
+					}
+					fs[k] = s
+				}
+				return v + "{" + strings.Join(fs, "; ") + "}"
+			}
 			return v + "{" + string(inner) + "}"
 		}
 		if oneLine {
 			b.WriteString(" { ")
-			for i, fl := range vars {
+			for i := range vars {
 				if i > 0 {
 					b.WriteString(", ")
 				}
-				b.WriteString(variant(fl))
+				b.WriteString(variant(i))
 			}
 			b.WriteString(" }")
 		} else {
@@ -193,11 +219,11 @@ func unmarkEnums(name string, src []byte, layouts []enumLayout) ([]byte, error) 
 						b.WriteString("\t" + c.Text + "\n")
 					}
 				}
-				b.WriteString("\t" + variant(fl))
+				b.WriteString("\t" + variant(i))
 				// Variants that share a line keep it, joined by commas.
 				j := i + 1
 				for j < len(vars) && joined(j) {
-					b.WriteString(", " + variant(vars[j]))
+					b.WriteString(", " + variant(j))
 					j++
 				}
 				if c := vars[j-1].Comment; c != nil {
@@ -219,6 +245,16 @@ func unmarkEnums(name string, src []byte, layouts []enumLayout) ([]byte, error) 
 		last = r.end
 	}
 	return append(out, src[last:]...), nil
+}
+
+// hasComment reports whether a comment of f lies inside the struct type.
+func hasComment(f *ast.File, st *ast.StructType) bool {
+	for _, cg := range f.Comments {
+		if cg.Pos() > st.Pos() && cg.End() < st.End() {
+			return true
+		}
+	}
+	return false
 }
 
 func ownedBy(cg *ast.CommentGroup, fields []*ast.Field) bool {
