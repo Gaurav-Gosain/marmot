@@ -265,18 +265,24 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 			p.hasReflect = true
 		}
 	}
+	// The linkname check (and its gc-compatible redirects) and the drop of
+	// unpulled compatibility pushes come before the whole-program analyses:
+	// a dropped function is never emitted, so it must not widen the method,
+	// pun and global-read sets that every other function is compiled with
+	// (goccy's reflect compat functions, unpulled, changed the code of
+	// errors.init, fmt and 100+ other functions in -release).
+	if err := p.checkLinknames(); err != nil {
+		return nil, err
+	}
+	if !opts.Separate {
+		p.dropUnusedPushes()
+	}
 	if !p.opts.Separate {
 		p.computeUsedMethods()
 	} else {
 		p.keepExported = p.opts.KeepExported
 		p.reflectCall = p.opts.ReflectCall
 		p.punAll = true // no whole-program pun analysis: every access may alias
-	}
-	if err := p.checkLinknames(); err != nil {
-		return nil, err
-	}
-	if !opts.Separate {
-		p.dropUnusedPushes()
 	}
 	p.collectFMABlocks()
 	if p.opts.Separate {
