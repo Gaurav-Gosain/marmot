@@ -1,5 +1,5 @@
 // The lowering checks that symbols exist and runtime declarations agree.
-// RUN: %marmot-opt --go-to-llvm --split-input-file --verify-diagnostics %s
+// RUN: %marmot-opt --go-target-layout --go-to-llvm --split-input-file --verify-diagnostics %s
 llvm.func @f() -> !llvm.ptr {
   // expected-error @+1 {{symbol @"type:missing" is not an llvm global or function}}
   %p = go.new @"type:missing", i64

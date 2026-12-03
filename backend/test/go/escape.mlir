@@ -1,5 +1,5 @@
-// RUN: %marmot-opt --go-escape %s | %FileCheck %s
-// RUN: %marmot-opt --go-escape --go-to-llvm %s | %FileCheck %s --check-prefix=LOWER
+// RUN: %marmot-opt --go-target-layout --go-escape %s | %FileCheck %s
+// RUN: %marmot-opt --go-target-layout --go-escape --go-to-llvm %s | %FileCheck %s --check-prefix=LOWER
 !slice = !llvm.struct<(ptr, i64, i64)>
 module {
   llvm.mlir.global external constant @"type:int"() : !llvm.array<56 x i8>

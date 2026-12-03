@@ -1,5 +1,6 @@
 // AggregateCopies.cpp: see the pass description in Passes.td.
 #include "marmot/Dialect/Go/Passes.h"
+#include "marmot/Dialect/Go/TargetLayout.h"
 
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/IR/Builders.h"
@@ -53,7 +54,10 @@ struct AggregateCopiesPass
 
   void runOnOperation() override {
     ModuleOp m = getOperation();
-    DataLayout dl = DataLayout::closest(m);
+    std::optional<DataLayout> layout = marmot::go::targetLayout(m);
+    if (!layout)
+      return signalPassFailure();
+    DataLayout &dl = *layout;
     OpBuilder b(m.getContext());
     Type ptrTy = LLVM::LLVMPointerType::get(m.getContext());
     Type i64 = b.getI64Type();

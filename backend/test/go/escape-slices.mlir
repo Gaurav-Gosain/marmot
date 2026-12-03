@@ -1,6 +1,6 @@
 // Slice parameters get summaries too: a local array sliced and passed to a
 // function that only reads through the slice stays on the stack.
-// RUN: %marmot-opt --go-escape %s | %FileCheck %s --check-prefix=SLICE
+// RUN: %marmot-opt --go-target-layout --go-escape %s | %FileCheck %s --check-prefix=SLICE
 // SLICE-LABEL: llvm.func @sum(%arg0: !llvm.struct<(ptr, i64, i64)> {go.noescape})
 // SLICE-LABEL: llvm.func @keepSlice(%arg0: !llvm.struct<(ptr, i64, i64)>)
 // SLICE-LABEL: llvm.func @callsSum

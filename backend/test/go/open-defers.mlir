@@ -1,5 +1,5 @@
 // RUN: %marmot-opt --go-open-defers %s | %FileCheck %s
-// RUN: %marmot-opt --go-open-defers --go-to-llvm %s | %FileCheck %s --check-prefix=LOWER
+// RUN: %marmot-opt --go-target-layout --go-open-defers --go-to-llvm %s | %FileCheck %s --check-prefix=LOWER
 module {
   llvm.mlir.global external constant @"type:clo"() : !llvm.array<56 x i8>
   llvm.func @runtime.gorecover(i64) -> !llvm.struct<(ptr, ptr)>

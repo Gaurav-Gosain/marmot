@@ -1,4 +1,4 @@
-// RUN: %marmot-opt --go-to-llvm %s | %FileCheck %s
+// RUN: %marmot-opt --go-target-layout --go-to-llvm %s | %FileCheck %s
 // RUN: %marmot-opt %s | %marmot-opt | %FileCheck %s --check-prefix=ROUND
 // RUN: %backend -O0 -emit=llvm -o - %s | %FileCheck %s --check-prefix=IR
 

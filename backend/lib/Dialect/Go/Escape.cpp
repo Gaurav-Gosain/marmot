@@ -7,6 +7,7 @@
 // the first use it does not understand. It is deliberately simple and
 // conservative: every unknown use is an escape.
 #include "marmot/Dialect/Go/Passes.h"
+#include "marmot/Dialect/Go/TargetLayout.h"
 
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/IR/Matchers.h"
@@ -217,10 +218,13 @@ struct GoEscapePass : marmot::go::impl::GoEscapeBase<GoEscapePass> {
     ModuleOp m = getOperation();
     EscapeAnalysis ea(m);
     ea.summarize(m);
+    std::optional<DataLayout> layout = marmot::go::targetLayout(m);
+    if (!layout)
+      return signalPassFailure();
+    DataLayout &dl = *layout;
     m.walk([&](LLVM::LLVMFuncOp fn) {
       if (fn.isExternal())
         return;
-      DataLayout dl = DataLayout::closest(fn);
       llvm::DenseSet<Block *> cyclic;
       for (auto scc = llvm::scc_begin(&fn.getBody()); !scc.isAtEnd(); ++scc)
         if (scc->size() > 1 || scc.hasCycle())

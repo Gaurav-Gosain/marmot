@@ -2,8 +2,8 @@
 // 1-byte values point into runtime.staticuint64s, 2, 4 and 8-byte integers
 // and floats go through runtime.convT16/32/64. Other values keep newobject,
 // and without the switch every box does.
-// RUN: env MARMOT_BOXSCALAR=1 %marmot-opt --go-to-llvm %s | %FileCheck %s
-// RUN: %marmot-opt --go-to-llvm %s | %FileCheck %s --check-prefix=OFF
+// RUN: env MARMOT_BOXSCALAR=1 %marmot-opt --go-target-layout --go-to-llvm %s | %FileCheck %s
+// RUN: %marmot-opt --go-target-layout --go-to-llvm %s | %FileCheck %s --check-prefix=OFF
 module {
   llvm.mlir.global external constant @"type:int"() : !llvm.array<56 x i8>
   llvm.func @use(!llvm.ptr)

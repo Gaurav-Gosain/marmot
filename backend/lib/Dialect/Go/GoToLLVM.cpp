@@ -12,6 +12,7 @@
 // after. The branch is weighted as never taken.
 #include <cstdlib>
 #include "marmot/Dialect/Go/Passes.h"
+#include "marmot/Dialect/Go/TargetLayout.h"
 
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/IR/Builders.h"
@@ -794,7 +795,10 @@ private:
       auto alloc = runtimeFunc(op, "mallocConservative", ptrTy, {i64()});
       if (failed(alloc))
         return failure();
-      uint64_t size = DataLayout::closest(op).getTypeSize(recTy);
+      std::optional<DataLayout> dl = marmot::go::targetLayout(op);
+      if (!dl)
+        return failure();
+      uint64_t size = dl->getTypeSize(recTy);
       Value n = LLVM::ConstantOp::create(b, loc, i64(), size);
       rec = call(loc, *alloc, {n});
     } else {

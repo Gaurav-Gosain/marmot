@@ -1,5 +1,5 @@
 // RUN: %marmot-opt --go-devirt %s | %FileCheck %s
-// RUN: %marmot-opt --go-devirt --go-escape %s | %FileCheck %s --check-prefix=ESC
+// RUN: %marmot-opt --go-target-layout --go-devirt --go-escape %s | %FileCheck %s --check-prefix=ESC
 !itab = !llvm.struct<(ptr, ptr, i32, i32, array<2 x ptr>)>
 module {
   llvm.mlir.global external constant @"type:I"() : !llvm.array<56 x i8>

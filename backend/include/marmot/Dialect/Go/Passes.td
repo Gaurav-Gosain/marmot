@@ -3,6 +3,22 @@
 
 include "mlir/Pass/PassBase.td"
 
+def GoTargetLayout : Pass<"go-target-layout", "::mlir::ModuleOp"> {
+  let summary = "Attach the target data layout as a DLTI spec";
+  let description = [{
+    The Go passes compute sizes from the module's DLTI spec and fail without
+    one (TargetLayout.h). This pass attaches a spec made from an LLVM data
+    layout string, x86-64 Linux by default, unless the module has one. The
+    backend driver attaches the spec of its target machine itself.
+  }];
+  let dependentDialects = ["::mlir::DLTIDialect"];
+  let options = [
+    Option<"layout", "layout", "std::string",
+           "\"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"",
+           "LLVM data layout string">,
+  ];
+}
+
 def GoToLLVM : Pass<"go-to-llvm", "::mlir::ModuleOp"> {
   let summary = "Lower go dialect ops to the llvm dialect and runtime calls";
   let dependentDialects = ["::mlir::LLVM::LLVMDialect"];

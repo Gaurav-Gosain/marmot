@@ -1,4 +1,4 @@
-// RUN: %marmot-opt --aggregate-copies --split-input-file --verify-diagnostics %s | %FileCheck %s
+// RUN: %marmot-opt --go-target-layout --aggregate-copies --split-input-file --verify-diagnostics %s | %FileCheck %s
 !big = !llvm.struct<(i64, array<1024 x i8>)>
 !huge = !llvm.array<2000000 x i8>
 
