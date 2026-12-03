@@ -125,6 +125,13 @@ func TestCacheStress(t *testing.T) {
 		}
 	}
 	// The catcher catches: without pins, the removed entries fail the build.
+	// The chaos above removed most entries, and a lookup that misses
+	// regenerates the module: a plain build fills the cache again first
+	// (without the cached executable, which would skip it).
+	dropObjects()
+	if msg, err := build(filepath.Join(outDir, "refill")); err != nil {
+		t.Fatalf("refill build: %v\n%s", err, msg)
+	}
 	dropObjects()
 	if msg, err := build(filepath.Join(outDir, "nopin"), "MARMOT_TEST_CACHE_CHAOS=nopin"); err == nil {
 		t.Errorf("a build without pins passed with the entries removed under it:\n%s", msg)
