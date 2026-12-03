@@ -282,12 +282,19 @@ func sortedImports(p *packages.Package) []string {
 	return paths
 }
 
-// fileSig hashes the identity of files cheaply: path, size and mtime.
-func filesSig(files []string) string {
+// fileSig hashes the identity of files cheaply: path, size and mtime. A
+// file of the build's overlay (Config.Overlay: the outputs of .mgo files)
+// is not on disk, or not as built: it signs by its contents.
+func filesSig(files []string, overlay map[string][]byte) string {
 	h := sha256.New()
 	sorted := append([]string(nil), files...)
 	sort.Strings(sorted)
 	for _, f := range sorted {
+		if src, ok := overlay[f]; ok {
+			s := sha256.Sum256(src)
+			fmt.Fprintf(h, "%s overlay %x\n", f, s[:16])
+			continue
+		}
 		st, err := os.Stat(f)
 		if err != nil {
 			fmt.Fprintf(h, "%s missing\n", f)
@@ -691,7 +698,7 @@ func loadIncremental(cfg Config, pcfg *packages.Config, patterns []string, confS
 				st.srcKeys[p], st.apiKeys[p], st.genKeys[p] = "unsafe", "unsafe", "unsafe"
 				continue
 			}
-			own := filesSig(ownFiles(p))
+			own := filesSig(ownFiles(p), st.cfg.Overlay)
 			k := st.keyOf(p, own)
 			st.srcKeyOf(p, own)
 			m, ok := st.readMeta(k)
@@ -859,7 +866,7 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 		st.setResult(p, &pkgMeta{}, &IncrementalPackage{Key: "unsafe", FromSource: true, ModBase: "unsafe"})
 		return nil
 	}
-	own := filesSig(ownFiles(p))
+	own := filesSig(ownFiles(p), st.cfg.Overlay)
 	st.mu.Lock()
 	k := st.keyOf(p, own)
 	st.srcKeyOf(p, own)

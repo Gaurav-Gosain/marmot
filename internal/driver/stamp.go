@@ -34,12 +34,9 @@ func fileSig(h interface{ Write([]byte) (int, error) }, path string) {
 
 // buildStamp returns the stamp of a build, or "" if it cannot be computed.
 func (b *build) buildStamp(goos, goarch string) string {
-	if len(b.cfg.Overlay) > 0 {
-		return "" // overlay contents are not files the stamp can sign
-	}
 	lcfg := loader.Config{
 		Dir: b.cfg.Dir, Root: b.cfg.Root, Tags: b.loaderTags(), GOOS: goos, GOARCH: goarch, Patterns: b.cfg.Patterns,
-		ModFlag: b.cfg.ModFlag,
+		ModFlag: b.cfg.ModFlag, Overlay: b.cfg.Overlay,
 	}
 	vcsKey := func() string { return "" }
 	if buildInfoOn() {
@@ -103,6 +100,13 @@ func (b *build) buildStamp(goos, goarch string) string {
 	writeNoFlags(h)
 	b.writeXDefs(h)
 	for _, f := range files {
+		if src, ok := b.cfg.Overlay[f]; ok {
+			// An output of a .mgo file: its contents (the .mgo files and
+			// the type pass made it).
+			s := sha256.Sum256(src)
+			fmt.Fprintf(h, "%s overlay %x\n", f, s[:16])
+			continue
+		}
 		fileSig(h, f)
 	}
 	fmt.Fprintf(h, "pgo-gen=%v strip=%v static=%v %s trace=%s trimpath=%v buildmode=%s\n", b.cfg.PGOGen, b.cfg.Strip, b.cfg.Static, os.Getenv("MARMOT_STRIP"), b.cfg.Trace, b.cfg.TrimPath, b.cfg.BuildMode)

@@ -3,6 +3,8 @@ package mgo
 import (
 	"bytes"
 	"encoding/json"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -144,7 +146,7 @@ func ModuleOverlay(dir string, patterns, env []string, cache, salt string) (over
 	}
 	over = make(map[string][]byte, len(outs))
 	for _, o := range outs {
-		if o.Cgo {
+		if o.Cgo || importsC(o.Src) {
 			// The cgo steps of the build read their files from disk, not
 			// from the overlay: a file with a C import builds from the
 			// output marmot gen wrote.
@@ -161,4 +163,22 @@ func ModuleOverlay(dir string, patterns, env []string, cache, salt string) (over
 		errs = nil
 	}
 	return over, errs, nil
+}
+
+// importsC reports whether src imports "C": a cgo file, whose cgo step
+// reads it from disk.
+func importsC(src []byte) bool {
+	if !bytes.Contains(src, []byte(`"C"`)) {
+		return false
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), "", src, parser.ImportsOnly)
+	if err != nil {
+		return false
+	}
+	for _, is := range f.Imports {
+		if is.Path.Value == `"C"` {
+			return true
+		}
+	}
+	return false
 }
