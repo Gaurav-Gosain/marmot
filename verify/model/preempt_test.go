@@ -29,6 +29,12 @@ package model
 // made before that cycle's first stop. Mutants: without the async_parked check, and without
 // the signal stop check, the lost store is found.
 
+// Re-read at 9c608f07 (gc_collect_body, preempt_sysmon): gc_collect_body as in stw_test.go
+// (a pinned M starts no cycle; the pool cleanup runs at the first stop, before the cards are
+// cleared, and is no goroutine code that skips a card). preempt_sysmon sets up the pc table
+// before its first request and sends none if that fails (8b1c550b): a request not sent, a run
+// the model already has.
+
 import (
 	"fmt"
 	"strings"

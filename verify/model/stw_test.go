@@ -23,6 +23,13 @@ package model
 // the parallel mark beside the program) is not modeled. The model was last read against the code
 // at e4a12d87 (pins.txt).
 
+// Re-read at 9c608f07 (pins of findrunnable, gc_collect, gc_collect_body): findrunnable's
+// retired-P path (GOMAXPROCS shrank; 1eafe4b0 wakes a live P for the global queue) is outside
+// the model, which has no GOMAXPROCS change. gc_collect's held-collection return is wasm only
+// (0ce97806). gc_collect_body returns before a cycle when the M is pinned (11a1c77f): a cycle
+// not started, a run the model already has. It calls sync's pool cleanup with the world stopped
+// (ce85a874): Go code that neither allocates nor yields, so no scheduling point.
+
 import (
 	"fmt"
 	"sort"

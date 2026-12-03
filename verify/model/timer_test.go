@@ -18,6 +18,9 @@ package model
 // Checked: from every reachable state some M can still run the timer. Mutants: no wakep when
 // there is no timer M, and the wakep skip without the park condition, both lose the timer.
 
+// Re-read at 9c608f07 (findrunnable): the change is in the retired-P path (GOMAXPROCS shrank,
+// 1eafe4b0), which this model does not reach.
+
 import (
 	"fmt"
 	"testing"

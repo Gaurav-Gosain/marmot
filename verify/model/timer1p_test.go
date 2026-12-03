@@ -18,6 +18,9 @@ package model
 // workload no goroutine adds a timer earlier than the timer M's deadline (the ticker is re-armed
 // only after the timer M woke for it); timer_test.go models that add path.
 
+// Re-read at 9c608f07 (findrunnable): the change is in the retired-P path (GOMAXPROCS shrank,
+// 1eafe4b0); one P that is never retired does not reach it.
+
 import (
 	"fmt"
 	"testing"

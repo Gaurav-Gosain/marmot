@@ -39,20 +39,20 @@ model/stw_test.go runtime/core/src/sched.c sched_stop_self ee1e8aaa961eaf46 pp
 model/stw_test.go runtime/core/src/sched.c rt_safepoint ca8cb00aa0920eb4
 model/stw_test.go runtime/core/src/sched.c rt_entersyscall 4662d52145cccbda pp
 model/stw_test.go runtime/core/src/sched.c rt_exitsyscall cfb2c5ca873ad0fe pp
-model/stw_test.go runtime/core/src/sched.c findrunnable 93cdcf9cd9ad94d6
+model/stw_test.go runtime/core/src/sched.c findrunnable e77175571c0da8a8
 model/stw_test.go runtime/core/src/sched.c wakep cc864a32203c9a5f
 model/stw_test.go runtime/core/src/sched.c handoffp 3442e99b807a6b47
 model/stw_test.go runtime/core/src/sched.c retake d666b0c20c28aade pp
 model/stw_test.go runtime/core/src/sched.c rt_ready 025c1ec1a030494f pp
 model/stw_test.go runtime/core/src/signal.c sigurg 893ebd5045e2e56a
-model/stw_test.go runtime/core/src/gc.c gc_collect 40887b9d0f1ed892
-model/stw_test.go runtime/core/src/gc.c gc_collect_body a4c9114f78430088 pp
+model/stw_test.go runtime/core/src/gc.c gc_collect 1dfb2e5e6d9425c8 pp
+model/stw_test.go runtime/core/src/gc.c gc_collect_body ed5937cada6e5151 pp
 model/stw_test.go runtime/core/src/lock.c rt_lock 610b06d489616b74
 model/stw_test.go runtime/core/src/lock.c rt_unlock b2ba80c53eeb3bb1
 model/stw_test.go runtime/core/src/lock.c rt_lock_nocount ce74c0c4945712f0
 model/stw_test.go runtime/core/src/lock.c rt_unlock_nocount 34f1add44a1a03d4
 
-model/gcconc_test.go runtime/core/src/gc.c gc_collect_body a4c9114f78430088 pp
+model/gcconc_test.go runtime/core/src/gc.c gc_collect_body ed5937cada6e5151 pp
 model/gcconc_test.go runtime/core/src/lock.c rt_lock 610b06d489616b74
 model/gcconc_test.go runtime/core/src/lock.c rt_unlock b2ba80c53eeb3bb1
 model/gcconc_test.go runtime/core/src/lock.c rt_lock_nocount ce74c0c4945712f0
@@ -63,18 +63,18 @@ model/gcconc_test.go runtime/core/src/sched.c retake d666b0c20c28aade pp
 model/gcconc_test.go runtime/core/src/sched.c handoffp 3442e99b807a6b47
 
 model/preempt_test.go runtime/core/src/preempt.c preempt_signal 444ec2f291366f17 pp
-model/preempt_test.go runtime/core/src/preempt.c preempt_sysmon be2ff7ffc56b2283 pp
+model/preempt_test.go runtime/core/src/preempt.c preempt_sysmon cb24b8138699ec53 pp
 model/preempt_test.go runtime/core/src/preempt.c rt_preempt_park e5b53f84e6e7c0a1
 model/preempt_test.go runtime/core/src/preempt.c preempt_trap d2792d8714d1e529 pp
 model/preempt_test.go runtime/core/src/sched.c sched_any_async_parked 3889d9c225364f95
 model/preempt_test.go runtime/core/src/sched.c sched_any_sigstop 35a66b66f0bc43f8
 model/preempt_test.go runtime/core/src/sched.c rt_gosched 420e488d3f6bcecd
 model/preempt_test.go runtime/core/src/signal.c sigurg 893ebd5045e2e56a
-model/preempt_test.go runtime/core/src/gc.c gc_collect_body a4c9114f78430088 pp
+model/preempt_test.go runtime/core/src/gc.c gc_collect_body ed5937cada6e5151 pp
 
 model/timer_test.go runtime/core/src/timer.c timer_add 2c6ee16ab5b4fe46
 model/timer_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526
-model/timer_test.go runtime/core/src/sched.c findrunnable 93cdcf9cd9ad94d6
+model/timer_test.go runtime/core/src/sched.c findrunnable e77175571c0da8a8
 model/timer_test.go runtime/core/src/sched.c wakep cc864a32203c9a5f
 
 model/timerq_test.go runtime/core/src/timer.c hswap 621539928672877b
@@ -95,7 +95,7 @@ model/timer1p_test.go runtime/core/src/timer.c timerproc c9723fe026f2b030
 model/timer1p_test.go runtime/core/src/timer.c rt_timer_reset 22de09fdb0f27585
 model/timer1p_test.go lib/src/runtime/time.go timerFire 3eeac7d010421361
 model/timer1p_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526
-model/timer1p_test.go runtime/core/src/sched.c findrunnable 93cdcf9cd9ad94d6
+model/timer1p_test.go runtime/core/src/sched.c findrunnable e77175571c0da8a8
 model/timer1p_test.go runtime/core/src/sched.c mremove 52bd267fb3a4d7f2
 
 model/wake_test.go lib/src/runtime/chanring.go chansendBuf 3311795b475cc1d1

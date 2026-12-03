@@ -20,6 +20,10 @@ package model
 // deadlock of e4a12d87 is found: the holder of R waits on gc_mu, the Ms that wait for R keep
 // every P, and the collector leaves its mark and finds no P.
 
+// Re-read at 9c608f07 (gc_collect_body): the return when the M is pinned (m->locks > 0,
+// 11a1c77f) is another cycle not started, like the rt_mutex return modeled here; the pool
+// cleanup at the stop (ce85a874) runs with the world stopped and is no scheduling point.
+
 import (
 	"fmt"
 	"strings"
