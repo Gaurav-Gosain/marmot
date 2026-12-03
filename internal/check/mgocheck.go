@@ -16,7 +16,10 @@ import (
 // gen alone, with no gopls and no build: the gen errors (M0400 and up,
 // with the exhaustiveness of match), the gen warnings (M0402), outputs on
 // disk that marmot gen would write differently (M0416), and library files
-// without an output on disk (M0405: gc users of the library need it). A
+// without an output on disk (M0405: gc users of the library need it).
+// The warnings (M0402, M0405) show but do not fail the check: M0402
+// changes nothing in the build, and marmot gen -check in a library's CI
+// is the guard for M0405 (finish). A
 // program (package main) needs no outputs on disk: it builds them from the
 // .mgo files. The check runs only in modules that have .mgo files.
 func runMgo(sc *scope, opts Options, r *CheckResult) {
@@ -47,8 +50,10 @@ func runMgo(sc *scope, opts Options, r *CheckResult) {
 			arity = mgo.PackagesArity(m.Dir, mgoEnv(opts), all)
 		}
 		outs, err := mgo.Gen(files, arity)
+		genErr := map[string]bool{} // files with a gen error
 		if el, ok := err.(mgo.ErrorList); ok {
 			for _, e := range el {
+				genErr[e.File] = true
 				code := e.Code
 				if code == "" {
 					code = diag.CodeSyntax
@@ -58,10 +63,11 @@ func runMgo(sc *scope, opts Options, r *CheckResult) {
 		} else if err != nil {
 			r.Notes = append(r.Notes, err.Error())
 		}
-		// Files with gen errors have no output: M0405 looks at the files.
+		// M0405 skips files with a gen error: marmot gen cannot write
+		// their output until the error is fixed.
 		for _, f := range files {
 			out := mgo.OutputName(f.Name)
-			if _, err := os.Stat(out); os.IsNotExist(err) && !strings.HasSuffix(f.Name, "_test"+mgo.Ext) && !isMain(f.Name) {
+			if _, err := os.Stat(out); os.IsNotExist(err) && !genErr[f.Name] && !strings.HasSuffix(f.Name, "_test"+mgo.Ext) && !isMain(f.Name) {
 				d := mgoDiag(f.Name, 1, 1, diag.CodeMgoNoOutput,
 					filepath.Base(f.Name)+" is in a library package without "+filepath.Base(out)+": run marmot gen and commit the output, so gc users can build the package")
 				d.Severity = diag.Warning

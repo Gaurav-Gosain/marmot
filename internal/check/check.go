@@ -295,11 +295,22 @@ func finish(r *CheckResult) {
 	case r.Status == Skipped || r.Status == Failed:
 	case r.Count == 0:
 		r.Status = Pass
-	case r.Gate:
+	case r.Gate && (r.Name != "mgo" || hasErrors(r.Findings)):
+		// The mgo check fails on errors only: its warnings show.
 		r.Status = Failed
 	default:
 		r.Status = Findings
 	}
+}
+
+// hasErrors reports whether a finding is more than a warning.
+func hasErrors(ds []diag.Diagnostic) bool {
+	for _, d := range ds {
+		if d.Severity != diag.Warning {
+			return true
+		}
+	}
+	return false
 }
 
 func dedupStrings(s []string) []string {
