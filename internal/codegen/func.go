@@ -367,6 +367,29 @@ func (f *funcGen) blockHeader(b *ssa.BasicBlock, entry bool) {
 
 // ---- emission helpers ----
 
+// mayCall reports whether an emitted op may call: an llvm.call, or a go dialect op, which the
+// backend lowers to a runtime call (go.chan_recv blocks, go.new allocates) unless it is in
+// goNoCall. The write barrier caches (fresh, wbFlag, cardDone) hold only until the next call:
+// a call is where the GC phase may change (a goroutine parked in it lets a concurrent cycle
+// start and clear the cards). goNoCall is an allow list, so a new op resets the caches.
+func mayCall(format string) bool {
+	if strings.HasPrefix(format, "llvm.call") || strings.HasPrefix(format, "llvm.invoke") {
+		return true
+	}
+	op, ok := strings.CutPrefix(format, "go.")
+	if !ok {
+		return false
+	}
+	if i := strings.IndexAny(op, " %"); i >= 0 {
+		op = op[:i]
+	}
+	return !goNoCall[op]
+}
+
+// goNoCall are the go dialect ops that never call: address and slice arithmetic, and the nil
+// check, whose failure does not return.
+var goNoCall = map[string]bool{"index": true, "slice": true, "nil_check": true}
+
 func (f *funcGen) newVal() string {
 	f.nval++
 	return fmt.Sprintf("%%v%d", f.nval)
@@ -378,7 +401,7 @@ func (f *funcGen) newBlock() string {
 }
 
 func (f *funcGen) emit(format string, args ...any) {
-	if optWB && strings.HasPrefix(format, "llvm.call") {
+	if optWB && mayCall(format) {
 		f.fresh, f.wbFlag, f.cardDone = nil, "", nil
 	}
 	f.b.WriteString("    ")
@@ -389,7 +412,7 @@ func (f *funcGen) emit(format string, args ...any) {
 
 // op emits "%v = text" and returns %v.
 func (f *funcGen) op(format string, args ...any) string {
-	if optWB && strings.HasPrefix(format, "llvm.call") {
+	if optWB && mayCall(format) {
 		f.fresh, f.wbFlag, f.cardDone = nil, "", nil
 	}
 	v := f.newVal()
