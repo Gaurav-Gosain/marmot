@@ -650,8 +650,9 @@ extern _Atomic uint64_t preempt_sent, preempt_done, preempt_refused[8];  // pree
 void preempt_init(void);
 void preempt_sysmon(int64_t now);
 bool preempt_signal(rt_m *m, void *ctx);
-void preempt_report(void);
-void preempt_resume(void *ctx);  // linux/arm64: SIGURG at the stub's resume point (preempt.c)  // MARMOT_PREEMPT_STATS=1: counters and top refused functions at exit
+void preempt_report(void);       // MARMOT_PREEMPT_STATS=1: counters and top refused functions at exit
+void preempt_resume(void *ctx);  // linux/arm64: SIGURG at the stub's resume point (preempt.c)
+void preempt_kept(uintptr_t ra);  // rt_alloc_slow: yield for a refused request (preempt.c)
 bool preempt_trap(void *ctx);
 // fatal.c: the report of a fatal signal (signal line, then the faulting
 // goroutine's frames from the context; exits 2).

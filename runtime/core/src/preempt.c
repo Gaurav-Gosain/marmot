@@ -47,6 +47,7 @@ bool preempt_trap(void *ctx) {
 }
 void preempt_report(void) {}
 void preempt_resume(void *ctx) { (void)ctx; }
+void preempt_kept(uintptr_t ra) { (void)ra; }
 
 #else
 
@@ -298,11 +299,14 @@ void preempt_sysmon(int64_t now) {
 static _Atomic uint64_t preempt_state_why[9];
 static const char *const state_names[] = {"nog", "nop", "locks", "incgo", "pstatus", "pm", "gstatus", "system", "gone"};
 
+// A refused request stays on the goroutine as g->preempt (as gc's releasem
+// keeps gp.preempt for the next safe point), and preempt_kept honors it.
 static void refuse(int why) {
   atomic_fetch_add_explicit(&preempt_refused[why], 1, memory_order_relaxed);
-  if (why != RF_STATE || !preempt_stats) return;
   rt_m *m = getm();
   rt_g *g = m ? m->curg : NULL;
+  if (g && !g->system) g->preempt = true;
+  if (why != RF_STATE || !preempt_stats) return;
   rt_p *p = m ? m->p : NULL;
   int s = !g                                       ? 0
           : !p                                     ? 1
@@ -348,6 +352,26 @@ static void stat_add(uintptr_t key, uintptr_t pc, int why) {
   }
 }
 
+// rt_alloc_slow, called from Go code at ra: yield once for a request that
+// the signal handler refused. A loop that allocates nearly all the time is
+// inside the inlined fast path, with m->locks held, when most signals land;
+// at GOMAXPROCS=1 the other goroutines did not run for 200 ms (vecspin's
+// allocating goroutine). The slow path runs at least once every 64 small
+// allocations of a size class. The call site is a safe point for the same
+// rules as the signal handler's: user code, no locks, not in C.
+static _Atomic uint64_t preempt_kept_n;
+
+void preempt_kept(uintptr_t ra) {
+  rt_m *m = getm();
+  rt_g *g = m ? m->curg : NULL;
+  if (!g || !g->preempt || g->system || m->locks != 0 || m->incgo > 0 || !m->p) return;
+  uintptr_t entry;
+  if (pc_unsafe_at(ra, &entry) >= 0) return;  // runtime code: kept for a later call
+  g->preempt = false;
+  atomic_fetch_add_explicit(&preempt_kept_n, 1, memory_order_relaxed);
+  rt_gosched();
+}
+
 static const char *const why_names[] = {"state", "stack", "notable", "ccode", "runtime", "asm", "room", "wrapper"};
 
 void preempt_report(void) {
@@ -363,6 +387,11 @@ void preempt_report(void) {
     rt_printu(atomic_load(&preempt_refused[i]));
   }
   rt_print("\n");
+  if (atomic_load(&preempt_kept_n)) {
+    rt_print("marmot: preempt kept requests honored at an allocation: ");
+    rt_printu(atomic_load(&preempt_kept_n));
+    rt_print("\n");
+  }
   if (atomic_load(&preempt_refused[RF_STATE])) {
     rt_print("marmot: preempt state refusals:");
     for (int i = 0; i < 9; i++) {

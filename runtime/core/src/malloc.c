@@ -782,6 +782,9 @@ static void *alloc_slow(uintptr_t size, uint32_t kind, const uint8_t *ptrmap, ui
 }
 
 void *rt_alloc_slow(uintptr_t size, uint32_t kind, const uint8_t *ptrmap, uintptr_t elemsize) {
+#if !RT_ARCH_WASM32  // wasm has no __builtin_return_address, and no asynchronous preemption
+  if (UNLIKELY(preempt_on)) preempt_kept((uintptr_t)__builtin_return_address(0));
+#endif
   return alloc_slow(size, kind, ptrmap, elemsize, true);
 }
 
