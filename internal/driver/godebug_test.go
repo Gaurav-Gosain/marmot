@@ -70,3 +70,43 @@ func TestDefaultGODEBUG(t *testing.T) {
 		})
 	}
 }
+
+// A test binary gets the default of its generated main package, as go test
+// sets it: an old go line gives panicnil=1 to the tests of a library
+// (testify's go.mod says go 1.17, and its TestDidPanic needs the old
+// recover(nil) behavior).
+func TestDefaultGODEBUGTest(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command")
+	}
+	goroot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(goroot, "src", "runtime"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(goroot, "src", "runtime", "extern.go"), []byte("package runtime\n\nvar buildVersion = \"go1.27.4\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	gomod := filepath.Join(dir, "go.mod")
+	files := map[string]string{
+		gomod:                             "module example.com/lib\n\ngo 1.17\n",
+		filepath.Join(dir, "lib.go"):      "package lib\n\nfunc F() {}\n",
+		filepath.Join(dir, "lib_test.go"): "package lib\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F() }\n",
+	}
+	for f, s := range files {
+		if err := os.WriteFile(f, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := &packages.Package{Name: "lib", PkgPath: "example.com/lib", GoFiles: []string{filepath.Join(dir, "lib.go")},
+		Module: &packages.Module{Path: "example.com/lib", Main: true, Dir: dir, GoMod: gomod, GoVersion: "1.17"}}
+	b := &build{cfg: Config{Dir: dir, Patterns: []string{"."}, Emit: "exe", Test: true}, goos: runtime.GOOS, goarch: runtime.GOARCH}
+	got := b.defaultGODEBUG(&loader.Program{Packages: []*packages.Package{p}, GOROOT: goroot})
+	if !strings.Contains(","+got+",", ",panicnil=1,") {
+		t.Errorf("defaultGODEBUG of the test binary = %q, want panicnil=1 in it", got)
+	}
+	b.cfg.Test = false
+	if got := b.defaultGODEBUG(&loader.Program{Packages: []*packages.Package{p}, GOROOT: goroot}); got != "" {
+		t.Errorf("defaultGODEBUG of a library build = %q, want \"\"", got)
+	}
+}

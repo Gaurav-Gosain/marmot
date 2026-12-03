@@ -276,13 +276,66 @@ func godebug_setUpdate(update func(string, string)) {
 	p := new(func(string, string))
 	*p = update
 	atomicStorep(&godebugUpdate, unsafe.Pointer(p))
-	update("", gogetenv("GODEBUG"))
+	update(godebugDefault(), gogetenv("GODEBUG"))
 }
 
 func godebugNotify(env string) {
 	if p := (*func(string, string))(atomicLoadp(&godebugUpdate)); p != nil {
-		(*p)("", env)
+		(*p)(godebugDefault(), env)
 	}
+}
+
+// godebugDefault is the program's default GODEBUG: what its main module's
+// go line, godebug lines and //go:debug lines set (panicnil=1 under go
+// 1.20 and older, ...). The driver records it in the build info as the go
+// command does (build DefaultGODEBUG=...); "" without build info. The
+// linker passes it as runtime.godebugDefault in gc.
+func godebugDefault() string {
+	const key = "\tDefaultGODEBUG="
+	s := modinfoText
+	for i := 0; i+len(key) <= len(s); i++ {
+		if s[i:i+len(key)] != key || i < len("\nbuild") || s[i-len("\nbuild"):i] != "\nbuild" {
+			continue
+		}
+		v := s[i+len(key):]
+		for j := 0; j < len(v); j++ {
+			if v[j] == '\n' {
+				return v[:j]
+			}
+		}
+		return v
+	}
+	return ""
+}
+
+// godebugValue is the value of key in GODEBUG, else in the program's
+// default GODEBUG, else "": the last key=value wins, as in gc.
+func godebugValue(key string) string {
+	if v, ok := godebugLookup(gogetenv("GODEBUG"), key); ok {
+		return v
+	}
+	v, _ := godebugLookup(godebugDefault(), key)
+	return v
+}
+
+func godebugLookup(list, key string) (string, bool) {
+	val, found := "", false
+	for len(list) > 0 {
+		kv := list
+		for i := 0; i < len(list); i++ {
+			if list[i] == ',' {
+				kv, list = list[:i], list[i+1:]
+				break
+			}
+			if i == len(list)-1 {
+				list = ""
+			}
+		}
+		if len(kv) > len(key) && kv[:len(key)] == key && kv[len(key)] == '=' {
+			val, found = kv[len(key)+1:], true
+		}
+	}
+	return val, found
 }
 
 // godebugMetrics holds the counters internal/godebug registers, read by

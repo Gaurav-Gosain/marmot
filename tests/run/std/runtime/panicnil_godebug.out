@@ -1,0 +1,4 @@
+panic(nil): did true, recover <nil>
+panic("x"): did true, recover x
+GODEBUG=panicnil=0: panic(nil): did true, recover runtime error: panic called with nil argument
+panic("x"): did true, recover x

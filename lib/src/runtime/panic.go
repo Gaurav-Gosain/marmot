@@ -102,7 +102,7 @@ func parentfp(fp uintptr) uintptr {
 
 // gopanic implements panic(v).
 func gopanic(v any) {
-	if v == nil {
+	if v == nil && godebugValue("panicnil") != "1" {
 		v = new(PanicNilError)
 	}
 	gp := getg()

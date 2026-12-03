@@ -23,8 +23,11 @@ import (
 
 // defaultGODEBUG returns the default GODEBUG of the program's main package,
 // or "" (also when go list fails: a warning goes to the build log).
+//
+// A test binary gets the default of its generated main package (pkg.test),
+// as go test sets it: from the module of the package under test.
 func (b *build) defaultGODEBUG(lp *loader.Program) string {
-	if len(lp.Packages) != 1 || lp.Packages[0].Name != "main" || b.cfg.Test {
+	if len(lp.Packages) != 1 || (lp.Packages[0].Name != "main" && !b.cfg.Test) {
 		return ""
 	}
 	root := lp.Packages[0]
@@ -32,6 +35,9 @@ func (b *build) defaultGODEBUG(lp *loader.Program) string {
 		return ""
 	}
 	args := []string{"list", "-e", "-f", "{{.DefaultGODEBUG}}"}
+	if b.cfg.Test {
+		args = []string{"list", "-e", "-test", "-f", "{{.ImportPath}}\t{{.DefaultGODEBUG}}"}
+	}
 	if t := b.loaderTags(); len(t) > 0 {
 		args = append(args, "-tags", strings.Join(t, ","))
 	}
@@ -45,6 +51,14 @@ func (b *build) defaultGODEBUG(lp *loader.Program) string {
 	out, err := cmd.Output()
 	if err != nil {
 		b.logf("default GODEBUG: go list: %v", err)
+		return ""
+	}
+	if b.cfg.Test {
+		for l := range strings.SplitSeq(string(out), "\n") {
+			if path, v, ok := strings.Cut(l, "\t"); ok && strings.HasSuffix(path, ".test") {
+				return strings.TrimSpace(v)
+			}
+		}
 		return ""
 	}
 	v, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
