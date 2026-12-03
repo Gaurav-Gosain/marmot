@@ -195,7 +195,12 @@ func (b *build) coverPackage(tool, mode string, local bool, p coverPackage) (map
 			name = ins[i-1]
 		}
 		files[name] = src
-		counters = append(counters, counterVars(o, src, fix.CounterPrefix)...)
+		for _, c := range counterVars(o, src, fix.CounterPrefix) {
+			// The meta-data and package id vars share the prefix.
+			if c != fix.MetaVar && c != fix.PkgIdVar {
+				counters = append(counters, c)
+			}
+		}
 	}
 	sort.Strings(counters)
 	init, err := coverInitFile(p, mode, fix, counters)
@@ -208,8 +213,9 @@ func (b *build) coverPackage(tool, mode string, local bool, p coverPackage) (map
 	return files, nil
 }
 
-// counterVars returns the counter variables (names with the prefix) that
-// src declares.
+// counterVars returns the variables with the prefix that src declares as
+// arrays (the counters; the meta-data var is an array too, the caller
+// drops it).
 func counterVars(name string, src []byte, prefix string) []string {
 	f, err := parser.ParseFile(token.NewFileSet(), name, src, parser.SkipObjectResolution)
 	if err != nil || prefix == "" {
@@ -222,7 +228,11 @@ func counterVars(name string, src []byte, prefix string) []string {
 			continue
 		}
 		for _, s := range g.Specs {
-			for _, id := range s.(*ast.ValueSpec).Names {
+			vs := s.(*ast.ValueSpec)
+			if _, ok := vs.Type.(*ast.ArrayType); !ok {
+				continue
+			}
+			for _, id := range vs.Names {
 				if strings.HasPrefix(id.Name, prefix) {
 					out = append(out, id.Name)
 				}
