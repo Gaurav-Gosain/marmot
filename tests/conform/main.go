@@ -168,18 +168,18 @@ func main() {
 			defer wg.Done()
 			defer func() { <-sem }()
 			results[i] = runOne(snapRoot, testsDir, work, marmot, j.test, j.cfg)
-			results[i].Known = known[j.test] || (j.cfg.label != "" && known[j.test+"@"+j.cfg.label])
-			if _, arch, ok := strings.Cut(*flTarget, "/"); ok && known[j.test+"@"+arch] {
-				results[i].Known = true // NAME@wasm: expected on that target
-			}
-			if *flTarget == "" && known[j.test+"@native"] {
-				results[i].Known = true // NAME@native: expected on the host target only
-			}
+			results[i].Known = len(coveredBy(known, knownKeys(j.test, j.cfg.label, *flTarget), false)) > 0
 		}()
 	}
 	wg.Wait()
 
 	unexpected := 0
+	var covered []knownRun
+	for i, j := range jobs {
+		covered = append(covered, coveredBy(known, knownKeys(j.test, j.cfg.label, *flTarget), results[i].Status == "pass")...)
+	}
+	stale := staleKeys(covered)
+	unexpected += len(stale)
 	for i := range results {
 		r := &results[i]
 		if r.Status == "fail" && !r.Known {
@@ -203,6 +203,9 @@ func main() {
 		case *flV:
 			fmt.Printf("ok   %s\n", r.Name)
 		}
+	}
+	for _, k := range stale {
+		fmt.Printf("FAIL %s: listed in known_failures.txt, but every run of it here passes. Remove the line, or narrow it to the configs that fail (NAME@wasm/dev).\n", k)
 	}
 	printSummary(results)
 
