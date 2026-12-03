@@ -48,7 +48,9 @@ func (p *Program) computeUsedMethods() {
 		}
 	}
 	// Roots: main, package initializers, the runtime (called by generated
-	// code and the C core), and functions named by //go:linkname.
+	// code and the C core), functions named by //go:linkname, and
+	// //go:wasmexport functions (the host calls them; methods reached only
+	// from an export were dropped from the itabs of -release builds).
 	remote := map[string]bool{}
 	for _, v := range p.linkname {
 		remote[v] = true
@@ -59,7 +61,8 @@ func (p *Program) computeUsedMethods() {
 		for _, fn := range p.byPkg[pkg] {
 			_, pushed := p.linkname[fn]
 			if rootPkg || pushed || remote[p.symbol(fn)] || fn.Name() == "main" && path == p.mainPath ||
-				fn.Synthetic == "package initializer" || strings.HasPrefix(fn.Name(), "init#") {
+				fn.Synthetic == "package initializer" || strings.HasPrefix(fn.Name(), "init#") ||
+				p.wasmExports[fn] != (wasmExportDirective{}) {
 				push(fn)
 			}
 		}

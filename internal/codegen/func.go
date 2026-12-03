@@ -89,6 +89,14 @@ type funcGen struct {
 // function emits fn. shared functions get linkonce_odr linkage.
 func (m *moduleGen) function(fn *ssa.Function, shared bool) {
 	sym := m.p.symbol(fn)
+	if m.p.wasmImportLines[fn] || m.p.wasmExports[fn] != (wasmExportDirective{}) {
+		if !m.checkWasmDirectives(fn) {
+			return
+		}
+		if we, ok := m.p.wasmExports[fn]; ok && m.p.opts.GOARCH == "wasm" && len(fn.Blocks) > 0 {
+			defer m.wasmExportWrapper(fn, sym, we.name)
+		}
+	}
 	if len(fn.Blocks) == 0 {
 		// Body-less: an external symbol provided by another object (the C
 		// runtime core, or assembly in the stock library), or on wasm a

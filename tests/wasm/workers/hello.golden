@@ -1,0 +1,2 @@
+hello 200 "hello from Go: GET /x\n"
+hello post 200 "hello from Go: POST /p\n"

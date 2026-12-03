@@ -82,6 +82,14 @@ type Options struct {
 	// get sanitize_thread, and the backend's ThreadSanitizer pass
 	// instruments them (marmot build -race; race.go).
 	Race bool
+	// Reactor: a wasip1 reactor (-buildmode=c-shared): marmot_main runs the
+	// package initializers and then parks the main goroutine for exported
+	// calls (rt_wasm_reactor_park), as gc's c-shared mode does not run
+	// main.main.
+	Reactor bool
+	// ReactorMain: a reactor that runs main.main before it parks (the
+	// Workers target: main registers the handlers).
+	ReactorMain bool
 }
 
 // Module is the MLIR text for one Go package (or the synthetic entry module).
@@ -136,6 +144,11 @@ type Program struct {
 	dynamic      map[string]string        // pkgpath.local -> C symbol from //go:cgo_import_dynamic
 	pragmas      map[*ssa.Function]pragma
 	wasmImports  map[*ssa.Function]wasmImport // //go:wasmimport, by function
+	// //go:wasmexport by function, the first function exporting each name,
+	// and the functions with a //go:wasmimport line (with or without a body).
+	wasmExports     map[*ssa.Function]wasmExportDirective
+	wasmExportFirst map[string]*ssa.Function
+	wasmImportLines map[*ssa.Function]bool
 
 	mu   sync.Mutex
 	syms sync.Map // *ssa.Function -> symbol (symbol)
@@ -225,6 +238,10 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 		dylibs:       map[string]bool{},
 		pragmas:      map[*ssa.Function]pragma{},
 		wasmImports:  map[*ssa.Function]wasmImport{},
+
+		wasmExports:     map[*ssa.Function]wasmExportDirective{},
+		wasmExportFirst: map[string]*ssa.Function{},
+		wasmImportLines: map[*ssa.Function]bool{},
 	}
 	for _, pkg := range pkgs {
 		if pkg.Pkg.Path() == "runtime" {
@@ -372,8 +389,19 @@ func (p *Program) parseDirective(fn *ssa.Function, text string) {
 	case "//go:noescape":
 		p.pragmas[fn] |= pragmaNoescape
 	case "//go:wasmimport":
+		p.wasmImportLines[fn] = true
 		if fs := strings.Fields(text); len(fs) == 3 && len(fn.Blocks) == 0 {
 			p.wasmImports[fn] = wasmImport{fs[1], fs[2]}
+		}
+	case "//go:wasmexport":
+		fs := strings.Fields(text)
+		if len(fs) != 2 {
+			p.wasmExports[fn] = wasmExportDirective{usage: true}
+			break
+		}
+		p.wasmExports[fn] = wasmExportDirective{name: fs[1]}
+		if _, ok := p.wasmExportFirst[fs[1]]; !ok && fn.Signature.Recv() == nil {
+			p.wasmExportFirst[fs[1]] = fn
 		}
 	}
 }

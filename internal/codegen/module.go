@@ -253,7 +253,13 @@ func (p *Program) GenerateMain(mainPkg *ssa.Package) (Module, error) {
 	if main == nil {
 		return Module{}, fmt.Errorf("%s: no function main (main package loaded without it)", mainPkg.Pkg.Path())
 	}
-	call(main)
+	if !p.opts.Reactor || p.opts.ReactorMain {
+		call(main)
+	}
+	if p.opts.Reactor {
+		m.declareRaw("rt_wasm_reactor_park", nil, "", "")
+		b.WriteString("    llvm.call @rt_wasm_reactor_park() : () -> ()\n")
+	}
 	b.WriteString("    llvm.return\n  }\n")
 	if k := m.wbKind(); k != 0 {
 		// The runtime holds a weak rt_wb_kind of 0 and runs concurrent

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/wasmfile"
@@ -33,6 +34,30 @@ func wasmTool(name, env string) string {
 // left out of the rewrite. Asyncify runs before any optimization.
 var asyncifyFlags = []string{"--asyncify", "--pass-arg=asyncify-imports@asyncify.start_unwind", "--pass-arg=asyncify-removelist@ctx_run"}
 
+// asyncifyFlagsFor is asyncifyFlags for a program that the host enters
+// through exports (//go:wasmexport, -buildmode=c-shared): ctx_run_host,
+// the loop that runs Go for an exported call, is the base of the switches
+// too and stays out of the rewrite.
+func asyncifyFlagsFor(exports bool) []string {
+	if !exports {
+		return asyncifyFlags
+	}
+	f := slices.Clone(asyncifyFlags)
+	f[len(f)-1] += ",ctx_run_host"
+	return f
+}
+
+// wasmKeep lists the exports that stay in the module: the entry
+// (_initialize for a reactor, else _start), the memory and the
+// //go:wasmexport names.
+func wasmKeep(reactor bool, exports []string) []string {
+	entry := "_start"
+	if reactor {
+		entry = "_initialize"
+	}
+	return append([]string{entry, "memory"}, exports...)
+}
+
 // linkWasm links a wasip1/wasm program: wasm-ld (the runtime has _start),
 // then wasm-opt's Asyncify, then wasm-opt's optimizer at -O 2 (-O2) and in
 // -release (-Oz). Names stay in the module except with -s.
@@ -46,7 +71,14 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 		return fmt.Errorf("-target wasip1/wasm needs wasm-opt (binaryen: brew install binaryen, or set MARMOT_WASMOPT)")
 	}
 	raw := filepath.Join(b.work, "link.wasm")
-	args := append([]string{"-o", raw}, objs...)
+	args := []string{"-o", raw}
+	reactor := b.cfg.BuildMode == "c-shared" || b.cfg.BuildMode == "workers"
+	if reactor {
+		// A WASI reactor: _initialize (the runtime and the package
+		// initializers) in place of _start.
+		args = append(args, "--no-entry", "--export=_initialize")
+	}
+	args = append(args, objs...)
 	args = append(args, rt)
 	hostCallers := os.Getenv("MARMOT_WASM_HOSTCALLERS") == "1"
 	if hostCallers {
@@ -60,6 +92,10 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 		args = append(args, cl)
 	}
 	if err := b.run(ld, args...); err != nil {
+		return err
+	}
+	exports, err := linkedExports(raw)
+	if err != nil {
 		return err
 	}
 	// The pc table comes from the final module (wasm-opt leaves the DWARF
@@ -76,7 +112,7 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 			inMap, outMap = "", ""
 		}
 	}
-	oargs := append([]string{raw, "-o", out}, asyncifyFlags...)
+	oargs := append([]string{raw, "-o", out}, asyncifyFlagsFor(reactor || len(exports) > 0)...)
 	switch {
 	case b.cfg.Release:
 		oargs = append(oargs, "-Oz")
@@ -99,7 +135,7 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 			return err
 		}
 	}
-	if err := cleanWasm(out, b.cfg.Strip); err != nil {
+	if err := cleanWasm(out, b.cfg.Strip, wasmKeep(reactor, exports)); err != nil {
 		return err
 	}
 	if tbl == nil {
@@ -115,6 +151,39 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 	return os.WriteFile(out, data, 0o755)
 }
 
+// linkedExports lists the functions that wasm-ld exported from the module at
+// path besides the entry: the //go:wasmexport wrappers, which carry their
+// export names (wasm-export-name). The linked module is the one list that
+// also holds the exports of packages compiled in an earlier build and taken
+// from the cache, whose functions have no SSA bodies in this one.
+func linkedExports(path string) ([]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	ss, err := wasmfile.Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %v", path, err)
+	}
+	var names []string
+	for _, s := range ss {
+		if s.ID != wasmfile.SecExport {
+			continue
+		}
+		es, err := wasmfile.Exports(s.Data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %v", path, err)
+		}
+		for _, e := range es {
+			if e.Kind == 0 && e.Name != "_start" && e.Name != "_initialize" {
+				names = append(names, e.Name)
+			}
+		}
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
 // wasmPclnArgs is the marmot-pcln command line for the table of the final
 // module, with the lines of its source map when there is one.
 func wasmPclnArgs(tableArgs []string, srcMap, module string) []string {
@@ -125,17 +194,17 @@ func wasmPclnArgs(tableArgs []string, srcMap, module string) []string {
 	return append(append(a, tableArgs...), module)
 }
 
-// cleanWasm rewrites the linked module: only _start and the memory stay
+// cleanWasm rewrites the linked module: only the names in keep stay
 // exported (Asyncify exports its own control functions, which the runtime
 // calls inside the module), a producers section names marmot, and -s drops
 // the names section.
-func cleanWasm(path string, strip bool) error {
+func cleanWasm(path string, strip bool, keep []string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
 	data, err = wasmfile.Clean(data, wasmfile.Options{
-		Keep:       []string{"_start", "memory"},
+		Keep:       keep,
 		StripNames: strip,
 		Producers:  [][2]string{{"marmot", "devel"}},
 	})

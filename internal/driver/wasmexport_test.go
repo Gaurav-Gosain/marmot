@@ -1,0 +1,98 @@
+package driver
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// TestWasmBuildMode checks -buildmode c-shared: a wasip1 reactor only.
+func TestWasmBuildMode(t *testing.T) {
+	if err := checkBuildMode("c-shared", "wasip1/wasm"); err != nil {
+		t.Errorf("c-shared on wasip1/wasm: %v", err)
+	}
+	for _, target := range []string{"", "linux/amd64", "darwin/arm64"} {
+		if err := checkBuildMode("c-shared", target); err == nil {
+			t.Errorf("c-shared on %q: no error", target)
+		}
+	}
+	if err := checkBuildMode("plugin", "wasip1/wasm"); err == nil {
+		t.Error("plugin: no error")
+	}
+}
+
+// TestWasmExportsKept checks the exports that stay in a linked module and
+// the Asyncify flags of a module the host enters through exports.
+func TestWasmExportsKept(t *testing.T) {
+	if got := wasmKeep(false, nil); !slices.Equal(got, []string{"_start", "memory"}) {
+		t.Errorf("exe: %v", got)
+	}
+	if got := wasmKeep(true, []string{"add", "run"}); !slices.Equal(got, []string{"_initialize", "memory", "add", "run"}) {
+		t.Errorf("reactor: %v", got)
+	}
+	if got := asyncifyFlagsFor(false); !slices.Equal(got, asyncifyFlags) {
+		t.Errorf("no exports: %v", got)
+	}
+	got := asyncifyFlagsFor(true)
+	if last := got[len(got)-1]; last != "--pass-arg=asyncify-removelist@ctx_run,ctx_run_host" {
+		t.Errorf("exports: %s", last)
+	}
+	if strings.Contains(asyncifyFlags[len(asyncifyFlags)-1], "ctx_run_host") {
+		t.Error("asyncifyFlagsFor changed asyncifyFlags")
+	}
+}
+
+// TestLinkedExports: the export list comes from the linked module (it also
+// holds exports of packages taken from the cache), without the entry and
+// non-function exports.
+func TestLinkedExports(t *testing.T) {
+	name := func(s string) []byte { return append([]byte{byte(len(s))}, s...) }
+	var sec []byte
+	sec = append(sec, 4)
+	for _, e := range []struct {
+		n    string
+		kind byte
+	}{{"memory", 2}, {"_initialize", 0}, {"zeta", 0}, {"alpha", 0}} {
+		sec = append(append(sec, name(e.n)...), e.kind, 0)
+	}
+	mod := append([]byte{0, 'a', 's', 'm', 1, 0, 0, 0, 7, byte(len(sec))}, sec...)
+	p := filepath.Join(t.TempDir(), "m.wasm")
+	if err := os.WriteFile(p, mod, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := linkedExports(p)
+	if err != nil || !slices.Equal(got, []string{"alpha", "zeta"}) {
+		t.Errorf("linkedExports = %v, %v", got, err)
+	}
+}
+
+// TestWranglerConfig: the config goes beside the output directory and names
+// worker.mjs relative to itself, and an existing config is kept.
+func TestWranglerConfig(t *testing.T) {
+	root := t.TempDir()
+	dist := filepath.Join(root, "out", "dist")
+	if err := os.MkdirAll(dist, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeWranglerConfig(dist, "/src/My App"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(root, "out", "wrangler.jsonc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"name": "my-app"`, `"main": "dist/worker.mjs"`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("wrangler.jsonc lacks %s:\n%s", want, b)
+		}
+	}
+	os.WriteFile(filepath.Join(root, "out", "wrangler.jsonc"), []byte("{}"), 0o644)
+	if err := writeWranglerConfig(dist, "x"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, "out", "wrangler.jsonc")); string(b) != "{}" {
+		t.Errorf("existing config replaced: %s", b)
+	}
+}

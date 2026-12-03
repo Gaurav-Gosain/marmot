@@ -1,0 +1,10 @@
+hits 200 "{\"hits\":1,\"stage\":\"test\"}\n"
+hits 200 "{\"hits\":2,\"stage\":\"test\"}\n"
+echo 201 "ping-pong"
+echo x-len 9
+fetch 200 "{\"bytes\":1020,\"status\":200,\"type\":\"application/json\"}\n"
+sleep 200 "{\"slept\":true}\n"
+log: workers: panic in a handler: boom
+panic 500 "internal server error\n"
+concurrent: 50 answered true, kv ops 100, interleaved true
+waitUntil promises settled 56

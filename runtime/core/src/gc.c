@@ -1594,6 +1594,30 @@ static void set_goal(uint64_t live) {
   gc_trigger = live + at;
 }
 
+#if RT_OS_WASI
+// Collections held by rt_gc_hold: a call from the wasm host made inside a
+// //go:wasmimport (wasmhost.c) runs while frames of the calling goroutine
+// are on the engine's stack, where no scan sees their locals, and a
+// collection there must not unwind that goroutine either. A collection that
+// would start while held is skipped and noted; the release that drops the
+// count to 0 lowers the trigger, so the next allocation, after the code
+// that called the host has its frames back, collects. A cycle already under
+// way is neither blocked nor waited on. wasm only: native frames are in
+// memory, and native output stays as it was.
+static _Atomic int32_t gc_holds;
+static _Atomic bool gc_held_due;  // a collection was due while held
+
+RT_API void rt_gc_hold(void) { atomic_fetch_add(&gc_holds, 1); }
+
+RT_API void rt_gc_release(void) {
+  if (atomic_fetch_sub(&gc_holds, 1) != 1 || !atomic_exchange(&gc_held_due, false)) return;
+  rt_lock_nocount(&gc_mu);
+  gc_trigger = 0;  // set_goal sets it again when that collection ends
+  rt_unlock_nocount(&gc_mu);
+}
+
+#endif
+
 // The collector's own goroutine is scanned from the stop point of
 // gc_collect, a small frame: the callee-saved registers spilled there and
 // everything above. gc_collect_body's frame lies below it, so its slots,
@@ -1602,6 +1626,12 @@ static void set_goal(uint64_t live) {
 static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp);
 
 NOINLINE void gc_collect(bool forced) {
+#if RT_OS_WASI
+  if (UNLIKELY(atomic_load(&gc_holds) > 0)) {  // rt_gc_hold
+    atomic_store(&gc_held_due, true);
+    return;
+  }
+#endif
   // Zeroed: rt_spill_regs fills only the callee-saved registers, and the
   // scan of this goroutine covers the whole array. Stale words left by
   // deeper calls kept dead objects alive (a decoder's whole result).

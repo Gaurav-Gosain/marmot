@@ -366,6 +366,24 @@ static void wasi_main(void *arg) {
 // The module's entry: every context runs on top of rt_ctx_start's loop.
 RT_API void _start(void) { rt_ctx_start(wasi_main, NULL); }
 
+#if !RT_WASM_JSPI
+extern bool rt_wasm_reactor;
+void rt_ctx_start_host(void (*fn)(void *), void *arg, void *stack_top);
+
+// The entry of a reactor (-buildmode=c-shared, wasmhost.c): start the
+// runtime and run the package initializers, then return to the host. The
+// scheduler gets a stack of its own: the host's stack holds the frames of
+// the exported calls that resume it.
+#define HOST_G0_STACK ((uintptr_t)256 << 10)
+RT_API void _initialize(void) {
+  if (rt_wasm_reactor) return;
+  rt_wasm_reactor = true;
+  char *st = grow(HOST_G0_STACK);
+  if (!st) os_exit(2);
+  rt_ctx_start_host(wasi_main, NULL, st + HOST_G0_STACK);
+}
+#endif
+
 // ---- the C library functions the compiler calls (no libc here) ----
 // memory.copy and memory.fill (bulk memory) do the work; the loops are
 // kept from being turned back into calls of themselves.

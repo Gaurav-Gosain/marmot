@@ -259,11 +259,18 @@ func hasRELR(path string) bool {
 	return false
 }
 
-// checkBuildMode rejects an unknown -buildmode.
-func checkBuildMode(m string) error {
+// checkBuildMode rejects an unknown -buildmode. c-shared is a wasip1
+// reactor (as gc's -buildmode=c-shared on wasip1): _initialize in place of
+// _start, and main.main does not run.
+func checkBuildMode(m, target string) error {
 	switch m {
 	case "", "exe", "pie":
 		return nil
+	case "c-shared", "workers": // workers: set by -target workers (workers.go)
+		if target == "wasip1/wasm" {
+			return nil
+		}
+		return fmt.Errorf("-buildmode c-shared: only with -target wasip1/wasm (a WASI reactor)")
 	}
-	return fmt.Errorf("-buildmode %s: only exe and pie", m)
+	return fmt.Errorf("-buildmode %s: only exe, pie, and c-shared for wasip1/wasm", m)
 }

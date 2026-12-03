@@ -389,6 +389,97 @@ void rt_ctx_start(void (*fn)(void *), void *arg) {
   ctx_run(&main_ctx);
 }
 
+// ---- entries from the host (wasmhost.c) ----
+//
+// A call from the host into Go (a //go:wasmexport function, or a reactor's
+// _initialize) runs contexts on top of ctx_run_host, which takes ctx_run's
+// place as the base of the engine's stack for that call. It runs contexts
+// as ctx_run does, from c, and returns when an unwind names no next
+// context (rt_ctx_host_return: the scheduler hands control back to the
+// host) or when target, a context made for a nested call
+// (rt_ctx_host_nested), finishes its entry. The driver keeps ctx_run_host
+// out of Asyncify's rewrite, as ctx_run. Nothing here is reached from a
+// program without exports, so wasm-ld drops it there.
+
+static wctx *host_done;  // the nested call context whose entry returned
+
+NOINLINE void ctx_run_host(wctx *c, wctx *target) {
+  for (;;) {
+    cur = c;
+    set_sp(c->sp);
+    if (c->started) {
+      rewinding = 1;
+      asyncify_start_rewind(c);
+    }
+    c->started = 1;
+    c->fn(c->arg);
+    if (host_done) {
+      // A normal return, not an unwind: a nested call finished.
+      if (host_done != target) rt_throw("wasm: a host call returned while a later host call still runs");
+      host_done = NULL;
+      return;
+    }
+    asyncify_stop_unwind();
+    if (c->cur < c->top) __builtin_memset((void *)c->cur, 0, c->top - c->cur);
+    c->top = c->cur;
+    c = next;
+    if (!c) return;
+  }
+}
+
+// Run the context saved at saved (and whatever it switches to) for the
+// host, then restore the state of the code that called the host.
+void rt_ctx_host_run(void *saved, void *target) {
+  wctx *c0 = cur, *n0 = next;
+  void *sp = get_sp();
+  ctx_run_host(ctx_of(saved), target);
+  cur = c0;
+  next = n0;
+  set_sp(sp);
+}
+
+// Save the current context (g0) at *save and return to the host: the
+// unwind ends ctx_run_host. Returns when rt_ctx_host_run resumes it.
+NOINLINE void rt_ctx_host_return(void **save) {
+  if (rewinding) {  // resumed
+    rewinding = 0;
+    asyncify_stop_rewind();
+    return;
+  }
+  *save = saved_sp(cur, get_sp());
+  unwind_to(NULL);
+}
+
+// A context for a host call made while Go runs (the host called an export
+// from inside an import): it runs fn(arg) on the stack below the current
+// one, down to lo. Returns the saved pointer for rt_ctx_host_run; the
+// entry must end with rt_ctx_host_done.
+void *rt_ctx_host_nested(uintptr_t lo, void (*fn)(void *), void *arg) {
+  uintptr_t hi = ((uintptr_t)get_sp() - 256) & ~(uintptr_t)15;
+  if (hi < lo || hi - lo < ((uintptr_t)16 << 10)) rt_throw("wasm: no stack left for a call from the host");
+  return rt_ctx_init_wasm(lo, hi, fn, arg);
+}
+
+void rt_ctx_host_done(void) { host_done = cur; }
+
+// The first context of a reactor (_initialize): as rt_ctx_start, on the
+// stack [stack_top - size, stack_top), and back to the host when the
+// scheduler hands control back. The host's own stack stays for the frames
+// of later calls from the host.
+void rt_ctx_start_host(void (*fn)(void *), void *arg, void *stack_top) {
+  wctx *c0 = cur, *n0 = next;
+  void *sp = get_sp();
+  main_ctx.start = main_ctx.cur = main_ctx.top = (uintptr_t)main_buf;
+  main_ctx.end = (uintptr_t)main_buf + sizeof main_buf;
+  saved_sp(&main_ctx, stack_top);
+  main_ctx.fn = fn;
+  main_ctx.arg = arg;
+  ctx_run_host(&main_ctx, NULL);
+  cur = c0;
+  next = n0;
+  set_sp(sp);
+}
+
 #else
 
 // The first context: the program's own stack, _start's.

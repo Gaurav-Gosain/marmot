@@ -30,7 +30,7 @@ func TestPieArgsBundle(t *testing.T) {
 		t.Errorf("MARMOT_NOPIE=0: %q, want none (the old PIE)", got)
 	}
 	t.Setenv("MARMOT_NOPIE", "")
-	b.cfg.BuildMode = "c-shared" // checkBuildMode rejects it today; a later mode must not fall into -no-pie
+	b.cfg.BuildMode = "c-shared" // a wasip1 reactor today; a native c-shared must not fall into -no-pie
 	if got := b.pieArgs(pieLink{bundle: true}); len(got) != 0 {
 		t.Errorf("mode c-shared: %q, want none", got)
 	}
