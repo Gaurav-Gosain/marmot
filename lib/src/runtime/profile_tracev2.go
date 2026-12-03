@@ -137,7 +137,13 @@ func rt_prof_start(hz int32) int32
 func rt_prof_stop()
 
 //go:linkname rt_prof_read rt_prof_read
-func rt_prof_read(buf *uint64, n int) int
+func rt_prof_read(buf *uint64, n int, ntagsp *int) int
+
+//go:linkname rt_prof_take_tag rt_prof_take_tag
+func rt_prof_take_tag(i int) unsafe.Pointer
+
+//go:linkname rt_prof_set_labels_offset rt_prof_set_labels_offset
+func rt_prof_set_labels_offset(off uintptr)
 
 // cpuprof is the state of CPU profiling: the sampler in runtime/core
 // (prof.c) records [len, nanotime, count, pcs...] records, which
@@ -161,6 +167,7 @@ func SetCPUProfileRate(hz int) {
 	case hz > 0 && cpuprof.on:
 		printstring("runtime: cannot set cpu profile rate until previous profile has finished.\n")
 	case hz > 0:
+		rt_prof_set_labels_offset(unsafe.Offsetof(g{}.labels))
 		if rt_prof_start(int32(hz)) == 0 {
 			cpuprof.on, cpuprof.hz, cpuprof.header = true, int32(hz), true
 		}
@@ -204,12 +211,14 @@ func pprof_makeProfStack() []uintptr { return make([]uintptr, 32) }
 func pprof_cyclesPerSecond() int64 { return 1e9 }
 
 // readProfile returns the CPU profile records sampled since the last call,
-// one tag (none) per record, and eof once profiling stopped and all
-// records were read.
+// one tag per record (the pprof label set of the sampled goroutine, nil for
+// none and for the header and overflow records), and eof once profiling
+// stopped and all records were read.
 //
 //go:linkname runtime_pprof_readProfile runtime/pprof.readProfile
 func runtime_pprof_readProfile() ([]uint64, []unsafe.Pointer, bool) {
 	var out []uint64
+	var tags []unsafe.Pointer
 	eof := false
 	for {
 		lock(&cpuprof.lock)
@@ -218,13 +227,20 @@ func runtime_pprof_readProfile() ([]uint64, []unsafe.Pointer, bool) {
 		}
 		if cpuprof.header {
 			out = append(out, 3, 0, uint64(cpuprof.hz))
+			tags = append(tags, nil)
 			cpuprof.header = false
 		}
-		n := rt_prof_read(&cpuprof.buf[0], len(cpuprof.buf))
+		var nt int
+		n := rt_prof_read(&cpuprof.buf[0], len(cpuprof.buf), &nt)
 		if n < 0 {
 			eof, n = true, 0
 		}
 		out = append(out, cpuprof.buf[:n]...)
+		// Each tag is stored here, in Go, with the write barrier: the C core
+		// holds it in a GC root until it is taken.
+		for i := range nt {
+			tags = append(tags, rt_prof_take_tag(i))
+		}
 		unlock(&cpuprof.lock)
 		// gc's read blocks until there are records; pprof's profileWriter
 		// calls again at once, so returning nothing spun it (69% of the
@@ -235,11 +251,7 @@ func runtime_pprof_readProfile() ([]uint64, []unsafe.Pointer, bool) {
 		}
 		time_Sleep(20e6)
 	}
-	records := 0
-	for i := 0; i < len(out) && out[i] > 0; i += int(out[i]) {
-		records++
-	}
-	return out, make([]unsafe.Pointer, records), eof
+	return out, tags, eof
 }
 
 //go:linkname runtime_FrameStartLine runtime/pprof.runtime_FrameStartLine

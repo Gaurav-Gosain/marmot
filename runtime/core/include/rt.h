@@ -299,11 +299,16 @@ int32_t rt_output_json(void);
 // time records the interrupted pc and the frame pointer chain. Records are
 // [len, nanotime, count, pc...]; an overflow record [4, 0, 0, lost] reports
 // dropped samples. rt_prof_read copies whole records into buf (n words),
-// returns the words copied, 0 when none are ready, -1 after rt_prof_stop
-// once everything has been read. Returns of rt_prof_start: 0 or -errno.
+// sets *ntagsp to the records copied, returns the words copied, 0 when
+// none are ready, -1 after rt_prof_stop once everything has been read.
+// rt_prof_take_tag(i) returns (and clears) the pprof label set of record i
+// of the last read. Returns of rt_prof_start: 0 or -errno.
+// rt_prof_set_labels_offset gives the offset of the labels in the Go g.
 int32_t rt_prof_start(int32_t hz);
 void rt_prof_stop(void);
-intptr_t rt_prof_read(uint64_t *buf, intptr_t n);
+intptr_t rt_prof_read(uint64_t *buf, intptr_t n, intptr_t *ntagsp);
+void *rt_prof_take_tag(intptr_t i);
+void rt_prof_set_labels_offset(intptr_t off);
 // Get and set the number of scheduler threads. n < 1 only queries.
 int32_t rt_gomaxprocs(int32_t n);
 int32_t rt_numcpu(void);
