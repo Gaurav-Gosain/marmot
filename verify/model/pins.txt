@@ -71,7 +71,8 @@ model/preempt_test.go runtime/core/src/sched.c sched_any_sigstop 35a66b66f0bc43f
 model/preempt_test.go runtime/core/src/sched.c rt_gosched 420e488d3f6bcecd
 model/preempt_test.go runtime/core/src/signal.c sigurg 893ebd5045e2e56a
 model/preempt_test.go runtime/core/src/gc.c gc_collect_body ed5937cada6e5151 pp
-model/preempt_test.go runtime/core/src/preempt.c preempt_kept da1405305716f589 pp stale
+model/preempt_test.go runtime/core/src/preempt.c preempt_kept da1405305716f589 pp
+model/preempt_test.go runtime/core/src/preempt.c refuse 037e7e41092c7745
 
 model/timer_test.go runtime/core/src/timer.c timer_add 2c6ee16ab5b4fe46
 model/timer_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526

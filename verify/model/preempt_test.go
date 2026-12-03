@@ -20,7 +20,7 @@ package model
 // (internal/codegen mayCall: an llvm.call, and each go dialect op outside goNoCall, since the
 // backend lowers those to runtime calls). A goroutine may park or yield only inside a c: in a
 // blocking runtime call, or in rt_gosched from the allocation slow path (preempt_kept, which
-// runs only inside an allocation call). A yield anywhere else would need its own move here. Asynchronous preemption: while no stop waits (preempt_sysmon and the
+// runs only inside an allocation call and consumes the request that refuse leaves). A yield anywhere else would need its own move here. Asynchronous preemption: while no stop waits (preempt_sysmon and the
 // why == 1 test of sigurg), the handler sends a running goroutine into the stub; the stub
 // saves its registers and parks it (g->async_parked set before rt_gosched, cleared after it
 // returns); resumed, the stub restores the registers and returns to the same point, still
