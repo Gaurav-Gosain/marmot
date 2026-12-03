@@ -71,6 +71,7 @@ model/preempt_test.go runtime/core/src/sched.c sched_any_sigstop 35a66b66f0bc43f
 model/preempt_test.go runtime/core/src/sched.c rt_gosched 420e488d3f6bcecd
 model/preempt_test.go runtime/core/src/signal.c sigurg 893ebd5045e2e56a
 model/preempt_test.go runtime/core/src/gc.c gc_collect_body ed5937cada6e5151 pp
+model/preempt_test.go runtime/core/src/preempt.c preempt_kept da1405305716f589 pp stale
 
 model/timer_test.go runtime/core/src/timer.c timer_add 2c6ee16ab5b4fe46
 model/timer_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526
@@ -98,8 +99,8 @@ model/timer1p_test.go runtime/core/src/sched.c sched_timer_added d532df24532a952
 model/timer1p_test.go runtime/core/src/sched.c findrunnable e77175571c0da8a8
 model/timer1p_test.go runtime/core/src/sched.c mremove 52bd267fb3a4d7f2
 
-model/wake_test.go lib/src/runtime/chanring.go chansendBuf 3311795b475cc1d1
-model/wake_test.go lib/src/runtime/chanring.go chanrecvBuf c58e0b2820da208a
+model/wake_test.go lib/src/runtime/chanring.go chansendBuf 49e7e680af8d65a8
+model/wake_test.go lib/src/runtime/chanring.go chanrecvBuf 3fae8e2251545e15
 model/wake_test.go lib/src/runtime/chanring.go closechanBuf 7a615ec9a11453ac
 model/wake_test.go lib/src/runtime/chanring.go notifyOne 4fa473e773009247
 
