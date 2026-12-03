@@ -189,6 +189,8 @@ int32_t rt_traceback_level(void);
 uintptr_t rt_set_crash_fd(uintptr_t fd);
 void rt_crash_begin(void);
 void rt_dump_others(void);
+void rt_maxprocs_config(int32_t container, int32_t update);
+void rt_set_default_gomaxprocs(void);
 // Hold collections while frames are out of the collector's sight (a call
 // from the wasm host inside an import); counted, atomic.
 void rt_gc_hold(void);

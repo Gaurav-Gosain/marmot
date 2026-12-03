@@ -108,6 +108,201 @@ int32_t os_ncpu(void) {
   return n > 0 ? (int32_t)n : 1;
 }
 
+// ---- cgroup CPU limit (GOMAXPROCS default, as gc's internal/runtime/cgroup) ----
+
+// The limit files of the process's own (leaf) cgroup, found once: the cpu
+// controller of cgroup v1 if there is one, else cgroup v2.
+static char cg_quota[512], cg_period[512];  // v1: two files; v2: cpu.max in cg_quota
+static int cg_state;                        // 0 not looked, 1 v2, 2 v1, -1 none
+
+// Reads fd line by line into line (cut at its size); returns the length, or
+// -1 at the end. buf/pos/len are the caller's read buffer.
+typedef struct { int fd; char buf[1024]; int pos, len; } cg_reader;
+
+static int cg_line(cg_reader *r, char *line, int cap) {
+  int n = 0;
+  for (;;) {
+    if (r->pos == r->len) {
+      ssize_t k = read(r->fd, r->buf, sizeof r->buf);
+      if (k <= 0) return n ? n : -1;
+      r->pos = 0;
+      r->len = (int)k;
+    }
+    char c = r->buf[r->pos++];
+    if (c == '\n') break;
+    if (n < cap - 1) line[n++] = c;
+  }
+  line[n] = 0;
+  return n;
+}
+
+static bool cg_streq(const char *a, const char *b) {
+  while (*a && *a == *b) a++, b++;
+  return *a == *b;
+}
+
+// Whether the comma list s (up to end) has the item w.
+static bool cg_has(const char *s, const char *end, const char *w) {
+  while (s < end) {
+    const char *e = s;
+    while (e < end && *e != ',') e++;
+    const char *p = s, *q = w;
+    while (p < e && *q && *p == *q) p++, q++;
+    if (p == e && !*q) return true;
+    s = e + 1;
+  }
+  return false;
+}
+
+// dst = mount + (path relative to root); false if path is outside root.
+static bool cg_join(char *dst, int cap, const char *mount, const char *root, const char *path) {
+  int rl = 0;
+  while (root[rl]) rl++;
+  if (!(rl == 1 && root[0] == '/')) {
+    for (int i = 0; i < rl; i++)
+      if (path[i] != root[i]) return false;
+    if (path[rl] != 0 && path[rl] != '/') return false;
+    path += rl;
+  }
+  int n = 0;
+  for (const char *s = mount; *s && n < cap - 1; s++) dst[n++] = *s;
+  for (const char *s = path; *s && n < cap - 1; s++) dst[n++] = *s;
+  dst[n] = 0;
+  return n < cap - 64;
+}
+
+static void cg_find(void) {
+  static char line[1024], v1path[512], v2path[512];
+  bool v1 = false, v2 = false;
+  cg_reader r = {.fd = open("/proc/self/cgroup", O_RDONLY | O_CLOEXEC)};
+  if (r.fd < 0) return;
+  while (cg_line(&r, line, sizeof line) >= 0) {
+    char *a = line;
+    while (*a && *a != ':') a++;
+    if (!*a) continue;
+    char *b = a + 1;
+    while (*b && *b != ':') b++;
+    if (!*b) continue;
+    if (b == a + 1 && line[0] == '0' && a == line + 1) {
+      int i = 0;
+      for (char *s = b + 1; *s && i < (int)sizeof v2path - 1; s++) v2path[i++] = *s;
+      v2path[i] = 0;
+      v2 = true;
+    } else if (cg_has(a + 1, b, "cpu")) {
+      int i = 0;
+      for (char *s = b + 1; *s && i < (int)sizeof v1path - 1; s++) v1path[i++] = *s;
+      v1path[i] = 0;
+      v1 = true;
+    }
+  }
+  close(r.fd);
+  if (!v1 && !v2) return;
+  r = (cg_reader){.fd = open("/proc/self/mountinfo", O_RDONLY | O_CLOEXEC)};
+  if (r.fd < 0) return;
+  while (cg_line(&r, line, sizeof line) >= 0) {
+    // id parent major:minor root mount options [optional...] - fstype source superoptions
+    char *f[6];
+    int nf = 0;
+    char *s = line;
+    while (nf < 6 && *s) {
+      f[nf++] = s;
+      while (*s && *s != ' ') s++;
+      if (*s) *s++ = 0;
+    }
+    if (nf < 6) continue;
+    char *dash = s;
+    while (*dash && !(dash[0] == '-' && dash[1] == ' ' && dash[-1] == ' ')) dash++;
+    if (!*dash) continue;
+    char *fstype = dash + 2, *e = fstype;
+    while (*e && *e != ' ') e++;
+    if (!*e) continue;
+    *e = 0;
+    char *src = e + 1;
+    while (*src && *src != ' ') src++;
+    char *super = *src ? src + 1 : src, *superend = super;
+    while (*superend) superend++;
+    if (v1 && cg_streq(fstype, "cgroup") && cg_has(super, superend, "cpu")) {
+      if (cg_join(cg_quota, sizeof cg_quota, f[4], f[3], v1path) &&
+          cg_join(cg_period, sizeof cg_period, f[4], f[3], v1path)) {
+        char *q = cg_quota, *p = cg_period;
+        while (*q) q++;
+        while (*p) p++;
+        const char *qa = "/cpu.cfs_quota_us", *pa = "/cpu.cfs_period_us";
+        while ((*q++ = *qa++)) {
+        }
+        while ((*p++ = *pa++)) {
+        }
+        cg_state = 2;
+        break;
+      }
+    } else if (v2 && !v1 && cg_streq(fstype, "cgroup2")) {
+      if (cg_join(cg_quota, sizeof cg_quota, f[4], f[3], v2path)) {
+        char *q = cg_quota;
+        while (*q) q++;
+        const char *qa = "/cpu.max";
+        while ((*q++ = *qa++)) {
+        }
+        cg_state = 1;
+        break;
+      }
+    }
+  }
+  close(r.fd);
+}
+
+// Reads one or two decimal numbers from a file; "max" or a negative number
+// reads as -1. Returns how many it read.
+static int cg_nums(const char *path, int64_t *a, int64_t *b) {
+  char buf[64];
+  int fd = open(path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return 0;
+  ssize_t k = read(fd, buf, sizeof buf - 1);
+  close(fd);
+  if (k <= 0) return 0;
+  buf[k] = 0;
+  int got = 0;
+  const char *s = buf;
+  int64_t *out[2] = {a, b};
+  while (got < 2 && *s) {
+    while (*s == ' ' || *s == '\n') s++;
+    if (!*s) break;
+    int64_t v = 0;
+    if (s[0] == 'm' && s[1] == 'a' && s[2] == 'x') {
+      v = -1;
+      s += 3;
+    } else {
+      bool neg = *s == '-';
+      if (neg) s++;
+      if (*s < '0' || *s > '9') break;
+      while (*s >= '0' && *s <= '9') v = v * 10 + (*s++ - '0');
+      if (neg) v = -1;
+    }
+    if (out[got]) *out[got] = v;
+    got++;
+  }
+  return got;
+}
+
+// The CPU limit of the process's cgroup (quota/period rounded up), or 0 for
+// none: the leaf cgroup only, found at the first call, as in gc.
+int32_t os_cgroup_cpu_limit(void) {
+  if (cg_state == 0) {
+    cg_state = -1;
+    cg_find();
+  }
+  int64_t q = -1, p = 0;
+  if (cg_state == 1) {
+    if (cg_nums(cg_quota, &q, &p) < 2) return 0;
+  } else if (cg_state == 2) {
+    if (cg_nums(cg_quota, &q, NULL) < 1 || cg_nums(cg_period, &p, NULL) < 1) return 0;
+  } else {
+    return 0;
+  }
+  if (q <= 0 || p <= 0) return 0;
+  int64_t n = (q + p - 1) / p;
+  return n > 1 << 20 ? 1 << 20 : (int32_t)n;
+}
+
 int64_t os_nanotime(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);

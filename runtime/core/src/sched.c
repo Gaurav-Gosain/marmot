@@ -1888,7 +1888,72 @@ static rt_p *pnew(int32_t id) {
   return p;
 }
 
+// ---- GOMAXPROCS default: the CPU count, lowered to the cgroup CPU limit
+// (GODEBUG containermaxprocs) and kept up to date with it (updatemaxprocs),
+// as in gc 1.25. A GOMAXPROCS variable or runtime.GOMAXPROCS(n) stops both
+// until runtime.SetDefaultGOMAXPROCS. ----
+
+static _Atomic bool procs_custom;
+static bool procs_container, procs_update;
+static rt_g *procs_g;                  // sets a new default; sysmon readies it
+static _Atomic uint32_t procs_parked;  // 1 while procs_g waits
+static int64_t procs_checked;          // sysmon's last look at the limit
+
+static int32_t procs_default(void) {
+  int32_t n = os_ncpu();
+  if (procs_container) {
+    int32_t l = os_cgroup_cpu_limit();
+    if (l > 0) {
+      if (l < 2) l = 2;  // gc: a limit below 2 counts as 2
+      if (l < n) n = l;
+    }
+  }
+  return n > 256 ? 256 : n;
+}
+
+static int32_t procs_set(int32_t n, bool dflt);
+
+static void procs_park_done(void *arg) { atomic_store(&procs_parked, 1); }
+
+static void procs_proc(void *arg) {
+  for (;;) {
+    rt_park(procs_park_done, NULL);
+    if (!atomic_load(&procs_custom)) procs_set(procs_default(), true);
+  }
+}
+
+// From sysmon: once a second, a changed default wakes procs_g.
+static void procs_poll(int64_t now) {
+  if (!procs_update || !procs_g || atomic_load(&procs_custom) || now - procs_checked < 1000000000) return;
+  procs_checked = now;
+  if (procs_default() == atomic_load(&sched.nprocs)) return;
+  uint32_t one = 1;
+  if (atomic_compare_exchange_strong(&procs_parked, &one, 0)) rt_ready(procs_g);
+}
+
+// From the runtime package's init, with the GODEBUG settings (the program's
+// default GODEBUG comes from its go.mod, which only Go code reads).
+RT_API void rt_maxprocs_config(int32_t container, int32_t update) {
+  procs_container = container != 0;
+  procs_update = update != 0;
+  if (atomic_load(&procs_custom)) return;
+  procs_set(procs_default(), true);
+  if (procs_update && !procs_g) procs_g = new_system_g(procs_proc, NULL);
+}
+
+RT_API void rt_set_default_gomaxprocs(void) {
+  atomic_store(&procs_custom, false);
+  procs_set(procs_default(), true);
+  if (procs_update && !procs_g) procs_g = new_system_g(procs_proc, NULL);
+}
+
 RT_API int32_t rt_gomaxprocs(int32_t n) {
+  if (n >= 1) atomic_store(&procs_custom, true);
+  return procs_set(n, false);
+}
+
+// dflt: a new default, dropped if a GOMAXPROCS call came first.
+static int32_t procs_set(int32_t n, bool dflt) {
   int32_t old = atomic_load(&sched.nprocs);
 #if RT_OS_WASI
   return old;  // one thread, one P
@@ -1897,6 +1962,10 @@ RT_API int32_t rt_gomaxprocs(int32_t n) {
   if (n > 256) n = 256;
   TV2_STW_KIND(TV2_STR_STW_GOMAXPROCS);
   stop_the_world();
+  if (dflt && atomic_load(&procs_custom)) {
+    start_the_world();
+    return old;
+  }
   spin_lock(&sched.lock);
   int32_t na = atomic_load(&sched.nallp);
   for (int32_t i = na; i < n; i++) {
@@ -2433,6 +2502,7 @@ static void sysmon(void *arg) {
     int64_t now = os_nanotime();
     int got = retake(now);
     preempt_sysmon(now);
+    procs_poll(now);
     if (atomic_load(&netpoll_waiters) > 0 && !atomic_load(&netpoll_blocked) &&
         now - atomic_load(&netpoll_last) > 10000000 && netpoll_h(0) > 0)
       got++;
@@ -2971,7 +3041,10 @@ void sched_init(void) {
   int32_t n = os_ncpu();
   bool ok;
   int64_t env = rt_atoi(rt_getenv("GOMAXPROCS"), &ok);
-  if (ok && env > 0) n = (int32_t)env;
+  if (ok && env > 0) {
+    n = (int32_t)env;
+    atomic_store(&procs_custom, true);
+  }
   if (n > 256) n = 256;
 #if RT_OS_WASI
   n = 1;  // one thread

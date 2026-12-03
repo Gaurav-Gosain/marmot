@@ -1,0 +1,37 @@
+# The runtime GODEBUG keys of gc (runtime/runtime1.go dbgvars) and whether
+# marmot's runtime honors each. TestRuntimeGODEBUGKeys fails when gc adds or
+# drops a key, and when a key marked honored is not in the runtime sources.
+# Format: key, a tab, honored or ignored.
+adaptivestackstart	ignored
+asyncpreemptoff	honored
+cgocheck	honored
+checkfinalizers	ignored
+clobberfree	ignored
+containermaxprocs	honored
+dataindependenttiming	ignored
+decoratemappings	ignored
+disablethp	ignored
+dontfreezetheworld	ignored
+efence	ignored
+gccheckmark	ignored
+gcpacertrace	ignored
+gcshrinkstackoff	ignored
+gcstoptheworld	ignored
+gctrace	ignored
+harddecommit	ignored
+inittrace	ignored
+invalidptr	ignored
+madvdontneed	ignored
+panicnil	honored
+profstackdepth	ignored
+sbrk	ignored
+scavtrace	ignored
+scheddetail	ignored
+schedtrace	ignored
+traceadvanceperiod	ignored
+traceallocfree	ignored
+tracebackancestors	ignored
+tracebacklabels	ignored
+tracecheckstackownership	ignored
+tracefpunwindoff	ignored
+updatemaxprocs	honored

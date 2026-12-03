@@ -120,6 +120,7 @@ extern bool rt_madv_reuse;
 void os_protect_none(void *p, uintptr_t n);
 void os_protect_rw(void *p, uintptr_t n);
 int32_t os_ncpu(void);
+int32_t os_cgroup_cpu_limit(void);  // CPU limit of the cgroup, rounded up; 0 for none
 int64_t os_nanotime(void);
 void os_walltime(int64_t *sec, int32_t *nsec);
 void os_write_err(const void *buf, uintptr_t n);

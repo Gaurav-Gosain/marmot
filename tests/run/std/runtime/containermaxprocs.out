@@ -1,0 +1,5 @@
+GOMAXPROCS is the default: true
+GOMAXPROCS(1) returns the default: true
+after SetDefaultGOMAXPROCS: true
+GODEBUG=containermaxprocs=0: the CPU count true
+GOMAXPROCS=3: from the variable 3 then after SetDefaultGOMAXPROCS the default true

@@ -17,6 +17,16 @@ func init() {
 	rt_gc_sudogs(unsafe.Offsetof(gz.sudogcache), unsafe.Offsetof(gz.waiting), unsafe.Offsetof(sz.next), unsafe.Offsetof(sz.waitlink))
 	hashkey ^= uintptr(rt_nanotime()) * 0x9e3779b97f4a7c15
 	rt_set_sigpanic(cfuncPC(abi.FuncPCABI0(sigpanic)))
+	// GOMAXPROCS follows the cgroup CPU limit unless GODEBUG or the
+	// program's go.mod (before go 1.25) turns it off, as in gc.
+	var container, update int32
+	if godebugValue("containermaxprocs") != "0" {
+		container = 1
+	}
+	if godebugValue("updatemaxprocs") != "0" {
+		update = 1
+	}
+	rt_maxprocs_config(container, update)
 }
 
 // sigpanic is called by the C core on the faulting goroutine for a memory
@@ -102,6 +112,11 @@ func NumGoroutine() int {
 func GOMAXPROCS(n int) int {
 	return int(rt_gomaxprocs(int32(n)))
 }
+
+// SetDefaultGOMAXPROCS sets GOMAXPROCS to the runtime default: the CPU
+// count, lowered to the cgroup CPU limit. It undoes a GOMAXPROCS variable or
+// call, and the runtime again follows changes of the limit.
+func SetDefaultGOMAXPROCS() { rt_set_default_gomaxprocs() }
 
 // NumCPU returns the number of logical CPUs usable by the current process.
 func NumCPU() int {

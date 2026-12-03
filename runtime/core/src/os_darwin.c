@@ -90,6 +90,8 @@ void os_reuse(void *p, uintptr_t n) {
 void os_protect_none(void *p, uintptr_t n) { mprotect(p, n, PROT_NONE); }
 void os_protect_rw(void *p, uintptr_t n) { mprotect(p, n, PROT_READ | PROT_WRITE); }
 
+int32_t os_cgroup_cpu_limit(void) { return 0; }  // no cgroups
+
 int32_t os_ncpu(void) {
   int n = 0;
   size_t len = sizeof n;

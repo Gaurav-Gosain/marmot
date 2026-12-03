@@ -119,6 +119,12 @@ func rt_crash_begin()
 //go:linkname rt_dump_others rt_dump_others
 func rt_dump_others()
 
+//go:linkname rt_maxprocs_config rt_maxprocs_config
+func rt_maxprocs_config(container, update int32)
+
+//go:linkname rt_set_default_gomaxprocs rt_set_default_gomaxprocs
+func rt_set_default_gomaxprocs()
+
 // Goroutines.
 
 //go:linkname rt_go rt_go
