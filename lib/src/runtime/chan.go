@@ -109,7 +109,9 @@ func chansend(c *hchan, ep unsafe.Pointer, block bool) bool {
 		raceReadAddr(unsafe.Pointer(c))
 	}
 	if c.dataqsiz != 0 {
-		return chansendBuf(c, ep, block)
+		ok := chansendBuf(c, ep, block)
+		blockDone()
+		return ok
 	}
 
 	lock(&c.lock)
@@ -143,7 +145,9 @@ func chansend(c *hchan, ep unsafe.Pointer, block bool) bool {
 		raceRelease(unsafe.Pointer(mysg))
 	}
 	c.sendq.enqueue(mysg)
+	blockMark(gp)
 	goparkunlockDurable(&c.lock, waitReasonChanSend)
+	blockDone()
 
 	closed := !mysg.success
 	if raceenabled {
@@ -271,7 +275,9 @@ func chanrecv(c *hchan, ep unsafe.Pointer, block bool) (selected, received bool)
 		throw("unreachable")
 	}
 	if c.dataqsiz != 0 {
-		return chanrecvBuf(c, ep, block)
+		selected, received = chanrecvBuf(c, ep, block)
+		blockDone()
+		return
 	}
 
 	lock(&c.lock)
@@ -308,7 +314,9 @@ func chanrecv(c *hchan, ep unsafe.Pointer, block bool) (selected, received bool)
 		raceRelease(unsafe.Pointer(mysg))
 	}
 	c.recvq.enqueue(mysg)
+	blockMark(gp)
 	goparkunlockDurable(&c.lock, waitReasonChanReceive)
+	blockDone()
 
 	success := mysg.success
 	if raceenabled {

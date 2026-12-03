@@ -66,6 +66,9 @@ type g struct {
 	paniconfault bool
 	// labels is the runtime/pprof label set of this goroutine.
 	labels unsafe.Pointer
+	// blockt0 is when the goroutine first parked in the blocking operation
+	// it is in, for the block profile (blockprof.go); 0 when not measured.
+	blockt0 int64
 }
 
 // sudog is a goroutine waiting on a channel.
@@ -90,6 +93,9 @@ type sudog struct {
 	// notify marks a wake-up from a buffered channel: retry, nothing was
 	// transferred.
 	notify bool
+	// acquiretime is when a sync.Mutex waiter parked, for the mutex
+	// profile (semrelease1); 0 when not measured.
+	acquiretime int64
 }
 
 // cheaprand returns a pseudo random number from the per-goroutine state

@@ -112,11 +112,6 @@ func Breakpoint() { throw("runtime.Breakpoint") }
 // NumCgoCall returns the number of cgo calls made by the current process.
 func NumCgoCall() int64 { return 0 }
 
-// SetMutexProfileFraction and SetBlockProfileRate control profiling, which
-// marmot does not implement.
-func SetMutexProfileFraction(rate int) int { return 0 }
-func SetBlockProfileRate(rate int)         {}
-
 // Stack traces. Callers walks the frame record chain; the backend's pc
 // table (pcln.go) maps the pcs to functions, files and lines, and (table
 // version 3) to the frames of calls that LLVM inlined.

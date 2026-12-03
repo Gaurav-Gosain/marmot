@@ -1,0 +1,14 @@
+block main.blockChanRecv: recorded true, at least 10 ms true
+block main.blockChanSend: recorded true, at least 10 ms true
+block main.blockBufferedRecv: recorded true, at least 10 ms true
+block main.blockSelect: recorded true, at least 10 ms true
+block main.blockMutex: recorded true, at least 10 ms true
+block main.blockWaitGroup: recorded true, at least 10 ms true
+block main.blockCond: recorded true, at least 10 ms true
+pprof block names blockChanRecv: true
+rate 0 adds no records: true
+mutex fraction before: 0
+mutex fraction read: 1
+mutex main.holdAndUnlock: recorded true, at least 10 ms true
+pprof mutex names holdAndUnlock: true
+mutex fraction after: 1

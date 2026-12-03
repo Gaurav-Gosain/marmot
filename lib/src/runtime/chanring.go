@@ -191,6 +191,7 @@ func chansendBuf(c *hchan, ep unsafe.Pointer, block bool) bool {
 			}
 			return true
 		case ringClosed:
+			blockClear()
 			panic(plainError("send on closed channel"))
 		}
 		// The ring is full.
@@ -218,6 +219,7 @@ func chansendBuf(c *hchan, ep unsafe.Pointer, block bool) bool {
 			unlock(&c.lock)
 			releaseSudog(gp, sg)
 			if r == ringClosed {
+				blockClear()
 				panic(plainError("send on closed channel"))
 			}
 			if atomicLoad32(&c.recvq.n) != 0 {
@@ -225,6 +227,7 @@ func chansendBuf(c *hchan, ep unsafe.Pointer, block bool) bool {
 			}
 			return true
 		}
+		blockMark(gp)
 		goparkunlockDurable(&c.lock, waitReasonChanSend)
 		gp.param = nil
 		releaseSudog(gp, sg)
@@ -283,6 +286,7 @@ func chanrecvBuf(c *hchan, ep unsafe.Pointer, block bool) (selected, received bo
 			releaseSudog(gp, sg)
 			continue
 		}
+		blockMark(gp)
 		goparkunlockDurable(&c.lock, waitReasonChanReceive)
 		gp.param = nil
 		releaseSudog(gp, sg)

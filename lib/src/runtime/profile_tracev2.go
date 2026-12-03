@@ -130,12 +130,6 @@ func MemProfile(p []MemProfileRecord, inuseZero bool) (n int, ok bool) {
 	return len(recs), true
 }
 
-// BlockProfile returns the blocking profile. It is always empty.
-func BlockProfile(p []BlockProfileRecord) (n int, ok bool) { return 0, true }
-
-// MutexProfile returns the mutex contention profile. It is always empty.
-func MutexProfile(p []BlockProfileRecord) (n int, ok bool) { return 0, true }
-
 // ThreadCreateProfile returns the thread creation profile. It is always
 // empty.
 func ThreadCreateProfile(p []StackRecord) (n int, ok bool) { return 0, true }
@@ -211,16 +205,6 @@ func pprof_memProfileInternal(p []profilerecord.MemProfileRecord, inuseZero bool
 			FreeObjects: r.freeObjects, Stack: append([]uintptr(nil), r.stk[:r.nstk]...)}
 	}
 	return len(recs), true
-}
-
-//go:linkname pprof_blockProfileInternal
-func pprof_blockProfileInternal(p []profilerecord.BlockProfileRecord) (n int, ok bool) {
-	return 0, true
-}
-
-//go:linkname pprof_mutexProfileInternal
-func pprof_mutexProfileInternal(p []profilerecord.BlockProfileRecord) (n int, ok bool) {
-	return 0, true
 }
 
 //go:linkname pprof_threadCreateInternal

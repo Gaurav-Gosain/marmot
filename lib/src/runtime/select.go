@@ -318,6 +318,7 @@ func selectgo(cases *scase, ncases int, block bool) (chosen int, recvOK bool) {
 			continue
 		}
 
+		blockMark(gp)
 		goparkselect(gp)
 
 		// Pass 3: the winner is in gp.param. Dequeue from the other
@@ -345,6 +346,7 @@ func selectgo(cases *scase, ncases int, block bool) (chosen int, recvOK bool) {
 			// A buffered channel changed: poll again.
 			continue
 		}
+		blockDone()
 		if winCase.send && !recvOK {
 			panic(plainError("send on closed channel"))
 		}

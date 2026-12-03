@@ -40,7 +40,13 @@ func cansemacquire(addr *uint32) bool {
 // semacquire1 waits until *addr > 0 and decrements it. lifo puts the
 // waiter at the head of the queue (used by sync.Mutex for waiters that have
 // already waited once).
-func semacquire1(addr *uint32, lifo bool) {
+// Profile flags of semacquire1, as gc's semaProfileFlags.
+const (
+	semaBlockProfile = 1 << iota
+	semaMutexProfile
+)
+
+func semacquire1(addr *uint32, lifo bool, profile int) {
 	if cansemacquire(addr) {
 		return
 	}
@@ -54,6 +60,12 @@ func semacquire1(addr *uint32, lifo bool) {
 	s := acquireSudog(gp)
 	s.g = gp
 	s.elem = unsafe.Pointer(addr)
+	if profile&semaMutexProfile != 0 && atomicLoad64(&mutexprofilerate) != 0 {
+		s.acquiretime = rt_nanotime()
+	}
+	if profile&semaBlockProfile != 0 {
+		blockMark(gp)
+	}
 	if lifo && root.head != nil {
 		s.next = root.head
 		root.head.prev = s
@@ -74,6 +86,9 @@ func semacquire1(addr *uint32, lifo bool) {
 	}
 	// semrelease handed the unit to this waiter.
 	releaseSudog(gp, s)
+	if profile&semaBlockProfile != 0 {
+		blockDone()
+	}
 }
 
 // semrelease1 increments *addr, or wakes one waiter on addr and gives it
@@ -98,8 +113,23 @@ func semrelease1(addr *uint32) bool {
 		s.next = nil
 		s.prev = nil
 		gp := s.g
+		var waited int64
+		if s.acquiretime != 0 {
+			// The mutex profile charges the wait to the unlocker, as gc's
+			// semrelease1; the waiters left start their wait over now.
+			now := rt_nanotime()
+			waited = now - s.acquiretime
+			for x := root.head; x != nil; x = x.next {
+				if x.elem == unsafe.Pointer(addr) && x.acquiretime != 0 {
+					x.acquiretime = now
+				}
+			}
+		}
 		unlock(&root.lock)
 		goready(gp)
+		if waited != 0 {
+			mutexevent(waited)
+		}
 		return true
 	}
 	atomicXadd32(addr, 1)
@@ -144,8 +174,10 @@ func notifyListWait(l *notifyList, t uint32) {
 		l.tail.next = s
 	}
 	l.tail = s
+	blockMark(gp)
 	goparkunlockDurable(&l.lock, waitReasonSyncCondWait)
 	releaseSudog(gp, s)
+	blockDone()
 }
 
 func notifyListNotifyAll(l *notifyList) {
