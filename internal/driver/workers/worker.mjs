@@ -6,9 +6,9 @@
 // request goes to Go with marmot_workers_request; Go answers through the
 // resp_* imports. Calls that wait for a promise (KV, fetch) return a handle;
 // when the promise settles, the result is kept under the handle and Go is
-// called with marmot_workers_complete. Every export returns when no
+// called with marmot_host_complete. Every export returns when no
 // goroutine can run, with the time to Go's next timer in nanoseconds (-1:
-// none), and a timeout calls marmot_workers_tick then.
+// none), and a timeout calls marmot_host_tick then.
 import wasm from "./app.wasm";
 
 const enc = new TextEncoder();
@@ -200,7 +200,7 @@ function after(ns) {
   timer = setTimeout(() => {
     timer = null;
     timerAt = Infinity;
-    after(ex.marmot_workers_tick());
+    after(ex.marmot_host_tick());
   }, Math.max(0, ns / 1e6));
 }
 
@@ -211,7 +211,7 @@ function track(p) {
   p.then(
     (r) => results.set(h, r),
     (e) => results.set(h, { status: 2, bytes: enc.encode(String(e && e.message ? e.message : e)) }),
-  ).then(() => after(ex.marmot_workers_complete(h)));
+  ).then(() => after(ex.marmot_host_complete(h)));
   return h;
 }
 
@@ -279,6 +279,10 @@ const workers = {
       }),
     );
   },
+};
+
+// The results of host calls that waited for a promise (internal/hostcall).
+const marmot_host = {
   result_status: (h) => results.get(h).status,
   result_read: (h, p, n) => copyOut(results.get(h).bytes, p, n),
   result_drop: (h) => results.delete(h),
@@ -292,7 +296,7 @@ const workers = {
 // and main (which registers the handlers).
 let atStartup = true;
 {
-  const imports = { wasi_snapshot_preview1: new Proxy(wasi, { get: (t, k) => t[k] || (() => ENOSYS) }), workers };
+  const imports = { wasi_snapshot_preview1: new Proxy(wasi, { get: (t, k) => t[k] || (() => ENOSYS) }), workers, marmot_host };
   ex = new WebAssembly.Instance(wasm, imports).exports;
   ex._initialize();
 }

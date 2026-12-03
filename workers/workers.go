@@ -25,6 +25,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/Gaurav-Gosain/marmot/internal/hostcall"
 )
 
 // ErrNotWorker is the error of the functions of this package outside a
@@ -306,17 +308,11 @@ func serve(id int32) {
 // hostBytes reads a byte string from the host: read(p, n) copies at most n
 // bytes to p and returns the full length, or -1.
 func hostBytes(read func(p *byte, n int32) int32) ([]byte, error) {
-	buf := make([]byte, 512)
-	for {
-		n := read(bytesPtr(buf), int32(len(buf)))
-		if n < 0 {
-			return nil, errors.New("workers: the host has no such value")
-		}
-		if int(n) <= len(buf) {
-			return buf[:n], nil
-		}
-		buf = make([]byte, n)
+	b, err := hostcall.Bytes(read)
+	if err != nil {
+		return nil, errors.New("workers: " + err.Error())
 	}
+	return b, nil
 }
 
 func bytesPtr(b []byte) *byte {
