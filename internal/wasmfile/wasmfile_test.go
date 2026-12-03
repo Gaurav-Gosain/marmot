@@ -2,6 +2,7 @@ package wasmfile
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -49,5 +50,31 @@ func TestCleanStripDWARF(t *testing.T) {
 	ss, err := Parse(out)
 	if err != nil || len(ss) != 1 || ss[0].Name() != "name" {
 		t.Fatalf("sections %+v %v", ss, err)
+	}
+}
+
+// ImportModules lists each module once, past imports of every kind.
+func TestImportModules(t *testing.T) {
+	var imp []byte
+	imp = append(imp, 5)
+	add := func(mod, field string, desc ...byte) {
+		imp = appendName(imp, mod)
+		imp = appendName(imp, field)
+		imp = append(imp, desc...)
+	}
+	add("wasi_snapshot_preview1", "fd_write", 0, 3)
+	add("env", "memory", 2, 1, 1, 0x80, 0x01) // limits with a max
+	add("webgl", "clear", 0, 1)
+	add("env", "table", 1, 0x70, 0, 4)
+	add("webgl", "flush", 0, 2)
+	got, err := ImportModules(Encode([]Section{{1, []byte{0}}, {SecImport, imp}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "wasi_snapshot_preview1 env webgl"; strings.Join(got, " ") != want {
+		t.Errorf("modules %q, want %s", got, want)
+	}
+	if _, err := ImportModules(Encode([]Section{{SecImport, imp[:len(imp)-3]}})); err == nil {
+		t.Error("a cut section: no error")
 	}
 }

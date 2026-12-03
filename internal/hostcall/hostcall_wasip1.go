@@ -77,6 +77,18 @@ func Await(ctx context.Context, h int32) (int32, []byte, error) {
 	return st, b, nil
 }
 
+// Take returns the bytes of result h, which the host made without a
+// promise (a string that a call returned, for example), and drops h. A
+// zero h is no value (false).
+func Take(h int32) ([]byte, bool) {
+	if h == 0 {
+		return nil, false
+	}
+	defer resultDrop(h)
+	b, err := Bytes(func(p *byte, n int32) int32 { return resultRead(h, p, n) })
+	return b, err == nil
+}
+
 // Bytes reads a value from the host: read(p, n) copies at most n bytes to
 // p and returns the value's full length, or a negative number when there
 // is no value.

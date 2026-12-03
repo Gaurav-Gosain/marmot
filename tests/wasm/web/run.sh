@@ -1,6 +1,6 @@
 #!/bin/sh
 # run.sh: build the web test programs with marmot build -target web and run
-# them in headless Chromium with WebGPU (harness.mjs). Prints the sizes of
+# them in headless Chromium with WebGPU and WebGL (harness.mjs). Prints the sizes of
 # app.wasm (raw and brotli), Go's time per frame of the triangle example,
 # and the cost of a wasm import call against a syscall/js call (gc).
 #
@@ -44,6 +44,21 @@ for mode in $modes; do
 			cat "$work/compute.out"
 			fail=1
 		fi
+	fi
+	if build webgl ./tests/wasm/web/webgl "$mode"; then
+		"$NODE" $H run "$work/webgl-$mode" > "$work/webgl.out" 2>&1
+		if grep -q '"code": 0' "$work/webgl.out" && [ "$(grep -c '"ok: ' "$work/webgl.out")" = 3 ] && [ -f "$work/webgl-$mode/webgl.mjs" ]; then
+			echo "ok   webgl $mode: $(grep '"ok: pixels' "$work/webgl.out")"
+		else
+			echo "FAIL webgl $mode"
+			cat "$work/webgl.out"
+			fail=1
+		fi
+	fi
+	if build webgl-example ./web/examples/webgl "$mode"; then
+		"$NODE" $H frames "$work/webgl-example-$mode" > "$work/webgl-example.out" 2>&1 || fail=1
+		echo "frames webgl-example $mode:"
+		cat "$work/webgl-example.out"
 	fi
 	if build triangle ./web/examples/triangle "$mode"; then
 		"$NODE" $H frames "$work/triangle-$mode" > "$work/triangle.out" 2>&1 || fail=1

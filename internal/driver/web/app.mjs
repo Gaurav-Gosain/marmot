@@ -15,6 +15,7 @@
 // Go pointer, so there is no copy here. The memory's buffer changes when
 // the memory grows, so no view is kept across a call into Go.
 
+// marmot:imports
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
@@ -381,12 +382,12 @@ const currentTexture = new Map(); // context handle -> pinned texture slot
 // Imports that run a JavaScript call report a thrown error on the console
 // and return fail (0: no object; -1: a host call that did not start), so
 // that Go sees an error instead of a stack unwound past its frames.
-function guard(f, fail) {
+function guard(f, fail, module = "wgpu") {
   return (...a) => {
     try {
       return f(...a);
     } catch (e) {
-      console.error("wgpu:", e);
+      console.error(module + ":", e);
       return fail;
     }
   };
@@ -500,6 +501,39 @@ for (const k of Object.keys(wgpuImports)) if (k !== "release" && k !== "availabl
 // modules, for tests), output(fd, line) (in place of the console). It
 // resolves to the instance's exports when main has started; exit resolves
 // to the exit code when the program ends.
+// rt is what a generated import module (package webidl) gets: the object
+// table, strings in and out, and typed views of memory.
+const glTypes = {
+  0x1400: Int8Array, 0x1401: Uint8Array, 0x1402: Int16Array, 0x1403: Uint16Array, 0x1404: Int32Array,
+  0x1405: Uint32Array, 0x1406: Float32Array, 0x140b: Uint16Array, 0x8033: Uint16Array, 0x8034: Uint16Array,
+  0x8363: Uint16Array, 0x8368: Uint32Array, 0x84fa: Uint32Array, 0x8c3b: Uint32Array, 0x8c3e: Uint32Array,
+};
+const rt = {
+  objs,
+  put,
+  release: (h) => wgpuImports.release(h),
+  // num(x): an any result as a number (a boolean is 0 or 1, others NaN).
+  num: (x) => (typeof x === "number" ? x : typeof x === "boolean" ? +x : NaN),
+  // guarded(name, m): m's functions, each of which logs a JavaScript
+  // exception and returns 0 (as wgpu's do).
+  guarded: (name, m) => Object.fromEntries(Object.entries(m).map(([k, f]) => [k, k === "release" ? f : guard(f, 0, name)])),
+  str,
+  mem: () => ex.memory.buffer,
+  // view(type, p, n): n bytes at p as the typed array that WebGL type
+  // names (a Uint8Array for 0 and unknown types).
+  view: (type, p, n) => {
+    const T = glTypes[type] || Uint8Array;
+    return new T(ex.memory.buffer, p, n / T.BYTES_PER_ELEMENT);
+  },
+  // retString(s): a handle that Go reads with hostcall.Take (0 for null).
+  retString: (s) => {
+    if (s == null) return 0;
+    const h = nextHandle++;
+    results.set(h, { status: 0, bytes: enc.encode(s) });
+    return h;
+  },
+};
+
 export async function run(options = {}) {
   const url = options.url || new URL("app.wasm", import.meta.url);
   onOutput = options.output || null;
@@ -508,6 +542,7 @@ export async function run(options = {}) {
     marmot_host,
     web,
     wgpu: wgpuImports,
+    // marmot:modules
     ...(options.imports || {}),
   };
   const { instance } = await WebAssembly.instantiateStreaming(fetch(url), imports);

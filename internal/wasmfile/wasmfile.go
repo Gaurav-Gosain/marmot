@@ -15,6 +15,7 @@ import (
 // Section ids (the binary format, section 5.5).
 const (
 	SecCustom = 0
+	SecImport = 2
 	SecExport = 7
 )
 
@@ -202,4 +203,99 @@ func appendUleb(b []byte, v uint64) []byte {
 			return b
 		}
 	}
+}
+
+// ImportModules returns the module names of a module's imports, each once,
+// in the order of their first import.
+func ImportModules(data []byte) ([]string, error) {
+	ss, err := Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, s := range ss {
+		if s.ID != SecImport {
+			continue
+		}
+		b := s.Data
+		n, k, err := uleb(b)
+		if err != nil {
+			return nil, err
+		}
+		b = b[k:]
+		name := func() (string, error) {
+			n, k, err := uleb(b)
+			if err != nil || uint64(len(b)-k) < n {
+				return "", errors.New("import section: bad name")
+			}
+			s := string(b[k : k+int(n)])
+			b = b[k+int(n):]
+			return s, nil
+		}
+		skip := func() error { // one uleb
+			_, k, err := uleb(b)
+			b = b[k:]
+			return err
+		}
+		for range n {
+			mod, err := name()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := name(); err != nil {
+				return nil, err
+			}
+			if len(b) == 0 {
+				return nil, errors.New("import section cut short")
+			}
+			kind := b[0]
+			b = b[1:]
+			limits := func() error {
+				if len(b) == 0 {
+					return errors.New("import section cut short")
+				}
+				flags := b[0]
+				b = b[1:]
+				if err := skip(); err != nil {
+					return err
+				}
+				if flags&1 != 0 {
+					return skip()
+				}
+				return nil
+			}
+			switch kind {
+			case 0: // function: type index
+				err = skip()
+			case 1: // table: reference type, limits
+				if len(b) == 0 {
+					return nil, errors.New("import section cut short")
+				}
+				b = b[1:]
+				err = limits()
+			case 2: // memory
+				err = limits()
+			case 3: // global: value type, mutability
+				if len(b) < 2 {
+					return nil, errors.New("import section cut short")
+				}
+				b = b[2:]
+			case 4: // tag: attribute, type index
+				if len(b) == 0 {
+					return nil, errors.New("import section cut short")
+				}
+				b = b[1:]
+				err = skip()
+			default:
+				return nil, fmt.Errorf("import section: unknown kind %d", kind)
+			}
+			if err != nil {
+				return nil, err
+			}
+			if !slices.Contains(out, mod) {
+				out = append(out, mod)
+			}
+		}
+	}
+	return out, nil
 }

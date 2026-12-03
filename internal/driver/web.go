@@ -1,11 +1,13 @@
 package driver
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Gaurav-Gosain/marmot/internal/wasmfile"
 )
 
 // app.mjs is the JavaScript side of -target web: it instantiates app.wasm
@@ -14,6 +16,13 @@ import (
 //
 //go:embed web/app.mjs
 var webAppMJS []byte
+
+// The import modules that bindings generated from Web IDL use (package
+// webidl): web/NAME.mjs for import module NAME. -target web writes the
+// ones that app.wasm imports beside app.mjs, and app.mjs loads them.
+//
+//go:embed web/webgl.mjs
+var webModules embed.FS
 
 // index.html is the page that -target web writes when DIR has none: a
 // canvas that fills the window and a script that runs app.mjs.
@@ -51,7 +60,11 @@ func buildWeb(cfg Config) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "app.mjs"), webAppMJS, 0o644); err != nil {
+	app, err := webApp(cfg.Output, dir)
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "app.mjs"), app, 0o644); err != nil {
 		return "", err
 	}
 	index := filepath.Join(dir, "index.html")
@@ -68,6 +81,34 @@ func buildWeb(cfg Config) (string, error) {
 		}
 	}
 	return b.out, nil
+}
+
+// webApp returns app.mjs for the program in wasm, and writes to dir the
+// import modules (webModules) that it imports. app.mjs loads each one at
+// the marmot:imports and marmot:modules lines. A program that imports none
+// gets app.mjs as it is.
+func webApp(wasm, dir string) ([]byte, error) {
+	b, err := os.ReadFile(wasm)
+	if err != nil {
+		return nil, err
+	}
+	mods, err := wasmfile.ImportModules(b)
+	if err != nil {
+		return nil, fmt.Errorf("-target web: %s: %v", wasm, err)
+	}
+	app := string(webAppMJS)
+	for _, m := range mods {
+		src, err := webModules.ReadFile("web/" + m + ".mjs")
+		if err != nil {
+			continue // a module of app.mjs itself, or of options.imports
+		}
+		if err := os.WriteFile(filepath.Join(dir, m+".mjs"), src, 0o644); err != nil {
+			return nil, err
+		}
+		app = strings.Replace(app, "// marmot:imports\n", fmt.Sprintf("// marmot:imports\nimport { imports as module_%s } from \"./%s.mjs\";\n", m, m), 1)
+		app = strings.Replace(app, "    // marmot:modules\n", fmt.Sprintf("    // marmot:modules\n    %s: rt.guarded(%q, module_%s(rt)),\n", m, m, m), 1)
+	}
+	return []byte(app), nil
 }
 
 func htmlEscape(s string) string {
