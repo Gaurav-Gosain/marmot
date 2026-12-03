@@ -113,6 +113,13 @@ func run() error {
 	}
 
 	u := make([]float32, 4)
+	reported := false
+	report := func(err error) {
+		if !reported {
+			fmt.Println("triangle:", err)
+			reported = true
+		}
+	}
 	web.OnFrame(func(t float64) {
 		if w, h, ok := web.CanvasSize(""); ok && (uint32(w) != config.Width || uint32(h) != config.Height) {
 			config.Width, config.Height = uint32(w), uint32(h)
@@ -124,15 +131,18 @@ func run() error {
 
 		texture, err := surface.GetCurrentTexture()
 		if err != nil {
+			report(err)
 			return
 		}
 		view, err := texture.CreateView(nil)
 		if err != nil {
+			report(err)
 			return
 		}
 		defer view.Release()
 		encoder, err := device.CreateCommandEncoder(nil)
 		if err != nil {
+			report(err)
 			return
 		}
 		defer encoder.Release()
@@ -151,6 +161,7 @@ func run() error {
 		pass.Release()
 		cmd, err := encoder.Finish(nil)
 		if err != nil {
+			report(err)
 			return
 		}
 		queue.Submit(cmd)

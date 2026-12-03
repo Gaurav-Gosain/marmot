@@ -397,15 +397,28 @@ const currentTexture = new Map(); // context handle -> pinned texture slot
 // Imports that run a JavaScript call report a thrown error on the console
 // and return fail (0: no object; -1: a host call that did not start), so
 // that Go sees an error instead of a stack unwound past its frames.
+// report writes an error line where the program's standard error goes
+// (run's output option, else the console).
+function report(line) {
+  if (onOutput) onOutput(2, line);
+  else console.error(line);
+}
 function guard(f, fail, module = "wgpu") {
   return (...a) => {
     try {
       return f(...a);
     } catch (e) {
-      console.error(module + ":", e);
+      report(module + ": " + (e && e.message ? e.message : e));
       return fail;
     }
   };
+}
+// A device reports its validation errors, which WebGPU does not throw, as
+// lines on standard error: a program that draws nothing then says why.
+function watchDevice(d) {
+  d.addEventListener("uncapturederror", (e) => report("webgpu: " + e.error.message));
+  d.lost.then((i) => i.reason !== "destroyed" && report("webgpu: device lost: " + i.message));
+  return d;
 }
 const waits = new Set(["request_adapter", "adapter_request_device", "queue_work_done", "buffer_map_async"]);
 
@@ -420,7 +433,7 @@ const wgpuImports = {
   },
   request_adapter: (power, fallback) =>
     trackObject(gpu().requestAdapter({ powerPreference: en(E.PowerPreference, power), forceFallbackAdapter: !!fallback })),
-  adapter_request_device: (a, lp, ln) => trackObject(objs[a].requestDevice({ label: label(lp, ln) })),
+  adapter_request_device: (a, lp, ln) => trackObject(objs[a].requestDevice({ label: label(lp, ln) }).then(watchDevice)),
   device_queue: (d) => put(objs[d].queue),
   device_create_buffer: (d, usage, size, mapped, lp, ln) =>
     put(objs[d].createBuffer({ usage, size: u64(size), mappedAtCreation: !!mapped, label: label(lp, ln) })),

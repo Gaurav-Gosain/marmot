@@ -74,6 +74,8 @@ import { run, stats } from "./app.mjs";
 const adapter = await adapterInfo();
 const lines = [];
 const canvas = document.querySelector("canvas");
+const cerr = console.error;
+console.error = (...a) => { lines.push("console: " + a.join(" ")); cerr(...a); };
 try {
   await run({ output: (fd, l) => lines.push(l) });
   const t0 = performance.now();
