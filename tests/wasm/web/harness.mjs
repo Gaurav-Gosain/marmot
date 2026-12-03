@@ -15,12 +15,13 @@
 // after 30 frames), gc (run DIR/main.wasm, a gc GOOS=js build, with
 // DIR/wasm_exec.js).
 // Environment: CHROMIUM (default chromium), WEBGPU_ADAPTER (gpu, default, or
-// swiftshader), TIMEOUT_MS (default 60000).
+// swiftshader), TIMEOUT_MS (default 60000), PIXELS_PNG (pixels mode: write
+// the frame that it read to this file).
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, extname } from "node:path";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 const [mode, dir] = process.argv.slice(2);
@@ -105,7 +106,14 @@ async function gpuPixels(ctx) {
   const d = new Uint8Array(buf.getMappedRange());
   const bgra = tex.format.startsWith("bgra");
   const px = (x, y) => { const o = y * bpr + x * 4; return bgra ? [d[o + 2], d[o + 1], d[o], d[o + 3]] : Array.from(d.subarray(o, o + 4)); };
-  return { size: [w, h], center: px(w >> 1, (h >> 1) + 2), corner: px(1, 1), format: tex.format };
+  // The frame as a PNG (harness.mjs writes it to PIXELS_PNG).
+  const img = new ImageData(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) img.data.set(px(x, y), (y * w + x) * 4);
+  const c2 = document.createElement("canvas");
+  c2.width = w;
+  c2.height = h;
+  c2.getContext("2d").putImageData(img, 0, 0);
+  return { size: [w, h], center: px(w >> 1, (h >> 1) + 2), corner: px(1, 1), format: tex.format, png: c2.toDataURL("image/png") };
 }
 function canvasPixels() {
   const c2 = document.createElement("canvas");
@@ -114,7 +122,7 @@ function canvasPixels() {
   const g = c2.getContext("2d");
   g.drawImage(canvas, 0, 0);
   const px = (x, y) => Array.from(g.getImageData(x, y, 1, 1).data);
-  return { size: [c2.width, c2.height], center: px(c2.width >> 1, (c2.height >> 1) + 2), corner: px(1, 1) };
+  return { size: [c2.width, c2.height], center: px(c2.width >> 1, (c2.height >> 1) + 2), corner: px(1, 1), png: c2.toDataURL("image/png") };
 }
 // Read the canvas in the frame that drew it (afterFrame), after 30 frames.
 async function check() {
@@ -228,6 +236,10 @@ let browser;
 const timeout = setTimeout(() => finish({ error: "timeout: no result from the page" }, 1), Number(process.env.TIMEOUT_MS || 60000));
 function finish(r, code) {
   clearTimeout(timeout);
+  if (r && r.png) {
+    if (process.env.PIXELS_PNG) writeFileSync(process.env.PIXELS_PNG, Buffer.from(r.png.split(",")[1], "base64"));
+    delete r.png;
+  }
   process.stdout.write(JSON.stringify(r, null, 1) + "\n");
   if (browser) browser.kill("SIGKILL");
   server.close();

@@ -40,6 +40,15 @@ pixels() { # name mode: the example draws a shape in the middle of its canvas
 		fail=1
 	fi
 }
+# The browser setup: a JavaScript WebGPU triangle that the pixels mode can read.
+mkdir -p "$work/empty"
+if "$NODE" $H jsgpu "$work/empty" > "$work/jsgpu.out" 2>&1; then
+	echo "ok   jsgpu: $(tr -d ' \n' < "$work/jsgpu.out" | grep -o '"center":\[[0-9,]*\],"corner":\[[0-9,]*\]')"
+else
+	echo "FAIL jsgpu: the browser setup cannot draw or read a WebGPU canvas"
+	cat "$work/jsgpu.out"
+	fail=1
+fi
 for mode in $modes; do
 	if build compute ./tests/wasm/web/compute "$mode"; then
 		"$NODE" $H run "$work/compute-$mode" > "$work/compute.out" 2>&1
