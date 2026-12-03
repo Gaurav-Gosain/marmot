@@ -21,6 +21,13 @@ done
 pat='[ _](a|swaplen|keep)(-0x4)?$'
 n0=$("$L/llvm-objdump" -r inline0.o | grep -cE "$pat"); n1=$("$L/llvm-objdump" -r inline1.o | grep -cE "$pat")
 [ "$n0" = 5 ] && [ "$n1" = 1 ] && echo "inline: ok ($n0 -> $n1 calls)" || { echo "inline: $n0 -> $n1 calls (want 5 -> 1)"; exit 1; }
+# Leaf inlining with constants not counted (MARMOT_TIER0_INLCONST=1): same results; the call to vbyte goes.
+for k in 0 1; do
+  MARMOT_TIER0_MIR=1 MARMOT_TIER0_INLCONST=$k "$T0" "$src/inline2.mlir" inl$k.o > /dev/null
+  "$L/clang" -O1 -w "$src/inline2_main.c" inl$k.o -o inl$k && ./inl$k
+done
+n0=$("$L/llvm-objdump" -r inl0.o | grep -cE '[ _]vbyte(-0x4)?$' || true); n1=$("$L/llvm-objdump" -r inl1.o | grep -cE '[ _]vbyte(-0x4)?$' || true)
+[ "$n0" = 1 ] && [ "$n1" = 0 ] && echo "inlconst: ok ($n0 -> $n1 calls)" || { echo "inlconst: $n0 -> $n1 calls (want 1 -> 0)"; exit 1; }
 # Values saved around calls (MARMOT_TIER0_CALLSAVE=1, MIR, x86-64): same result, other code.
 for c in 0 1; do
   MARMOT_TIER0_MIR=1 MARMOT_TIER0_CALLSAVE=$c "$T0" "$src/callsave.mlir" cs$c.o > /dev/null

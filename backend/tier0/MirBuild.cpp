@@ -1445,6 +1445,17 @@ static const bool inlineOn = [] {
 }();
 constexpr unsigned kInlineOps = 24;
 
+// MARMOT_TIER0_INLCONST=1 (opt-in): constants and symbol addresses do not
+// count toward kInlineOps (they cost no instruction where they are used), up
+// to kInlineConsts of them. Go's shifts give each x<<c two compares and
+// selects with their constants, so validHeaderFieldByte, a 128-bit mask test,
+// has 26 operations, 11 of them constants.
+static const bool inlConstOn = [] {
+  const char *e = getenv("MARMOT_TIER0_INLCONST");
+  return e && *e == '1';
+}();
+constexpr unsigned kInlineConsts = 32;
+
 static bool leafToInline(LL::LLVMFuncOp g) {
   if (g.isExternal() || g.isVarArg() || g.getNoInline() || !llvm::hasSingleElement(g.getBody())) return false;
   // Only a body that is final at link: a weak or linkonce (not odr) body can be
@@ -1453,9 +1464,10 @@ static bool leafToInline(LL::LLVMFuncOp g) {
   if (l != LL::Linkage::External && l != LL::Linkage::LinkonceODR && l != LL::Linkage::WeakODR) return false;
   if (g.getSection()) return false;
   Block &b = g.getBody().front();
-  unsigned n = 0;
+  unsigned n = 0, k = 0;
   for (Operation &o : b) {
-    if (++n > kInlineOps) return false;
+    bool konst = inlConstOn && isa<LL::ConstantOp, LL::ZeroOp, LL::UndefOp, LL::PoisonOp, LL::AddressOfOp>(o);
+    if (konst ? ++k > kInlineConsts : ++n > kInlineOps) return false;
     for (Type t : o.getResultTypes())
       if (isWide(t)) return false;
     if (isa<LL::ReturnOp>(o)) return &o == &b.back();

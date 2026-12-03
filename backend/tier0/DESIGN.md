@@ -188,6 +188,13 @@ values. Move cycles then go through xchg between general registers, or else the 
 slot. fshl and fshr narrower than 64 bits reduce the amount with and when the width is a power
 of two, and divide by the slot otherwise. Parameters without a use take no register.
 
+`MARMOT_TIER0_INLCONST=1` (opt-in) leaves constants and symbol addresses out of the 24-operation limit of
+leaf inlining (at most 32 of them). They cost no instruction where they are used. The frontend
+lowers each Go shift with two compares and selects and their constants. So
+net/textproto.validHeaderFieldByte, a 128-bit mask test called once per header byte, has 26
+operations, 10 of them constants, and stayed a call. Leaf inlining stays within one module, so
+wrappers in other packages (sync/atomic) are still calls.
+
 `MARMOT_TIER0_DIVCONST` (on by default, x86-64; `=0` turns it off) divides by a constant above 1 without
 div or idiv. perfcmp dev at the flip: geomean 0.936, iface 0.658, spectralnorm 0.751, fannkuch 0.892.
 Powers of two take shifts, with a sign fix for signed division. Other divisors take a multiply by
