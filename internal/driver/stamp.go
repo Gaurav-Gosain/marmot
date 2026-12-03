@@ -411,6 +411,10 @@ var noCodeEffect = map[string]bool{
 	// A test switch that fails build tries (incremental.go). The last try
 	// gives the same code.
 	"MARMOT_TEST_INCREMENTAL_MISS": true,
+	// TestCacheStress's chaos (cachechaos.go): it removes cache entries
+	// after their lookup and changes no object. Keyed, its builds never hit
+	// the entries of the plain build, and the test exercised nothing.
+	"MARMOT_TEST_CACHE_CHAOS": true,
 }
 
 func init() {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,9 @@ import (
 // succeed and give the same executable. Without pins
 // (MARMOT_TEST_CACHE_CHAOS=nopin) a build must fail: that shows the test
 // catches the race (the "cannot open a build/cache/mlir file" one-offs).
+// pinLinks finds the pin count of a build's -v output (run1).
+var pinLinks = regexp.MustCompile(`cache pins: (\d+) links`)
+
 func TestCacheStress(t *testing.T) {
 	if testing.Short() || os.Getenv("MARMOT_TEST_SLOW") != "1" {
 		t.Skip("builds a program about 12 times: set MARMOT_TEST_SLOW=1 to run it")
@@ -70,7 +74,7 @@ func TestCacheStress(t *testing.T) {
 		}
 	}
 	build := func(out string, env ...string) (string, error) {
-		cmd := exec.Command(marmot, "build", "-trimpath", "-o", out, ".")
+		cmd := exec.Command(marmot, "build", "-v", "-trimpath", "-o", out, ".")
 		cmd.Dir = src
 		cmd.Env = append(os.Environ(), append([]string{"MARMOT_ROOT=" + root, "MARMOT_CACHE_MAX_MB=32", "MARMOT_TIER1=0"}, env...)...)
 		b, err := cmd.CombinedOutput()
@@ -108,13 +112,20 @@ func TestCacheStress(t *testing.T) {
 	for i := range n {
 		wg.Go(func() {
 			out := filepath.Join(outDir, fmt.Sprint("p", i))
-			if msg, err := build(out, "MARMOT_TEST_CACHE_CHAOS=1"); err != nil {
+			msg, err := build(out, "MARMOT_TEST_CACHE_CHAOS=1")
+			if err != nil {
 				errs[i] = fmt.Sprintf("build %d: %v\n%s", i, err, msg)
 				return
 			}
 			got, err := os.ReadFile(out)
 			if err != nil || !bytes.Equal(got, want) {
 				errs[i] = fmt.Sprintf("build %d: the executable differs from the first build's (%v)", i, err)
+			}
+			// The build must have read cached modules through pins, else
+			// it exercised nothing (a keyed chaos switch once made every
+			// lookup miss).
+			if m := pinLinks.FindStringSubmatch(msg); m == nil || m[1] == "0" {
+				errs[i] = fmt.Sprintf("build %d pinned no cache entry, so the chaos removed nothing it read:\n%s", i, msg)
 			}
 		})
 	}
