@@ -71,6 +71,11 @@ func (b *build) loaderTags() []string {
 	if wasmSmall(b.goarch) {
 		tags = append(slices.Clip(tags), "marmot_small")
 	}
+	// -target web: packages web and web/wgpu use the page's host imports
+	// (web.go).
+	if b.cfg.BuildMode == "web" {
+		tags = append(slices.Clip(tags), "marmot_web")
+	}
 	return b.traceV2Tags(tags)
 }
 

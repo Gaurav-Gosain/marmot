@@ -1,0 +1,70 @@
+#!/bin/sh
+# run.sh: build the web test programs with marmot build -target web and run
+# them in headless Chromium with WebGPU (harness.mjs). Prints the sizes of
+# app.wasm (raw and brotli), Go's time per frame of the triangle example,
+# and the cost of a wasm import call against a syscall/js call (gc).
+#
+#   sh tests/wasm/web/run.sh [MODE...]   modes: dev, release (default)
+#
+# Environment: MARMOT_BIN, NODE, GO (for the gc build), CHROMIUM,
+# WEBGPU_ADAPTER (harness.mjs). A browser without WebGPU makes the compute
+# test exit 3: run.sh reports it as skip, not as a failure.
+set -u
+cd "$(dirname "$0")/../../.."
+MARMOT=${MARMOT_BIN:-build/bin/marmot}
+NODE=${NODE:-node}
+GO=${GO:-go}
+H=tests/wasm/web/harness.mjs
+modes=${*:-release}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fail=0
+size() { "$NODE" -e 'const f=require("fs").readFileSync(process.argv[1]);console.log(f.length+" bytes, "+require("zlib").brotliCompressSync(f).length+" brotli")' "$1"; }
+build() { # name pkg mode
+	case $3 in dev) flags= ;; release) flags=-release ;; *) echo "run.sh: unknown mode $3"; exit 2 ;; esac
+	# shellcheck disable=SC2086
+	if ! "$MARMOT" build -target web $flags -o "$work/$1-$3" "$2" > "$work/$1-$3.log" 2>&1; then
+		echo "FAIL $1 $3: build"
+		cat "$work/$1-$3.log"
+		fail=1
+		return 1
+	fi
+	echo "size $1 $3: $(size "$work/$1-$3/app.wasm")"
+}
+for mode in $modes; do
+	if build compute ./tests/wasm/web/compute "$mode"; then
+		"$NODE" $H run "$work/compute-$mode" > "$work/compute.out" 2>&1
+		if grep -q '"code": 0' "$work/compute.out" && [ "$(grep -c '"ok: ' "$work/compute.out")" = 3 ]; then
+			echo "ok   compute $mode: $(grep '"adapter"' "$work/compute.out")"
+		elif grep -q '"code": 3' "$work/compute.out"; then
+			echo "skip compute $mode: the browser has no WebGPU"
+			cat "$work/compute.out"
+		else
+			echo "FAIL compute $mode"
+			cat "$work/compute.out"
+			fail=1
+		fi
+	fi
+	if build triangle ./web/examples/triangle "$mode"; then
+		"$NODE" $H frames "$work/triangle-$mode" > "$work/triangle.out" 2>&1 || fail=1
+		echo "frames triangle $mode:"
+		cat "$work/triangle.out"
+	fi
+	if build callcost ./tests/wasm/web/callcost "$mode"; then
+		echo "calls marmot $mode:"
+		"$NODE" $H bench "$work/callcost-$mode" || fail=1
+	fi
+done
+# The same calls with syscall/js under gc.
+mkdir -p "$work/gc"
+if GOOS=js GOARCH=wasm "$GO" build -o "$work/gc/main.wasm" ./tests/wasm/web/callcost_gc > "$work/gc.log" 2>&1; then
+	cp "$("$GO" env GOROOT)/lib/wasm/wasm_exec.js" "$work/gc/"
+	echo "size callcost gc: $(size "$work/gc/main.wasm")"
+	echo "calls gc:"
+	"$NODE" $H gc "$work/gc" || fail=1
+else
+	echo "FAIL callcost gc: build"
+	cat "$work/gc.log"
+	fail=1
+fi
+exit $fail

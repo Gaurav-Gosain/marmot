@@ -72,7 +72,7 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 	}
 	raw := filepath.Join(b.work, "link.wasm")
 	args := []string{"-o", raw}
-	reactor := b.cfg.BuildMode == "c-shared" || b.cfg.BuildMode == "workers"
+	reactor := reactorMode(b.cfg.BuildMode)
 	if reactor {
 		// A WASI reactor: _initialize (the runtime and the package
 		// initializers) in place of _start.
@@ -164,12 +164,12 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 }
 
 // wasmStripDWARF reports whether the final module drops its DWARF sections.
-// A Worker has no use for them (2.9 MB of an 8 MB hello), and -release drops
+// A Worker or a page has no use for them (2.9 MB of an 8 MB hello), and -release drops
 // them unless MARMOT_WASM_DWARF=1 (a third of a release hello). The names
 // stay for tracebacks (-s drops them too), and the pc table is made from the
 // source map before this step.
 func wasmStripDWARF(buildMode string, release bool) bool {
-	return buildMode == "workers" || release && os.Getenv("MARMOT_WASM_DWARF") != "1"
+	return buildMode == "workers" || buildMode == "web" || release && os.Getenv("MARMOT_WASM_DWARF") != "1"
 }
 
 // wasmSmall reports whether a wasm build trades runtime output for size

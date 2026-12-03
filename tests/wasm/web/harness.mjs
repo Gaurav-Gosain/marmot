@@ -1,0 +1,151 @@
+// harness.mjs: runs a -target web build in headless Chromium with WebGPU
+// and prints what the page reports. No test framework: a small HTTP server
+// serves DIR and a test page, the page posts its result to /result, and the
+// harness prints it and exits.
+//
+//   node tests/wasm/web/harness.mjs MODE DIR
+//
+// MODE: run (print the program's output and exit code), frames (run for 600
+// frames and print Go's time per frame), gc (run DIR/main.wasm, a gc
+// GOOS=js build, with DIR/wasm_exec.js).
+// Environment: CHROMIUM (default chromium), WEBGPU_ADAPTER (gpu, default, or
+// swiftshader), TIMEOUT_MS (default 60000).
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { join, extname } from "node:path";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+const [mode, dir] = process.argv.slice(2);
+const types = { ".html": "text/html", ".mjs": "text/javascript", ".js": "text/javascript", ".wasm": "application/wasm" };
+
+// What every page does first: the adapter, so the output says which GPU ran.
+const adapterInfo = `
+async function adapterInfo() {
+  if (!navigator.gpu) return "no navigator.gpu";
+  const a = await navigator.gpu.requestAdapter();
+  if (!a) return "no adapter";
+  const i = a.info || {};
+  return [i.vendor, i.architecture, i.description].filter(Boolean).join(" ") || "adapter";
+}
+const post = (r) => fetch("/result", { method: "POST", body: JSON.stringify(r) });
+`;
+
+const pages = {
+  run: `<!doctype html><canvas width="64" height="64"></canvas><script type="module">
+${adapterInfo}
+import { run, exit } from "./app.mjs";
+const lines = [];
+const adapter = await adapterInfo();
+try {
+  await run({ output: (fd, l) => lines.push((fd === 2 ? "stderr: " : "") + l) });
+  const code = await exit;
+  post({ adapter, lines, code });
+} catch (e) { post({ adapter, lines, error: String(e && e.stack || e) }); }
+</script>`,
+  frames: `<!doctype html><style>canvas{width:640px;height:480px}</style><canvas></canvas><script type="module">
+${adapterInfo}
+import { run, stats } from "./app.mjs";
+const adapter = await adapterInfo();
+const lines = [];
+const t0 = performance.now();
+try {
+  await run({ output: (fd, l) => lines.push(l) });
+  const want = 600;
+  const timer = setInterval(() => {
+    if (stats.frames >= want || performance.now() - t0 > 30000) {
+      clearInterval(timer);
+      const ms = stats.frameMs.slice(60).sort((a, b) => a - b);
+      const q = (f) => ms.length ? ms[Math.min(ms.length - 1, Math.floor(f * ms.length))] : NaN;
+      post({ adapter, lines, frames: stats.frames, wallMs: performance.now() - t0, median: q(0.5), p90: q(0.9), p99: q(0.99), max: ms[ms.length - 1], resolution: crossOriginIsolated });
+    }
+  }, 100);
+} catch (e) { post({ adapter, lines, error: String(e && e.stack || e) }); }
+</script>`,
+  bench: `<!doctype html><script type="module">
+${adapterInfo}
+import { run, exit } from "./app.mjs";
+const lines = [];
+const obj = { draw(v, i, fv, fi) {} };
+const objs = [null, obj];
+try {
+  await run({ output: (fd, l) => lines.push(l), imports: { bench: { noop(a) {}, draw: (h, v, i, fv, fi) => objs[h].draw(v, i, fv, fi) } } });
+  const code = await exit;
+  post({ lines, code, isolated: crossOriginIsolated });
+} catch (e) { post({ lines, error: String(e && e.stack || e) }); }
+</script>`,
+  gc: `<!doctype html><script src="wasm_exec.js"></script><script type="module">
+${adapterInfo}
+const lines = [];
+globalThis.bench = { noop(a) {}, obj: { draw(v, i, fv, fi) {} } };
+// wasm_exec.js writes to the console through fs.writeSync: collect the lines.
+let buf = "";
+const dec = new TextDecoder();
+globalThis.fs.writeSync = (fd, b) => { buf += dec.decode(b); let k; while ((k = buf.indexOf("\\n")) >= 0) { lines.push(buf.slice(0, k)); buf = buf.slice(k + 1); } return b.length; };
+const go = new Go();
+const { instance } = await WebAssembly.instantiateStreaming(fetch("main.wasm"), go.importObject);
+await go.run(instance);
+post({ lines, code: go.exitCode ?? 0, isolated: crossOriginIsolated });
+</script>`,
+};
+if (!pages[mode]) {
+  console.error("harness.mjs: unknown mode " + mode);
+  process.exit(2);
+}
+
+let browser;
+const timeout = setTimeout(() => finish({ error: "timeout: no result from the page" }, 1), Number(process.env.TIMEOUT_MS || 60000));
+function finish(r, code) {
+  clearTimeout(timeout);
+  process.stdout.write(JSON.stringify(r, null, 1) + "\n");
+  if (browser) browser.kill("SIGKILL");
+  server.close();
+  rmSync(profile, { recursive: true, force: true });
+  process.exit(code);
+}
+
+const server = createServer(async (req, res) => {
+  // Cross-origin isolation: performance.now() in 5 us steps, not 100 us.
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+  const url = new URL(req.url, "http://x");
+  if (req.method === "POST" && url.pathname === "/result") {
+    let body = "";
+    for await (const c of req) body += c;
+    res.end("ok");
+    const r = JSON.parse(body);
+    finish(r, r.error ? 1 : 0);
+    return;
+  }
+  if (url.pathname === "/test.html") {
+    res.setHeader("Content-Type", "text/html");
+    res.end(pages[mode]);
+    return;
+  }
+  try {
+    const data = await readFile(join(dir, url.pathname.replace(/^\/+/, "")));
+    res.setHeader("Content-Type", types[extname(url.pathname)] || "application/octet-stream");
+    res.end(data);
+  } catch {
+    res.statusCode = 404;
+    res.end();
+  }
+});
+const profile = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "chromium-"));
+server.listen(0, "127.0.0.1", () => {
+  const port = server.address().port;
+  const flags = ["--headless=new", "--no-sandbox", "--no-first-run", "--user-data-dir=" + profile, "--enable-unsafe-webgpu", "--ignore-gpu-blocklist"];
+  switch (process.env.WEBGPU_ADAPTER || "gpu") {
+    case "gpu":
+      flags.push("--enable-features=Vulkan", "--use-angle=vulkan");
+      break;
+    case "swiftshader":
+      flags.push("--use-webgpu-adapter=swiftshader", "--enable-features=Vulkan", "--use-vulkan=swiftshader");
+      break;
+  }
+  browser = spawn(process.env.CHROMIUM || "chromium", [...flags, "http://127.0.0.1:" + port + "/test.html"], { stdio: ["ignore", "ignore", "pipe"] });
+  let errs = "";
+  browser.stderr.on("data", (d) => (errs = (errs + d).slice(-4000)));
+  browser.on("exit", (c) => finish({ error: "chromium exited with " + c, stderr: errs }, 1));
+});

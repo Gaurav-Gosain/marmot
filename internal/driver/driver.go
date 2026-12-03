@@ -165,6 +165,9 @@ func Build(cfg Config) (string, error) {
 	if cfg.Target == "workers" {
 		return buildWorkers(cfg)
 	}
+	if cfg.Target == "web" {
+		return buildWeb(cfg)
+	}
 	if dev := cfg.Output; dev != "" {
 		if st, err := os.Stat(dev); err == nil && !st.Mode().IsRegular() && !st.IsDir() {
 			return buildToDevice(cfg, dev)
@@ -405,7 +408,7 @@ func (b *build) run1() (string, error) {
 	}
 	cg, err := codegen.NewProgram(lp.SSA, ssaPkgs, files, codegen.Options{GOOS: goos, GOARCH: goarch, Sizes: lp.Sizes, FilePkgs: filePkgs, FileNames: fileNames, GoDialect: cfg.Dialect == "go", Release: cfg.Release, LineLocs: !b.tier0() && cfg.OptLevel != "0" && os.Getenv("MARMOT_LOC_COLS") != "1", NoptrSections: b.noptr(), GCVars: b.noptr() && !b.tier0() && os.Getenv("MARMOT_GCVARS") != "0", InitSections: initSections(goos), HomeInstances: b.homeInstances(), MergedGOROOT: lp.GOROOT, StdPkgs: stdPkgs(lp), XDefs: b.xdefs(),
 		Separate: b.incr, Facts: incrementalFacts(lp), KeepExported: keepExported, ReflectCall: reflectCall,
-		AllocReport: b.allocReport(), Race: cfg.Race, Reactor: cfg.BuildMode == "c-shared" || cfg.BuildMode == "workers", ReactorMain: cfg.BuildMode == "workers"})
+		AllocReport: b.allocReport(), Race: cfg.Race, Reactor: reactorMode(cfg.BuildMode), ReactorMain: cfg.BuildMode == "workers"})
 	if err != nil {
 		return "", err
 	}
