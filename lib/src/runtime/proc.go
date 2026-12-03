@@ -5,6 +5,7 @@ package runtime
 
 import (
 	"internal/abi"
+	"internal/runtime/exithook"
 	"unsafe"
 )
 
@@ -17,6 +18,12 @@ func init() {
 	rt_gc_sudogs(unsafe.Offsetof(gz.sudogcache), unsafe.Offsetof(gz.waiting), unsafe.Offsetof(sz.next), unsafe.Offsetof(sz.waitlink))
 	hashkey ^= uintptr(rt_nanotime()) * 0x9e3779b97f4a7c15
 	rt_set_sigpanic(cfuncPC(abi.FuncPCABI0(sigpanic)))
+	// Exit hooks (internal/runtime/exithook: the coverage counters of a
+	// -cover build) run when main returns and in os.Exit, as in gc.
+	exithook.Gosched = Gosched
+	exithook.Goid = func() uint64 { return uint64(getg().goid) }
+	exithook.Throw = throw
+	rt_set_main_exit(cfuncPC(abi.FuncPCABI0(mainExit)))
 	// GOMAXPROCS follows the cgroup CPU limit unless GODEBUG or the
 	// program's go.mod (before go 1.25) turns it off, as in gc.
 	var container, update int32
@@ -33,6 +40,10 @@ func init() {
 	}
 	rt_dit_config(dit)
 }
+
+// mainExit is called by the C core on the main goroutine after main.main
+// returns, before the process exits with status 0.
+func mainExit() { exithook.Run(0) }
 
 // sigpanic is called by the C core on the faulting goroutine for a memory
 // fault in Go code, as if the faulting instruction had called it.

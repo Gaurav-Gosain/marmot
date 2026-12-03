@@ -1,0 +1,25 @@
+== return: exit 0
+main returns
+hook 2 (also on failure)
+hook 1 (only on success)
+stderr: 
+== exit0: exit 0
+hook 2 (also on failure)
+hook 1 (only on success)
+stderr: 
+== exit3: exit 3
+hook 2 (also on failure)
+stderr: 
+== panic: exit 2
+stderr: panic: boom
+== hook-exits: exit 2
+main returns
+stderr: fatal error: exit hook invoked exit
+== hook-panics: exit 2
+main returns
+stderr: fatal error: exit hook invoked panic
+== other-goroutine: exit 0
+hook 3 (added by another goroutine)
+hook 2 (also on failure)
+hook 1 (only on success)
+stderr: 

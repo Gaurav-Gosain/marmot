@@ -251,6 +251,9 @@ func rt_longjmp(buf unsafe.Pointer, val int32)
 //go:linkname rt_set_sigpanic rt_set_sigpanic
 func rt_set_sigpanic(fn unsafe.Pointer)
 
+//go:linkname rt_set_main_exit rt_set_main_exit
+func rt_set_main_exit(fn unsafe.Pointer)
+
 // Signals for os/signal.
 
 //go:linkname rt_signal_enable rt_signal_enable

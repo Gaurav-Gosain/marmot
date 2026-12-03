@@ -3231,7 +3231,15 @@ void sched_init(void) {
   if (dd && dd[0] && dd[0] != '0') watchdog_start();
 }
 
-static void main_entry(void *arg) { marmot_main(); }
+// Set by the Go runtime's init: runs the exit hooks (internal/runtime/
+// exithook) after main.main returns, as gc's runtime.main does.
+static void (*main_exit_fn)(void);
+RT_API void rt_set_main_exit(void (*fn)(void)) { main_exit_fn = fn; }
+
+static void main_entry(void *arg) {
+  marmot_main();
+  if (main_exit_fn) main_exit_fn();
+}
 
 void sched_start_main(void) {
   rt_m *m = getm();

@@ -6,6 +6,7 @@ package runtime
 
 import (
 	"internal/abi"
+	"internal/runtime/exithook"
 	"unsafe"
 )
 
@@ -153,7 +154,7 @@ func poll_runtimeNano() int64 { return rt_nanotime() }
 func os_runtime_args() []string { return append([]string{}, goargs()...) }
 
 //go:linkname os_runtime_beforeExit os.runtime_beforeExit
-func os_runtime_beforeExit(exitCode int) {}
+func os_runtime_beforeExit(exitCode int) { exithook.Run(exitCode) }
 
 // os calls sigpipe when a write to standard output or error fails with
 // EPIPE: like the gc runtime, die from SIGPIPE unless the program asked for

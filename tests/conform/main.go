@@ -922,10 +922,19 @@ func missingRequirement(dir string) string {
 	return ""
 }
 
-// refEnv is the environment of the stock Go build of a test.
+// refEnv is the environment of the stock Go build of a test. A single
+// file test can set GOFLAGS for it with a first line
+// "//conform:goflags FLAGS" (a test that needs -ldflags=-checklinkname=0
+// to reach a runtime internal by linkname, which gc's linker refuses).
 func refEnv(name, srcDir string) []string {
 	if strings.HasPrefix(name, "world/") && !usesNetwork(srcDir) {
 		return []string{"GOFLAGS=-mod=vendor"}
+	}
+	if b, err := os.ReadFile(filepath.Join(srcDir, name+".go")); err == nil {
+		first, _, _ := strings.Cut(string(b), "\n")
+		if f, ok := strings.CutPrefix(first, "//conform:goflags "); ok {
+			return []string{"GOFLAGS=" + strings.TrimSpace(f)}
+		}
 	}
 	return nil
 }

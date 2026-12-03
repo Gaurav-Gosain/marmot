@@ -705,6 +705,7 @@ int32_t rt_signal_recv(void);
 // (it panics). Without a handler the process prints the gc runtime's message
 // and exits 2. Stack overflow is always fatal: "fatal error: stack overflow".
 void rt_set_sigpanic(void (*fn)(uintptr_t addr, int32_t kind));
+void rt_set_main_exit(void (*fn)(void));
 
 #ifdef __cplusplus
 }
