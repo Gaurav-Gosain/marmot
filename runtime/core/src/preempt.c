@@ -292,7 +292,29 @@ void preempt_sysmon(int64_t now) {
 
 // ---- the signal handler side ----
 
-static void refuse(int why) { atomic_fetch_add_explicit(&preempt_refused[why], 1, memory_order_relaxed); }
+// With MARMOT_PREEMPT_STATS=1, a state refusal also counts which condition
+// of preempt_signal held. It reads the state again after the check, so a
+// condition that changed in between counts as "gone".
+static _Atomic uint64_t preempt_state_why[9];
+static const char *const state_names[] = {"nog", "nop", "locks", "incgo", "pstatus", "pm", "gstatus", "system", "gone"};
+
+static void refuse(int why) {
+  atomic_fetch_add_explicit(&preempt_refused[why], 1, memory_order_relaxed);
+  if (why != RF_STATE || !preempt_stats) return;
+  rt_m *m = getm();
+  rt_g *g = m ? m->curg : NULL;
+  rt_p *p = m ? m->p : NULL;
+  int s = !g                                       ? 0
+          : !p                                     ? 1
+          : m->locks != 0                          ? 2
+          : m->incgo > 0                           ? 3
+          : atomic_load(&p->status) != P_RUNNING   ? 4
+          : p->m != m                              ? 5
+          : atomic_load(&g->status) != G_RUNNING   ? 6
+          : g->system                              ? 7
+                                                   : 8;
+  atomic_fetch_add_explicit(&preempt_state_why[s], 1, memory_order_relaxed);
+}
 
 // MARMOT_PREEMPT_STATS=1 (with the opt-in): at exit, the counters and the
 // functions whose pcs were refused most, to find the loops that preemption
@@ -341,6 +363,17 @@ void preempt_report(void) {
     rt_printu(atomic_load(&preempt_refused[i]));
   }
   rt_print("\n");
+  if (atomic_load(&preempt_refused[RF_STATE])) {
+    rt_print("marmot: preempt state refusals:");
+    for (int i = 0; i < 9; i++) {
+      if (!atomic_load(&preempt_state_why[i])) continue;
+      rt_print(" ");
+      rt_print(state_names[i]);
+      rt_print("=");
+      rt_printu(atomic_load(&preempt_state_why[i]));
+    }
+    rt_print("\n");
+  }
   // The top 15 by count: a selection, the table is small.
   bool shown[PSTAT_N] = {0};
   for (int r = 0; r < 15; r++) {
