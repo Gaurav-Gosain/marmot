@@ -1,0 +1,47 @@
+// ? returns the error of a call from the enclosing function. Each
+// call? statement lowers to the call and an if statement that returns the
+// zero values and the error.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+)
+
+type config struct {
+	port    int
+	verbose bool
+}
+
+func parse(text string) (config, error) {
+	var c config
+	for _, line := range strings.Split(text, "\n") {
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			return config{}, fmt.Errorf("line %q: want key=value", line)
+		}
+		switch key {
+		case "port":
+			c.port = strconv.Atoi(value)?
+		case "verbose":
+			c.verbose = strconv.ParseBool(value)?
+		}
+	}
+	return c, nil
+}
+
+func load(path string) (config, error) {
+	data := os.ReadFile(path)?
+	return parse(strings.TrimSpace(string(data)))
+}
+
+func main() {
+	for _, text := range []string{"port=8080\nverbose=true", "port=http", "verbose"} {
+		c, err := parse(text)
+		fmt.Printf("%+v %v\n", c, err)
+	}
+	_, err := load("missing.conf")
+	fmt.Println(err)
+}

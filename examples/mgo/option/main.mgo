@@ -1,0 +1,38 @@
+// Enums can have type parameters. Option[T] holds a value or nothing,
+// and match binds the value of the Some variant.
+package main
+
+import "fmt"
+
+enum Option[T any] { Some{V T}, None }
+
+func find[T comparable](xs []T, x T) Option[int] {
+	for i, y := range xs {
+		if y == x {
+			return Some[int]{V: i}
+		}
+	}
+	return None[int]{}
+}
+
+func or[T any](o Option[T], def T) T {
+	match o {
+	case Some[T]{V: v}:
+		return v
+	case None[T]:
+		return def
+	}
+}
+
+func main() {
+	names := []string{"ada", "go", "mgo"}
+	for _, n := range []string{"mgo", "rust"} {
+		match find(names, n) {
+		case Some[int]{V: i}:
+			fmt.Println(n, "at", i)
+		case None[int]:
+			fmt.Println(n, "not found")
+		}
+	}
+	fmt.Println(or(find(names, "go"), -1), or(find(names, "c"), -1))
+}

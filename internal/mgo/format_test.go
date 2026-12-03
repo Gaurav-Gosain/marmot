@@ -35,10 +35,12 @@ func TestFormat(t *testing.T) {
 	}
 }
 
-// TestFormatCanonical checks that the .mgo files of tests/mgo/run are
-// formatted, so marmot fmt leaves them alone.
+// TestFormatCanonical checks that the .mgo files of tests/mgo/run and
+// examples/mgo are formatted, so marmot fmt leaves them alone.
 func TestFormatCanonical(t *testing.T) {
 	files, _ := filepath.Glob("../../tests/mgo/run/*/main.mgo")
+	ex, _ := filepath.Glob("../../examples/mgo/*/main.mgo")
+	files = append(files, ex...)
 	if len(files) == 0 {
 		t.Fatal("no tests/mgo/run files")
 	}

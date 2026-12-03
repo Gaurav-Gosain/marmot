@@ -1,0 +1,506 @@
+============================================================
+try: define, assign, bare and return
+============================================================
+
+package p
+
+func load(p string) ([]byte, error) {
+	data := os.ReadFile(p)?
+	n, err = strconv.Atoi(s)?
+	os.Remove(p)?
+	return os.ReadFile(p)?
+}
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (function_declaration
+    (identifier)
+    (parameter_list
+      (parameter_declaration
+        (identifier)
+        (type_identifier)))
+    (parameter_list
+      (parameter_declaration
+        (slice_type
+          (type_identifier)))
+      (parameter_declaration
+        (type_identifier)))
+    (block
+      (statement_list
+        (short_var_declaration
+          (expression_list
+            (identifier))
+          (expression_list
+            (try_expression
+              (call_expression
+                (selector_expression
+                  (identifier)
+                  (field_identifier))
+                (argument_list
+                  (identifier))))))
+        (assignment_statement
+          (expression_list
+            (identifier)
+            (identifier))
+          (expression_list
+            (try_expression
+              (call_expression
+                (selector_expression
+                  (identifier)
+                  (field_identifier))
+                (argument_list
+                  (identifier))))))
+        (expression_statement
+          (try_expression
+            (call_expression
+              (selector_expression
+                (identifier)
+                (field_identifier))
+              (argument_list
+                (identifier)))))
+        (return_statement
+          (expression_list
+            (try_expression
+              (call_expression
+                (selector_expression
+                  (identifier)
+                  (field_identifier))
+                (argument_list
+                  (identifier))))))))))
+
+============================================================
+enum: plain on one line
+============================================================
+
+package p
+
+enum Color { Red, Green, Blue }
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (enum_declaration
+    (type_identifier)
+    (enum_variant_list
+      (enum_variant
+        (type_identifier))
+      (enum_variant
+        (type_identifier))
+      (enum_variant
+        (type_identifier)))))
+
+============================================================
+enum: payloads, comments, one variant per line
+============================================================
+
+package p
+
+enum Shape {
+	Circle{R float64}
+	// a rectangle
+	Rect{W, H float64} // two sides
+	Empty
+}
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (enum_declaration
+    (type_identifier)
+    (enum_variant_list
+      (enum_variant
+        (type_identifier)
+        (field_declaration_list
+          (field_declaration
+            (field_identifier)
+            (type_identifier))))
+      (comment)
+      (enum_variant
+        (type_identifier)
+        (field_declaration_list
+          (field_declaration
+            (field_identifier)
+            (field_identifier)
+            (type_identifier))))
+      (comment)
+      (enum_variant
+        (type_identifier)))))
+
+============================================================
+enum: generic
+============================================================
+
+package p
+
+enum Option[T any] { Some{V T}, None }
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (enum_declaration
+    (type_identifier)
+    (type_parameter_list
+      (type_parameter_declaration
+        (identifier)
+        (type_constraint
+          (type_identifier))))
+    (enum_variant_list
+      (enum_variant
+        (type_identifier)
+        (field_declaration_list
+          (field_declaration
+            (field_identifier)
+            (type_identifier))))
+      (enum_variant
+        (type_identifier)))))
+
+============================================================
+match: patterns, bindings, nil and default
+============================================================
+
+package p
+
+func area(s Shape) float64 {
+	match s {
+	case Circle{R: r}:
+		return r * r
+	case Rect{W: w, H: h}:
+		return w * h
+	case Empty, nil:
+		return 0
+	default:
+		panic("no")
+	}
+}
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (function_declaration
+    (identifier)
+    (parameter_list
+      (parameter_declaration
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (statement_list
+        (match_statement
+          (identifier)
+          (match_case
+            (expression_list
+              (composite_literal
+                (type_identifier)
+                (literal_value
+                  (keyed_element
+                    (literal_element
+                      (identifier))
+                    (literal_element
+                      (identifier))))))
+            (statement_list
+              (return_statement
+                (expression_list
+                  (binary_expression
+                    (identifier)
+                    (identifier))))))
+          (match_case
+            (expression_list
+              (composite_literal
+                (type_identifier)
+                (literal_value
+                  (keyed_element
+                    (literal_element
+                      (identifier))
+                    (literal_element
+                      (identifier)))
+                  (keyed_element
+                    (literal_element
+                      (identifier))
+                    (literal_element
+                      (identifier))))))
+            (statement_list
+              (return_statement
+                (expression_list
+                  (binary_expression
+                    (identifier)
+                    (identifier))))))
+          (match_case
+            (expression_list
+              (identifier)
+              (nil))
+            (statement_list
+              (return_statement
+                (expression_list
+                  (int_literal)))))
+          (default_case
+            (statement_list
+              (expression_statement
+                (call_expression
+                  (identifier)
+                  (argument_list
+                    (interpreted_string_literal
+                      (interpreted_string_literal_content))))))))))))
+
+============================================================
+match: generic variants and parenthesized subject
+============================================================
+
+package p
+
+func get[T any](o Option[T], def T) T {
+	match (o) {
+	case Some[T]{V: v}:
+		return v
+	case None[T]:
+	}
+	return def
+}
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (function_declaration
+    (identifier)
+    (type_parameter_list
+      (type_parameter_declaration
+        (identifier)
+        (type_constraint
+          (type_identifier))))
+    (parameter_list
+      (parameter_declaration
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_elem
+              (type_identifier)))))
+      (parameter_declaration
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (statement_list
+        (match_statement
+          (parenthesized_expression
+            (identifier))
+          (match_case
+            (expression_list
+              (composite_literal
+                (generic_type
+                  (type_identifier)
+                  (type_arguments
+                    (type_elem
+                      (type_identifier))))
+                (literal_value
+                  (keyed_element
+                    (literal_element
+                      (identifier))
+                    (literal_element
+                      (identifier))))))
+            (statement_list
+              (return_statement
+                (expression_list
+                  (identifier)))))
+          (match_case
+            (expression_list
+              (index_expression
+                (identifier)
+                (identifier)))))
+        (return_statement
+          (expression_list
+            (identifier)))))))
+
+============================================================
+c import
+============================================================
+
+package p
+
+import (
+	"fmt"
+	z "c:zlib.h?pkg-config=zlib"
+	m "c:math.h"
+)
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (import_declaration
+    (import_spec_list
+      (import_spec
+        (interpreted_string_literal
+          (interpreted_string_literal_content)))
+      (import_spec
+        (package_identifier)
+        (c_import_path
+          (c_header)
+          (c_options)))
+      (import_spec
+        (package_identifier)
+        (c_import_path
+          (c_header))))))
+
+============================================================
+contextual: match and enum as Go names
+============================================================
+
+package p
+
+func f(enum int) {
+	match := re.FindString(s)
+	enum = len(match)
+	match = "x"
+	g(match, enum)
+}
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (function_declaration
+    (identifier)
+    (parameter_list
+      (parameter_declaration
+        (identifier)
+        (type_identifier)))
+    (block
+      (statement_list
+        (short_var_declaration
+          (expression_list
+            (identifier))
+          (expression_list
+            (call_expression
+              (selector_expression
+                (identifier)
+                (field_identifier))
+              (argument_list
+                (identifier)))))
+        (assignment_statement
+          (expression_list
+            (identifier))
+          (expression_list
+            (call_expression
+              (identifier)
+              (argument_list
+                (identifier)))))
+        (assignment_statement
+          (expression_list
+            (identifier))
+          (expression_list
+            (interpreted_string_literal
+              (interpreted_string_literal_content))))
+        (expression_statement
+          (call_expression
+            (identifier)
+            (argument_list
+              (identifier)
+              (identifier))))))))
+
+============================================================
+contextual: match as a Go name at the start of a statement
+============================================================
+
+package p
+
+var match = 1
+
+func f() {
+	match(x)
+	match.f()
+	match[i] = 1
+	match <- v
+}
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (var_declaration
+    (var_spec
+      (identifier)
+      (expression_list
+        (int_literal))))
+  (function_declaration
+    (identifier)
+    (parameter_list)
+    (block
+      (statement_list
+        (expression_statement
+          (call_expression
+            (identifier)
+            (argument_list
+              (identifier))))
+        (expression_statement
+          (call_expression
+            (selector_expression
+              (identifier)
+              (field_identifier))
+            (argument_list)))
+        (assignment_statement
+          (expression_list
+            (index_expression
+              (identifier)
+              (identifier)))
+          (expression_list
+            (int_literal)))
+        (send_statement
+          (identifier)
+          (identifier))))))
+
+============================================================
+enum: semicolons in a payload, two variants on one line
+============================================================
+
+package p
+
+enum Expr {
+	Lit{V float64}
+	Bin{Op Op; L, R Expr}
+	Open, Close
+}
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (enum_declaration
+    (type_identifier)
+    (enum_variant_list
+      (enum_variant
+        (type_identifier)
+        (field_declaration_list
+          (field_declaration
+            (field_identifier)
+            (type_identifier))))
+      (enum_variant
+        (type_identifier)
+        (field_declaration_list
+          (field_declaration
+            (field_identifier)
+            (type_identifier))
+          (field_declaration
+            (field_identifier)
+            (field_identifier)
+            (type_identifier))))
+      (enum_variant
+        (type_identifier))
+      (enum_variant
+        (type_identifier)))))

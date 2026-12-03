@@ -1,0 +1,31 @@
+{
+  "name": "tree-sitter-mgo",
+  "version": "0.1.0",
+  "description": "Tree-sitter grammar for .mgo, the Go superset of marmot",
+  "license": "MIT",
+  "main": "grammar.js",
+  "keywords": [
+    "parser",
+    "tree-sitter",
+    "go",
+    "mgo",
+    "marmot"
+  ],
+  "devDependencies": {
+    "tree-sitter-go": "github:tree-sitter/tree-sitter-go#2346a3ab1bb3857b48b29d779a1ef9799a248cd7"
+  },
+  "scripts": {
+    "generate": "tree-sitter generate",
+    "test": "tree-sitter test"
+  },
+  "tree-sitter": [
+    {
+      "scope": "source.mgo",
+      "file-types": [
+        "mgo"
+      ],
+      "highlights": "queries/highlights.scm",
+      "injections": "queries/injections.scm"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+# .mgo examples
+
+Each directory holds one program in .mgo, the Go superset of marmot.
+The file out.golden holds what the program prints.
+
+| Example | Feature |
+| --- | --- |
+| try | `call?` returns the error of a call |
+| shapes | `enum` with and without payloads, `match` |
+| option | an `enum` with type parameters |
+| calc | a calculator: `enum`, `match` and `?` together |
+| cimport | `import NAME "c:HEADER"` imports a C header |
+
+Build and run an example with marmot:
+
+```sh
+MARMOT_MGO=1 marmot run ./examples/mgo/shapes
+```
+
+Build an example with the go command:
+
+```sh
+marmot gen ./examples/mgo/shapes
+go run ./examples/mgo/shapes
+```
+
+marmot gen writes main.mgo.go next to main.mgo. The outputs of these
+examples are not checked in.

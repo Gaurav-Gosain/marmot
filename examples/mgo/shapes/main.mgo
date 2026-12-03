@@ -1,0 +1,48 @@
+// enum declares a closed set of variants. A plain enum lowers to integer
+// constants with a String method. An enum with payloads lowers to a sealed
+// interface. match takes a value apart and must name every variant or
+// have a default clause.
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+enum Color { Red, Green, Blue }
+
+enum Shape {
+	Circle{R float64}
+	Rect{W, H float64}
+	Point
+}
+
+func area(s Shape) float64 {
+	match s {
+	case Circle{R: r}:
+		return math.Pi * r * r
+	case Rect{W: w, H: h}:
+		return w * h
+	case Point:
+		return 0
+	}
+}
+
+func warm(c Color) bool {
+	match c {
+	case Red:
+		return true
+	case Green, Blue:
+		return false
+	}
+}
+
+func main() {
+	for _, s := range []Shape{Circle{R: 1}, Rect{W: 2, H: 3}, Point{}} {
+		fmt.Printf("%T %.2f\n", s, area(s))
+	}
+	fmt.Println(Red, warm(Red), Blue, warm(Blue), Color(7))
+	defer func() { fmt.Println("recovered:", recover()) }()
+	var s Shape
+	area(s)
+}

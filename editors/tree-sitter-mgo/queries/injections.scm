@@ -1,0 +1,1 @@
+../../nvim/queries/mgo/injections.scm

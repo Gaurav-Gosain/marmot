@@ -1,0 +1,23 @@
+// import NAME "c:HEADER?OPTIONS" imports a C header through cgo. The file
+// uses NAME for the C names. The options become #cgo lines: here the math
+// library is linked with ldflags.
+package main
+
+import (
+	"fmt"
+	"unsafe"
+
+	m "c:math.h?ldflags=-lm"
+	libc "c:stdlib.h"
+	str "c:string.h"
+)
+
+func length(s string) int {
+	cs := libc.CString(s)
+	defer libc.free(unsafe.Pointer(cs))
+	return int(str.strlen(cs))
+}
+
+func main() {
+	fmt.Println(length("hello, mgo"), float64(m.sqrt(2)), float64(m.cbrt(27)))
+}
