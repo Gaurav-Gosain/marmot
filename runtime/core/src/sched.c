@@ -1886,6 +1886,25 @@ static int32_t g_frames(rt_g *g, uint32_t st, uintptr_t *pc, int32_t max) {
 // fn gets the goroutine, its status and its frames; a goroutine that
 // starts running while it is read can give stale frames, which the walk's
 // bounds keep inside its stack.
+// The bytes in use on goroutine stacks (from the saved stack pointer to the
+// top), for GODEBUG=gctrace: gc prints the stack bytes it scanned. A
+// running goroutine counts from its last saved stack pointer.
+uint64_t sched_stack_bytes(void) {
+  uint64_t sum = 0;
+  uint32_t total = __atomic_load_n(&nallg, __ATOMIC_ACQUIRE);
+  for (uint32_t i = 0; i < total && gchunks; i++) {
+    gchunk *c = gchunks[i / GCHUNK];
+    if (!c) break;
+    uint64_t live = atomic_load_explicit(&c->live[(i % GCHUNK) / 64], memory_order_relaxed);
+    if (!(live >> (i % 64) & 1)) continue;
+    rt_g *g = c->g[i % GCHUNK];
+    if (!g || !g->sp || !g->stack_hi) continue;
+    uintptr_t sp = (uintptr_t)g->sp;
+    if (sp >= g->stack_lo && sp < g->stack_hi) sum += g->stack_hi - sp;
+  }
+  return sum;
+}
+
 void sched_each_g(rt_g *self, bool system, void (*fn)(rt_g *g, uint32_t st, const uintptr_t *pc, int32_t n)) {
   uint32_t total = __atomic_load_n(&nallg, __ATOMIC_ACQUIRE);
   uintptr_t pc[FATAL_DUMP_FRAMES];

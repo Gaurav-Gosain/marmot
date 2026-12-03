@@ -17,7 +17,7 @@ gccheckmark	ignored
 gcpacertrace	ignored
 gcshrinkstackoff	ignored
 gcstoptheworld	ignored
-gctrace	ignored
+gctrace	honored
 harddecommit	ignored
 inittrace	ignored
 invalidptr	ignored

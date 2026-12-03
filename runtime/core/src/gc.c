@@ -18,6 +18,7 @@
 static rt_mutex gc_mu;
 uint32_t gc_mu_state(void) { return __atomic_load_n((uint32_t *)&gc_mu.state, __ATOMIC_RELAXED); }
 static int gc_trace;  // MARMOT_GCTRACE: 1 a line per cycle, 2 also the heap by size class
+static bool gc_trace_marmot;  // MARMOT_GCTRACE set (gc_trace is also 1 for GODEBUG gctrace)
 static _Atomic uint64_t num_gc;
 static uint64_t pause_total_ns;
 
@@ -1502,9 +1503,116 @@ NOINLINE static void gc_print_classes(void) {
   }
 }
 
+// ---- GODEBUG=gctrace=1: a line per cycle in gc's format ----
+//   gc N @Ts U%: A+B+C ms clock, D+E/F/G+H ms cpu, X->Y->Z MB, G MB goal, S MB stacks, V MB globals, P P
+// A is the first stop of a concurrent cycle (0 for a cycle that stops the
+// world from the start), B its concurrent mark, C the stop that ends the
+// cycle. The CPU times take every P for a stop and one worker per helper
+// for the concurrent mark; marmot has no assists or idle workers (0). X is
+// the heap at the start, Y at the end of marking, Z the marked heap.
+
+static bool gc_trace_go;          // GODEBUG gctrace >= 1
+static int64_t gc_trace_start;    // gc_init, for @Ts
+static uint64_t gc_trace_busy;    // CPU ns of all cycles, for U%
+static uint64_t gc_trace_forced;  // num_forced_gc at the last line
+static _Atomic uint64_t num_forced_gc;
+
+// gc's fmtNSAsMS: whole milliseconds from 10 ms, else two digits with at
+// most three decimals.
+static void print_ms(uint64_t ns) {
+  if (ns >= 10000000) {
+    rt_printu(ns / 1000000);
+    return;
+  }
+  uint64_t x = ns / 1000;
+  if (x == 0) {
+    rt_print("0");
+    return;
+  }
+  int dec = 3;
+  while (x >= 100) {
+    x /= 10;
+    dec--;
+  }
+  uint64_t p = 1;
+  for (int i = 0; i < dec; i++) p *= 10;
+  rt_printu(x / p);
+  if (dec > 0) {
+    rt_print(".");
+    char d[4] = {0};
+    uint64_t f = x % p;
+    for (int i = dec - 1; i >= 0; i--, f /= 10) d[i] = (char)('0' + f % 10);
+    rt_print(d);
+  }
+}
+
+static void gcvars_init(void);
+
+// The bytes of globals with pointers (the precise records), for
+// GODEBUG=gctrace: gc prints the global bytes it scanned.
+static uint64_t gc_globals_bytes(void) {
+  if (!gv_ready) gcvars_init();
+  uint64_t sum = 0;
+  for (uintptr_t i = 0; i < ngv; i++) sum += gv[i].nwords * WORDSZ;
+  return sum;
+}
+
+static void gc_print_trace_go(uint64_t before, uint64_t live, int64_t t0, int64_t t4, int64_t pause1,
+                              int64_t tconc) {
+  uint64_t procs = (uint64_t)rt_gomaxprocs(0);
+  uint64_t workers = (uint64_t)gc_nhelpers + 1;
+  uint64_t a = tconc ? (uint64_t)pause1 : 0, b = (uint64_t)tconc, c = (uint64_t)(t4 - t0);
+  gc_trace_busy += (a + c) * procs + b * workers;
+  int64_t now = os_nanotime(), up = now - gc_trace_start;
+  uint64_t start_ms = (uint64_t)(now - (int64_t)(a + b + c) - gc_trace_start) / 1000000;
+  uint64_t util = up > 0 ? gc_trace_busy * 100 / ((uint64_t)up * procs) : 0;
+  uint64_t forced = atomic_load(&num_forced_gc);
+  rt_print("gc ");
+  rt_printu(atomic_load(&num_gc));
+  rt_print(" @");
+  rt_printu(start_ms / 1000);
+  rt_print(".");
+  char d[4] = {(char)('0' + start_ms / 100 % 10), (char)('0' + start_ms / 10 % 10), (char)('0' + start_ms % 10), 0};
+  rt_print(d);
+  rt_print("s ");
+  rt_printu(util);
+  rt_print("%: ");
+  print_ms(a);
+  rt_print("+");
+  print_ms(b);
+  rt_print("+");
+  print_ms(c);
+  rt_print(" ms clock, ");
+  print_ms(a * procs);
+  rt_print("+0/");
+  print_ms(b * workers);
+  rt_print("/0+");
+  print_ms(c * procs);
+  rt_print(" ms cpu, ");
+  rt_printu(before >> 20);
+  rt_print("->");
+  rt_printu((before + (tconc ? pace_last_alloc : 0)) >> 20);
+  rt_print("->");
+  rt_printu(live >> 20);
+  rt_print(" MB, ");
+  rt_printu(next_gc >> 20);
+  rt_print(" MB goal, ");
+  rt_printu(sched_stack_bytes() >> 20);
+  rt_print(" MB stacks, ");
+  rt_printu(gc_globals_bytes() >> 20);
+  rt_print(" MB globals, ");
+  rt_printu(procs);
+  rt_print(" P");
+  if (forced != gc_trace_forced) rt_print(" (forced)");
+  gc_trace_forced = forced;
+  rt_print("\n");
+}
+
 NOINLINE static void gc_print_trace(uint64_t before, uint64_t live, int64_t t0, int64_t t1,
                                   int64_t t2, int64_t t3, int64_t t4, int64_t pause1,
                                   int64_t tconc) {
+  if (gc_trace_go) gc_print_trace_go(before, live, t0, t4, pause1, tconc);
+  if (!gc_trace_marmot) return;
   rt_print("gc ");
   rt_printu(atomic_load(&num_gc));
   rt_print(": ");
@@ -1964,6 +2072,17 @@ RT_API int32_t rt_gc_set_percent(int32_t percent) {
 void gc_init(void) {
   const char *t = rt_getenv("MARMOT_GCTRACE");
   gc_trace = t && *t >= '1' && *t <= '9' ? *t - '0' : 0;
+  gc_trace_marmot = gc_trace > 0;
+  gc_trace_start = os_nanotime();
+  static const char key[] = "gctrace=";
+  for (const char *s = rt_getenv("GODEBUG"); s && *s;) {  // gctrace=N, the last one counts
+    int i = 0;
+    while (key[i] && s[i] == key[i]) i++;
+    if (!key[i]) gc_trace_go = s[i] >= '1' && s[i] <= '9';
+    while (*s && *s != ',') s++;
+    if (*s == ',') s++;
+  }
+  if (gc_trace_go && !gc_trace) gc_trace = 1;
   const char *smc = rt_getenv("MARMOT_STACKMAPS_CHECK");
   sm_check = smc && *smc == '1';
   const char *v = rt_getenv("MARMOT_GC_VERIFY");

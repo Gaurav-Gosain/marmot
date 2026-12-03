@@ -672,6 +672,7 @@ void fatal_signal_line(int sig, int code, uintptr_t addr, uintptr_t pc);
 void fatal_report(int sig, void *ctx) NORETURN;
 #define FATAL_DUMP_FRAMES 100
 void sched_each_g(rt_g *self, bool system, void (*fn)(rt_g *g, uint32_t st, const uintptr_t *pc, int32_t n));
+uint64_t sched_stack_bytes(void);
 void sched_each_running_m(rt_m *self, bool system, void (*fn)(rt_m *m, rt_g *g));
 bool sched_any_async_parked(void);
 void signal_raise_sigpipe(void);
