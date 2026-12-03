@@ -707,6 +707,7 @@ int32_t rt_signal_recv(void);
 void rt_set_sigpanic(void (*fn)(uintptr_t addr, int32_t kind));
 void rt_set_main_exit(void (*fn)(void));
 int32_t rt_thread_count(void);
+int64_t rt_num_cgo_call(void);
 
 #ifdef __cplusplus
 }

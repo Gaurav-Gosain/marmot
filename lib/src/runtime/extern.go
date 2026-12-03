@@ -110,7 +110,10 @@ func rt_unlock_os_thread()
 func Breakpoint() { throw("runtime.Breakpoint") }
 
 // NumCgoCall returns the number of cgo calls made by the current process.
-func NumCgoCall() int64 { return 0 }
+func NumCgoCall() int64 { return rt_num_cgo_call() }
+
+//go:linkname rt_num_cgo_call rt_num_cgo_call
+func rt_num_cgo_call() int64
 
 // Stack traces. Callers walks the frame record chain; the backend's pc
 // table (pcln.go) maps the pcs to functions, files and lines, and (table

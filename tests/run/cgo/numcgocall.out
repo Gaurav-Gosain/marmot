@@ -1,0 +1,3 @@
+sum 5050
+one goroutine, 100 calls: 100
+four goroutines, 1000 calls: 1000

@@ -503,6 +503,7 @@ struct rt_m {
   bool idle;                // on the idle M list
   bool dit_on;              // the thread has PSTATE.DIT set (arm64; dit_switch)
   bool exited;              // the thread ended (a locked goroutine exited); the rt_m stays on allm
+  uint64_t ncgocall;        // C calls made on this M (runtime.NumCgoCall); written only by its thread
   note park;
   // Scheduling request from curg.
   int32_t req;
