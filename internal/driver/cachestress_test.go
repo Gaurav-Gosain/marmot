@@ -90,10 +90,15 @@ func TestCacheStress(t *testing.T) {
 	}
 	// The backend skips reading a module whose object it has cached under
 	// the module's text key; without its object cache it opens every
-	// module, which is where a removed entry fails. The root is the test's.
+	// module, which is where a removed entry fails. A cached executable
+	// (exe-STAMP) skips the whole build. The root is the test's.
 	dropObjects := func() {
-		if err := os.RemoveAll(filepath.Join(root, "build", "cache", "backend")); err != nil {
-			t.Fatal(err)
+		cache := filepath.Join(root, "build", "cache")
+		exes, _ := filepath.Glob(filepath.Join(cache, "exe-*"))
+		for _, p := range append(exes, filepath.Join(cache, "backend")) {
+			if err := os.RemoveAll(p); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	dropObjects()
