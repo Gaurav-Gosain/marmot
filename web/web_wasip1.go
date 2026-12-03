@@ -28,7 +28,12 @@ func mainMain()
 func exportStart() int64 {
 	go func() {
 		mainMain()
-		os.Exit(0)
+		mainDone = true
+		// A program that draws frames lives on after main returns, until
+		// OnFrame(nil).
+		if frameFunc == nil {
+			os.Exit(0)
+		}
 	}()
 	return hostcall.RunIdle()
 }
@@ -36,6 +41,7 @@ func exportStart() int64 {
 var (
 	frameFunc    func(t float64)
 	frameRunning bool
+	mainDone     bool
 )
 
 // marmot_web_frame runs the frame function in a goroutine, so that it can
@@ -62,11 +68,17 @@ func exportFrame(t float64) int64 {
 // OnFrame replaces the function of an earlier call. OnFrame(nil) stops the
 // calls. f runs in a goroutine of its own. A frame that has not returned
 // when the next frame starts makes the browser skip that frame.
+//
+// main can return after OnFrame: the program then runs until OnFrame(nil)
+// or os.Exit.
 func OnFrame(f func(t float64)) {
 	start := frameFunc == nil && f != nil && !frameRunning
 	frameFunc = f
 	if start {
 		requestFrame()
+	}
+	if f == nil && mainDone {
+		os.Exit(0)
 	}
 }
 

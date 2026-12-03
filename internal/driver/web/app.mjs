@@ -210,6 +210,7 @@ function findCanvas(sel) {
 }
 
 let framePending = false;
+let afterFrame = null; // run's afterFrame option
 const web = {
   request_frame() {
     if (framePending) return;
@@ -219,6 +220,7 @@ const web = {
       const t0 = performance.now();
       enter(ex.marmot_web_frame, t);
       stats.frames++;
+      if (afterFrame) afterFrame(t);
       if (stats.frameMs.length < 100000) stats.frameMs.push(performance.now() - t0);
     });
   },
@@ -562,13 +564,16 @@ const rt = {
 // run starts the program. Options: url (of app.wasm), imports (more import
 // modules, for tests), output(fd, line) (in place of the console), canvas
 // (an element or a selector: the program's canvas, which the selector
-// "canvas" finds), signal (an AbortSignal that stops the program). It
+// "canvas" finds), signal (an AbortSignal that stops the program),
+// afterFrame(t) (called after each frame of Go's, while the canvas still
+// holds what the frame drew). It
 // resolves to the instance's exports when main has started; exit resolves
 // to the exit code when the program ends.
 export async function run(options = {}) {
   const url = options.url || new URL("app.wasm", import.meta.url);
   onOutput = options.output || null;
   pageCanvas = options.canvas || null;
+  afterFrame = options.afterFrame || null;
   if (options.signal) options.signal.addEventListener("abort", () => stop());
   const imports = {
     wasi_snapshot_preview1: new Proxy(wasi, { get: (t, k) => t[k] || (() => ENOSYS) }),

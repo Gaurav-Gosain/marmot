@@ -6,9 +6,10 @@
 //   node tests/wasm/web/harness.mjs MODE DIR
 //
 // MODE: run (print the program's output and exit code), frames (run for 600
-// frames and print Go's time per frame), pixels (run for 30 frames, then
-// copy the canvas to a 2D canvas and read the center and corner pixels: a
-// program that draws a shape in the middle must make them differ), stop
+// frames and print Go's time per frame), pixels (after 30 frames, copy the
+// canvas to a 2D canvas in the frame that drew it and read the center and
+// corner pixels: a program that draws a shape in the middle must make them
+// differ), stop
 // (give run a canvas element
 // that is not the first canvas, then stop the program with an AbortSignal
 // after 30 frames), gc (run DIR/main.wasm, a gc GOOS=js build, with
@@ -76,25 +77,24 @@ const lines = [];
 const canvas = document.querySelector("canvas");
 const cerr = console.error;
 console.error = (...a) => { lines.push("console: " + a.join(" ")); cerr(...a); };
+let sent = false;
+// Read the canvas in the frame that drew it (afterFrame), after 30 frames.
+function check() {
+  if (sent || stats.frames < 30) return;
+  sent = true;
+  const c2 = document.createElement("canvas");
+  c2.width = canvas.width;
+  c2.height = canvas.height;
+  const g = c2.getContext("2d");
+  g.drawImage(canvas, 0, 0);
+  const px = (x, y) => Array.from(g.getImageData(x, y, 1, 1).data);
+  const center = px(c2.width >> 1, (c2.height >> 1) + 2), corner = px(1, 1);
+  const ok = center.join() !== corner.join() && corner[3] === 255;
+  post({ adapter, lines, frames: stats.frames, size: [c2.width, c2.height], center, corner, ok, error: ok ? undefined : "the canvas shows no shape in the middle" });
+}
 try {
-  await run({ output: (fd, l) => lines.push(l) });
-  const t0 = performance.now();
-  const timer = setInterval(() => {
-    if (stats.frames < 30 && performance.now() - t0 < 20000) return;
-    clearInterval(timer);
-    // In the frame after Go's: the canvas then holds what Go drew.
-    requestAnimationFrame(() => {
-      const c2 = document.createElement("canvas");
-      c2.width = canvas.width;
-      c2.height = canvas.height;
-      const g = c2.getContext("2d");
-      g.drawImage(canvas, 0, 0);
-      const px = (x, y) => Array.from(g.getImageData(x, y, 1, 1).data);
-      const center = px(c2.width >> 1, (c2.height >> 1) + 2), corner = px(1, 1);
-      const ok = stats.frames >= 30 && center.join() !== corner.join() && corner[3] === 255;
-      post({ adapter, lines, frames: stats.frames, size: [c2.width, c2.height], center, corner, ok, error: ok ? undefined : "the canvas shows no shape in the middle" });
-    });
-  }, 50);
+  await run({ output: (fd, l) => lines.push((fd === 2 ? "stderr: " : "") + l), afterFrame: check });
+  setTimeout(() => { if (!sent) { sent = true; post({ adapter, lines, frames: stats.frames, error: "fewer than 30 frames in 20 s" }); } }, 20000);
 } catch (e) { post({ adapter, lines, error: String(e && e.stack || e) }); }
 </script>`,
   stop: `<!doctype html><style>canvas{width:200px;height:100px}</style><canvas id="decoy"></canvas><canvas id="mine"></canvas><script type="module">
