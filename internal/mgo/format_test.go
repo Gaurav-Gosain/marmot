@@ -4,6 +4,7 @@ import (
 	"go/format"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -52,7 +53,13 @@ func TestFormatCanonical(t *testing.T) {
 			continue
 		}
 		if string(got) != string(src) {
-			t.Errorf("%s changes under Format:\n%s", f, got)
+			gl, sl := strings.Split(string(got), "\n"), strings.Split(string(src), "\n")
+			for i := range min(len(gl), len(sl)) {
+				if gl[i] != sl[i] {
+					t.Errorf("%s:%d changes under Format:\n got: %q\nwant: %q", f, i+1, gl[i], sl[i])
+					break
+				}
+			}
 		}
 	}
 }

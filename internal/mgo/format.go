@@ -28,7 +28,7 @@ func Format(name string, src []byte, goFmt func([]byte) ([]byte, error)) ([]byte
 	if len(m.segs) == 0 {
 		return out, nil
 	}
-	if out, err = unmarkEnums(name, out); err != nil {
+	if out, err = unmarkEnums(name, out, enumLayouts(name, m.text)); err != nil {
 		return nil, err
 	}
 	out = bytes.ReplaceAll(out, []byte(tryMarker), []byte("?"))
@@ -63,9 +63,65 @@ func unmarkMatches(src []byte) []byte {
 	}
 }
 
+// enumLayout is how an enum was written: on one line, and for each variant
+// whether it shares the line of the variant before it (a comma).
+type enumLayout struct {
+	oneLine bool
+	joined  []bool
+}
+
+// enumLayouts reads the layout of each enum, in order, from the marked
+// text before formatting: gofmt may split variants that share a line.
+func enumLayouts(name string, text []byte) []enumLayout {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, name, text, 0)
+	if err != nil {
+		return nil
+	}
+	tf := fset.File(f.Pos())
+	var out []enumLayout
+	for _, st := range enumStructs(f) {
+		l := enumLayout{oneLine: tf.Line(st.Fields.Opening) == tf.Line(st.Fields.Closing)}
+		vars := st.Fields.List[1:]
+		for i, fl := range vars {
+			j := false
+			if i > 0 {
+				between := text[tf.Offset(vars[i-1].End()):tf.Offset(fl.Pos())]
+				j = !bytes.ContainsRune(between, '\n')
+			}
+			l.joined = append(l.joined, j)
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// enumStructs returns the marked enum structs of f, in order.
+func enumStructs(f *ast.File) []*ast.StructType {
+	var out []*ast.StructType
+	for _, d := range f.Decls {
+		if st := enumStruct(d); st != nil {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
+func enumStruct(d ast.Decl) *ast.StructType {
+	gd, ok := d.(*ast.GenDecl)
+	if !ok || gd.Tok != token.TYPE || gd.Lparen.IsValid() || len(gd.Specs) != 1 {
+		return nil
+	}
+	st, ok := gd.Specs[0].(*ast.TypeSpec).Type.(*ast.StructType)
+	if !ok || len(st.Fields.List) == 0 || len(st.Fields.List[0].Names) != 1 || st.Fields.List[0].Names[0].Name != "mgoEnum_" {
+		return nil
+	}
+	return st
+}
+
 // unmarkEnums rebuilds every marked enum declaration of the formatted
-// text src.
-func unmarkEnums(name string, src []byte) ([]byte, error) {
+// text src, with the layouts of the original.
+func unmarkEnums(name string, src []byte, layouts []enumLayout) ([]byte, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, name, src, parser.ParseComments)
 	if err != nil {
@@ -78,16 +134,19 @@ func unmarkEnums(name string, src []byte) ([]byte, error) {
 		text       string
 	}
 	var rs []repl
+	n := 0
 	for _, d := range f.Decls {
-		gd, ok := d.(*ast.GenDecl)
-		if !ok || gd.Tok != token.TYPE || gd.Lparen.IsValid() || len(gd.Specs) != 1 {
+		st := enumStruct(d)
+		if st == nil {
 			continue
 		}
+		gd := d.(*ast.GenDecl)
 		ts := gd.Specs[0].(*ast.TypeSpec)
-		st, ok := ts.Type.(*ast.StructType)
-		if !ok || len(st.Fields.List) == 0 || len(st.Fields.List[0].Names) != 1 || st.Fields.List[0].Names[0].Name != "mgoEnum_" {
-			continue
+		var lay enumLayout
+		if n < len(layouts) {
+			lay = layouts[n]
 		}
+		n++
 		// Comments inside the declaration that belong to no variant would
 		// be lost: refuse.
 		for _, cg := range f.Comments {
@@ -102,8 +161,8 @@ func unmarkEnums(name string, src []byte) ([]byte, error) {
 			b.Write(src[off(ts.TypeParams.Opening) : off(ts.TypeParams.Closing)+1])
 		}
 		vars := st.Fields.List[1:]
-		line := func(p token.Pos) int { return fset.Position(p).Line }
-		oneLine := line(st.Fields.Opening) == line(st.Fields.Closing)
+		oneLine := lay.oneLine
+		joined := func(i int) bool { return i < len(lay.joined) && lay.joined[i] }
 		variant := func(fl *ast.Field) string {
 			v := fl.Names[0].Name
 			pst := fl.Type.(*ast.StructType)
@@ -137,7 +196,7 @@ func unmarkEnums(name string, src []byte) ([]byte, error) {
 				b.WriteString("\t" + variant(fl))
 				// Variants that share a line keep it, joined by commas.
 				j := i + 1
-				for j < len(vars) && line(vars[j].Pos()) == line(fl.Pos()) {
+				for j < len(vars) && joined(j) {
 					b.WriteString(", " + variant(vars[j]))
 					j++
 				}
