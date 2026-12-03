@@ -19,5 +19,5 @@ func length(s string) int {
 }
 
 func main() {
-	fmt.Println(length("hello, mgo"), float64(m.sqrt(2)), float64(m.cbrt(27)))
+	fmt.Println(length("hello, mgo"), float64(m.sqrt(2)), float64(m.hypot(3, 4)))
 }
