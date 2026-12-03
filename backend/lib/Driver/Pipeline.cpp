@@ -12,6 +12,7 @@
 #include "marmot/Dialect/Go/Passes.h"
 
 #include "mlir/Bytecode/BytecodeWriter.h"
+#include "mlir/Dialect/DLTI/DLTI.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/Dialect/LLVMIR/Transforms/Passes.h"
 #include "mlir/IR/BuiltinOps.h"
@@ -22,6 +23,7 @@
 #include "mlir/Target/LLVMIR/Dialect/Builtin/BuiltinToLLVMIRTranslation.h"
 #include "mlir/Target/LLVMIR/Dialect/LLVMIR/LLVMToLLVMIRTranslation.h"
 #include "mlir/Target/LLVMIR/Export.h"
+#include "mlir/Target/LLVMIR/Import.h"
 
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
@@ -1172,6 +1174,25 @@ bool runMLIRPasses(ParsedModule &pm, const std::string &input, const CompileOpti
   return true;
 }
 
+// The MLIR passes size types with DataLayout::closest (aggregate copies,
+// escape frame budgets, defer records). It reads a DLTI spec, not the
+// llvm.data_layout string, and without one it uses MLIR's default layout,
+// whose pointers are 8 bytes. On wasm32 that zeroed a [32]*int (128 bytes)
+// with a 256-byte memset, over the next stack slot. The passes get the
+// target's layout as a DLTI spec; it is removed after them, so translation
+// and -emit mlir see the module as before.
+bool runMLIRPassesFor(ParsedModule &pm, const std::string &input, const CompileOptions &opts,
+                      llvm::TargetMachine &tm, PhaseTimes &times, llvm::raw_ostream &errs) {
+  mlir::ModuleOp module = *pm.module;
+  mlir::MLIRContext *ctx = module.getContext();
+  ctx->getOrLoadDialect<mlir::DLTIDialect>();
+  module->setAttr(mlir::DLTIDialect::kDataLayoutAttrName,
+                  mlir::translateDataLayout(tm.createDataLayout(), ctx));
+  bool ok = runMLIRPasses(pm, input, opts, times, errs);
+  module->removeAttr(mlir::DLTIDialect::kDataLayoutAttrName);
+  return ok;
+}
+
 // The target data layout must be known during translation: LLVM folds a
 // struct GEP on a global into a byte offset as soon as it builds it, with the
 // module's data layout. Set after translation, the default layout (i64
@@ -1188,7 +1209,7 @@ void setTargetAttrs(mlir::ModuleOp module, llvm::TargetMachine &tm) {
 
 bool lowerModule(ParsedModule &pm, const std::string &input, const CompileOptions &opts,
                  llvm::TargetMachine &tm, PhaseTimes &times, llvm::raw_ostream &errs) {
-  if (!runMLIRPasses(pm, input, opts, times, errs))
+  if (!runMLIRPassesFor(pm, input, opts, tm, times, errs))
     return false;
   setTargetAttrs(*pm.module, tm);
   return true;
@@ -1261,7 +1282,7 @@ std::unique_ptr<llvm::Module> lowerAndTranslate(ParsedModule &pm, const std::str
                                                 llvm::LLVMContext &lctx, PhaseTimes &times,
                                                 llvm::raw_ostream &errs,
                                                 const std::string *mlirOutput) {
-  if (!runMLIRPasses(pm, input, opts, times, errs))
+  if (!runMLIRPassesFor(pm, input, opts, tm, times, errs))
     return nullptr;
   PhaseTimer timer;
   auto fail = [&](const llvm::Twine &msg) -> std::unique_ptr<llvm::Module> {

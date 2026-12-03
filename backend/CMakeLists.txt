@@ -76,7 +76,7 @@ option(MARMOT_STATIC "Link LLVM and MLIR statically" OFF)
 if(MARMOT_STATIC)
   set(MARMOT_LLVM_LIBS
     MLIRLLVMDialect MLIRLLVMToLLVMIRTranslation MLIRBuiltinToLLVMIRTranslation
-    MLIRTargetLLVMIRExport MLIRParser MLIRBytecodeReader MLIRBytecodeWriter MLIRPass
+    MLIRTargetLLVMIRExport MLIRTargetLLVMIRImport MLIRDLTIDialect MLIRParser MLIRBytecodeReader MLIRBytecodeWriter MLIRPass
     MLIRTransforms MLIRIR MLIRSupport
     ${MARMOT_AARCH64_LIBS}
     ${MARMOT_X86_LIBS}
