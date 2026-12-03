@@ -97,6 +97,37 @@ try {
   setTimeout(() => { if (!sent) { sent = true; post({ adapter, lines, frames: stats.frames, error: "fewer than 30 frames in 20 s" }); } }, 20000);
 } catch (e) { post({ adapter, lines, error: String(e && e.stack || e) }); }
 </script>`,
+  // jsgpu: the triangle in JavaScript alone, read back the way pixels
+  // reads it: a check of the browser setup, not of marmot.
+  jsgpu: `<!doctype html><style>canvas{display:block;width:320px;height:240px}</style><canvas></canvas><script type="module">
+${adapterInfo}
+const canvas = document.querySelector("canvas");
+canvas.width = 320; canvas.height = 240;
+try {
+  const adapter = await navigator.gpu.requestAdapter();
+  const device = await adapter.requestDevice();
+  const ctx = canvas.getContext("webgpu");
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  ctx.configure({ device, format, alphaMode: "opaque" });
+  const m = device.createShaderModule({ code: "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { var p = array(vec2f(0, 0.8), vec2f(-0.7, -0.5), vec2f(0.7, -0.5)); return vec4f(p[i], 0, 1); } @fragment fn fs() -> @location(0) vec4f { return vec4f(1, 0.5, 0, 1); }" });
+  const pipe = device.createRenderPipeline({ layout: "auto", vertex: { module: m, entryPoint: "vs" }, fragment: { module: m, entryPoint: "fs", targets: [{ format }] } });
+  let n = 0;
+  const frame = () => {
+    const e = device.createCommandEncoder();
+    const pass = e.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0.07, g: 0.07, b: 0.09, a: 1 } }] });
+    pass.setPipeline(pipe); pass.draw(3); pass.end();
+    device.queue.submit([e.finish()]);
+    if (++n < 30) { requestAnimationFrame(frame); return; }
+    const c2 = document.createElement("canvas"); c2.width = 320; c2.height = 240;
+    const g = c2.getContext("2d"); g.drawImage(canvas, 0, 0);
+    const px = (x, y) => Array.from(g.getImageData(x, y, 1, 1).data);
+    const center = px(160, 122), corner = px(1, 1);
+    const ok = center.join() !== corner.join() && corner[3] === 255;
+    post({ adapter: String(adapter && adapter.info && adapter.info.architecture), format, center, corner, ok, error: ok ? undefined : "no shape" });
+  };
+  requestAnimationFrame(frame);
+} catch (e) { post({ error: String(e && e.stack || e) }); }
+</script>`,
   stop: `<!doctype html><style>canvas{width:200px;height:100px}</style><canvas id="decoy"></canvas><canvas id="mine"></canvas><script type="module">
 ${adapterInfo}
 import { run, stats, exit } from "./app.mjs";

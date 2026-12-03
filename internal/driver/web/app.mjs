@@ -218,6 +218,7 @@ const web = {
     requestAnimationFrame((t) => {
       framePending = false;
       const t0 = performance.now();
+      if (exited) return;
       enter(ex.marmot_web_frame, t);
       stats.frames++;
       if (afterFrame) afterFrame(t);
