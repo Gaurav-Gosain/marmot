@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
+	"github.com/Gaurav-Gosain/marmot/internal/mgo"
 )
 
 type fmtFlags struct {
@@ -60,7 +61,12 @@ func cmdFmt(args []string) int {
 			status = 1
 			continue
 		}
-		out, err := src.FormatFile(f, in)
+		var out []byte
+		if isMgoSource(f) {
+			out, err = mgo.Format(f, in, func(b []byte) ([]byte, error) { return src.FormatFile(f+".go", b) })
+		} else {
+			out, err = src.FormatFile(f, in)
+		}
 		if err != nil {
 			ds = append(ds, diag.FromText(err.Error(), rep.Dir)...)
 			status = 1
@@ -148,7 +154,9 @@ func goFiles(targets []string) ([]string, error) {
 				}
 				return nil
 			}
-			if diag.IsGoFile(d.Name()) {
+			// .mgo files format through mgo.Format. The outputs of marmot
+			// gen are generated: gen -check, not fmt, keeps them right.
+			if (diag.IsGoFile(d.Name()) && !mgo.IsOutput(d.Name())) || isMgoSource(d.Name()) {
 				add(p)
 			}
 			return nil
@@ -156,6 +164,11 @@ func goFiles(targets []string) ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// isMgoSource reports whether name is a .mgo file marmot fmt formats.
+func isMgoSource(name string) bool {
+	return strings.HasSuffix(name, mgo.Ext) && !strings.HasPrefix(filepath.Base(name), ".")
 }
 
 // unifiedDiff runs diff -u on the old and new text, or prints both when
