@@ -214,7 +214,7 @@ func build1(cfg Config) (*build, error) {
 	b := &build{cfg: cfg}
 	if u := ssacheck.Unknown(os.Getenv(ssacheck.EnvVar)); len(u) > 0 {
 		// A misspelled name would leave a -release build without its checkers.
-		return nil, fmt.Errorf("%s names unknown checkers: %s; the known values are %s", ssacheck.EnvVar, strings.Join(u, ", "), strings.Join(ssacheck.Known, ", "))
+		return nil, fmt.Errorf("%s names unknown checkers: %s. The known values are %s.", ssacheck.EnvVar, strings.Join(u, ", "), strings.Join(ssacheck.Known, ", "))
 	}
 	if verifyNote(cfg) {
 		// The checkers run while packages compile; cached packages are not checked.
