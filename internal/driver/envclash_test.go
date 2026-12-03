@@ -33,6 +33,9 @@ var sharedEnv = []string{
 // read, with one meaning.
 var sharedRuntimeEnv = []string{
 	"MARMOT_OUTPUT", // the output style: marmot's diagnostics, and a program's crash report (entry.c)
+	// The runtime's GPU switches. The driver names them only in noCodeEffect (stamp.go): they
+	// do not change generated code.
+	"MARMOT_GPU", "MARMOT_GPUTRACE", "MARMOT_GPU_CACHE", "MARMOT_GPU_WAIT", "MARMOT_GPU_FORCE", "MARMOT_GPU_FAULT",
 }
 
 func TestEnvNoClash(t *testing.T) {
