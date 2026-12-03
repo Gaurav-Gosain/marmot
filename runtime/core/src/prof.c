@@ -93,6 +93,17 @@ static void prof_timer_stop(rt_m *m) {
 }
 #endif
 
+// The thread of m ends (locked_exit): its CPU timer goes, and a later
+// rt_prof_start skips it (tid 0).
+void prof_thread_exit(rt_m *m) {
+#if RT_OS_LINUX
+  __atomic_store_n(&m->tid, 0, __ATOMIC_RELEASE);
+  prof_timer_stop(m);
+#else
+  (void)m;
+#endif
+}
+
 void prof_thread_start(rt_m *m) {
 #if RT_OS_LINUX
   if (atomic_load(&prof_on)) prof_timer_start(m, true);

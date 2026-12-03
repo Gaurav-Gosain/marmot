@@ -192,6 +192,8 @@ void rt_dump_others(void);
 void rt_maxprocs_config(int32_t container, int32_t update);
 void rt_set_default_gomaxprocs(void);
 void rt_dit_config(int32_t all);
+void rt_lock_os_thread(void);
+void rt_unlock_os_thread(void);
 int32_t rt_has_dit(void);
 int32_t rt_dit_set(int32_t on);
 // Hold collections while frames are out of the collector's sight (a call

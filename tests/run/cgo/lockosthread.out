@@ -1,0 +1,7 @@
+main on the main thread: true
+main still on the main thread: true
+GOMAXPROCS 1: moved 0 times, other goroutines on the locked thread 0 times
+GOMAXPROCS 4: moved 0 times, other goroutines on the locked thread 0 times
+thread ends when the goroutine exits locked: true
+thread ends when the goroutine unlocked first: false
+done

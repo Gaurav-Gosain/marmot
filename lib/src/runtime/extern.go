@@ -90,13 +90,21 @@ func gogetenv(key string) string {
 	return ""
 }
 
-// LockOSThread wires the calling goroutine to its current OS thread.
-// marmot does not move goroutines between threads while they run user
-// code, so this is a no-op.
-func LockOSThread() {}
+// LockOSThread wires the calling goroutine to its current OS thread:
+// until as many UnlockOSThread calls undo it, the goroutine runs only on
+// this thread and no other goroutine runs there. A goroutine that exits
+// without undoing it ends the thread, as in gc.
+func LockOSThread() { rt_lock_os_thread() }
 
-// UnlockOSThread undoes an earlier call to LockOSThread.
-func UnlockOSThread() {}
+// UnlockOSThread undoes an earlier call to LockOSThread. With none in
+// force it does nothing.
+func UnlockOSThread() { rt_unlock_os_thread() }
+
+//go:linkname rt_lock_os_thread rt_lock_os_thread
+func rt_lock_os_thread()
+
+//go:linkname rt_unlock_os_thread rt_unlock_os_thread
+func rt_unlock_os_thread()
 
 // Breakpoint executes a breakpoint trap.
 func Breakpoint() { throw("runtime.Breakpoint") }

@@ -1380,6 +1380,8 @@ static void group_leave_running(rt_group *grp) {
 static void startlockedm(rt_m *m, rt_g *g);
 static rt_g *lockedm_wait(rt_m *m);
 static void sched_req(rt_m *m, rt_g *g);
+static inline bool locked_exit_wanted(bool locked);
+NORETURN static void locked_exit(rt_m *m);
 
 static void schedule_loop(rt_m *m) {
   for (;;) {
@@ -1437,8 +1439,15 @@ static void sched_req(rt_m *m, rt_g *g) {
         if (grp && durable) group_leave_running(grp);
         break;
       }
-      case REQ_EXIT:
-        if (g->lockedm) rt_throw("goroutine exited during a cgo callback");
+      case REQ_EXIT: {
+        bool locked_ext = false;
+        if (g->lockedm) {
+          if (m->lockedn > 0) rt_throw("goroutine exited during a cgo callback");
+          locked_ext = true;  // runtime.LockOSThread without UnlockOSThread
+          g->lock_ext = 0;
+          m->lockedg = NULL;
+          g->lockedm = NULL;
+        }
         if (g->group) {
           rt_group *grp = g->group;
           g->group = NULL;
@@ -1450,7 +1459,9 @@ static void sched_req(rt_m *m, rt_g *g) {
 #endif
         goexit_final(g);
         if (m->p) gfput(m->p, g);
+        if (locked_exit_wanted(locked_ext)) locked_exit(m);
         break;
+      }
       case REQ_YIELD:
 #if RT_TRACE
         if (tv2_active() && m->p) tv2_ev(m, TV2_EV_GO_STOP, 2, TV2_STR_YIELD, tv2_stack_parked(g), 0, 0);
@@ -1605,6 +1616,7 @@ static rt_g *newproc(void (*fn)(void *), void *arg, bool system) {
   }
   g->system = system;
   g->dit_wanted = !system && parent && parent->dit_wanted;
+  g->lock_ext = 0;
   g->preempt = false;
   g->id = new_goid(p);
   g->sp = NULL;  // context built by execute
@@ -2269,7 +2281,7 @@ static rt_g *lockedm_wait(rt_m *m) {
 }
 
 static void lock_to_m(rt_m *m, rt_g *g) {
-  if (m->lockedn++ == 0) {
+  if (m->lockedn++ == 0 && m->lockedg != g) {  // not already locked by runtime.LockOSThread
     noteclear(&m->park);
     m->lockedg = g;
     g->lockedm = m;
@@ -2277,10 +2289,77 @@ static void lock_to_m(rt_m *m, rt_g *g) {
 }
 
 static void unlock_from_m(rt_m *m, rt_g *g) {
-  if (--m->lockedn == 0) {
+  if (--m->lockedn == 0 && g->lock_ext == 0) {
     m->lockedg = NULL;
     g->lockedm = NULL;
   }
+}
+
+// ---- runtime.LockOSThread and UnlockOSThread, as in gc: the calls nest,
+// and while any is not undone the goroutine runs only on this thread and
+// the thread runs nothing else (the same lock as a cgo callback, counted
+// apart: lockedn also indexes the callback frames). A goroutine that exits
+// locked takes its thread with it (locked_exit). ----
+
+RT_API void rt_lock_os_thread(void) {
+  rt_m *m = getm();
+  rt_g *g = m ? m->curg : NULL;
+  if (!g) return;
+  m->locks++;
+  if (g->lock_ext == UINT32_MAX) rt_throw("LockOSThread nesting overflow");
+  // WASI has one thread: every goroutine already runs on it, and a locked
+  // M could not hand its P to another thread while the goroutine blocks
+  // (locked_exit_wanted is false there).
+  if (g->lock_ext++ == 0 && m->lockedg != g && locked_exit_wanted(true)) {
+    noteclear(&m->park);
+    m->lockedg = g;
+    g->lockedm = m;
+  }
+  m->locks--;
+}
+
+RT_API void rt_unlock_os_thread(void) {
+  rt_m *m = getm();
+  rt_g *g = m ? m->curg : NULL;
+  if (!g || g->lock_ext == 0) return;
+  m->locks++;
+  if (--g->lock_ext == 0 && m->lockedn == 0 && m->lockedg == g) {
+    m->lockedg = NULL;
+    g->lockedm = NULL;
+  }
+  m->locks--;
+}
+
+// A goroutine exited with LockOSThread in force, so the thread may hold
+// state the program changed (setns, a signal mask, thread locals): end it,
+// as gc does. The main thread (m0) is parked for good instead, as in gc.
+// GODEBUG has no switch for this in gc; WASI has one thread and keeps it.
+static inline bool locked_exit_wanted(bool locked) {
+#if defined(RT_OS_WASI) && RT_OS_WASI
+  return false;
+#else
+  return locked;
+#endif
+}
+
+NORETURN static void locked_exit(rt_m *m) {
+  if (m != &m0) __atomic_store_n(&m->thread, 0, __ATOMIC_RELEASE);  // no more signals to it (preempt, SIGQUIT)
+  rt_p *p = m->p ? releasep(m) : NULL;
+  if (p) handoffp(p);
+  spin_lock(&sched.lock);
+  sched.mcount--;
+  spin_unlock(&sched.lock);
+  if (m == &m0) {
+    for (;;) {
+      notesleep(&m->park);
+      noteclear(&m->park);
+    }
+  }
+#if RT_OS_LINUX
+  prof_thread_exit(m);
+#endif
+  m->exited = true;
+  os_thread_exit();
 }
 
 static void thread_stack(uintptr_t *lo, uintptr_t *hi) {
@@ -2388,6 +2467,7 @@ static void cgo_dropm(rt_m *m) {
 #endif
   atomic_store(&g->status, G_DEAD);
   glive_set(g, false);
+  g->lock_ext = 0;  // a LockOSThread in the callback ends with it
   unlock_from_m(m, g);
   m->curg = NULL;
   g->m = NULL;

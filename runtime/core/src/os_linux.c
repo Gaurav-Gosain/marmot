@@ -3,6 +3,8 @@
 
 #include "internal.h"
 
+#include <setjmp.h>
+
 #if RT_OS_LINUX
 
 #include <errno.h>
@@ -496,11 +498,25 @@ typedef struct {
   void *arg;
 } thread_start;
 
+// os_thread_exit returns from thread_entry by longjmp: the runtime has no
+// unwind tables, so pthread_exit's forced unwind (glibc) cannot walk its
+// frames. Returning runs the thread's key destructors as pthread_exit does.
+static __thread jmp_buf *thread_exit_jb;
+
 static void *thread_entry(void *p) {
   thread_start ts = *(thread_start *)p;
   free(p);
-  ts.fn(ts.arg);
+  jmp_buf jb;
+  if (setjmp(jb) == 0) {
+    thread_exit_jb = &jb;
+    ts.fn(ts.arg);
+  }
   return NULL;
+}
+
+void os_thread_exit(void) {
+  if (thread_exit_jb) longjmp(*thread_exit_jb, 1);
+  pthread_exit(NULL);  // not a runtime thread
 }
 
 bool os_thread_create(void (*fn)(void *), void *arg, uintptr_t stacksize) {

@@ -184,6 +184,7 @@ void os_data_segments(void (*fn)(void *start, void *end)) {
 }
 
 bool os_thread_create(void (*fn)(void *), void *arg, uintptr_t stacksize) { return false; }
+void os_thread_exit(void) { __builtin_trap(); }  // one thread: never ends
 
 intptr_t os_syscall6(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3, uintptr_t a4,
                      uintptr_t a5, uintptr_t a6) {
