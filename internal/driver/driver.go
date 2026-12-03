@@ -60,6 +60,12 @@ type Config struct {
 	GPU        string
 	GPURemarks bool
 	Race       bool // -race: the race detector (race.go)
+	// Cover: -cover (cover.go). CoverMode: -covermode (set, count or
+	// atomic; default set, atomic with -race). CoverPkgs: -coverpkg
+	// patterns (default: the packages of Patterns).
+	Cover     bool
+	CoverMode string
+	CoverPkgs []string
 	// BuildMode: "exe" (default; position dependent on Linux) or "pie", a
 	// position independent ELF executable (pie.go).
 	BuildMode string
@@ -294,6 +300,12 @@ func (b *build) run1() (string, error) {
 	b.goos, b.goarch = goos, goarch
 	if os.Getenv("MARMOT_MGO") == "1" {
 		if err := b.mgoOverlay(); err != nil {
+			return "", err
+		}
+		cfg.Overlay = b.cfg.Overlay
+	}
+	if cfg.Cover {
+		if err := b.coverOverlay(); err != nil {
 			return "", err
 		}
 		cfg.Overlay = b.cfg.Overlay

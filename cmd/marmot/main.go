@@ -45,7 +45,8 @@ type buildFlags struct {
 	out, opt, trace, pgo, emit, tags, gc, target, dialect, buildmode, buildvcs  *string
 	overlay, mod, asmflags                                                      *string
 	strip, pgoGen, release, work, verbose, printCmd, nocache, allocs, allocsAll *bool
-	static, trimpath, gpuRemarks, race                                          *bool
+	static, trimpath, gpuRemarks, race, cover                                   *bool
+	covermode, coverpkg                                                         *string
 	gpu                                                                         *gpuFlag
 	output                                                                      outputFlags
 }
@@ -82,6 +83,9 @@ func newBuildFlags(name string) (*flag.FlagSet, *buildFlags) {
 	b.trace = fs.String("trace", "", "traceback detail of -release builds: full keeps the inlined frames of each call site apart (as dev builds do)")
 	b.strip = fs.Bool("s", false, "omit the pc table (tracebacks without file:line)")
 	b.race = fs.Bool("race", false, "enable the race detector (linux/amd64): reports data races as go build -race does, exit status 66 when one was found")
+	b.cover = fs.Bool("cover", false, "build with coverage instrumentation: the program writes coverage data to $GOCOVERDIR (as go build -cover)")
+	b.covermode = fs.String("covermode", "", "coverage mode: set, count or atomic (default set, atomic with -race); implies -cover")
+	b.coverpkg = fs.String("coverpkg", "", "comma separated patterns of the packages to cover (default: the packages built); implies -cover")
 	b.trimpath = fs.Bool("trimpath", false, "record no directory of this machine in the output: standard library files as runtime/proc.go, module files as module path plus file (as go build -trimpath)")
 	b.pgoGen = fs.Bool("pgo-gen", false, "build an instrumented binary that writes marmot-<id>.profraw next to itself")
 	b.pgo = fs.String("pgo", "", "profile guided optimization with this indexed profile (llvm-profdata merge -o FILE *.profraw)")
@@ -190,6 +194,10 @@ func cmdBuild(args []string, run bool) int {
 		Dialect: *dialect, Patterns: patterns, Stderr: os.Stderr, Release: *release, PGOGen: *pgoGen, PGO: *pgo, Strip: *strip, Trace: *trace,
 		Static: *b.static, TrimPath: *b.trimpath, BuildMode: *b.buildmode, Race: *b.race, BuildVCS: *b.buildvcs,
 		GPU: b.gpu.arch, GPURemarks: *b.gpuRemarks,
+		Cover: *b.cover || *b.covermode != "" || *b.coverpkg != "", CoverMode: *b.covermode,
+	}
+	if *b.coverpkg != "" {
+		cfg.CoverPkgs = strings.Split(*b.coverpkg, ",")
 	}
 	if cfg.GPURemarks {
 		cfg.NoCache = true // cached objects skip the passes that write the remarks
