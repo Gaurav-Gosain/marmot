@@ -1,0 +1,4 @@
+{port:8080 verbose:true} <nil>
+{port:0 verbose:false} strconv.Atoi: parsing "http": invalid syntax
+{port:0 verbose:false} line "verbose": want key=value
+open missing.conf: no such file or directory

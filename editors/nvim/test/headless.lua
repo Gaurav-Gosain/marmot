@@ -108,7 +108,7 @@ if ok_parser and parser then
   has(6, 1, "constant") -- Point
   has(10, 1, "keyword.conditional") -- match
   has(19, 32, "keyword.exception") -- ?
-  has(19, 6, "module") -- fmt, from the inherited Go queries
+  has(19, 10, "function.method.call") -- Println, from the inherited Go queries
   local ok_f, f = pcall(vim.treesitter.query.get, "mgo", "folds")
   check("folds query compiles", ok_f and f ~= nil, f)
 end

@@ -1,0 +1,5 @@
+main.Circle 3.14
+main.Rect 6.00
+main.Point 0.00
+Red true Blue false Color(7)
+recovered: mgo: match on nil Shape at main.mgo:21

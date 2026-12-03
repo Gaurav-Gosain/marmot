@@ -17,6 +17,14 @@ Build and run an example with marmot:
 MARMOT_MGO=1 marmot run ./examples/mgo/shapes
 ```
 
+A file with a C header import builds from its output on disk, because
+cgo reads files from disk. Run marmot gen before marmot run:
+
+```sh
+marmot gen ./examples/mgo/cimport
+MARMOT_MGO=1 marmot run ./examples/mgo/cimport
+```
+
 Build an example with the go command:
 
 ```sh
