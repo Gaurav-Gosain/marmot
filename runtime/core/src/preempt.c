@@ -46,6 +46,7 @@ bool preempt_trap(void *ctx) {
   return false;
 }
 void preempt_report(void) {}
+void preempt_resume(void *ctx) { (void)ctx; }
 
 #else
 
@@ -458,6 +459,49 @@ bool preempt_trap(void *ctx) {
   return false;
 #endif
 }
+
+#if RT_OS_LINUX && RT_ARCH_ARM64
+#include <pthread.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+extern char rt_async_preempt_resume[];
+
+// The stub's call after rt_preempt_park, on the M the goroutine resumes on:
+// block SIGURG and make one pending for this thread. The stub then restores
+// the registers and unblocks it with a raw rt_sigprocmask, and the handler
+// (preempt_resume) finishes the resume: no brk, so gdb sees a SIGURG, as
+// with gc programs. Returns 0 when it could not, and the stub uses the brk.
+uintptr_t rt_preempt_resume_arm(void) {
+  rt_m *m = getm();
+  sigset_t s;
+  sigemptyset(&s);
+  sigaddset(&s, SIGURG);
+  if (!m || pthread_sigmask(SIG_BLOCK, &s, NULL) != 0) return 0;
+  if (syscall(SYS_tgkill, getpid(), m->tid, SIGURG) != 0) {
+    pthread_sigmask(SIG_UNBLOCK, &s, NULL);
+    return 0;
+  }
+  return 1;
+}
+
+// SIGURG at rt_async_preempt_resume: sp is the stub's save area (x0 at +0,
+// x8 at +64, nzcv at +248) and S, 784 bytes up, the header. Restores the
+// registers the unblocking svc used, then the interrupted pc and sp. The
+// caller goes on with the usual SIGURG handling on the result.
+void preempt_resume(void *ctx) {
+  ucontext_t *uc = ctx;
+  if ((uintptr_t)CTX_PC(uc) != (uintptr_t)rt_async_preempt_resume) return;
+  uintptr_t *save = (uintptr_t *)(uintptr_t)CTX_SP(uc), *hdr = save + 784 / 8;
+  for (int i = 0; i < 4; i++) uc->uc_mcontext.regs[i] = save[i];
+  uc->uc_mcontext.regs[8] = save[8];
+  uc->uc_mcontext.pstate = (uc->uc_mcontext.pstate & ~(uint64_t)0xF0000000) | (save[248 / 8] & 0xF0000000);
+  CTX_PC(uc) = hdr[1];
+  CTX_SP(uc) = hdr[2];
+}
+#else
+void preempt_resume(void *ctx) { (void)ctx; }
+#endif
 
 // The stub's call, on the goroutine stack with every register saved: a
 // gosched. The goroutine may resume on another M.

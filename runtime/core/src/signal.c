@@ -215,6 +215,17 @@ static void sigurg(int sig, siginfo_t *info, void *ctx) {
   errno = saved;
 }
 
+// SIGURG's handler: on linux/arm64 a preemption resumes through a SIGURG
+// at the stub's resume point (preempt_resume), and the usual handling
+// follows on the resumed context (a stop of the world may have sent the
+// same signal).
+static void sigurg_entry(int sig, siginfo_t *info, void *ctx) {
+#if RT_OS_LINUX && RT_ARCH_ARM64
+  if (preempt_on) preempt_resume(ctx);
+#endif
+  sigurg(sig, info, ctx);
+}
+
 #if RT_ARCH_ARM64
 // SIGTRAP: the brk at the end of the preemption stub (preempt.c), or any
 // other trap, which keeps the default action.
@@ -345,7 +356,7 @@ void signal_init(void) {
     struct sigaction old;
     if (sigaction(sig, NULL, &old) == 0 && old.sa_handler == SIG_IGN) sig_ignored |= 1ull << sig;
   }
-  install(SIGURG, sigurg, 0);
+  install(SIGURG, sigurg_entry, 0);
   preempt_init();
 #if RT_ARCH_ARM64
   if (preempt_on) install(SIGTRAP, sigtrap, 0);

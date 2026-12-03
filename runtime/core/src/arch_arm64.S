@@ -171,6 +171,10 @@ FUNC(rt_async_preempt)
   stp q30, q31, [sp, #752]
   add x29, sp, #784             // the frame record at S, for stack walks
   bl SYM(rt_preempt_park)
+#if !defined(__APPLE__)
+  bl SYM(rt_preempt_resume_arm)
+  str x0, [sp, #808]            // S+24: 1 when a SIGURG is pending for the resume
+#endif
   ldp q0, q1, [sp, #272]
   ldp q2, q3, [sp, #304]
   ldp q4, q5, [sp, #336]
@@ -192,6 +196,44 @@ FUNC(rt_async_preempt)
   ldp x0, x1, [sp, #248]
   msr nzcv, x0
   msr fpsr, x1
+#if !defined(__APPLE__)
+  // linux: resume without a trap when rt_preempt_resume_arm made a SIGURG
+  // pending with SIGURG blocked (S+24 nonzero). Every register but x0 to x3
+  // and x8 is restored here; the rt_sigprocmask that unblocks SIGURG uses
+  // those, and the signal arrives on the return from svc, at
+  // rt_async_preempt_resume: the handler (preempt_resume) restores them
+  // from this save area and jumps to the interrupted pc and sp. Neither
+  // cbz nor the loads set the flags.
+  ldr x0, [sp, #808]
+  cbz x0, 2f
+  ldp x4, x5, [sp, #32]
+  ldp x6, x7, [sp, #48]
+  ldr x9, [sp, #72]
+  ldp x10, x11, [sp, #80]
+  ldp x12, x13, [sp, #96]
+  ldp x14, x15, [sp, #112]
+  ldp x16, x17, [sp, #128]
+  ldp x18, x19, [sp, #144]
+  ldp x20, x21, [sp, #160]
+  ldp x22, x23, [sp, #176]
+  ldp x24, x25, [sp, #192]
+  ldp x26, x27, [sp, #208]
+  ldp x28, x29, [sp, #224]
+  ldr x30, [sp, #240]
+  mov x0, #1                    // SIG_UNBLOCK
+  adr x1, 3f                    // the set: SIGURG
+  mov x2, #0
+  mov x3, #8
+  mov x8, #135                  // rt_sigprocmask
+  svc #0
+  .globl rt_async_preempt_resume ; .hidden rt_async_preempt_resume
+rt_async_preempt_resume:
+  udf #0                        // not reached: the signal arrives first
+  .p2align 3
+3:
+  .quad 1 << (23 - 1)           // SIGURG
+2:
+#endif
   ldp x0, x1, [sp, #0]
   ldp x2, x3, [sp, #16]
   ldp x4, x5, [sp, #32]
