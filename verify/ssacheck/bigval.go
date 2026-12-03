@@ -37,6 +37,7 @@ var (
 	reBVValue = regexp.MustCompile(`%[\w.$-]+`)
 	reBVLabel = regexp.MustCompile(`^\s*\^([\w.$-]+)(?:\((.*)\))?:`)
 	reBVArg   = regexp.MustCompile(`(%[\w.$-]+)\s*:`)
+	reBVIndex = regexp.MustCompile(`\[([0-9, ]+)\]\s*$`)
 	reBVCall  = regexp.MustCompile(`^\s*@("(?:[^"\\]|\\.)*"|[\w.$-]+)\(`)
 )
 
@@ -94,18 +95,23 @@ func BigVal(fn, text string, temps, params []string) (int, []string) {
 	return len(temps) + len(params), bad
 }
 
+// bvItem is a value that carries the pointer: the value itself (path ""), or the element at
+// index path path (as "2" or "1,0") of an aggregate value.
+type bvItem struct{ v, path string }
+
 func bvFollow(root string, writes int, uses map[string][]*bvOp, blockArgs map[string][]string) string {
-	seen := map[string]bool{root: true}
-	work := []string{root}
-	derive := func(v string) {
-		if !seen[v] {
-			seen[v] = true
-			work = append(work, v)
+	seen := map[bvItem]bool{{root, ""}: true}
+	work := []bvItem{{root, ""}}
+	derive := func(v, path string) {
+		if it := (bvItem{v, path}); !seen[it] {
+			seen[it] = true
+			work = append(work, it)
 		}
 	}
 	for len(work) > 0 {
-		v := work[len(work)-1]
+		it := work[len(work)-1]
 		work = work[:len(work)-1]
+		v, path := it.v, it.path
 		for _, op := range uses[v] {
 			pos := -1
 			for i, o := range op.operands {
@@ -116,11 +122,37 @@ func bvFollow(root string, writes int, uses map[string][]*bvOp, blockArgs map[st
 			}
 			switch op.name {
 			case "llvm.load", "llvm.icmp", "go.nil_check":
-			case "llvm.getelementptr", "go.index", "llvm.select", "llvm.insertvalue", "llvm.extractvalue":
-				// The pointer stays tracked inside an aggregate (a multi-value result): a later
-				// store or return of the aggregate rejects.
+			case "llvm.getelementptr", "go.index", "llvm.select":
 				for _, r := range op.results {
-					derive(r)
+					derive(r, path)
+				}
+			case "llvm.insertvalue", "llvm.extractvalue":
+				// The pointer stays tracked inside an aggregate (a multi-value result) at its
+				// index path: a later store or return of the aggregate rejects, and only the
+				// element that holds it is the pointer again when extracted. Other elements
+				// (the key next to a map value in a range tuple) are not.
+				idx, ok := bvIndex(op.text)
+				if !ok {
+					for _, r := range op.results {
+						derive(r, path)
+					}
+					continue
+				}
+				for _, r := range op.results {
+					switch {
+					case op.name == "llvm.insertvalue" && pos == 0:
+						derive(r, bvJoin(idx, path))
+					case op.name == "llvm.insertvalue":
+						if path != idx && !strings.HasPrefix(path, idx+",") {
+							derive(r, path) // not overwritten
+						}
+					case path == idx:
+						derive(r, "")
+					case strings.HasPrefix(path, idx+","):
+						derive(r, path[len(idx)+1:])
+					case path == "":
+						derive(r, "")
+					}
 				}
 			case "llvm.intr.memmove", "llvm.intr.memcpy":
 				if pos == 0 {
@@ -144,7 +176,7 @@ func bvFollow(root string, writes int, uses map[string][]*bvOp, blockArgs map[st
 							if j >= len(args) {
 								return "a successor operand without a block argument"
 							}
-							derive(args[j])
+							derive(args[j], path)
 						}
 					}
 				}
@@ -185,6 +217,26 @@ func bvFollow(root string, writes int, uses map[string][]*bvOp, blockArgs map[st
 		}
 	}
 	return ""
+}
+
+// bvIndex reads the index path of an llvm.insertvalue or llvm.extractvalue ("%a[1, 0]" gives
+// "1,0").
+func bvIndex(text string) (string, bool) {
+	if i := typeColonAt(text); i >= 0 {
+		text = text[:i]
+	}
+	m := reBVIndex.FindStringSubmatch(text)
+	if m == nil {
+		return "", false
+	}
+	return strings.ReplaceAll(m[1], " ", ""), true
+}
+
+func bvJoin(a, b string) string {
+	if b == "" {
+		return a
+	}
+	return a + "," + b
 }
 
 // isGoFunc: a symbol of Go code marmot compiles (package-qualified), not the runtime's.
