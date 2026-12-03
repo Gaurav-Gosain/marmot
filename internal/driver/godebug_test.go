@@ -105,6 +105,21 @@ func TestDefaultGODEBUGTest(t *testing.T) {
 	if !strings.Contains(","+got+",", ",panicnil=1,") {
 		t.Errorf("defaultGODEBUG of the test binary = %q, want panicnil=1 in it", got)
 	}
+	// The test binary carries it in its build info, where the runtime reads
+	// it, as go test writes it: path pkg.test, the module of the package
+	// under test, no vcs settings. Before, test binaries had no build info,
+	// so the default never reached the runtime.
+	b.godebugDefault = got
+	testmain := &packages.Package{Name: "main", PkgPath: "example.com/lib.test"}
+	text := b.buildInfoText(&loader.Program{Packages: []*packages.Package{testmain}, All: []*packages.Package{testmain, p}, GOROOT: goroot})
+	for _, want := range []string{"\npath\texample.com/lib.test\n", "\nmod\texample.com/lib\t(devel)", "\nbuild\tDefaultGODEBUG=", ",panicnil=1"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("build info of the test binary has no %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "\nbuild\tvcs") {
+		t.Errorf("build info of the test binary has vcs settings:\n%s", text)
+	}
 	b.cfg.Test = false
 	if got := b.defaultGODEBUG(&loader.Program{Packages: []*packages.Package{p}, GOROOT: goroot}); got != "" {
 		t.Errorf("defaultGODEBUG of a library build = %q, want \"\"", got)

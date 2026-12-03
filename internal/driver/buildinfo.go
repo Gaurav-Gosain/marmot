@@ -163,19 +163,32 @@ func buildInfoOn() bool { return os.Getenv("MARMOT_BUILDINFO") != "0" }
 
 // buildInfoText returns the build info of the program (with its markers),
 // or "" for a build that carries none: MARMOT_BUILDINFO=0, not an
-// executable, not a main package, or a test binary.
+// executable, or not a main package. A test binary has it as under go
+// test: the path of the generated main (pkg.test), the module of the
+// package under test, and no version control settings. Its DefaultGODEBUG
+// is what the runtime reads (panicnil=1 for the tests of a go 1.17 module).
 func (b *build) buildInfoText(lp *loader.Program) string {
-	if !buildInfoOn() || b.cfg.Emit != "exe" || b.cfg.Test || len(lp.Packages) != 1 || lp.Packages[0].Name != "main" || b.goarch == "wasm" {
+	if !buildInfoOn() || b.cfg.Emit != "exe" || len(lp.Packages) != 1 || lp.Packages[0].Name != "main" || b.goarch == "wasm" {
 		return ""
 	}
 	root := lp.Packages[0]
+	mod := root.Module
+	if b.cfg.Test && mod == nil {
+		under := strings.TrimSuffix(root.PkgPath, ".test")
+		for _, p := range lp.All {
+			if p.PkgPath == under && p.Module != nil {
+				mod = p.Module
+				break
+			}
+		}
+	}
 	bi := &debug.BuildInfo{GoVersion: goVersion(lp.GOROOT), Path: root.PkgPath}
 	var sums map[string]string
-	if m := root.Module; m != nil {
-		bi.Main = debug.Module{Path: m.Path, Version: "(devel)"}
-		sums = readSums(filepath.Join(m.Dir, "go.sum"))
+	if mod != nil {
+		bi.Main = debug.Module{Path: mod.Path, Version: "(devel)"}
+		sums = readSums(filepath.Join(mod.Dir, "go.sum"))
 	}
-	bi.Deps = buildDeps(lp.All, root.Module, sums)
+	bi.Deps = buildDeps(lp.All, mod, sums)
 
 	set := func(k, v string) { bi.Settings = append(bi.Settings, debug.BuildSetting{Key: k, Value: v}) }
 	mode := b.cfg.BuildMode
@@ -218,14 +231,14 @@ func (b *build) buildInfoText(lp *loader.Program) string {
 	case "arm64":
 		set("GOARM64", envOr("GOARM64", "v8.0"))
 	}
-	if root.Module != nil && b.buildVCS() != "false" {
-		dir := root.Module.Dir
+	if mod != nil && b.buildVCS() != "false" && !b.cfg.Test {
+		dir := mod.Dir
 		if s, ok := gitState(dir); ok && inDir(s.top, dir) {
 			set("vcs", "git")
 			set("vcs.revision", s.rev)
 			set("vcs.time", s.time.Format(time.RFC3339))
 			set("vcs.modified", strconv.FormatBool(s.modified))
-			bi.Main.Version = vcsModVersion(root.Module, s)
+			bi.Main.Version = vcsModVersion(mod, s)
 		}
 	}
 	set("marmot.version", marmotVersion())
