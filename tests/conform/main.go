@@ -70,6 +70,7 @@ var (
 	flLive    = flag.Bool("live", false, "run against the live tree instead of a snapshot (other workers may be mid-edit)")
 	flRoot    = flag.String("root", "", "the marmot root to test (its build/bin, build/lib and lib; default this tree)")
 	flTarget  = flag.String("target", "", "build every program with -target (wasip1/wasm programs run under node tests/wasm/run.mjs)")
+	flWasmRun = flag.String("wasm-runner", "node", "with -target wasip1/...: run the programs under node (tests/wasm/run.mjs) or wasmtime (from PATH)")
 )
 
 func main() {
@@ -572,6 +573,10 @@ func runOne(root, testsDir, work, marmot, name string, cfg config) result {
 	run, runArgs := exe, []string(nil)
 	if strings.HasPrefix(*flTarget, "wasip1/") {
 		run, runArgs = "node", []string{filepath.Join(testsDir, "wasm", "run.mjs"), exe}
+		if *flWasmRun == "wasmtime" {
+			// The environment, as run.mjs gives it; no directories.
+			run, runArgs = "wasmtime", []string{"run", "-S", "inherit-env=y", exe}
+		}
 	}
 	ro, err := executeCPU(rto, rto*time.Duration(*flCPUMult), tdir, runEnv, run, runArgs...)
 	if err != nil {

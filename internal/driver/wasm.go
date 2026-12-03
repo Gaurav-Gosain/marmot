@@ -119,6 +119,18 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 	case b.cfg.OptLevel != "" && b.cfg.OptLevel != "0":
 		oargs = append(oargs, "-O2")
 	}
+	if os.Getenv("MARMOT_WASM_EXNREF") != "0" {
+		// The standard exception handling (exnref): wasmtime, wazero and
+		// the WASI runtimes take only it, node and workerd take both.
+		// MARMOT_WASM_EXNREF=0 keeps the legacy try instructions for older
+		// hosts. The backend and Asyncify work on the legacy form, so the
+		// translation comes last, and -Oz again in -release (it saves a
+		// little more on the new form).
+		oargs = append(oargs, "--enable-reference-types", "--enable-exception-handling", "--translate-to-exnref")
+		if b.cfg.Release {
+			oargs = append(oargs, "-Oz")
+		}
+	}
 	oargs = append(oargs, "-g") // names stay until clean, which -s strips
 	if inMap != "" {
 		oargs = append(oargs, "--input-source-map", inMap, "--output-source-map", outMap)

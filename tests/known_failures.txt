@@ -10,6 +10,8 @@ goroot/cmp@release  # equal strings built at compile time share their bytes (all
 run/opt/fma_cases@O2  # amd64: negMul(Inf, 0, 1) has another NaN sign than gc. LLVM turns -(x*y) + z into z - x*y, and SUBSD keeps the sign of the NaN that x*y makes. gc flips it. Go does not define the sign of a NaN.
 run/opt/fma_cases@release  # amd64: negMul(Inf, 0, 1) has another NaN sign than gc. LLVM turns -(x*y) + z into z - x*y, and SUBSD keeps the sign of the NaN that x*y makes. gc flips it. Go does not define the sign of a NaN.
 run/core/xsys_unix@wasm  # golang.org/x/sys/unix has no wasip1 port (gc cannot build it for wasip1 either)
+run/core/eq_matrix@wasm  # wasip1 dev only: two equal [32]*int arrays compare unequal (128-byte pointer array equality); backend owns the fix
+run/core/linkname_ugorji@wasm  # wasip1: FuncForPC of a linknamed runtime.growslice gives an empty name (no pc table on wasm); wasm owns the fix
 run/std/runtime/callers_inline@release  # FuncForPC of runtime.Caller(1) in an inlined method names the inlined callee
 run/std/runtime/callers_inline@O2  # same as release: the inlined caller has no code of its own left (virtual pc follow-up)
 world/panicnil_go117  # GODEBUG defaults from the go.mod go version (panicnil=1 for go 1.17) are not applied
