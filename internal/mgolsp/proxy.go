@@ -3,6 +3,7 @@ package mgolsp
 import (
 	"bytes"
 	"encoding/json"
+	"go/format"
 	"io"
 	"os"
 	"path/filepath"
@@ -109,8 +110,12 @@ func (p *proxy) fromClient(r *reader) error {
 		switch method {
 		case "textDocument/didOpen", "textDocument/didChange", "textDocument/didClose", "textDocument/didSave":
 			p.document(method, path, m["params"])
+		case "textDocument/formatting":
+			if isReq {
+				_ = p.client.write(message{"jsonrpc": raw("2.0"), "id": m["id"], "result": raw(p.format(path))})
+			}
 		case "textDocument/semanticTokens/full", "textDocument/semanticTokens/range", "textDocument/semanticTokens/full/delta",
-			"textDocument/formatting", "textDocument/rangeFormatting", "textDocument/onTypeFormatting":
+			"textDocument/rangeFormatting", "textDocument/onTypeFormatting":
 			if isReq {
 				_ = p.client.write(message{"jsonrpc": raw("2.0"), "id": m["id"], "result": raw(nil)})
 			}
@@ -136,6 +141,31 @@ func (p *proxy) fromClient(r *reader) error {
 			}
 		}
 	}
+}
+
+// format answers textDocument/formatting on a .mgo file with marmot fmt
+// (mgo.Format over gofmt): one edit that replaces the whole text, no
+// edit when the text is formatted, and no answer (null) for a file that
+// does not parse.
+func (p *proxy) format(path string) any {
+	p.mu.Lock()
+	d := p.docs[path]
+	var text []byte
+	if d != nil {
+		text = d.text
+	}
+	p.mu.Unlock()
+	if d == nil {
+		return nil
+	}
+	out, err := mgo.Format(path, text, format.Source)
+	if err != nil {
+		return nil
+	}
+	if bytes.Equal(out, text) {
+		return []any{}
+	}
+	return []any{map[string]any{"range": rng{pos{}, position(text, len(text))}, "newText": string(out)}}
 }
 
 // fromServer handles gopls's messages.

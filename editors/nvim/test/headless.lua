@@ -151,6 +151,12 @@ if attached then
   local uri = loc and (loc.uri or loc.targetUri) or ""
   check("definition of area in main.mgo line 9", line == 9 and uri:find("main.mgo$") ~= nil, vim.inspect(loc))
 
+  -- Formatting comes from marmot fmt through the language server.
+  vim.api.nvim_buf_set_lines(buf, 4, 5, false, { "enum   Shape {" })
+  vim.lsp.buf.format({ bufnr = buf, async = false, name = "marmot_mgo", timeout_ms = 10000 })
+  local l4 = vim.api.nvim_buf_get_lines(buf, 4, 5, false)[1]
+  check("format through marmot lsp", l4 == "enum Shape {", l4)
+
   vim.cmd("edit " .. dir .. "/bad.mgo")
   local bad = vim.api.nvim_get_current_buf()
   vim.cmd("edit " .. dir .. "/typo.mgo")

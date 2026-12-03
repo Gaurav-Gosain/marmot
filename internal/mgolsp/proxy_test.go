@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -192,6 +193,23 @@ func TestProxy(t *testing.T) {
 	hm := at(t, []byte(testSrc), "h / 2", 0)
 	if uriPath(ds.URI) != path || ds.Diagnostics[0].Range.Start != hm {
 		t.Fatalf("diagnostic came back as %+v, want %v", ds, hm)
+	}
+
+	// formatting answers from marmot fmt, without gopls: the whole text
+	// in one edit.
+	messy := strings.Replace(testSrc, "enum Color { Red, Green }", "enum   Color {Red,Green}", 1)
+	s.toProxy.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didChange", "params": map[string]any{
+		"textDocument":   map[string]any{"uri": pathURI(path), "version": 2},
+		"contentChanges": []any{map[string]any{"text": messy}}}})
+	s.toProxy.write(map[string]any{"jsonrpc": "2.0", "id": 9, "method": "textDocument/formatting", "params": map[string]any{
+		"textDocument": map[string]any{"uri": pathURI(path)}, "options": map[string]any{"tabSize": 4, "insertSpaces": false}}})
+	fr := s.client(func(m message) bool { id, ok := m.id(); return ok && id == "9" })
+	edits := get[[]struct {
+		Range   rng
+		NewText string
+	}](t, fr["result"])
+	if len(edits) != 1 || edits[0].NewText != testSrc || edits[0].Range != (rng{pos{}, position([]byte(messy), len(messy))}) {
+		t.Fatalf("formatting gave %+v", edits)
 	}
 
 	// a .go request passes through unchanged.
