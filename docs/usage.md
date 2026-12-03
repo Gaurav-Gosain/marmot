@@ -65,6 +65,7 @@ Release builds never use tier 0.
 | `-pgo-gen`, `-pgo file` | Profile guided optimization: build an instrumented binary, run it, then build again with the profile. |
 | `-emit kind` | Stop early and write `mlir`, `llvm` or `obj` instead of an executable. |
 | `-v`, `-x` | Print progress and timing, or the commands that run. |
+| `-cover` | Build with coverage counters, as `go build -cover` does (see [Coverage](#coverage)). |
 | `-allocs`, `-allocs-all` | Report the allocation sites of the main module (or of every package): heap or stack, and why (see [Allocation report](#allocation-report)). |
 
 ## Examples
@@ -259,6 +260,35 @@ These races are not found yet:
   (`TestRaceIntRWGlobalFuncs`).
 - Two cleanups (`runtime.AddCleanup`) that write the same variable
   (`TestRaceBetweenCleanups`).
+
+## Coverage
+
+`-cover` builds the program with coverage counters, as `go build -cover` does. Use it with
+`marmot build`, `marmot run` and `marmot test`.
+
+- `-covermode` selects `set`, `count` or `atomic`. The default is `set`, and `atomic` with
+  `-race`.
+- `-coverpkg` names the packages to cover, as comma separated patterns. Without it, marmot covers
+  the packages that the command names. `marmot test` covers the package under test.
+- Packages of the standard library are not covered.
+
+A program built with `-cover` writes its coverage data to the directory in `GOCOVERDIR` when it
+exits, also when it calls `os.Exit`. Create the directory first. A program that stops with a
+panic writes no data, as with gc. Read the data with `go tool covdata`:
+
+    $ mkdir covdata
+    $ marmot build -cover -o app .
+    $ GOCOVERDIR=covdata ./app
+    $ go tool covdata percent -i=covdata
+
+`marmot test -cover` prints the percentage of statements that the tests run. `-coverprofile
+FILE` writes a profile that `go tool cover` reads:
+
+    $ marmot test -coverprofile cover.out ./pkg
+    $ go tool cover -html=cover.out
+
+marmot runs the `cover` tool of the Go toolchain, so the blocks and the counts are the same as
+with gc. The data files and the profile have the formats of gc.
 
 ## Binary size
 
