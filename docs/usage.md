@@ -60,7 +60,7 @@ Release builds never use tier 0.
 | `-trimpath` | Record no directory of the build machine: standard library files as `runtime/proc.go`, module files as the module path plus the file (`example.com/app/main.go`, with `@version` for a dependency), as `go build -trimpath` does. Use it for binaries you publish. |
 | `-static` | Link a static Linux executable with musl (needs `marmot sysroot add -libc musl linux/ARCH`). |
 | `-buildmode=pie` | Link a position independent Linux executable. The executable image then gets a random address (ASLR). The default Linux executable has a fixed address, as `go build` makes it, and starts faster. |
-| `-target triple` | Build for another platform, for example `linux/amd64`. |
+| `-target triple` | Build for another platform, for example `linux/amd64`. `-target web` builds for a web page (see [Web pages](#web-pages)). |
 | `-tags a,b` | Build tags. |
 | `-pgo-gen`, `-pgo file` | Profile guided optimization: build an instrumented binary, run it, then build again with the profile. |
 | `-emit kind` | Stop early and write `mlir`, `llvm` or `obj` instead of an executable. |
@@ -479,6 +479,75 @@ sqlite3_prepare_v2 = ["ppStmt", "pzTail"]
 [owned]                        # pointer results the caller frees, and with what
 sqlite3_expanded_sql = "sqlite3_free"
 ```
+
+## Web pages
+
+`marmot build -target web` builds a program for a web page. It writes three files to a directory
+(`-o`, default `web`):
+
+| File | Contents |
+| --- | --- |
+| `app.wasm` | The program, as 32-bit WebAssembly. |
+| `app.mjs` | The JavaScript that loads `app.wasm`, starts `main` and holds the browser objects. |
+| `index.html` | A page with one canvas that fills the window. It is written only when the directory has none. |
+
+```sh
+marmot build -target web -release ./web/examples/triangle
+python3 -m http.server -d web      # or any static file server
+```
+
+The page must come from a server: browsers do not load WebAssembly from `file://` pages. A page
+of your own runs the program with `run`:
+
+```html
+<canvas id="view"></canvas>
+<script type="module">
+  import { run } from "./app.mjs";
+  run();
+</script>
+```
+
+`run({output: (fd, line) => ...})` sends standard output and standard error to a function in
+place of the console.
+
+`main` runs as a goroutine, so it can wait for the browser. A program that draws each frame
+calls `web.OnFrame` (package `github.com/Gaurav-Gosain/marmot/web`) and returns from `main`;
+the function then runs once for each animation frame.
+
+### WebGPU
+
+Package `web/wgpu` follows the API of `github.com/cogentcore/webgpu/wgpu`. A program written
+for it builds for the web after one change of the import path. The differences:
+
+| cogentcore/webgpu | web/wgpu |
+| --- | --- |
+| `SurfaceDescriptor` from a window | `SurfaceDescriptor{Selector: "canvas"}`: a CSS selector for the canvas |
+| depth and stencil attachments | not yet available |
+
+Calls that wait for the GPU (`RequestAdapter`, `RequestDevice`, `MapAsync`,
+`OnSubmittedWorkDone`) block the goroutine and let the browser run.
+
+### WebGL
+
+Package `web/webgl` is WebGL 2. `webgl.GetContext("canvas")` returns the context of a canvas.
+The methods follow `WebGL2RenderingContext` with a capital first letter:
+
+| WebGL | Go |
+| --- | --- |
+| numbers | Go integer and float types |
+| `DOMString` | `string` |
+| `ArrayBufferView`, `BufferSource` | `[]byte` (read and written in place, not copied) |
+| `Float32List`, `Int32List`, `Uint32List` | `[]float32`, `[]int32`, `[]uint32` |
+| objects (`WebGLBuffer`, `WebGLUniformLocation`) | handle types (`webgl.Buffer`, `webgl.UniformLocation`) |
+| an `any` result (`getShaderParameter`) | `float64`, with `true` as 1 |
+| constants | `webgl.COLOR_BUFFER_BIT` and the other WebGL names |
+
+A handle stays valid until its `Release` method runs. Call `Release` on handles that the
+program gets often, such as a uniform location that it looks up each frame. Members with an image
+source or a list of strings are not available.
+
+The package is generated from WebGL's Web IDL by `internal/webidl`.
+`go generate ./web/webgl` generates it again.
 
 ## Cached code generation
 
