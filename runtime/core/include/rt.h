@@ -254,6 +254,9 @@ void rt_goexit(void) __attribute__((noreturn));
 // structure never used), so the Go side can recycle its per-goroutine data;
 // it must check that the data belongs to rt_current().
 void **rt_gslot(void);
+// The slot's value when its first word is rt_current(), else NULL: the Go
+// runtime's getg fast path in one call.
+void *rt_getg_cached(void);
 // Layout of the Go runtime's goroutine data (in the slot) and of its sudogs,
 // for a concurrent cycle's second stop: offsets of g.sudogcache and
 // g.waiting, and of sudog.next and sudog.waitlink. With it set, compiled

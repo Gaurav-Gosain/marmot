@@ -15,7 +15,8 @@ import (
 
 type g struct {
 	// handle is the C core rt_g of this goroutine (an opaque host handle in
-	// lib/hosttest).
+	// lib/hosttest). It must stay the first field: rt_getg_cached compares
+	// the slot's first word with the running goroutine.
 	handle unsafe.Pointer
 	// goid is a small positive number, 1 for the main goroutine.
 	goid int64

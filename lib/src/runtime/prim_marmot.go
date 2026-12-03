@@ -142,6 +142,16 @@ func writeErr(p unsafe.Pointer, n uintptr) {
 // has ended: it is reset and reused (keeping its sudog cache and select
 // buffer).
 func getg() *g {
+	if gp := rt_getg_cached(); gp != nil {
+		return (*g)(gp)
+	}
+	return getgSlow()
+}
+
+// getgSlow is getg when the slot is empty or holds an ended goroutine's g.
+//
+//go:noinline
+func getgSlow() *g {
 	slot := rt_gslot()
 	cur := rt_current()
 	gp := (*g)(*slot)

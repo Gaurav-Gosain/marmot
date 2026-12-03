@@ -1683,6 +1683,15 @@ RT_API void rt_goexit(void) {
 
 RT_API void **rt_gslot(void) { return &getm()->curg->slot; }
 
+// runtime.getg's fast path in one call: the Go runtime's goroutine data in
+// the slot when it belongs to the running goroutine (its first word,
+// g.handle, is this rt_g), else NULL, and getg sets it up.
+RT_API void *rt_getg_cached(void) {
+  rt_g *g = getm()->curg;
+  void *gp = g->slot;
+  return gp && *(rt_g **)gp == g ? gp : NULL;
+}
+
 RT_API void **rt_gparam(rt_g *g) { return &g->param; }
 
 RT_API intptr_t rt_numgoroutine(void) { return (intptr_t)count_goroutines(); }
