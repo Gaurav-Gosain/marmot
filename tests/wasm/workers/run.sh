@@ -34,4 +34,17 @@ for ex in hello kv; do
 		fi
 	done
 done
+# The workers package builds in every other configuration too, where
+# Serve reports ErrNotWorker: a plain wasip1 build and a native one.
+for t in wasip1/wasm native; do
+	if [ $t = native ]; then tf=; else tf="-target $t"; fi
+	# shellcheck disable=SC2086
+	if "$MARMOT" build $tf -o "$work/plain-$(echo $t | tr / -)" ./workers/examples/kv > "$work/plain.log" 2>&1; then
+		echo "ok   kv builds for $t"
+	else
+		echo "FAIL kv for $t: build"
+		cat "$work/plain.log"
+		fail=1
+	fi
+done
 exit $fail

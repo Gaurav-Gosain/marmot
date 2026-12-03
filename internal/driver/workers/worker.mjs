@@ -107,7 +107,15 @@ const wasi = {
   fd_prestat_get: () => EBADF,
   fd_prestat_dir_name: () => EBADF,
   random_get(p, n) {
-    crypto.getRandomValues(u8().subarray(p, p + n));
+    const b = u8().subarray(p, p + n);
+    if (atStartup) {
+      // workerd allows no random values in the global scope, where the Go
+      // runtime starts (its hash seeds): Math.random there, and the seeds
+      // are not secret until the first request.
+      for (let i = 0; i < n; i++) b[i] = (Math.random() * 256) | 0;
+    } else {
+      for (let i = 0; i < n; i += 65536) crypto.getRandomValues(b.subarray(i, Math.min(n, i + 65536)));
+    }
     return ESUCCESS;
   },
   sched_yield: () => ESUCCESS,
@@ -278,22 +286,21 @@ const workers = {
 
 // ---- the Worker ----
 
-let ready = null;
-
-function start() {
+// The module starts in the global scope, which workerd runs once per
+// isolate and counts against the startup limit, not against a request's
+// CPU time: instantiation, the Go runtime and the package initializers,
+// and main (which registers the handlers).
+let atStartup = true;
+{
   const imports = { wasi_snapshot_preview1: new Proxy(wasi, { get: (t, k) => t[k] || (() => ENOSYS) }), workers };
-  const inst = new WebAssembly.Instance(wasm, imports);
-  ex = inst.exports;
+  ex = new WebAssembly.Instance(wasm, imports).exports;
   ex._initialize();
 }
+atStartup = false;
 
 export default {
   async fetch(request, bindings, ctx) {
     env = bindings;
-    if (!ready) {
-      ready = true;
-      start();
-    }
     const parts = [];
     putString(parts, request.method);
     putString(parts, request.url);

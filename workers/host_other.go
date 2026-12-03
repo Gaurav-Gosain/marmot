@@ -1,4 +1,4 @@
-//go:build !(marmot && wasip1)
+//go:build !(marmot_workers && wasip1)
 
 package workers
 

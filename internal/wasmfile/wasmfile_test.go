@@ -36,3 +36,18 @@ func TestClean(t *testing.T) {
 		t.Errorf("leb %d", v)
 	}
 }
+
+// StripDWARF drops the .debug_ sections and keeps the name section
+// (-target workers: names for tracebacks, no DWARF).
+func TestCleanStripDWARF(t *testing.T) {
+	name := append(appendName(nil, "name"), 1)
+	in := Encode([]Section{{SecCustom, name}, {SecCustom, appendName(nil, ".debug_info")}, {SecCustom, appendName(nil, ".debug_line")}})
+	out, err := Clean(in, Options{StripDWARF: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ss, err := Parse(out)
+	if err != nil || len(ss) != 1 || ss[0].Name() != "name" {
+		t.Fatalf("sections %+v %v", ss, err)
+	}
+}

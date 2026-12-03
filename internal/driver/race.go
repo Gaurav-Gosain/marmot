@@ -62,6 +62,11 @@ func (b *build) loaderTags() []string {
 	if buildInfoOn() {
 		tags = append(slices.Clip(tags), "marmot_buildinfo")
 	}
+	// -target workers: net/http's Transport uses the Worker's fetch
+	// (lib/src/net/http/roundtrip_marmot_workers.go).
+	if b.cfg.BuildMode == "workers" {
+		tags = append(slices.Clip(tags), "marmot_workers")
+	}
 	return b.traceV2Tags(tags)
 }
 

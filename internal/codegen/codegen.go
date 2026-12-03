@@ -167,6 +167,9 @@ type Program struct {
 	byValue   map[*ssa.Function]map[int]bool
 	ctorSlots map[*ssa.Function]*ctorSlot // ctorslot.go; nil value: not a slot constructor
 
+	realRootOnce sync.Once
+	realRoot     string // the GOROOT the merged one links to (realGOROOT)
+
 	usedMethods     map[string]bool // method keys called through interfaces
 	usedMethodsHash string
 	keepExported    bool // reflect method lookups: keep all exported methods

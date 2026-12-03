@@ -121,6 +121,9 @@ type Options struct {
 	// StripNames drops the "name" custom section and the DWARF sections
 	// (.debug_*), as -s does.
 	StripNames bool
+	// StripDWARF drops only the DWARF sections: the names stay for
+	// tracebacks (-target workers).
+	StripDWARF bool
 	// Producers, when set, replaces the producers section with one
 	// processed-by entry per pair (tool name, version).
 	Producers [][2]string
@@ -143,6 +146,8 @@ func Clean(b []byte, o Options) ([]byte, error) {
 			es = slices.DeleteFunc(es, func(e Export) bool { return !slices.Contains(o.Keep, e.Name) })
 			s.Data = encodeExports(es)
 		case s.ID == SecCustom && o.StripNames && (s.Name() == "name" || strings.HasPrefix(s.Name(), ".debug_")):
+			continue
+		case s.ID == SecCustom && o.StripDWARF && strings.HasPrefix(s.Name(), ".debug_"):
 			continue
 		case s.ID == SecCustom && s.Name() == "producers" && o.Producers != nil:
 			continue

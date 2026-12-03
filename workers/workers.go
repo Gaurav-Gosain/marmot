@@ -37,8 +37,8 @@ var ErrNotFound = errors.New("workers: key not found")
 var handler http.Handler
 
 // Serve sends every request of the Worker to h (nil: http.DefaultServeMux)
-// and returns. It also installs Transport as http.DefaultTransport, so
-// http.Get and http.Client use the Worker's fetch.
+// and returns. http.Get, http.Client and every http.Transport use the
+// Worker's fetch (marmot's net/http for -target workers).
 func Serve(h http.Handler) error {
 	if !inWorker {
 		return ErrNotWorker
@@ -47,7 +47,6 @@ func Serve(h http.Handler) error {
 		h = http.DefaultServeMux
 	}
 	handler = h
-	http.DefaultTransport = Transport{}
 	return nil
 }
 

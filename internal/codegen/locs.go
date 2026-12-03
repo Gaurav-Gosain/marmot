@@ -2,6 +2,7 @@ package codegen
 
 import (
 	"go/token"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -150,6 +151,55 @@ func (p *Program) locFile(name string) string {
 	if t, err := filepath.EvalSymlinks(name); err == nil {
 		r = t
 	}
+	if r != name && isStockCopy(r) {
+		// A lib/src copy of a stock file (only its build line differs)
+		// keeps the stock file's name, so the program is the same as with
+		// the stock file and tracebacks name what gc names.
+		if real := p.realGOROOT(); real != "" {
+			stock := filepath.Join(real, strings.TrimPrefix(name, p.opts.MergedGOROOT+string(os.PathSeparator)))
+			if _, err := os.Stat(stock); err == nil {
+				r = stock
+			}
+		}
+	}
 	p.locFiles.Store(name, r)
 	return r
+}
+
+// stockCopyMark marks a lib/src file that is a stock file with only its
+// //go:build line changed (internal/loader's TestStockCopies checks them).
+const stockCopyMark = "// marmot: a copy of the stock file except its build line"
+
+// isStockCopy reports whether the file at path carries stockCopyMark in its
+// header.
+func isStockCopy(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var buf [512]byte
+	n, _ := io.ReadFull(f, buf[:])
+	return strings.Contains(string(buf[:n]), stockCopyMark+"\n")
+}
+
+// realGOROOT is the GOROOT the merged one links to: every entry of the
+// merged GOROOT but src is a symlink into it.
+func (p *Program) realGOROOT() string {
+	p.realRootOnce.Do(func() {
+		ents, err := os.ReadDir(p.opts.MergedGOROOT)
+		if err != nil {
+			return
+		}
+		for _, e := range ents {
+			if e.Name() == "src" || e.Type()&os.ModeSymlink == 0 {
+				continue
+			}
+			if t, err := filepath.EvalSymlinks(filepath.Join(p.opts.MergedGOROOT, e.Name())); err == nil {
+				p.realRoot = filepath.Dir(t)
+				return
+			}
+		}
+	})
+	return p.realRoot
 }

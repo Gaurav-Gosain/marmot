@@ -135,7 +135,9 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 			return err
 		}
 	}
-	if err := cleanWasm(out, b.cfg.Strip, wasmKeep(reactor, exports)); err != nil {
+	// A Worker has no use for DWARF (2.9 MB of an 8 MB hello): it goes;
+	// the names stay for tracebacks.
+	if err := cleanWasm(out, b.cfg.Strip, b.cfg.BuildMode == "workers", wasmKeep(reactor, exports)); err != nil {
 		return err
 	}
 	if tbl == nil {
@@ -198,7 +200,7 @@ func wasmPclnArgs(tableArgs []string, srcMap, module string) []string {
 // exported (Asyncify exports its own control functions, which the runtime
 // calls inside the module), a producers section names marmot, and -s drops
 // the names section.
-func cleanWasm(path string, strip bool, keep []string) error {
+func cleanWasm(path string, strip, stripDWARF bool, keep []string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -206,6 +208,7 @@ func cleanWasm(path string, strip bool, keep []string) error {
 	data, err = wasmfile.Clean(data, wasmfile.Options{
 		Keep:       keep,
 		StripNames: strip,
+		StripDWARF: stripDWARF,
 		Producers:  [][2]string{{"marmot", "devel"}},
 	})
 	if err != nil {

@@ -1,14 +1,23 @@
-//go:build marmot && wasip1
+//go:build marmot_workers
 
 package workers
 
 import (
 	"context"
 	"errors"
+	"net/http"
 	_ "unsafe" // go:linkname
 )
 
 const inWorker = true
+
+// setFetch is marmot's net/http for -target workers: its Transport sends
+// requests through the function set here.
+//
+//go:linkname setFetch net/http.marmotSetWorkersFetch
+func setFetch(f func(*http.Request) (*http.Response, error))
+
+func init() { setFetch(Transport{}.RoundTrip) }
 
 // The host side is worker.mjs, which marmot build -target workers writes.
 
