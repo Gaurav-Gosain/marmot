@@ -935,16 +935,18 @@ void Emitter::ret(const Inst &in) {
     flatten(fn.getFunctionType().getReturnType(), 0, parts);
     if (parts.size() != r.pieces.size()) unsupported("mir: return pieces");
     if (sret) {
-      a.load(MV, X::RSP, d32(int64_t(sretSave)), 8);
+      // The result pointer stays in rcx: fr() builds a float constant in r11
+      // (MV), and r10 may hold a piece (LEAFREGS). rcx holds no values.
+      a.load(S1, X::RSP, d32(int64_t(sretSave)), 8);
       for (size_t i = 0; i < parts.size(); i++) {
         auto [off, t] = parts[i];
         VId v = r.pieces[i];
         if (isFloat(t))
-          a.storeF(fr(v, F0), MV, d32(int64_t(off)), t.isF64());
+          a.storeF(fr(v, F0), S1, d32(int64_t(off)), t.isF64());
         else
-          a.store(gp(v, S0), MV, d32(int64_t(off)), unsigned(sizeOf(t)));
+          a.store(gp(v, S0), S1, d32(int64_t(off)), unsigned(sizeOf(t)));
       }
-      a.mov(X::RAX, MV);
+      a.mov(X::RAX, S1);
     } else {
       // Third and fourth floats on the x87 stack, the fourth pushed first.
       std::vector<size_t> fps;

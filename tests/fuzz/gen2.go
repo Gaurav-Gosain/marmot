@@ -19,8 +19,70 @@ type jtype struct {
 	fields []jfield
 }
 
+// rmTypes are the result types of the result mix functions: strings and
+// interfaces take two words, floats go in float registers, and three or more
+// results with a string go in memory.
+var rmTypes = []struct{ typ, zero, lit, calc string }{
+	{"string", `""`, `"s"`, "fmt.Sprint(k)"},
+	{"float64", "0", "1.5", "float64(k) / 4"},
+	{"float32", "0", "-2.5", "float32(k) / 2"},
+	{"int", "0", "7", "k * 3"},
+	{"int8", "0", "-4", "int8(k)"},
+	{"bool", "false", "true", "k%2 == 0"},
+	{"error", "rmErr", "nil", "nil"},
+}
+
+// rmDecl declares rm<n>(k int) with 2 to 5 results of mixed types. k%4
+// picks the zero values (a non-nil error), constants, computed values, or a
+// mix; the constant float results are what a dev build once stored through a
+// clobbered result pointer.
+func (g *gen) rmDecl(n int) {
+	nr := 2 + g.r.Intn(4)
+	ts := make([]int, nr)
+	var names []string
+	for i := range ts {
+		ts[i] = g.r.Intn(len(rmTypes))
+		names = append(names, rmTypes[ts[i]].typ)
+	}
+	ret := func(pick func(i int) string) string {
+		var vs []string
+		for i := range ts {
+			vs = append(vs, pick(i))
+		}
+		return "return " + strings.Join(vs, ", ")
+	}
+	var sb strings.Builder
+	if g.r.Intn(2) == 0 {
+		sb.WriteString("//go:noinline\n")
+	}
+	fmt.Fprintf(&sb, "func rm%d(k int) (%s) {\n\tswitch k %% 4 {\n", n, strings.Join(names, ", "))
+	fmt.Fprintf(&sb, "\tcase 0:\n\t\t%s\n", ret(func(i int) string { return rmTypes[ts[i]].zero }))
+	fmt.Fprintf(&sb, "\tcase 1:\n\t\t%s\n", ret(func(i int) string { return rmTypes[ts[i]].lit }))
+	fmt.Fprintf(&sb, "\tcase 2:\n\t\t%s\n\t}\n", ret(func(i int) string { return rmTypes[ts[i]].calc }))
+	fmt.Fprintf(&sb, "\t%s\n}\n", ret(func(i int) string {
+		t := rmTypes[ts[i]]
+		return [...]string{t.zero, t.lit, t.calc}[g.r.Intn(3)]
+	}))
+	g.decls = append(g.decls, sb.String())
+}
+
+// rmCall prints every path of one result mix function, and one call with a
+// program value.
+func (g *gen) rmCall() {
+	n := g.r.Intn(g.nrm)
+	g.emit("for k := 0; k < 4; k++ {")
+	g.emit("	fmt.Println(rm%d(k))", n)
+	g.emit("}")
+	g.emit("fmt.Println(rm%d(int(%s) & 3))", n, g.anyVar())
+}
+
 // genDecls creates package level types used by ext2 statements.
 func (g *gen) genDecls() {
+	g.decls = append(g.decls, "var rmErr = fmt.Errorf(\"rm\")\n")
+	g.nrm = 1 + g.r.Intn(3)
+	for i := range g.nrm {
+		g.rmDecl(i)
+	}
 	nj := 1 + g.r.Intn(2)
 	kinds := []string{"int", "int8", "uint16", "int64", "string", "float64", "bool", "[]int", "map[string]int", "[]string", "uint8"}
 	for i := 0; i < nj; i++ {
@@ -86,6 +148,10 @@ func (g *gen) ext2Stmt() {
 	}
 	if g.r.Intn(8) == 0 {
 		g.callLit()
+		return
+	}
+	if g.nrm > 0 && g.r.Intn(8) == 0 {
+		g.rmCall()
 		return
 	}
 	if *flMem && g.r.Intn(3) == 0 {

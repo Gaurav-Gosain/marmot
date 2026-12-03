@@ -56,6 +56,7 @@ var types = []ivar{
 type gen struct {
 	jtypes []jtype
 	decls  []string
+	nrm    int // result mix functions rm0, rm1, ... (genDecls)
 	r      *rand.Rand
 	vars   []ivar
 	lines  []string

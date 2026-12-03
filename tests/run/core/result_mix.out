@@ -1,0 +1,1220 @@
+r_ss  ss
+r_ssc  ss
+r_sf 0 s1.5
+r_sfc 0 s1.5
+r_sg 0 s2.5
+r_sgc 0 s2.5
+r_si 0 s3
+r_sic 0 s3
+r_sb false strue
+r_sbc false strue
+r_se x s<nil>
+r_sec x s<nil>
+r_sh 0 s-4
+r_shc 0 s-4
+r_fs 0 1.5s
+r_fsc 0 1.5s
+r_ff 0 0 1.5 1.5
+r_ffc 0 0 1.5 1.5
+r_fg 0 0 1.5 2.5
+r_fgc 0 0 1.5 2.5
+r_fi 0 0 1.5 3
+r_fic 0 0 1.5 3
+r_fb 0 false 1.5 true
+r_fbc 0 false 1.5 true
+r_fe 0 x 1.5 <nil>
+r_fec 0 x 1.5 <nil>
+r_fh 0 0 1.5 -4
+r_fhc 0 0 1.5 -4
+r_gs 0 2.5s
+r_gsc 0 2.5s
+r_gf 0 0 2.5 1.5
+r_gfc 0 0 2.5 1.5
+r_gg 0 0 2.5 2.5
+r_ggc 0 0 2.5 2.5
+r_gi 0 0 2.5 3
+r_gic 0 0 2.5 3
+r_gb 0 false 2.5 true
+r_gbc 0 false 2.5 true
+r_ge 0 x 2.5 <nil>
+r_gec 0 x 2.5 <nil>
+r_gh 0 0 2.5 -4
+r_ghc 0 0 2.5 -4
+r_is 0 3s
+r_isc 0 3s
+r_if 0 0 3 1.5
+r_ifc 0 0 3 1.5
+r_ig 0 0 3 2.5
+r_igc 0 0 3 2.5
+r_ii 0 0 3 3
+r_iic 0 0 3 3
+r_ib 0 false 3 true
+r_ibc 0 false 3 true
+r_ie 0 x 3 <nil>
+r_iec 0 x 3 <nil>
+r_ih 0 0 3 -4
+r_ihc 0 0 3 -4
+r_bs false trues
+r_bsc false trues
+r_bf false 0 true 1.5
+r_bfc false 0 true 1.5
+r_bg false 0 true 2.5
+r_bgc false 0 true 2.5
+r_bi false 0 true 3
+r_bic false 0 true 3
+r_bb false false true true
+r_bbc false false true true
+r_be false x true <nil>
+r_bec false x true <nil>
+r_bh false 0 true -4
+r_bhc false 0 true -4
+r_es x <nil>s
+r_esc x <nil>s
+r_ef x 0 <nil> 1.5
+r_efc x 0 <nil> 1.5
+r_eg x 0 <nil> 2.5
+r_egc x 0 <nil> 2.5
+r_ei x 0 <nil> 3
+r_eic x 0 <nil> 3
+r_eb x false <nil> true
+r_ebc x false <nil> true
+r_ee x x <nil> <nil>
+r_eec x x <nil> <nil>
+r_eh x 0 <nil> -4
+r_ehc x 0 <nil> -4
+r_hs 0 -4s
+r_hsc 0 -4s
+r_hf 0 0 -4 1.5
+r_hfc 0 0 -4 1.5
+r_hg 0 0 -4 2.5
+r_hgc 0 0 -4 2.5
+r_hi 0 0 -4 3
+r_hic 0 0 -4 3
+r_hb 0 false -4 true
+r_hbc 0 false -4 true
+r_he 0 x -4 <nil>
+r_hec 0 x -4 <nil>
+r_hh 0 0 -4 -4
+r_hhc 0 0 -4 -4
+r_sss  sss
+r_sssc  sss
+r_ssf 0 ss1.5
+r_ssfc 0 ss1.5
+r_ssg 0 ss2.5
+r_ssgc 0 ss2.5
+r_ssi 0 ss3
+r_ssic 0 ss3
+r_ssb false sstrue
+r_ssbc false sstrue
+r_sse x ss<nil>
+r_ssec x ss<nil>
+r_ssh 0 ss-4
+r_sshc 0 ss-4
+r_sfs 0 s1.5s
+r_sfsc 0 s1.5s
+r_sff 0 0 s1.5 1.5
+r_sffc 0 0 s1.5 1.5
+r_sfg 0 0 s1.5 2.5
+r_sfgc 0 0 s1.5 2.5
+r_sfi 0 0 s1.5 3
+r_sfic 0 0 s1.5 3
+r_sfb 0 false s1.5 true
+r_sfbc 0 false s1.5 true
+r_sfe 0 x s1.5 <nil>
+r_sfec 0 x s1.5 <nil>
+r_sfh 0 0 s1.5 -4
+r_sfhc 0 0 s1.5 -4
+r_sgs 0 s2.5s
+r_sgsc 0 s2.5s
+r_sgf 0 0 s2.5 1.5
+r_sgfc 0 0 s2.5 1.5
+r_sgg 0 0 s2.5 2.5
+r_sggc 0 0 s2.5 2.5
+r_sgi 0 0 s2.5 3
+r_sgic 0 0 s2.5 3
+r_sgb 0 false s2.5 true
+r_sgbc 0 false s2.5 true
+r_sge 0 x s2.5 <nil>
+r_sgec 0 x s2.5 <nil>
+r_sgh 0 0 s2.5 -4
+r_sghc 0 0 s2.5 -4
+r_sis 0 s3s
+r_sisc 0 s3s
+r_sif 0 0 s3 1.5
+r_sifc 0 0 s3 1.5
+r_sig 0 0 s3 2.5
+r_sigc 0 0 s3 2.5
+r_sii 0 0 s3 3
+r_siic 0 0 s3 3
+r_sib 0 false s3 true
+r_sibc 0 false s3 true
+r_sie 0 x s3 <nil>
+r_siec 0 x s3 <nil>
+r_sih 0 0 s3 -4
+r_sihc 0 0 s3 -4
+r_sbs false strues
+r_sbsc false strues
+r_sbf false 0 strue 1.5
+r_sbfc false 0 strue 1.5
+r_sbg false 0 strue 2.5
+r_sbgc false 0 strue 2.5
+r_sbi false 0 strue 3
+r_sbic false 0 strue 3
+r_sbb false false strue true
+r_sbbc false false strue true
+r_sbe false x strue <nil>
+r_sbec false x strue <nil>
+r_sbh false 0 strue -4
+r_sbhc false 0 strue -4
+r_ses x s<nil>s
+r_sesc x s<nil>s
+r_sef x 0 s<nil> 1.5
+r_sefc x 0 s<nil> 1.5
+r_seg x 0 s<nil> 2.5
+r_segc x 0 s<nil> 2.5
+r_sei x 0 s<nil> 3
+r_seic x 0 s<nil> 3
+r_seb x false s<nil> true
+r_sebc x false s<nil> true
+r_see x x s<nil> <nil>
+r_seec x x s<nil> <nil>
+r_seh x 0 s<nil> -4
+r_sehc x 0 s<nil> -4
+r_shs 0 s-4s
+r_shsc 0 s-4s
+r_shf 0 0 s-4 1.5
+r_shfc 0 0 s-4 1.5
+r_shg 0 0 s-4 2.5
+r_shgc 0 0 s-4 2.5
+r_shi 0 0 s-4 3
+r_shic 0 0 s-4 3
+r_shb 0 false s-4 true
+r_shbc 0 false s-4 true
+r_she 0 x s-4 <nil>
+r_shec 0 x s-4 <nil>
+r_shh 0 0 s-4 -4
+r_shhc 0 0 s-4 -4
+r_fss 0 1.5ss
+r_fssc 0 1.5ss
+r_fsf 00 1.5s1.5
+r_fsfc 00 1.5s1.5
+r_fsg 00 1.5s2.5
+r_fsgc 00 1.5s2.5
+r_fsi 00 1.5s3
+r_fsic 00 1.5s3
+r_fsb 0false 1.5strue
+r_fsbc 0false 1.5strue
+r_fse 0x 1.5s<nil>
+r_fsec 0x 1.5s<nil>
+r_fsh 00 1.5s-4
+r_fshc 00 1.5s-4
+r_ffs 0 0 1.5 1.5s
+r_ffsc 0 0 1.5 1.5s
+r_fff 0 0 0 1.5 1.5 1.5
+r_fffc 0 0 0 1.5 1.5 1.5
+r_ffg 0 0 0 1.5 1.5 2.5
+r_ffgc 0 0 0 1.5 1.5 2.5
+r_ffi 0 0 0 1.5 1.5 3
+r_ffic 0 0 0 1.5 1.5 3
+r_ffb 0 0 false 1.5 1.5 true
+r_ffbc 0 0 false 1.5 1.5 true
+r_ffe 0 0 x 1.5 1.5 <nil>
+r_ffec 0 0 x 1.5 1.5 <nil>
+r_ffh 0 0 0 1.5 1.5 -4
+r_ffhc 0 0 0 1.5 1.5 -4
+r_fgs 0 0 1.5 2.5s
+r_fgsc 0 0 1.5 2.5s
+r_fgf 0 0 0 1.5 2.5 1.5
+r_fgfc 0 0 0 1.5 2.5 1.5
+r_fgg 0 0 0 1.5 2.5 2.5
+r_fggc 0 0 0 1.5 2.5 2.5
+r_fgi 0 0 0 1.5 2.5 3
+r_fgic 0 0 0 1.5 2.5 3
+r_fgb 0 0 false 1.5 2.5 true
+r_fgbc 0 0 false 1.5 2.5 true
+r_fge 0 0 x 1.5 2.5 <nil>
+r_fgec 0 0 x 1.5 2.5 <nil>
+r_fgh 0 0 0 1.5 2.5 -4
+r_fghc 0 0 0 1.5 2.5 -4
+r_fis 0 0 1.5 3s
+r_fisc 0 0 1.5 3s
+r_fif 0 0 0 1.5 3 1.5
+r_fifc 0 0 0 1.5 3 1.5
+r_fig 0 0 0 1.5 3 2.5
+r_figc 0 0 0 1.5 3 2.5
+r_fii 0 0 0 1.5 3 3
+r_fiic 0 0 0 1.5 3 3
+r_fib 0 0 false 1.5 3 true
+r_fibc 0 0 false 1.5 3 true
+r_fie 0 0 x 1.5 3 <nil>
+r_fiec 0 0 x 1.5 3 <nil>
+r_fih 0 0 0 1.5 3 -4
+r_fihc 0 0 0 1.5 3 -4
+r_fbs 0 false 1.5 trues
+r_fbsc 0 false 1.5 trues
+r_fbf 0 false 0 1.5 true 1.5
+r_fbfc 0 false 0 1.5 true 1.5
+r_fbg 0 false 0 1.5 true 2.5
+r_fbgc 0 false 0 1.5 true 2.5
+r_fbi 0 false 0 1.5 true 3
+r_fbic 0 false 0 1.5 true 3
+r_fbb 0 false false 1.5 true true
+r_fbbc 0 false false 1.5 true true
+r_fbe 0 false x 1.5 true <nil>
+r_fbec 0 false x 1.5 true <nil>
+r_fbh 0 false 0 1.5 true -4
+r_fbhc 0 false 0 1.5 true -4
+r_fes 0 x 1.5 <nil>s
+r_fesc 0 x 1.5 <nil>s
+r_fef 0 x 0 1.5 <nil> 1.5
+r_fefc 0 x 0 1.5 <nil> 1.5
+r_feg 0 x 0 1.5 <nil> 2.5
+r_fegc 0 x 0 1.5 <nil> 2.5
+r_fei 0 x 0 1.5 <nil> 3
+r_feic 0 x 0 1.5 <nil> 3
+r_feb 0 x false 1.5 <nil> true
+r_febc 0 x false 1.5 <nil> true
+r_fee 0 x x 1.5 <nil> <nil>
+r_feec 0 x x 1.5 <nil> <nil>
+r_feh 0 x 0 1.5 <nil> -4
+r_fehc 0 x 0 1.5 <nil> -4
+r_fhs 0 0 1.5 -4s
+r_fhsc 0 0 1.5 -4s
+r_fhf 0 0 0 1.5 -4 1.5
+r_fhfc 0 0 0 1.5 -4 1.5
+r_fhg 0 0 0 1.5 -4 2.5
+r_fhgc 0 0 0 1.5 -4 2.5
+r_fhi 0 0 0 1.5 -4 3
+r_fhic 0 0 0 1.5 -4 3
+r_fhb 0 0 false 1.5 -4 true
+r_fhbc 0 0 false 1.5 -4 true
+r_fhe 0 0 x 1.5 -4 <nil>
+r_fhec 0 0 x 1.5 -4 <nil>
+r_fhh 0 0 0 1.5 -4 -4
+r_fhhc 0 0 0 1.5 -4 -4
+r_gss 0 2.5ss
+r_gssc 0 2.5ss
+r_gsf 00 2.5s1.5
+r_gsfc 00 2.5s1.5
+r_gsg 00 2.5s2.5
+r_gsgc 00 2.5s2.5
+r_gsi 00 2.5s3
+r_gsic 00 2.5s3
+r_gsb 0false 2.5strue
+r_gsbc 0false 2.5strue
+r_gse 0x 2.5s<nil>
+r_gsec 0x 2.5s<nil>
+r_gsh 00 2.5s-4
+r_gshc 00 2.5s-4
+r_gfs 0 0 2.5 1.5s
+r_gfsc 0 0 2.5 1.5s
+r_gff 0 0 0 2.5 1.5 1.5
+r_gffc 0 0 0 2.5 1.5 1.5
+r_gfg 0 0 0 2.5 1.5 2.5
+r_gfgc 0 0 0 2.5 1.5 2.5
+r_gfi 0 0 0 2.5 1.5 3
+r_gfic 0 0 0 2.5 1.5 3
+r_gfb 0 0 false 2.5 1.5 true
+r_gfbc 0 0 false 2.5 1.5 true
+r_gfe 0 0 x 2.5 1.5 <nil>
+r_gfec 0 0 x 2.5 1.5 <nil>
+r_gfh 0 0 0 2.5 1.5 -4
+r_gfhc 0 0 0 2.5 1.5 -4
+r_ggs 0 0 2.5 2.5s
+r_ggsc 0 0 2.5 2.5s
+r_ggf 0 0 0 2.5 2.5 1.5
+r_ggfc 0 0 0 2.5 2.5 1.5
+r_ggg 0 0 0 2.5 2.5 2.5
+r_gggc 0 0 0 2.5 2.5 2.5
+r_ggi 0 0 0 2.5 2.5 3
+r_ggic 0 0 0 2.5 2.5 3
+r_ggb 0 0 false 2.5 2.5 true
+r_ggbc 0 0 false 2.5 2.5 true
+r_gge 0 0 x 2.5 2.5 <nil>
+r_ggec 0 0 x 2.5 2.5 <nil>
+r_ggh 0 0 0 2.5 2.5 -4
+r_gghc 0 0 0 2.5 2.5 -4
+r_gis 0 0 2.5 3s
+r_gisc 0 0 2.5 3s
+r_gif 0 0 0 2.5 3 1.5
+r_gifc 0 0 0 2.5 3 1.5
+r_gig 0 0 0 2.5 3 2.5
+r_gigc 0 0 0 2.5 3 2.5
+r_gii 0 0 0 2.5 3 3
+r_giic 0 0 0 2.5 3 3
+r_gib 0 0 false 2.5 3 true
+r_gibc 0 0 false 2.5 3 true
+r_gie 0 0 x 2.5 3 <nil>
+r_giec 0 0 x 2.5 3 <nil>
+r_gih 0 0 0 2.5 3 -4
+r_gihc 0 0 0 2.5 3 -4
+r_gbs 0 false 2.5 trues
+r_gbsc 0 false 2.5 trues
+r_gbf 0 false 0 2.5 true 1.5
+r_gbfc 0 false 0 2.5 true 1.5
+r_gbg 0 false 0 2.5 true 2.5
+r_gbgc 0 false 0 2.5 true 2.5
+r_gbi 0 false 0 2.5 true 3
+r_gbic 0 false 0 2.5 true 3
+r_gbb 0 false false 2.5 true true
+r_gbbc 0 false false 2.5 true true
+r_gbe 0 false x 2.5 true <nil>
+r_gbec 0 false x 2.5 true <nil>
+r_gbh 0 false 0 2.5 true -4
+r_gbhc 0 false 0 2.5 true -4
+r_ges 0 x 2.5 <nil>s
+r_gesc 0 x 2.5 <nil>s
+r_gef 0 x 0 2.5 <nil> 1.5
+r_gefc 0 x 0 2.5 <nil> 1.5
+r_geg 0 x 0 2.5 <nil> 2.5
+r_gegc 0 x 0 2.5 <nil> 2.5
+r_gei 0 x 0 2.5 <nil> 3
+r_geic 0 x 0 2.5 <nil> 3
+r_geb 0 x false 2.5 <nil> true
+r_gebc 0 x false 2.5 <nil> true
+r_gee 0 x x 2.5 <nil> <nil>
+r_geec 0 x x 2.5 <nil> <nil>
+r_geh 0 x 0 2.5 <nil> -4
+r_gehc 0 x 0 2.5 <nil> -4
+r_ghs 0 0 2.5 -4s
+r_ghsc 0 0 2.5 -4s
+r_ghf 0 0 0 2.5 -4 1.5
+r_ghfc 0 0 0 2.5 -4 1.5
+r_ghg 0 0 0 2.5 -4 2.5
+r_ghgc 0 0 0 2.5 -4 2.5
+r_ghi 0 0 0 2.5 -4 3
+r_ghic 0 0 0 2.5 -4 3
+r_ghb 0 0 false 2.5 -4 true
+r_ghbc 0 0 false 2.5 -4 true
+r_ghe 0 0 x 2.5 -4 <nil>
+r_ghec 0 0 x 2.5 -4 <nil>
+r_ghh 0 0 0 2.5 -4 -4
+r_ghhc 0 0 0 2.5 -4 -4
+r_iss 0 3ss
+r_issc 0 3ss
+r_isf 00 3s1.5
+r_isfc 00 3s1.5
+r_isg 00 3s2.5
+r_isgc 00 3s2.5
+r_isi 00 3s3
+r_isic 00 3s3
+r_isb 0false 3strue
+r_isbc 0false 3strue
+r_ise 0x 3s<nil>
+r_isec 0x 3s<nil>
+r_ish 00 3s-4
+r_ishc 00 3s-4
+r_ifs 0 0 3 1.5s
+r_ifsc 0 0 3 1.5s
+r_iff 0 0 0 3 1.5 1.5
+r_iffc 0 0 0 3 1.5 1.5
+r_ifg 0 0 0 3 1.5 2.5
+r_ifgc 0 0 0 3 1.5 2.5
+r_ifi 0 0 0 3 1.5 3
+r_ific 0 0 0 3 1.5 3
+r_ifb 0 0 false 3 1.5 true
+r_ifbc 0 0 false 3 1.5 true
+r_ife 0 0 x 3 1.5 <nil>
+r_ifec 0 0 x 3 1.5 <nil>
+r_ifh 0 0 0 3 1.5 -4
+r_ifhc 0 0 0 3 1.5 -4
+r_igs 0 0 3 2.5s
+r_igsc 0 0 3 2.5s
+r_igf 0 0 0 3 2.5 1.5
+r_igfc 0 0 0 3 2.5 1.5
+r_igg 0 0 0 3 2.5 2.5
+r_iggc 0 0 0 3 2.5 2.5
+r_igi 0 0 0 3 2.5 3
+r_igic 0 0 0 3 2.5 3
+r_igb 0 0 false 3 2.5 true
+r_igbc 0 0 false 3 2.5 true
+r_ige 0 0 x 3 2.5 <nil>
+r_igec 0 0 x 3 2.5 <nil>
+r_igh 0 0 0 3 2.5 -4
+r_ighc 0 0 0 3 2.5 -4
+r_iis 0 0 3 3s
+r_iisc 0 0 3 3s
+r_iif 0 0 0 3 3 1.5
+r_iifc 0 0 0 3 3 1.5
+r_iig 0 0 0 3 3 2.5
+r_iigc 0 0 0 3 3 2.5
+r_iii 0 0 0 3 3 3
+r_iiic 0 0 0 3 3 3
+r_iib 0 0 false 3 3 true
+r_iibc 0 0 false 3 3 true
+r_iie 0 0 x 3 3 <nil>
+r_iiec 0 0 x 3 3 <nil>
+r_iih 0 0 0 3 3 -4
+r_iihc 0 0 0 3 3 -4
+r_ibs 0 false 3 trues
+r_ibsc 0 false 3 trues
+r_ibf 0 false 0 3 true 1.5
+r_ibfc 0 false 0 3 true 1.5
+r_ibg 0 false 0 3 true 2.5
+r_ibgc 0 false 0 3 true 2.5
+r_ibi 0 false 0 3 true 3
+r_ibic 0 false 0 3 true 3
+r_ibb 0 false false 3 true true
+r_ibbc 0 false false 3 true true
+r_ibe 0 false x 3 true <nil>
+r_ibec 0 false x 3 true <nil>
+r_ibh 0 false 0 3 true -4
+r_ibhc 0 false 0 3 true -4
+r_ies 0 x 3 <nil>s
+r_iesc 0 x 3 <nil>s
+r_ief 0 x 0 3 <nil> 1.5
+r_iefc 0 x 0 3 <nil> 1.5
+r_ieg 0 x 0 3 <nil> 2.5
+r_iegc 0 x 0 3 <nil> 2.5
+r_iei 0 x 0 3 <nil> 3
+r_ieic 0 x 0 3 <nil> 3
+r_ieb 0 x false 3 <nil> true
+r_iebc 0 x false 3 <nil> true
+r_iee 0 x x 3 <nil> <nil>
+r_ieec 0 x x 3 <nil> <nil>
+r_ieh 0 x 0 3 <nil> -4
+r_iehc 0 x 0 3 <nil> -4
+r_ihs 0 0 3 -4s
+r_ihsc 0 0 3 -4s
+r_ihf 0 0 0 3 -4 1.5
+r_ihfc 0 0 0 3 -4 1.5
+r_ihg 0 0 0 3 -4 2.5
+r_ihgc 0 0 0 3 -4 2.5
+r_ihi 0 0 0 3 -4 3
+r_ihic 0 0 0 3 -4 3
+r_ihb 0 0 false 3 -4 true
+r_ihbc 0 0 false 3 -4 true
+r_ihe 0 0 x 3 -4 <nil>
+r_ihec 0 0 x 3 -4 <nil>
+r_ihh 0 0 0 3 -4 -4
+r_ihhc 0 0 0 3 -4 -4
+r_bss false truess
+r_bssc false truess
+r_bsf false0 trues1.5
+r_bsfc false0 trues1.5
+r_bsg false0 trues2.5
+r_bsgc false0 trues2.5
+r_bsi false0 trues3
+r_bsic false0 trues3
+r_bsb falsefalse truestrue
+r_bsbc falsefalse truestrue
+r_bse falsex trues<nil>
+r_bsec falsex trues<nil>
+r_bsh false0 trues-4
+r_bshc false0 trues-4
+r_bfs false 0 true 1.5s
+r_bfsc false 0 true 1.5s
+r_bff false 0 0 true 1.5 1.5
+r_bffc false 0 0 true 1.5 1.5
+r_bfg false 0 0 true 1.5 2.5
+r_bfgc false 0 0 true 1.5 2.5
+r_bfi false 0 0 true 1.5 3
+r_bfic false 0 0 true 1.5 3
+r_bfb false 0 false true 1.5 true
+r_bfbc false 0 false true 1.5 true
+r_bfe false 0 x true 1.5 <nil>
+r_bfec false 0 x true 1.5 <nil>
+r_bfh false 0 0 true 1.5 -4
+r_bfhc false 0 0 true 1.5 -4
+r_bgs false 0 true 2.5s
+r_bgsc false 0 true 2.5s
+r_bgf false 0 0 true 2.5 1.5
+r_bgfc false 0 0 true 2.5 1.5
+r_bgg false 0 0 true 2.5 2.5
+r_bggc false 0 0 true 2.5 2.5
+r_bgi false 0 0 true 2.5 3
+r_bgic false 0 0 true 2.5 3
+r_bgb false 0 false true 2.5 true
+r_bgbc false 0 false true 2.5 true
+r_bge false 0 x true 2.5 <nil>
+r_bgec false 0 x true 2.5 <nil>
+r_bgh false 0 0 true 2.5 -4
+r_bghc false 0 0 true 2.5 -4
+r_bis false 0 true 3s
+r_bisc false 0 true 3s
+r_bif false 0 0 true 3 1.5
+r_bifc false 0 0 true 3 1.5
+r_big false 0 0 true 3 2.5
+r_bigc false 0 0 true 3 2.5
+r_bii false 0 0 true 3 3
+r_biic false 0 0 true 3 3
+r_bib false 0 false true 3 true
+r_bibc false 0 false true 3 true
+r_bie false 0 x true 3 <nil>
+r_biec false 0 x true 3 <nil>
+r_bih false 0 0 true 3 -4
+r_bihc false 0 0 true 3 -4
+r_bbs false false true trues
+r_bbsc false false true trues
+r_bbf false false 0 true true 1.5
+r_bbfc false false 0 true true 1.5
+r_bbg false false 0 true true 2.5
+r_bbgc false false 0 true true 2.5
+r_bbi false false 0 true true 3
+r_bbic false false 0 true true 3
+r_bbb false false false true true true
+r_bbbc false false false true true true
+r_bbe false false x true true <nil>
+r_bbec false false x true true <nil>
+r_bbh false false 0 true true -4
+r_bbhc false false 0 true true -4
+r_bes false x true <nil>s
+r_besc false x true <nil>s
+r_bef false x 0 true <nil> 1.5
+r_befc false x 0 true <nil> 1.5
+r_beg false x 0 true <nil> 2.5
+r_begc false x 0 true <nil> 2.5
+r_bei false x 0 true <nil> 3
+r_beic false x 0 true <nil> 3
+r_beb false x false true <nil> true
+r_bebc false x false true <nil> true
+r_bee false x x true <nil> <nil>
+r_beec false x x true <nil> <nil>
+r_beh false x 0 true <nil> -4
+r_behc false x 0 true <nil> -4
+r_bhs false 0 true -4s
+r_bhsc false 0 true -4s
+r_bhf false 0 0 true -4 1.5
+r_bhfc false 0 0 true -4 1.5
+r_bhg false 0 0 true -4 2.5
+r_bhgc false 0 0 true -4 2.5
+r_bhi false 0 0 true -4 3
+r_bhic false 0 0 true -4 3
+r_bhb false 0 false true -4 true
+r_bhbc false 0 false true -4 true
+r_bhe false 0 x true -4 <nil>
+r_bhec false 0 x true -4 <nil>
+r_bhh false 0 0 true -4 -4
+r_bhhc false 0 0 true -4 -4
+r_ess x <nil>ss
+r_essc x <nil>ss
+r_esf x0 <nil>s1.5
+r_esfc x0 <nil>s1.5
+r_esg x0 <nil>s2.5
+r_esgc x0 <nil>s2.5
+r_esi x0 <nil>s3
+r_esic x0 <nil>s3
+r_esb xfalse <nil>strue
+r_esbc xfalse <nil>strue
+r_ese xx <nil>s<nil>
+r_esec xx <nil>s<nil>
+r_esh x0 <nil>s-4
+r_eshc x0 <nil>s-4
+r_efs x 0 <nil> 1.5s
+r_efsc x 0 <nil> 1.5s
+r_eff x 0 0 <nil> 1.5 1.5
+r_effc x 0 0 <nil> 1.5 1.5
+r_efg x 0 0 <nil> 1.5 2.5
+r_efgc x 0 0 <nil> 1.5 2.5
+r_efi x 0 0 <nil> 1.5 3
+r_efic x 0 0 <nil> 1.5 3
+r_efb x 0 false <nil> 1.5 true
+r_efbc x 0 false <nil> 1.5 true
+r_efe x 0 x <nil> 1.5 <nil>
+r_efec x 0 x <nil> 1.5 <nil>
+r_efh x 0 0 <nil> 1.5 -4
+r_efhc x 0 0 <nil> 1.5 -4
+r_egs x 0 <nil> 2.5s
+r_egsc x 0 <nil> 2.5s
+r_egf x 0 0 <nil> 2.5 1.5
+r_egfc x 0 0 <nil> 2.5 1.5
+r_egg x 0 0 <nil> 2.5 2.5
+r_eggc x 0 0 <nil> 2.5 2.5
+r_egi x 0 0 <nil> 2.5 3
+r_egic x 0 0 <nil> 2.5 3
+r_egb x 0 false <nil> 2.5 true
+r_egbc x 0 false <nil> 2.5 true
+r_ege x 0 x <nil> 2.5 <nil>
+r_egec x 0 x <nil> 2.5 <nil>
+r_egh x 0 0 <nil> 2.5 -4
+r_eghc x 0 0 <nil> 2.5 -4
+r_eis x 0 <nil> 3s
+r_eisc x 0 <nil> 3s
+r_eif x 0 0 <nil> 3 1.5
+r_eifc x 0 0 <nil> 3 1.5
+r_eig x 0 0 <nil> 3 2.5
+r_eigc x 0 0 <nil> 3 2.5
+r_eii x 0 0 <nil> 3 3
+r_eiic x 0 0 <nil> 3 3
+r_eib x 0 false <nil> 3 true
+r_eibc x 0 false <nil> 3 true
+r_eie x 0 x <nil> 3 <nil>
+r_eiec x 0 x <nil> 3 <nil>
+r_eih x 0 0 <nil> 3 -4
+r_eihc x 0 0 <nil> 3 -4
+r_ebs x false <nil> trues
+r_ebsc x false <nil> trues
+r_ebf x false 0 <nil> true 1.5
+r_ebfc x false 0 <nil> true 1.5
+r_ebg x false 0 <nil> true 2.5
+r_ebgc x false 0 <nil> true 2.5
+r_ebi x false 0 <nil> true 3
+r_ebic x false 0 <nil> true 3
+r_ebb x false false <nil> true true
+r_ebbc x false false <nil> true true
+r_ebe x false x <nil> true <nil>
+r_ebec x false x <nil> true <nil>
+r_ebh x false 0 <nil> true -4
+r_ebhc x false 0 <nil> true -4
+r_ees x x <nil> <nil>s
+r_eesc x x <nil> <nil>s
+r_eef x x 0 <nil> <nil> 1.5
+r_eefc x x 0 <nil> <nil> 1.5
+r_eeg x x 0 <nil> <nil> 2.5
+r_eegc x x 0 <nil> <nil> 2.5
+r_eei x x 0 <nil> <nil> 3
+r_eeic x x 0 <nil> <nil> 3
+r_eeb x x false <nil> <nil> true
+r_eebc x x false <nil> <nil> true
+r_eee x x x <nil> <nil> <nil>
+r_eeec x x x <nil> <nil> <nil>
+r_eeh x x 0 <nil> <nil> -4
+r_eehc x x 0 <nil> <nil> -4
+r_ehs x 0 <nil> -4s
+r_ehsc x 0 <nil> -4s
+r_ehf x 0 0 <nil> -4 1.5
+r_ehfc x 0 0 <nil> -4 1.5
+r_ehg x 0 0 <nil> -4 2.5
+r_ehgc x 0 0 <nil> -4 2.5
+r_ehi x 0 0 <nil> -4 3
+r_ehic x 0 0 <nil> -4 3
+r_ehb x 0 false <nil> -4 true
+r_ehbc x 0 false <nil> -4 true
+r_ehe x 0 x <nil> -4 <nil>
+r_ehec x 0 x <nil> -4 <nil>
+r_ehh x 0 0 <nil> -4 -4
+r_ehhc x 0 0 <nil> -4 -4
+r_hss 0 -4ss
+r_hssc 0 -4ss
+r_hsf 00 -4s1.5
+r_hsfc 00 -4s1.5
+r_hsg 00 -4s2.5
+r_hsgc 00 -4s2.5
+r_hsi 00 -4s3
+r_hsic 00 -4s3
+r_hsb 0false -4strue
+r_hsbc 0false -4strue
+r_hse 0x -4s<nil>
+r_hsec 0x -4s<nil>
+r_hsh 00 -4s-4
+r_hshc 00 -4s-4
+r_hfs 0 0 -4 1.5s
+r_hfsc 0 0 -4 1.5s
+r_hff 0 0 0 -4 1.5 1.5
+r_hffc 0 0 0 -4 1.5 1.5
+r_hfg 0 0 0 -4 1.5 2.5
+r_hfgc 0 0 0 -4 1.5 2.5
+r_hfi 0 0 0 -4 1.5 3
+r_hfic 0 0 0 -4 1.5 3
+r_hfb 0 0 false -4 1.5 true
+r_hfbc 0 0 false -4 1.5 true
+r_hfe 0 0 x -4 1.5 <nil>
+r_hfec 0 0 x -4 1.5 <nil>
+r_hfh 0 0 0 -4 1.5 -4
+r_hfhc 0 0 0 -4 1.5 -4
+r_hgs 0 0 -4 2.5s
+r_hgsc 0 0 -4 2.5s
+r_hgf 0 0 0 -4 2.5 1.5
+r_hgfc 0 0 0 -4 2.5 1.5
+r_hgg 0 0 0 -4 2.5 2.5
+r_hggc 0 0 0 -4 2.5 2.5
+r_hgi 0 0 0 -4 2.5 3
+r_hgic 0 0 0 -4 2.5 3
+r_hgb 0 0 false -4 2.5 true
+r_hgbc 0 0 false -4 2.5 true
+r_hge 0 0 x -4 2.5 <nil>
+r_hgec 0 0 x -4 2.5 <nil>
+r_hgh 0 0 0 -4 2.5 -4
+r_hghc 0 0 0 -4 2.5 -4
+r_his 0 0 -4 3s
+r_hisc 0 0 -4 3s
+r_hif 0 0 0 -4 3 1.5
+r_hifc 0 0 0 -4 3 1.5
+r_hig 0 0 0 -4 3 2.5
+r_higc 0 0 0 -4 3 2.5
+r_hii 0 0 0 -4 3 3
+r_hiic 0 0 0 -4 3 3
+r_hib 0 0 false -4 3 true
+r_hibc 0 0 false -4 3 true
+r_hie 0 0 x -4 3 <nil>
+r_hiec 0 0 x -4 3 <nil>
+r_hih 0 0 0 -4 3 -4
+r_hihc 0 0 0 -4 3 -4
+r_hbs 0 false -4 trues
+r_hbsc 0 false -4 trues
+r_hbf 0 false 0 -4 true 1.5
+r_hbfc 0 false 0 -4 true 1.5
+r_hbg 0 false 0 -4 true 2.5
+r_hbgc 0 false 0 -4 true 2.5
+r_hbi 0 false 0 -4 true 3
+r_hbic 0 false 0 -4 true 3
+r_hbb 0 false false -4 true true
+r_hbbc 0 false false -4 true true
+r_hbe 0 false x -4 true <nil>
+r_hbec 0 false x -4 true <nil>
+r_hbh 0 false 0 -4 true -4
+r_hbhc 0 false 0 -4 true -4
+r_hes 0 x -4 <nil>s
+r_hesc 0 x -4 <nil>s
+r_hef 0 x 0 -4 <nil> 1.5
+r_hefc 0 x 0 -4 <nil> 1.5
+r_heg 0 x 0 -4 <nil> 2.5
+r_hegc 0 x 0 -4 <nil> 2.5
+r_hei 0 x 0 -4 <nil> 3
+r_heic 0 x 0 -4 <nil> 3
+r_heb 0 x false -4 <nil> true
+r_hebc 0 x false -4 <nil> true
+r_hee 0 x x -4 <nil> <nil>
+r_heec 0 x x -4 <nil> <nil>
+r_heh 0 x 0 -4 <nil> -4
+r_hehc 0 x 0 -4 <nil> -4
+r_hhs 0 0 -4 -4s
+r_hhsc 0 0 -4 -4s
+r_hhf 0 0 0 -4 -4 1.5
+r_hhfc 0 0 0 -4 -4 1.5
+r_hhg 0 0 0 -4 -4 2.5
+r_hhgc 0 0 0 -4 -4 2.5
+r_hhi 0 0 0 -4 -4 3
+r_hhic 0 0 0 -4 -4 3
+r_hhb 0 0 false -4 -4 true
+r_hhbc 0 0 false -4 -4 true
+r_hhe 0 0 x -4 -4 <nil>
+r_hhec 0 0 x -4 -4 <nil>
+r_hhh 0 0 0 -4 -4 -4
+r_hhhc 0 0 0 -4 -4 -4
+r_ssfe 0 x ss1.5 <nil>
+r_ssfec 0 x ss1.5 <nil>
+r_ssge 0 x ss2.5 <nil>
+r_ssgec 0 x ss2.5 <nil>
+r_sfse 0x s1.5s<nil>
+r_sfsec 0x s1.5s<nil>
+r_sffe 0 0 x s1.5 1.5 <nil>
+r_sffec 0 0 x s1.5 1.5 <nil>
+r_sfge 0 0 x s1.5 2.5 <nil>
+r_sfgec 0 0 x s1.5 2.5 <nil>
+r_sfie 0 0 x s1.5 3 <nil>
+r_sfiec 0 0 x s1.5 3 <nil>
+r_sfbe 0 false x s1.5 true <nil>
+r_sfbec 0 false x s1.5 true <nil>
+r_sfee 0 x x s1.5 <nil> <nil>
+r_sfeec 0 x x s1.5 <nil> <nil>
+r_sfhe 0 0 x s1.5 -4 <nil>
+r_sfhec 0 0 x s1.5 -4 <nil>
+r_sgse 0x s2.5s<nil>
+r_sgsec 0x s2.5s<nil>
+r_sgfe 0 0 x s2.5 1.5 <nil>
+r_sgfec 0 0 x s2.5 1.5 <nil>
+r_sgge 0 0 x s2.5 2.5 <nil>
+r_sggec 0 0 x s2.5 2.5 <nil>
+r_sgie 0 0 x s2.5 3 <nil>
+r_sgiec 0 0 x s2.5 3 <nil>
+r_sgbe 0 false x s2.5 true <nil>
+r_sgbec 0 false x s2.5 true <nil>
+r_sgee 0 x x s2.5 <nil> <nil>
+r_sgeec 0 x x s2.5 <nil> <nil>
+r_sghe 0 0 x s2.5 -4 <nil>
+r_sghec 0 0 x s2.5 -4 <nil>
+r_sife 0 0 x s3 1.5 <nil>
+r_sifec 0 0 x s3 1.5 <nil>
+r_sige 0 0 x s3 2.5 <nil>
+r_sigec 0 0 x s3 2.5 <nil>
+r_sbfe false 0 x strue 1.5 <nil>
+r_sbfec false 0 x strue 1.5 <nil>
+r_sbge false 0 x strue 2.5 <nil>
+r_sbgec false 0 x strue 2.5 <nil>
+r_sefe x 0 x s<nil> 1.5 <nil>
+r_sefec x 0 x s<nil> 1.5 <nil>
+r_sege x 0 x s<nil> 2.5 <nil>
+r_segec x 0 x s<nil> 2.5 <nil>
+r_shfe 0 0 x s-4 1.5 <nil>
+r_shfec 0 0 x s-4 1.5 <nil>
+r_shge 0 0 x s-4 2.5 <nil>
+r_shgec 0 0 x s-4 2.5 <nil>
+r_fsse 0x 1.5ss<nil>
+r_fssec 0x 1.5ss<nil>
+r_fsfe 00 x 1.5s1.5 <nil>
+r_fsfec 00 x 1.5s1.5 <nil>
+r_fsge 00 x 1.5s2.5 <nil>
+r_fsgec 00 x 1.5s2.5 <nil>
+r_fsie 00 x 1.5s3 <nil>
+r_fsiec 00 x 1.5s3 <nil>
+r_fsbe 0false x 1.5strue <nil>
+r_fsbec 0false x 1.5strue <nil>
+r_fsee 0x x 1.5s<nil> <nil>
+r_fseec 0x x 1.5s<nil> <nil>
+r_fshe 00 x 1.5s-4 <nil>
+r_fshec 00 x 1.5s-4 <nil>
+r_ffse 0 0x 1.5 1.5s<nil>
+r_ffsec 0 0x 1.5 1.5s<nil>
+r_fffe 0 0 0 x 1.5 1.5 1.5 <nil>
+r_fffec 0 0 0 x 1.5 1.5 1.5 <nil>
+r_ffge 0 0 0 x 1.5 1.5 2.5 <nil>
+r_ffgec 0 0 0 x 1.5 1.5 2.5 <nil>
+r_ffie 0 0 0 x 1.5 1.5 3 <nil>
+r_ffiec 0 0 0 x 1.5 1.5 3 <nil>
+r_ffbe 0 0 false x 1.5 1.5 true <nil>
+r_ffbec 0 0 false x 1.5 1.5 true <nil>
+r_ffee 0 0 x x 1.5 1.5 <nil> <nil>
+r_ffeec 0 0 x x 1.5 1.5 <nil> <nil>
+r_ffhe 0 0 0 x 1.5 1.5 -4 <nil>
+r_ffhec 0 0 0 x 1.5 1.5 -4 <nil>
+r_fgse 0 0x 1.5 2.5s<nil>
+r_fgsec 0 0x 1.5 2.5s<nil>
+r_fgfe 0 0 0 x 1.5 2.5 1.5 <nil>
+r_fgfec 0 0 0 x 1.5 2.5 1.5 <nil>
+r_fgge 0 0 0 x 1.5 2.5 2.5 <nil>
+r_fggec 0 0 0 x 1.5 2.5 2.5 <nil>
+r_fgie 0 0 0 x 1.5 2.5 3 <nil>
+r_fgiec 0 0 0 x 1.5 2.5 3 <nil>
+r_fgbe 0 0 false x 1.5 2.5 true <nil>
+r_fgbec 0 0 false x 1.5 2.5 true <nil>
+r_fgee 0 0 x x 1.5 2.5 <nil> <nil>
+r_fgeec 0 0 x x 1.5 2.5 <nil> <nil>
+r_fghe 0 0 0 x 1.5 2.5 -4 <nil>
+r_fghec 0 0 0 x 1.5 2.5 -4 <nil>
+r_fise 0 0x 1.5 3s<nil>
+r_fisec 0 0x 1.5 3s<nil>
+r_fife 0 0 0 x 1.5 3 1.5 <nil>
+r_fifec 0 0 0 x 1.5 3 1.5 <nil>
+r_fige 0 0 0 x 1.5 3 2.5 <nil>
+r_figec 0 0 0 x 1.5 3 2.5 <nil>
+r_fiie 0 0 0 x 1.5 3 3 <nil>
+r_fiiec 0 0 0 x 1.5 3 3 <nil>
+r_fibe 0 0 false x 1.5 3 true <nil>
+r_fibec 0 0 false x 1.5 3 true <nil>
+r_fiee 0 0 x x 1.5 3 <nil> <nil>
+r_fieec 0 0 x x 1.5 3 <nil> <nil>
+r_fihe 0 0 0 x 1.5 3 -4 <nil>
+r_fihec 0 0 0 x 1.5 3 -4 <nil>
+r_fbse 0 falsex 1.5 trues<nil>
+r_fbsec 0 falsex 1.5 trues<nil>
+r_fbfe 0 false 0 x 1.5 true 1.5 <nil>
+r_fbfec 0 false 0 x 1.5 true 1.5 <nil>
+r_fbge 0 false 0 x 1.5 true 2.5 <nil>
+r_fbgec 0 false 0 x 1.5 true 2.5 <nil>
+r_fbie 0 false 0 x 1.5 true 3 <nil>
+r_fbiec 0 false 0 x 1.5 true 3 <nil>
+r_fbbe 0 false false x 1.5 true true <nil>
+r_fbbec 0 false false x 1.5 true true <nil>
+r_fbee 0 false x x 1.5 true <nil> <nil>
+r_fbeec 0 false x x 1.5 true <nil> <nil>
+r_fbhe 0 false 0 x 1.5 true -4 <nil>
+r_fbhec 0 false 0 x 1.5 true -4 <nil>
+r_fese 0 xx 1.5 <nil>s<nil>
+r_fesec 0 xx 1.5 <nil>s<nil>
+r_fefe 0 x 0 x 1.5 <nil> 1.5 <nil>
+r_fefec 0 x 0 x 1.5 <nil> 1.5 <nil>
+r_fege 0 x 0 x 1.5 <nil> 2.5 <nil>
+r_fegec 0 x 0 x 1.5 <nil> 2.5 <nil>
+r_feie 0 x 0 x 1.5 <nil> 3 <nil>
+r_feiec 0 x 0 x 1.5 <nil> 3 <nil>
+r_febe 0 x false x 1.5 <nil> true <nil>
+r_febec 0 x false x 1.5 <nil> true <nil>
+r_feee 0 x x x 1.5 <nil> <nil> <nil>
+r_feeec 0 x x x 1.5 <nil> <nil> <nil>
+r_fehe 0 x 0 x 1.5 <nil> -4 <nil>
+r_fehec 0 x 0 x 1.5 <nil> -4 <nil>
+r_fhse 0 0x 1.5 -4s<nil>
+r_fhsec 0 0x 1.5 -4s<nil>
+r_fhfe 0 0 0 x 1.5 -4 1.5 <nil>
+r_fhfec 0 0 0 x 1.5 -4 1.5 <nil>
+r_fhge 0 0 0 x 1.5 -4 2.5 <nil>
+r_fhgec 0 0 0 x 1.5 -4 2.5 <nil>
+r_fhie 0 0 0 x 1.5 -4 3 <nil>
+r_fhiec 0 0 0 x 1.5 -4 3 <nil>
+r_fhbe 0 0 false x 1.5 -4 true <nil>
+r_fhbec 0 0 false x 1.5 -4 true <nil>
+r_fhee 0 0 x x 1.5 -4 <nil> <nil>
+r_fheec 0 0 x x 1.5 -4 <nil> <nil>
+r_fhhe 0 0 0 x 1.5 -4 -4 <nil>
+r_fhhec 0 0 0 x 1.5 -4 -4 <nil>
+r_gsse 0x 2.5ss<nil>
+r_gssec 0x 2.5ss<nil>
+r_gsfe 00 x 2.5s1.5 <nil>
+r_gsfec 00 x 2.5s1.5 <nil>
+r_gsge 00 x 2.5s2.5 <nil>
+r_gsgec 00 x 2.5s2.5 <nil>
+r_gsie 00 x 2.5s3 <nil>
+r_gsiec 00 x 2.5s3 <nil>
+r_gsbe 0false x 2.5strue <nil>
+r_gsbec 0false x 2.5strue <nil>
+r_gsee 0x x 2.5s<nil> <nil>
+r_gseec 0x x 2.5s<nil> <nil>
+r_gshe 00 x 2.5s-4 <nil>
+r_gshec 00 x 2.5s-4 <nil>
+r_gfse 0 0x 2.5 1.5s<nil>
+r_gfsec 0 0x 2.5 1.5s<nil>
+r_gffe 0 0 0 x 2.5 1.5 1.5 <nil>
+r_gffec 0 0 0 x 2.5 1.5 1.5 <nil>
+r_gfge 0 0 0 x 2.5 1.5 2.5 <nil>
+r_gfgec 0 0 0 x 2.5 1.5 2.5 <nil>
+r_gfie 0 0 0 x 2.5 1.5 3 <nil>
+r_gfiec 0 0 0 x 2.5 1.5 3 <nil>
+r_gfbe 0 0 false x 2.5 1.5 true <nil>
+r_gfbec 0 0 false x 2.5 1.5 true <nil>
+r_gfee 0 0 x x 2.5 1.5 <nil> <nil>
+r_gfeec 0 0 x x 2.5 1.5 <nil> <nil>
+r_gfhe 0 0 0 x 2.5 1.5 -4 <nil>
+r_gfhec 0 0 0 x 2.5 1.5 -4 <nil>
+r_ggse 0 0x 2.5 2.5s<nil>
+r_ggsec 0 0x 2.5 2.5s<nil>
+r_ggfe 0 0 0 x 2.5 2.5 1.5 <nil>
+r_ggfec 0 0 0 x 2.5 2.5 1.5 <nil>
+r_ggge 0 0 0 x 2.5 2.5 2.5 <nil>
+r_gggec 0 0 0 x 2.5 2.5 2.5 <nil>
+r_ggie 0 0 0 x 2.5 2.5 3 <nil>
+r_ggiec 0 0 0 x 2.5 2.5 3 <nil>
+r_ggbe 0 0 false x 2.5 2.5 true <nil>
+r_ggbec 0 0 false x 2.5 2.5 true <nil>
+r_ggee 0 0 x x 2.5 2.5 <nil> <nil>
+r_ggeec 0 0 x x 2.5 2.5 <nil> <nil>
+r_gghe 0 0 0 x 2.5 2.5 -4 <nil>
+r_gghec 0 0 0 x 2.5 2.5 -4 <nil>
+r_gise 0 0x 2.5 3s<nil>
+r_gisec 0 0x 2.5 3s<nil>
+r_gife 0 0 0 x 2.5 3 1.5 <nil>
+r_gifec 0 0 0 x 2.5 3 1.5 <nil>
+r_gige 0 0 0 x 2.5 3 2.5 <nil>
+r_gigec 0 0 0 x 2.5 3 2.5 <nil>
+r_giie 0 0 0 x 2.5 3 3 <nil>
+r_giiec 0 0 0 x 2.5 3 3 <nil>
+r_gibe 0 0 false x 2.5 3 true <nil>
+r_gibec 0 0 false x 2.5 3 true <nil>
+r_giee 0 0 x x 2.5 3 <nil> <nil>
+r_gieec 0 0 x x 2.5 3 <nil> <nil>
+r_gihe 0 0 0 x 2.5 3 -4 <nil>
+r_gihec 0 0 0 x 2.5 3 -4 <nil>
+r_gbse 0 falsex 2.5 trues<nil>
+r_gbsec 0 falsex 2.5 trues<nil>
+r_gbfe 0 false 0 x 2.5 true 1.5 <nil>
+r_gbfec 0 false 0 x 2.5 true 1.5 <nil>
+r_gbge 0 false 0 x 2.5 true 2.5 <nil>
+r_gbgec 0 false 0 x 2.5 true 2.5 <nil>
+r_gbie 0 false 0 x 2.5 true 3 <nil>
+r_gbiec 0 false 0 x 2.5 true 3 <nil>
+r_gbbe 0 false false x 2.5 true true <nil>
+r_gbbec 0 false false x 2.5 true true <nil>
+r_gbee 0 false x x 2.5 true <nil> <nil>
+r_gbeec 0 false x x 2.5 true <nil> <nil>
+r_gbhe 0 false 0 x 2.5 true -4 <nil>
+r_gbhec 0 false 0 x 2.5 true -4 <nil>
+r_gese 0 xx 2.5 <nil>s<nil>
+r_gesec 0 xx 2.5 <nil>s<nil>
+r_gefe 0 x 0 x 2.5 <nil> 1.5 <nil>
+r_gefec 0 x 0 x 2.5 <nil> 1.5 <nil>
+r_gege 0 x 0 x 2.5 <nil> 2.5 <nil>
+r_gegec 0 x 0 x 2.5 <nil> 2.5 <nil>
+r_geie 0 x 0 x 2.5 <nil> 3 <nil>
+r_geiec 0 x 0 x 2.5 <nil> 3 <nil>
+r_gebe 0 x false x 2.5 <nil> true <nil>
+r_gebec 0 x false x 2.5 <nil> true <nil>
+r_geee 0 x x x 2.5 <nil> <nil> <nil>
+r_geeec 0 x x x 2.5 <nil> <nil> <nil>
+r_gehe 0 x 0 x 2.5 <nil> -4 <nil>
+r_gehec 0 x 0 x 2.5 <nil> -4 <nil>
+r_ghse 0 0x 2.5 -4s<nil>
+r_ghsec 0 0x 2.5 -4s<nil>
+r_ghfe 0 0 0 x 2.5 -4 1.5 <nil>
+r_ghfec 0 0 0 x 2.5 -4 1.5 <nil>
+r_ghge 0 0 0 x 2.5 -4 2.5 <nil>
+r_ghgec 0 0 0 x 2.5 -4 2.5 <nil>
+r_ghie 0 0 0 x 2.5 -4 3 <nil>
+r_ghiec 0 0 0 x 2.5 -4 3 <nil>
+r_ghbe 0 0 false x 2.5 -4 true <nil>
+r_ghbec 0 0 false x 2.5 -4 true <nil>
+r_ghee 0 0 x x 2.5 -4 <nil> <nil>
+r_gheec 0 0 x x 2.5 -4 <nil> <nil>
+r_ghhe 0 0 0 x 2.5 -4 -4 <nil>
+r_ghhec 0 0 0 x 2.5 -4 -4 <nil>
+r_isfe 00 x 3s1.5 <nil>
+r_isfec 00 x 3s1.5 <nil>
+r_isge 00 x 3s2.5 <nil>
+r_isgec 00 x 3s2.5 <nil>
+r_ifse 0 0x 3 1.5s<nil>
+r_ifsec 0 0x 3 1.5s<nil>
+r_iffe 0 0 0 x 3 1.5 1.5 <nil>
+r_iffec 0 0 0 x 3 1.5 1.5 <nil>
+r_ifge 0 0 0 x 3 1.5 2.5 <nil>
+r_ifgec 0 0 0 x 3 1.5 2.5 <nil>
+r_ifie 0 0 0 x 3 1.5 3 <nil>
+r_ifiec 0 0 0 x 3 1.5 3 <nil>
+r_ifbe 0 0 false x 3 1.5 true <nil>
+r_ifbec 0 0 false x 3 1.5 true <nil>
+r_ifee 0 0 x x 3 1.5 <nil> <nil>
+r_ifeec 0 0 x x 3 1.5 <nil> <nil>
+r_ifhe 0 0 0 x 3 1.5 -4 <nil>
+r_ifhec 0 0 0 x 3 1.5 -4 <nil>
+r_igse 0 0x 3 2.5s<nil>
+r_igsec 0 0x 3 2.5s<nil>
+r_igfe 0 0 0 x 3 2.5 1.5 <nil>
+r_igfec 0 0 0 x 3 2.5 1.5 <nil>
+r_igge 0 0 0 x 3 2.5 2.5 <nil>
+r_iggec 0 0 0 x 3 2.5 2.5 <nil>
+r_igie 0 0 0 x 3 2.5 3 <nil>
+r_igiec 0 0 0 x 3 2.5 3 <nil>
+r_igbe 0 0 false x 3 2.5 true <nil>
+r_igbec 0 0 false x 3 2.5 true <nil>
+r_igee 0 0 x x 3 2.5 <nil> <nil>
+r_igeec 0 0 x x 3 2.5 <nil> <nil>
+r_ighe 0 0 0 x 3 2.5 -4 <nil>
+r_ighec 0 0 0 x 3 2.5 -4 <nil>
+r_iife 0 0 0 x 3 3 1.5 <nil>
+r_iifec 0 0 0 x 3 3 1.5 <nil>
+r_iige 0 0 0 x 3 3 2.5 <nil>
+r_iigec 0 0 0 x 3 3 2.5 <nil>
+r_ibfe 0 false 0 x 3 true 1.5 <nil>
+r_ibfec 0 false 0 x 3 true 1.5 <nil>
+r_ibge 0 false 0 x 3 true 2.5 <nil>
+r_ibgec 0 false 0 x 3 true 2.5 <nil>
+r_iefe 0 x 0 x 3 <nil> 1.5 <nil>
+r_iefec 0 x 0 x 3 <nil> 1.5 <nil>
+r_iege 0 x 0 x 3 <nil> 2.5 <nil>
+r_iegec 0 x 0 x 3 <nil> 2.5 <nil>
+r_ihfe 0 0 0 x 3 -4 1.5 <nil>
+r_ihfec 0 0 0 x 3 -4 1.5 <nil>
+r_ihge 0 0 0 x 3 -4 2.5 <nil>
+r_ihgec 0 0 0 x 3 -4 2.5 <nil>
+r_bsfe false0 x trues1.5 <nil>
+r_bsfec false0 x trues1.5 <nil>
+r_bsge false0 x trues2.5 <nil>
+r_bsgec false0 x trues2.5 <nil>
+r_bfse false 0x true 1.5s<nil>
+r_bfsec false 0x true 1.5s<nil>
+r_bffe false 0 0 x true 1.5 1.5 <nil>
+r_bffec false 0 0 x true 1.5 1.5 <nil>
+r_bfge false 0 0 x true 1.5 2.5 <nil>
+r_bfgec false 0 0 x true 1.5 2.5 <nil>
+r_bfie false 0 0 x true 1.5 3 <nil>
+r_bfiec false 0 0 x true 1.5 3 <nil>
+r_bfbe false 0 false x true 1.5 true <nil>
+r_bfbec false 0 false x true 1.5 true <nil>
+r_bfee false 0 x x true 1.5 <nil> <nil>
+r_bfeec false 0 x x true 1.5 <nil> <nil>
+r_bfhe false 0 0 x true 1.5 -4 <nil>
+r_bfhec false 0 0 x true 1.5 -4 <nil>
+r_bgse false 0x true 2.5s<nil>
+r_bgsec false 0x true 2.5s<nil>
+r_bgfe false 0 0 x true 2.5 1.5 <nil>
+r_bgfec false 0 0 x true 2.5 1.5 <nil>
+r_bgge false 0 0 x true 2.5 2.5 <nil>
+r_bggec false 0 0 x true 2.5 2.5 <nil>
+r_bgie false 0 0 x true 2.5 3 <nil>
+r_bgiec false 0 0 x true 2.5 3 <nil>
+r_bgbe false 0 false x true 2.5 true <nil>
+r_bgbec false 0 false x true 2.5 true <nil>
+r_bgee false 0 x x true 2.5 <nil> <nil>
+r_bgeec false 0 x x true 2.5 <nil> <nil>
+r_bghe false 0 0 x true 2.5 -4 <nil>
+r_bghec false 0 0 x true 2.5 -4 <nil>
+r_bife false 0 0 x true 3 1.5 <nil>
+r_bifec false 0 0 x true 3 1.5 <nil>
+r_bige false 0 0 x true 3 2.5 <nil>
+r_bigec false 0 0 x true 3 2.5 <nil>
+r_bbfe false false 0 x true true 1.5 <nil>
+r_bbfec false false 0 x true true 1.5 <nil>
+r_bbge false false 0 x true true 2.5 <nil>
+r_bbgec false false 0 x true true 2.5 <nil>
+r_befe false x 0 x true <nil> 1.5 <nil>
+r_befec false x 0 x true <nil> 1.5 <nil>
+r_bege false x 0 x true <nil> 2.5 <nil>
+r_begec false x 0 x true <nil> 2.5 <nil>
+r_bhfe false 0 0 x true -4 1.5 <nil>
+r_bhfec false 0 0 x true -4 1.5 <nil>
+r_bhge false 0 0 x true -4 2.5 <nil>
+r_bhgec false 0 0 x true -4 2.5 <nil>
+r_esfe x0 x <nil>s1.5 <nil>
+r_esfec x0 x <nil>s1.5 <nil>
+r_esge x0 x <nil>s2.5 <nil>
+r_esgec x0 x <nil>s2.5 <nil>
+r_efse x 0x <nil> 1.5s<nil>
+r_efsec x 0x <nil> 1.5s<nil>
+r_effe x 0 0 x <nil> 1.5 1.5 <nil>
+r_effec x 0 0 x <nil> 1.5 1.5 <nil>
+r_efge x 0 0 x <nil> 1.5 2.5 <nil>
+r_efgec x 0 0 x <nil> 1.5 2.5 <nil>
+r_efie x 0 0 x <nil> 1.5 3 <nil>
+r_efiec x 0 0 x <nil> 1.5 3 <nil>
+r_efbe x 0 false x <nil> 1.5 true <nil>
+r_efbec x 0 false x <nil> 1.5 true <nil>
+r_efee x 0 x x <nil> 1.5 <nil> <nil>
+r_efeec x 0 x x <nil> 1.5 <nil> <nil>
+r_efhe x 0 0 x <nil> 1.5 -4 <nil>
+r_efhec x 0 0 x <nil> 1.5 -4 <nil>
+r_egse x 0x <nil> 2.5s<nil>
+r_egsec x 0x <nil> 2.5s<nil>
+r_egfe x 0 0 x <nil> 2.5 1.5 <nil>
+r_egfec x 0 0 x <nil> 2.5 1.5 <nil>
+r_egge x 0 0 x <nil> 2.5 2.5 <nil>
+r_eggec x 0 0 x <nil> 2.5 2.5 <nil>
+r_egie x 0 0 x <nil> 2.5 3 <nil>
+r_egiec x 0 0 x <nil> 2.5 3 <nil>
+r_egbe x 0 false x <nil> 2.5 true <nil>
+r_egbec x 0 false x <nil> 2.5 true <nil>
+r_egee x 0 x x <nil> 2.5 <nil> <nil>
+r_egeec x 0 x x <nil> 2.5 <nil> <nil>
+r_eghe x 0 0 x <nil> 2.5 -4 <nil>
+r_eghec x 0 0 x <nil> 2.5 -4 <nil>
+r_eife x 0 0 x <nil> 3 1.5 <nil>
+r_eifec x 0 0 x <nil> 3 1.5 <nil>
+r_eige x 0 0 x <nil> 3 2.5 <nil>
+r_eigec x 0 0 x <nil> 3 2.5 <nil>
+r_ebfe x false 0 x <nil> true 1.5 <nil>
+r_ebfec x false 0 x <nil> true 1.5 <nil>
+r_ebge x false 0 x <nil> true 2.5 <nil>
+r_ebgec x false 0 x <nil> true 2.5 <nil>
+r_eefe x x 0 x <nil> <nil> 1.5 <nil>
+r_eefec x x 0 x <nil> <nil> 1.5 <nil>
+r_eege x x 0 x <nil> <nil> 2.5 <nil>
+r_eegec x x 0 x <nil> <nil> 2.5 <nil>
+r_ehfe x 0 0 x <nil> -4 1.5 <nil>
+r_ehfec x 0 0 x <nil> -4 1.5 <nil>
+r_ehge x 0 0 x <nil> -4 2.5 <nil>
+r_ehgec x 0 0 x <nil> -4 2.5 <nil>
+r_hsfe 00 x -4s1.5 <nil>
+r_hsfec 00 x -4s1.5 <nil>
+r_hsge 00 x -4s2.5 <nil>
+r_hsgec 00 x -4s2.5 <nil>
+r_hfse 0 0x -4 1.5s<nil>
+r_hfsec 0 0x -4 1.5s<nil>
+r_hffe 0 0 0 x -4 1.5 1.5 <nil>
+r_hffec 0 0 0 x -4 1.5 1.5 <nil>
+r_hfge 0 0 0 x -4 1.5 2.5 <nil>
+r_hfgec 0 0 0 x -4 1.5 2.5 <nil>
+r_hfie 0 0 0 x -4 1.5 3 <nil>
+r_hfiec 0 0 0 x -4 1.5 3 <nil>
+r_hfbe 0 0 false x -4 1.5 true <nil>
+r_hfbec 0 0 false x -4 1.5 true <nil>
+r_hfee 0 0 x x -4 1.5 <nil> <nil>
+r_hfeec 0 0 x x -4 1.5 <nil> <nil>
+r_hfhe 0 0 0 x -4 1.5 -4 <nil>
+r_hfhec 0 0 0 x -4 1.5 -4 <nil>
+r_hgse 0 0x -4 2.5s<nil>
+r_hgsec 0 0x -4 2.5s<nil>
+r_hgfe 0 0 0 x -4 2.5 1.5 <nil>
+r_hgfec 0 0 0 x -4 2.5 1.5 <nil>
+r_hgge 0 0 0 x -4 2.5 2.5 <nil>
+r_hggec 0 0 0 x -4 2.5 2.5 <nil>
+r_hgie 0 0 0 x -4 2.5 3 <nil>
+r_hgiec 0 0 0 x -4 2.5 3 <nil>
+r_hgbe 0 0 false x -4 2.5 true <nil>
+r_hgbec 0 0 false x -4 2.5 true <nil>
+r_hgee 0 0 x x -4 2.5 <nil> <nil>
+r_hgeec 0 0 x x -4 2.5 <nil> <nil>
+r_hghe 0 0 0 x -4 2.5 -4 <nil>
+r_hghec 0 0 0 x -4 2.5 -4 <nil>
+r_hife 0 0 0 x -4 3 1.5 <nil>
+r_hifec 0 0 0 x -4 3 1.5 <nil>
+r_hige 0 0 0 x -4 3 2.5 <nil>
+r_higec 0 0 0 x -4 3 2.5 <nil>
+r_hbfe 0 false 0 x -4 true 1.5 <nil>
+r_hbfec 0 false 0 x -4 true 1.5 <nil>
+r_hbge 0 false 0 x -4 true 2.5 <nil>
+r_hbgec 0 false 0 x -4 true 2.5 <nil>
+r_hefe 0 x 0 x -4 <nil> 1.5 <nil>
+r_hefec 0 x 0 x -4 <nil> 1.5 <nil>
+r_hege 0 x 0 x -4 <nil> 2.5 <nil>
+r_hegec 0 x 0 x -4 <nil> 2.5 <nil>
+r_hhfe 0 0 0 x -4 -4 1.5 <nil>
+r_hhfec 0 0 0 x -4 -4 1.5 <nil>
+r_hhge 0 0 0 x -4 -4 2.5 <nil>
+r_hhgec 0 0 0 x -4 -4 2.5 <nil>
