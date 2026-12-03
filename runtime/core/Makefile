@@ -6,6 +6,7 @@
 #   make test-tsan       tests with ThreadSanitizer
 #   make bench           build and run bench/*.c
 #   make check-targets   compile check for linux/amd64, linux/arm64, darwin/amd64
+#   make check-syntax    clang -fsyntax-only of every source for every target
 #   make GOOS=wasip1 GOARCH=wasm [test]   WASI preview 1 (tests run under Node)
 
 UNAME_S := $(shell uname -s)
@@ -57,8 +58,9 @@ endif
 # Asyncify pass for goroutine switching (src/arch_wasm32.c). These are the
 # flags of that pass.
 WASM    := $(filter wasm,$(GOARCH))
+WASM_TARGET_FLAGS := -ffreestanding -nostdlibinc
 ifneq ($(WASM),)
-TARGET_FLAGS += -ffreestanding -nostdlibinc
+TARGET_FLAGS += $(WASM_TARGET_FLAGS)
 ifeq ($(WASM_SWITCH),jspi)
 TARGET_FLAGS += -DRT_WASM_JSPI=1
 endif
@@ -101,10 +103,11 @@ ifneq ($(WASM),)
 SYSROOT :=
 endif
 
-CFLAGS_COMMON := $(TARGET_FLAGS) -std=c11 -Wall -Wextra -Wno-unused-parameter -Iinclude -Isrc $(SYSROOT) \
-	-fno-exceptions -fno-unwind-tables -fno-asynchronous-unwind-tables \
+CFLAGS_LANG := -std=c11 -Wall -Wextra -Wno-unused-parameter -Iinclude -Isrc
+CFLAGS_CODE := -fno-exceptions -fno-unwind-tables -fno-asynchronous-unwind-tables \
 	-ffunction-sections -fdata-sections -fno-stack-protector -fno-common \
 	-fvisibility=hidden -D_DARWIN_C_SOURCE -D_GNU_SOURCE
+CFLAGS_COMMON := $(TARGET_FLAGS) $(CFLAGS_LANG) $(SYSROOT) $(CFLAGS_CODE)
 CFLAGS  ?= -O2
 # Frame pointers: the wakeup trace (trace.c) walks the frame chain from
 # runtime functions into the program.
@@ -132,7 +135,7 @@ S_OBJS  := $(patsubst src/%.S,$(OBJ)/%.o,$(S_SRCS))
 BCS     := $(patsubst %.c,$(OBJ)/%.bc,$(notdir $(C_SRCS)))
 HDRS    := $(wildcard src/*.h) include/rt.h
 
-.PHONY: all test test-asan test-tsan bench clean check-targets race tracev2
+.PHONY: all test test-asan test-tsan bench clean check-targets check-syntax race tracev2
 
 all: $(OUT)/librtcore.a $(OUT)/rtcore.bc $(if $(WASM),$(OUT)/wasm-callers.o) $(OUT)/rtcore.src
 
@@ -163,7 +166,9 @@ $(OUT)/wasm-callers.o: wasm/callers.c | $(OUT)
 # make reads any time, the files that changed since the last build are
 # touched: a git archive can bring them with older times.
 SRCLIST := $(OBJ)/srcfiles.sha256
+ifeq ($(filter check-syntax,$(MAKECMDGOALS)),)
 _ := $(shell sh $(ROOT)/scripts/srcstamp.sh touch runtime $(SRCLIST))
+endif
 $(OUT)/rtcore.src: $(OUT)/librtcore.a $(OUT)/rtcore.bc FORCE | $(OBJ)
 	sh $(ROOT)/scripts/srcstamp.sh write runtime $(SRCLIST) $@
 
@@ -229,6 +234,39 @@ check-targets:
 			$(CC) --target=$$t $(CFLAGS_COMMON) -O2 -c $$f -o /dev/null || exit 1; \
 		done; \
 	done
+
+# check-syntax: every source through clang -fsyntax-only for each target
+# the driver builds a runtime for (linux/amd64, linux/arm64, wasip1/wasm
+# with Asyncify and with JSPI), each also with the trace hooks
+# (RT_TRACE=1) and, on linux, with the race hooks (RT_RACE=1); darwin/arm64
+# and darwin/amd64 too when a macOS SDK is found (xcrun, or DARWIN_SDK=dir).
+# A preprocessor guard that leaves a call without its definition on one
+# target fails here in seconds; it writes nothing. go test ./internal/driver
+# runs it (TestRuntimeSyntax).
+DARWIN_SDK ?= $(SDK)
+SYNTAX_JOBS ?= 8
+SYNTAX_SRCS := $(filter-out src/jspi_wasm32.c,$(wildcard src/*.c))
+SYNTAX_NATIVE := $(SYNTAX_SRCS) $(wildcard gpu/*.c)
+check-syntax:
+	@fail=0; \
+	run() { name=$$1; shift; srcs=$$1; shift; \
+		out=$$(printf '%s\n' $$srcs | xargs -P $(SYNTAX_JOBS) -I{} sh -c '$(CC) "$$@" -fsyntax-only {} 2>&1 || echo "check-syntax: {} fails"' sh "$$@" 2>&1); \
+		if printf '%s\n' "$$out" | grep -q -e 'error:' -e '^check-syntax:'; then \
+			echo "== $$name: FAIL"; printf '%s\n' "$$out" | grep -e 'error:' -e '^check-syntax:' | head -20; fail=1; \
+		else echo "== $$name: ok"; fi; }; \
+	for v in "" -DRT_TRACE=1 -DRT_RACE=1; do \
+		for t in x86_64-linux-gnu aarch64-linux-gnu; do \
+			run "$$t$$v" "$(SYNTAX_NATIVE)" --target=$$t $(CFLAGS_LANG) $(CFLAGS_CODE) -fno-omit-frame-pointer $$v; \
+		done; \
+		if [ -n "$(DARWIN_SDK)" ]; then for t in arm64-apple-macosx11.0 x86_64-apple-macosx11.0; do \
+			run "$$t$$v" "$(SYNTAX_NATIVE)" --target=$$t $(CFLAGS_LANG) -isysroot $(DARWIN_SDK) $(CFLAGS_CODE) -fno-omit-frame-pointer $$v; \
+		done; fi; \
+		[ "$$v" = -DRT_RACE=1 ] && continue; \
+		run "wasip1$$v" "$(SYNTAX_SRCS)" --target=wasm32-unknown-wasip1 $(WASM_TARGET_FLAGS) $(CFLAGS_LANG) $(CFLAGS_CODE) $$v; \
+		run "wasip1-jspi$$v" "$(SYNTAX_SRCS) src/jspi_wasm32.c" --target=wasm32-unknown-wasip1 $(WASM_TARGET_FLAGS) -DRT_WASM_JSPI=1 $(CFLAGS_LANG) $(CFLAGS_CODE) $(WASM_SJLJ_FLAGS) $$v; \
+	done; \
+	[ -n "$(DARWIN_SDK)" ] || echo "check-syntax: darwin skipped: no macOS SDK (set DARWIN_SDK)"; \
+	exit $$fail
 
 clean:
 	rm -rf $(OBJ) $(OUT)/librtcore.a $(OUT)/rtcore.bc
