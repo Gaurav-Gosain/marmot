@@ -31,6 +31,15 @@ build() { # name pkg mode
 	fi
 	echo "size $1 $3: $(size "$work/$1-$3/app.wasm")"
 }
+pixels() { # name mode: the example draws a shape in the middle of its canvas
+	if "$NODE" $H pixels "$work/$1-$2" > "$work/$1.pixels" 2>&1; then
+		echo "ok   pixels $1 $2: $(tr -d ' \n' < "$work/$1.pixels" | grep -o '"center":\[[0-9,]*\],"corner":\[[0-9,]*\]')"
+	else
+		echo "FAIL pixels $1 $2"
+		cat "$work/$1.pixels"
+		fail=1
+	fi
+}
 for mode in $modes; do
 	if build compute ./tests/wasm/web/compute "$mode"; then
 		"$NODE" $H run "$work/compute-$mode" > "$work/compute.out" 2>&1
@@ -59,6 +68,7 @@ for mode in $modes; do
 		"$NODE" $H frames "$work/webgl-example-$mode" > "$work/webgl-example.out" 2>&1 || fail=1
 		echo "frames webgl-example $mode:"
 		cat "$work/webgl-example.out"
+		pixels webgl-example "$mode"
 		if "$NODE" $H stop "$work/webgl-example-$mode" > "$work/stop.out" 2>&1; then
 			echo "ok   stop $mode: run({canvas, signal})"
 		else
@@ -71,6 +81,7 @@ for mode in $modes; do
 		"$NODE" $H frames "$work/triangle-$mode" > "$work/triangle.out" 2>&1 || fail=1
 		echo "frames triangle $mode:"
 		cat "$work/triangle.out"
+		pixels triangle "$mode"
 	fi
 	if build callcost ./tests/wasm/web/callcost "$mode"; then
 		echo "calls marmot $mode:"

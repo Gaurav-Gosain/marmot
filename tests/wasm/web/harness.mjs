@@ -6,7 +6,10 @@
 //   node tests/wasm/web/harness.mjs MODE DIR
 //
 // MODE: run (print the program's output and exit code), frames (run for 600
-// frames and print Go's time per frame), stop (give run a canvas element
+// frames and print Go's time per frame), pixels (run for 30 frames, then
+// copy the canvas to a 2D canvas and read the center and corner pixels: a
+// program that draws a shape in the middle must make them differ), stop
+// (give run a canvas element
 // that is not the first canvas, then stop the program with an AbortSignal
 // after 30 frames), gc (run DIR/main.wasm, a gc GOOS=js build, with
 // DIR/wasm_exec.js).
@@ -63,6 +66,33 @@ try {
       post({ adapter, lines, frames: stats.frames, wallMs: performance.now() - t0, median: q(0.5), p90: q(0.9), p99: q(0.99), max: ms[ms.length - 1], resolution: crossOriginIsolated });
     }
   }, 100);
+} catch (e) { post({ adapter, lines, error: String(e && e.stack || e) }); }
+</script>`,
+  pixels: `<!doctype html><style>html,body{margin:0;background:#f0f}canvas{display:block;width:320px;height:240px}</style><canvas></canvas><script type="module">
+${adapterInfo}
+import { run, stats } from "./app.mjs";
+const adapter = await adapterInfo();
+const lines = [];
+const canvas = document.querySelector("canvas");
+try {
+  await run({ output: (fd, l) => lines.push(l) });
+  const t0 = performance.now();
+  const timer = setInterval(() => {
+    if (stats.frames < 30 && performance.now() - t0 < 20000) return;
+    clearInterval(timer);
+    // In the frame after Go's: the canvas then holds what Go drew.
+    requestAnimationFrame(() => {
+      const c2 = document.createElement("canvas");
+      c2.width = canvas.width;
+      c2.height = canvas.height;
+      const g = c2.getContext("2d");
+      g.drawImage(canvas, 0, 0);
+      const px = (x, y) => Array.from(g.getImageData(x, y, 1, 1).data);
+      const center = px(c2.width >> 1, (c2.height >> 1) + 2), corner = px(1, 1);
+      const ok = stats.frames >= 30 && center.join() !== corner.join() && corner[3] === 255;
+      post({ adapter, lines, frames: stats.frames, size: [c2.width, c2.height], center, corner, ok, error: ok ? undefined : "the canvas shows no shape in the middle" });
+    });
+  }, 50);
 } catch (e) { post({ adapter, lines, error: String(e && e.stack || e) }); }
 </script>`,
   stop: `<!doctype html><style>canvas{width:200px;height:100px}</style><canvas id="decoy"></canvas><canvas id="mine"></canvas><script type="module">
