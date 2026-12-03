@@ -359,14 +359,18 @@ static void stat_add(uintptr_t key, uintptr_t pc, int why) {
 // allocating goroutine). The slow path runs at least once every 64 small
 // allocations of a size class. The call site is a safe point for the same
 // rules as the signal handler's: user code, no locks, not in C.
-static _Atomic uint64_t preempt_kept_n;
+static _Atomic uint64_t preempt_kept_n, preempt_kept_skip[9];  // skip: by pc_unsafe reason, last = no flag
 
 void preempt_kept(uintptr_t ra) {
   rt_m *m = getm();
   rt_g *g = m ? m->curg : NULL;
   if (!g || !g->preempt || g->system || m->locks != 0 || m->incgo > 0 || !m->p) return;
   uintptr_t entry;
-  if (pc_unsafe_at(ra, &entry) >= 0) return;  // runtime code: kept for a later call
+  int why = pc_unsafe_at(ra, &entry);
+  if (why >= 0) {  // runtime code: kept for a later call
+    if (preempt_stats && why < 8) atomic_fetch_add_explicit(&preempt_kept_skip[why], 1, memory_order_relaxed);
+    return;
+  }
   g->preempt = false;
   atomic_fetch_add_explicit(&preempt_kept_n, 1, memory_order_relaxed);
   rt_gosched();
@@ -387,11 +391,17 @@ void preempt_report(void) {
     rt_printu(atomic_load(&preempt_refused[i]));
   }
   rt_print("\n");
-  if (atomic_load(&preempt_kept_n)) {
-    rt_print("marmot: preempt kept requests honored at an allocation: ");
-    rt_printu(atomic_load(&preempt_kept_n));
-    rt_print("\n");
+  rt_print("marmot: preempt kept requests honored at an allocation: ");
+  rt_printu(atomic_load(&preempt_kept_n));
+  rt_print(", skipped for the caller:");
+  for (int i = 0; i < 8; i++) {
+    if (!atomic_load(&preempt_kept_skip[i])) continue;
+    rt_print(" ");
+    rt_print(why_names[i]);
+    rt_print("=");
+    rt_printu(atomic_load(&preempt_kept_skip[i]));
   }
+  rt_print("\n");
   if (atomic_load(&preempt_refused[RF_STATE])) {
     rt_print("marmot: preempt state refusals:");
     for (int i = 0; i < 9; i++) {
