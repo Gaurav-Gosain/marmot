@@ -82,14 +82,11 @@ func (b *build) coverOverlay() error {
 	if _, ok := coverModes[mode]; !ok {
 		return fmt.Errorf("-covermode %q: want set, count or atomic", mode)
 	}
-	pats, local := b.cfg.CoverPkgs, false
+	pats := b.cfg.CoverPkgs
 	if len(pats) == 0 {
 		pats = b.cfg.Patterns
 		if len(pats) == 0 {
 			pats = []string{"."}
-		}
-		for _, p := range pats {
-			local = local || p == "." || p == ".." || strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../")
 		}
 	}
 	env := append(os.Environ(),
@@ -124,7 +121,10 @@ func (b *build) coverOverlay() error {
 		if p.Standard || len(p.GoFiles) == 0 {
 			continue
 		}
-		files, err := b.coverPackage(tool, mode, local, p)
+		// Local (full file names in the meta-data) as cmd/go sets it: only
+		// for a package outside any module (import path _/DIR); go test
+		// -cover ./p in a module has Local false.
+		files, err := b.coverPackage(tool, mode, strings.HasPrefix(p.ImportPath, "_/"), p)
 		if err != nil {
 			return fmt.Errorf("-cover: %s: %v", p.ImportPath, err)
 		}
