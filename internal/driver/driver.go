@@ -106,7 +106,8 @@ func FindRoot() (string, error) {
 }
 
 type build struct {
-	mgoErrs        error // gen errors of .mgo files left out of the overlay (mgo.go)
+	mgoErrs        error  // gen errors of .mgo files left out of the overlay (mgo.go)
+	coverTestmain  string // the overlay file that -cover adds to the test main (cover.go)
 	cfg            Config
 	closers        []func() error   // files opened for this build (the allocation report)
 	keepLocals     bool             // link without -x (the first link of a pc table build)
@@ -353,6 +354,7 @@ func (b *build) run1() (string, error) {
 	lcfg := loader.Config{
 		Dir: cfg.Dir, Root: cfg.Root, Tags: b.loaderTags(), GOOS: goos, GOARCH: goarch, Patterns: cfg.Patterns,
 		Log: b.logf, Tests: cfg.Test, AllErrors: cfg.AllErrors, Overlay: cfg.Overlay, ModFlag: cfg.ModFlag, HostPackages: b.hostPackages(), CC: llvmTool("clang"), CCFlags: b.cgoLoaderFlags(),
+		TestmainFiles: b.coverTestmainFiles(),
 		BeforeSSA: func(all []*packages.Package) error {
 			if !cfg.Race {
 				dropRaceOff(all)

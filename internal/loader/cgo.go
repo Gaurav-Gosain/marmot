@@ -408,7 +408,7 @@ func applyCgo(cfg Config, goroot string, roots []*packages.Package,
 			if !strings.HasSuffix(r.ID, ".test") || !ok || sameFiles(files, r.CompiledGoFiles) {
 				continue
 			}
-			if err := setTestmain(r, files, byID); err != nil {
+			if err := setTestmain(r, files, byID, nil); err != nil {
 				return nil, nil, nil, err
 			}
 		}
@@ -418,14 +418,38 @@ func applyCgo(cfg Config, goroot string, roots []*packages.Package,
 	return roots, all, out, nil
 }
 
+// addTestmainFiles adds files (their text in overlay) to the test main of
+// each test root.
+func addTestmainFiles(roots []*packages.Package, files []string, overlay map[string][]byte) error {
+	if len(files) == 0 {
+		return nil
+	}
+	byID := map[string]*packages.Package{}
+	packages.Visit(roots, nil, func(p *packages.Package) { byID[p.ID] = p })
+	for _, r := range roots {
+		if !strings.HasSuffix(r.ID, ".test") {
+			continue
+		}
+		if err := setTestmain(r, append(slices.Clip(r.CompiledGoFiles), files...), byID, overlay); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // setTestmain makes files the test main's: its imports must be packages
 // of the graph (the package under test and its external test, by the
-// import paths go list gave the old test main).
-func setTestmain(main *packages.Package, files []string, byID map[string]*packages.Package) error {
+// import paths go list gave the old test main). A file in overlay is read
+// from there.
+func setTestmain(main *packages.Package, files []string, byID map[string]*packages.Package, overlay map[string][]byte) error {
 	fset := token.NewFileSet()
 	imps := map[string]*packages.Package{}
 	for _, f := range files {
-		af, err := parser.ParseFile(fset, f, nil, parser.ImportsOnly)
+		var src any
+		if text, ok := overlay[f]; ok {
+			src = text
+		}
+		af, err := parser.ParseFile(fset, f, src, parser.ImportsOnly)
 		if err != nil {
 			return fmt.Errorf("%s: %v", main.ID, err)
 		}
@@ -444,7 +468,7 @@ func setTestmain(main *packages.Package, files []string, byID map[string]*packag
 				}
 			}
 			if found == nil {
-				return fmt.Errorf("%s: the test main with cgo imports %q, which is not in the program", main.ID, path)
+				return fmt.Errorf("%s: the test main imports %q, which is not in the program", main.ID, path)
 			}
 			imps[path] = found
 		}

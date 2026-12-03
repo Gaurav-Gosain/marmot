@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -12,7 +13,7 @@ import (
 
 // coverProg is a module with two packages: branches, a loop, a switch, a
 // closure, a function never called, and a main that ends with os.Exit(3),
-// so the counters come from the exit hook.
+// so the counters come from the exit hook. Each package has a test.
 var coverProg = map[string]string{
 	"go.mod": "module example.com/cov\n\ngo 1.24\n",
 	"lib/lib.go": `package lib
@@ -56,6 +57,32 @@ func main() {
 		fmt.Println("unreached")
 	}
 	os.Exit(3)
+}
+`,
+	"lib/lib_test.go": `package lib
+
+import "testing"
+
+func TestClassify(t *testing.T) {
+	for _, n := range []int{-1, 3, 9} {
+		if Classify(n) == "" {
+			t.Fatal(n)
+		}
+	}
+}
+`,
+	"main_test.go": `package main
+
+import (
+	"testing"
+
+	"example.com/cov/lib"
+)
+
+func TestLib(t *testing.T) {
+	if lib.Classify(0) != "zero" {
+		t.Fatal("zero")
+	}
 }
 `,
 }
@@ -129,5 +156,77 @@ func TestCoverMatchesGC(t *testing.T) {
 			}
 			fmt.Fprintln(os.Stderr, mode, "profile lines:", len(strings.Split(got, "\n")))
 		})
+	}
+}
+
+// TestCoverTestMatchesGC runs go test and marmot test with -coverprofile in
+// each mode, for a package alone (-cover) and for a main package with
+// -coverpkg over the module, and compares the profiles (sorted) and the
+// coverage percentage line.
+func TestCoverTestMatchesGC(t *testing.T) {
+	if testing.Short() || os.Getenv("MARMOT_TEST_SLOW") != "1" {
+		t.Skip("runs 12 tests with coverage: set MARMOT_TEST_SLOW=1 to run it")
+	}
+	real, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marmot := filepath.Join(real, "build", "bin", "marmot")
+	if _, err := os.Stat(marmot); err != nil {
+		t.Skip("no build/bin/marmot")
+	}
+	src := t.TempDir()
+	for name, text := range coverProg {
+		p := filepath.Join(src, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pct := regexp.MustCompile(`coverage: [0-9.]+% of statements[^\n]*`)
+	run := func(t *testing.T, tool string, args []string) (profile, line string) {
+		t.Helper()
+		prof := filepath.Join(t.TempDir(), "cover.out")
+		args = append([]string{"test", "-count=1", "-coverprofile", prof}, args...)
+		cmd := exec.Command(tool, args...)
+		cmd.Dir = src
+		cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "MARMOT_TIER1=0")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %s: %v\n%s", tool, strings.Join(args, " "), err, out)
+		}
+		data, err := os.ReadFile(prof)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", tool, err, out)
+		}
+		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+		sort.Strings(lines[1:]) // after the mode line
+		return strings.Join(lines, "\n"), strings.TrimSpace(pct.FindString(string(out)))
+	}
+	for _, mode := range []string{"set", "count", "atomic"} {
+		for _, c := range []struct {
+			name string
+			args []string
+		}{
+			{"pkg", []string{"-covermode", mode, "./lib"}},
+			{"coverpkg", []string{"-covermode", mode, "-coverpkg", "./...", "."}},
+		} {
+			t.Run(mode+"/"+c.name, func(t *testing.T) {
+				want, wantLine := run(t, "go", c.args)
+				got, gotLine := run(t, marmot, c.args)
+				if got != want {
+					t.Errorf("marmot's profile differs from gc's:\n--- marmot\n%s\n--- gc\n%s", got, want)
+				}
+				if gotLine != wantLine || wantLine == "" {
+					t.Errorf("coverage line: marmot %q, gc %q", gotLine, wantLine)
+				}
+				if !strings.Contains(want, "lib.go") || len(strings.Split(want, "\n")) < 5 {
+					t.Errorf("gc's profile is too small to compare:\n%s", want)
+				}
+				fmt.Fprintf(os.Stderr, "%s/%s: %d profile lines, %s\n", mode, c.name, len(strings.Split(got, "\n")), gotLine)
+			})
+		}
 	}
 }

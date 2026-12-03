@@ -639,6 +639,9 @@ func loadIncremental(cfg Config, pcfg *packages.Config, patterns []string, confS
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
+	if err := addTestmainFiles(roots, cfg.TestmainFiles, pcfg.Overlay); err != nil {
+		return nil, nil, nil, nil, nil, err
+	}
 	if cfg.Log != nil {
 		cfg.Log("go list: %v", time.Since(tl).Round(time.Millisecond))
 	}

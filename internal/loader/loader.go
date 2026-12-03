@@ -44,6 +44,10 @@ type Config struct {
 	// Overlay replaces or adds source files: absolute path to contents
 	// (packages.Config.Overlay, as go build -overlay).
 	Overlay map[string][]byte
+	// TestmainFiles are files added to the generated test main package of a
+	// Tests load (marmot test -cover); their text is in Overlay. The
+	// packages they import must be in the program.
+	TestmainFiles []string
 	// ModFlag is go build's -mod (readonly, mod or vendor), "" for the go
 	// command's default. It goes to go list in GOFLAGS.
 	ModFlag string
@@ -204,9 +208,10 @@ func Load(cfg Config) (*Program, error) {
 		}
 		var all []*packages.Package
 		packages.Visit(pkgs, nil, func(p *packages.Package) { all = append(all, p) })
-		if usesCgo(all, pcfg.Env) {
+		if usesCgo(all, pcfg.Env) || len(cfg.TestmainFiles) > 0 {
 			// cgo packages need the incremental loader's file handling:
-			// load through it, every package from source.
+			// load through it, every package from source. So do added
+			// test main files (addTestmainFiles).
 			// The driver did not ask for an incremental load: lp.Incremental
 			// stays unset (no per-package facts or keys).
 			cfg.Incremental = true

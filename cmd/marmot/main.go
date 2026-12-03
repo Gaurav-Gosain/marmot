@@ -336,7 +336,7 @@ func cmdTest(args []string) int {
 		buildArgs = append(buildArgs, a)
 		// Build flags with a value.
 		switch name {
-		case "o", "O", "tags", "dialect", "gc", "target", "emit", "pgo", "color", "overlay", "schedule":
+		case "o", "O", "tags", "dialect", "gc", "target", "emit", "pgo", "color", "overlay", "schedule", "covermode", "coverpkg", "coverprofile":
 			if !hasVal && i+1 < len(args) {
 				i++
 				buildArgs = append(buildArgs, args[i])
@@ -458,12 +458,14 @@ func (f *exploreFlag) Set(s string) error {
 
 // testBuildFlags are the build flags marmot test takes.
 type testBuildFlags struct {
-	explore                          exploreFlag
-	schedule                         *string
-	opt, tags, dialect, out, overlay *string
-	printCmd, work, release, compile *bool
-	race                             *bool
-	output                           outputFlags
+	explore                           exploreFlag
+	schedule                          *string
+	opt, tags, dialect, out, overlay  *string
+	printCmd, work, release, compile  *bool
+	race                              *bool
+	cover                             *bool
+	covermode, coverpkg, coverprofile *string
+	output                            outputFlags
 }
 
 func newTestFlags() (*flag.FlagSet, *testBuildFlags) {
@@ -478,6 +480,10 @@ func newTestFlags() (*flag.FlagSet, *testBuildFlags) {
 	t.out = fs.String("o", "", "write the test binary here and do not run it")
 	t.compile = fs.Bool("c", false, "write the test binary (to -o, default pkg.test) and do not run it, as go test -c")
 	t.race = fs.Bool("race", false, "enable the race detector (linux/amd64), as go test -race")
+	t.cover = fs.Bool("cover", false, "enable coverage analysis: the test prints the percentage of statements it covers (as go test -cover)")
+	t.covermode = fs.String("covermode", "", "coverage mode: set, count or atomic (default set, atomic with -race); implies -cover")
+	t.coverpkg = fs.String("coverpkg", "", "comma separated patterns of the packages to cover (default: the package under test); implies -cover")
+	t.coverprofile = fs.String("coverprofile", "", "write a coverage profile to this file when the tests pass; implies -cover")
 	t.overlay = fs.String("overlay", "", "JSON file of source files to replace or add, as go build -overlay ({\"Replace\": {path: file}})")
 	fs.Var(&t.explore, "explore", "explore schedules of synctest bubbles: random or pct, with an optional number of runs (random:1000, pct:500). It stops at the first failing schedule and prints how to replay it")
 	t.schedule = fs.String("schedule", "", "run synctest bubbles under one explored schedule, as printed by -explore (random:17)")
@@ -548,6 +554,20 @@ func testOne(buildArgs []string, pkg string, testArgs []string) int {
 		Root: root, Dir: wd, Output: exe, OptLevel: *opt, OptSet: optSet, Emit: "exe", Work: *work,
 		PrintCmd: *printCmd, Dialect: *dialect, Release: *release, Patterns: []string{pkg}, Stderr: os.Stderr,
 		AllErrors: rep.Mode == diag.ModeJSON, Overlay: overlay, Race: *t.race,
+		Cover: *t.cover || *t.covermode != "" || *t.coverpkg != "" || *t.coverprofile != "", CoverMode: *t.covermode,
+	}
+	if *t.coverpkg != "" {
+		cfg.CoverPkgs = strings.Split(*t.coverpkg, ",")
+	}
+	if *t.coverprofile != "" {
+		// The test binary runs in the package directory: the profile path
+		// is from the directory of the command, as go test has it.
+		p, err := filepath.Abs(*t.coverprofile)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "marmot:", err)
+			return 2
+		}
+		testArgs = append(append([]string{}, testArgs...), "-test.coverprofile="+p)
 	}
 	if *tags != "" {
 		cfg.Tags = strings.Split(*tags, ",")
