@@ -34,10 +34,14 @@ func TestUnknown(t *testing.T) {
 }
 
 func TestRejectText(t *testing.T) {
-	r := Reject("escape", "main.f: t0 on the stack, but t0 is returned")
-	for _, w := range []string{"internal error", "escape checker", "main.f", "Report it", "MARMOT_PASSCHECK=0"} {
+	r := Reject("escape", "a stack decision: main.f: t0 on the stack, but t0 is returned.")
+	for _, w := range []string{"internal error", "escape checker rejects a stack decision", "main.f", "Report it", "MARMOT_PASSCHECK=0", "can then be wrong"} {
 		if !strings.Contains(r, w) {
 			t.Errorf("reject text misses %q: %s", w, r)
 		}
+	}
+	// verify/check/ssacheck.sh finds rejects by these words.
+	if !strings.Contains(r, "checker rejects") || strings.Contains(r, "..") || strings.Count(r, "decision") != 1 {
+		t.Errorf("reject text: %s", r)
 	}
 }

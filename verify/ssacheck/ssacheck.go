@@ -53,7 +53,8 @@ func Select(v string, set, release bool) Set {
 // Known are the values Select understands.
 var Known = []string{"escape", "noptr", "bigval", "all", "0"}
 
-// Unknown returns the names in value v of EnvVar that Select does not know.
+// Unknown returns the names in value v of EnvVar that Select does not know. "0" is known
+// anywhere in the list and selects nothing, so "escape,0" runs escape.
 func Unknown(v string) []string {
 	var out []string
 	for w := range strings.SplitSeq(v, ",") {
@@ -79,8 +80,9 @@ func (s Set) Any() bool { return len(s.m) > 0 }
 // Reject is the text of a build failure for a rejected decision: what failed, that it is a
 // compiler bug, and how to build anyway.
 func Reject(checker, why string) string {
-	return fmt.Sprintf("internal error: the %s checker rejects a decision of the compiler: %s. "+
-		"This is a compiler bug. Report it, or set %s=0 to build without the checkers", checker, why, EnvVar)
+	why = strings.TrimRight(strings.TrimSpace(why), ".")
+	return fmt.Sprintf("internal error: the %s checker rejects %s. This is a compiler bug. Report it. "+
+		"To build without the checkers, set %s=0. The output can then be wrong.", checker, why, EnvVar)
 }
 
 // Counts holds the decisions checked in one module. Safe for concurrent use.

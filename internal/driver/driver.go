@@ -212,10 +212,9 @@ func build1(cfg Config) (*build, error) {
 		return nil, err
 	}
 	b := &build{cfg: cfg}
-	if v, set := os.LookupEnv("MARMOT_PASSCHECK"); set && cfg.Stderr != nil {
-		if u := ssacheck.Unknown(v); len(u) > 0 {
-			fmt.Fprintf(cfg.Stderr, "marmot: MARMOT_PASSCHECK names unknown checkers: %s. The known values are %s.\n", strings.Join(u, ", "), strings.Join(ssacheck.Known, ", "))
-		}
+	if u := ssacheck.Unknown(os.Getenv(ssacheck.EnvVar)); len(u) > 0 {
+		// A misspelled name would leave a -release build without its checkers.
+		return nil, fmt.Errorf("%s names unknown checkers: %s; the known values are %s", ssacheck.EnvVar, strings.Join(u, ", "), strings.Join(ssacheck.Known, ", "))
 	}
 	if verifyNote(cfg) {
 		// The checkers run while packages compile; cached packages are not checked.
@@ -240,8 +239,7 @@ func build1(cfg Config) (*build, error) {
 // verifyNote reports whether build1 says that the checkers skip cached packages. Only -v
 // prints it: stderr carries the JSON lines of MARMOT_OUTPUT=json.
 func verifyNote(cfg Config) bool {
-	v, set := os.LookupEnv("MARMOT_PASSCHECK")
-	return set && v != "0" && !cfg.NoCache && cfg.Verbose && cfg.Stderr != nil
+	return ssacheck.FromEnv(cfg.Release).Any() && !cfg.NoCache && cfg.Verbose && cfg.Stderr != nil
 }
 
 func (b *build) run1() (string, error) {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
 	"github.com/Gaurav-Gosain/marmot/internal/fang"
+	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -295,6 +296,15 @@ func run(args []string) int {
 	root := newRoot()
 	root.SetArgs(args)
 	rep := (outputFlags{}).reporter("marmot")
+	if u := ssacheck.Unknown(os.Getenv(ssacheck.EnvVar)); len(u) > 0 {
+		// A misspelled name would leave -release builds without their checkers.
+		var help []string
+		if c := diag.Closest(u[0], ssacheck.Known); c != "" {
+			help = append(help, "the closest value is `"+c+"`")
+		}
+		help = append(help, "the known values are "+strings.Join(ssacheck.Known, ", "))
+		return rep.Usage(ssacheck.EnvVar+" names an unknown checker `"+u[0]+"`", help...)
+	}
 	var err error
 	if rep.Mode == diag.ModeHuman && diag.IsTerminal(os.Stdout) {
 		// fang styles the help; errors are marmot's own diagnostics.

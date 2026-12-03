@@ -2,11 +2,12 @@ package driver
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
-	"strings"
 	"testing"
 )
 
@@ -28,6 +29,12 @@ var sharedEnv = []string{
 	"MARMOT_SPLIT_NAMEHASH",
 }
 
+// sharedRuntimeEnv are the MARMOT_ names the C runtime (runtime/core) and the compiler both
+// read, with one meaning.
+var sharedRuntimeEnv = []string{
+	"MARMOT_OUTPUT", // the output style: marmot's diagnostics, and a program's crash report (entry.c)
+}
+
 func TestEnvNoClash(t *testing.T) {
 	root := filepath.Join("..", "..")
 	def, err := os.ReadFile(filepath.Join(root, "backend", "include", "marmot", "Driver", "EnvSwitches.def"))
@@ -38,32 +45,73 @@ func TestEnvNoClash(t *testing.T) {
 	for _, m := range regexp.MustCompile(`MARMOT_ENV_(?:KEY|OWN|NOKEY)\((MARMOT_[A-Z0-9_]+)\)`).FindAllStringSubmatch(string(def), -1) {
 		backend[m[1]] = true
 	}
+	// A format change in EnvSwitches.def would leave the map empty, and the test would pass
+	// checking nothing.
+	if len(backend) < 20 {
+		t.Fatalf("read %d backend switches from EnvSwitches.def: its format changed?", len(backend))
+	}
 	// Every string literal, not only Getenv calls: a name behind a constant clashes too.
 	read := regexp.MustCompile(`"(MARMOT_[A-Z0-9_]+)"`)
-	both := map[string]bool{}
-	for _, dir := range []string{"internal", "cmd", "verify"} {
-		filepath.WalkDir(filepath.Join(root, dir), func(p string, d fs.DirEntry, err error) error {
+	scan := func(dir string, ext ...string) map[string]bool {
+		names := map[string]bool{}
+		err := filepath.WalkDir(filepath.Join(root, dir), func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
-				return nil
+				return err
 			}
 			if d.IsDir() && d.Name() == "testdata" {
 				return filepath.SkipDir
 			}
-			// envswitches_gen.go is the backend's own list.
-			if d.IsDir() || !strings.HasSuffix(p, ".go") || d.Name() == "envswitches_gen.go" {
+			// envswitches_gen.go is the backend's own list; this file lists the shared names.
+			if d.IsDir() || d.Name() == "envswitches_gen.go" || d.Name() == "envclash_test.go" || !slices.Contains(ext, filepath.Ext(p)) {
 				return nil
 			}
 			src, err := os.ReadFile(p)
 			if err != nil {
-				return nil
+				return err
 			}
 			for _, m := range read.FindAllStringSubmatch(string(src), -1) {
-				if backend[m[1]] {
-					both[m[1]] = true
-				}
+				names[m[1]] = true
 			}
 			return nil
 		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return names
+	}
+	goSide := map[string]bool{}
+	for _, dir := range []string{"internal", "cmd", "verify"} {
+		maps.Copy(goSide, scan(dir, ".go"))
+	}
+	both := map[string]bool{}
+	for n := range goSide {
+		if backend[n] {
+			both[n] = true
+		}
+	}
+	// Each listed name must still be read on both sides: a stale entry would hide a new clash.
+	for _, n := range sharedEnv {
+		if !backend[n] || !goSide[n] {
+			t.Errorf("sharedEnv lists %s, which is not read on both sides (backend %v, Go %v): remove it", n, backend[n], goSide[n])
+		}
+	}
+	// The C runtime reads its names from the environment of the compiled program, which is
+	// often the compiler's own (marmot run, go test through marmot): a third side.
+	rt := scan(filepath.Join("runtime", "core"), ".c", ".h")
+	if len(rt) < 10 {
+		t.Fatalf("read %d names from runtime/core: its getenv calls changed?", len(rt))
+	}
+	rtShared := map[string]bool{}
+	for _, n := range sharedRuntimeEnv {
+		rtShared[n] = true
+		if !rt[n] || !goSide[n] && !backend[n] {
+			t.Errorf("sharedRuntimeEnv lists %s, which the runtime and the compiler do not both read: remove it", n)
+		}
+	}
+	for n := range rt {
+		if (goSide[n] || backend[n]) && !rtShared[n] {
+			t.Errorf("%s is read by the C runtime and by the compiler: give one side another name, or add it to sharedRuntimeEnv if both mean the same", n)
+		}
 	}
 	var got []string
 	for n := range both {

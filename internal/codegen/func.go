@@ -372,7 +372,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 		n, bad := ssacheck.BigVal(sym, text, f.bigTemps, params)
 		f.m.vc.Bigval.Add(int64(n))
 		if len(bad) > 0 {
-			f.fail(fn.Pos(), "%s", ssacheck.Reject("bigval", strings.Join(bad, "; ")))
+			f.fail(fn.Pos(), "%s", ssacheck.Reject("bigval", "a big value copy: "+strings.Join(bad, "; ")))
 		}
 	}
 	out := &f.m.defs

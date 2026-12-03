@@ -48,7 +48,7 @@ func (m *moduleGen) noptrSectionOf(t types.Type, sym string, zero bool) string {
 	if sec != "" && m.p.passcheck.On("noptr") {
 		m.vc.Noptr.Add(1)
 		if why := ssacheck.Noptr(t); why != "" {
-			m.errorf(fmt.Errorf("%s", ssacheck.Reject("noptr", sym+": "+why)))
+			m.errorf(fmt.Errorf("%s", ssacheck.Reject("noptr", "a pointer-free variable: "+sym+": "+why)))
 		}
 	}
 	return sec
