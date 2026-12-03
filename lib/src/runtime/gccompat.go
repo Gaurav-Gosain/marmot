@@ -77,3 +77,10 @@ func gccompat_mapassign_fast32ptr(t *maptype, m *hmap, key unsafe.Pointer) unsaf
 func gccompat_mapassign_fast64ptr(t *maptype, m *hmap, key unsafe.Pointer) unsafe.Pointer {
 	return mapassign_fast64(t, m, uint64(uintptr(key)))
 }
+
+// gccompatTypelinks is the C core's list of type descriptors
+// (marmot_tlinks), for reflect_typelinks in linkname_reflect.go.
+//
+//go:linkname gccompatTypelinks rt_typelinks
+//go:noescape
+func gccompatTypelinks(n *int) unsafe.Pointer

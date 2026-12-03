@@ -109,6 +109,7 @@ var compatPushes = map[string]bool{
 	"reflect.mapaccess": true, "reflect.mapaccess_faststr": true, "reflect.mapassign": true, "reflect.mapassign0": true,
 	"reflect.mapassign_faststr0": true, "reflect.maplen": true, "reflect.typedmemmove": true, "reflect.typedslicecopy": true,
 	"reflect.unsafe_New": true, "reflect.unsafe_NewArray": true, "reflect.ifaceE2I": true, "reflect.typedmemclr": true,
+	"reflect.makemap": true, "reflect.typelinks": true, "reflect.resolveTypeOff": true,
 }
 
 // dropUnusedPushes removes from a whole-program build the functions that

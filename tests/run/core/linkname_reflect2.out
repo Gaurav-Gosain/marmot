@@ -5,3 +5,5 @@ true 0
 hello 5
 2 a b true 5
 via ifaceE2I
+2 two
+typelinks has []*named: true

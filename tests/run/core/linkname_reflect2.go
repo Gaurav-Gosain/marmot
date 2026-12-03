@@ -60,6 +60,15 @@ func typedslicecopy(elemType unsafe.Pointer, dst, src sliceHeader) int
 //go:linkname ifaceE2I reflect.ifaceE2I
 func ifaceE2I(rtype unsafe.Pointer, src any, dst unsafe.Pointer)
 
+//go:linkname makemap reflect.makemap
+func makemap(rtype unsafe.Pointer, cap int) (m unsafe.Pointer)
+
+//go:linkname typelinks2 reflect.typelinks
+func typelinks2() (sections []unsafe.Pointer, offset [][]int32)
+
+//go:linkname resolveTypeOff reflect.resolveTypeOff
+func resolveTypeOff(rtype unsafe.Pointer, off int32) unsafe.Pointer
+
 type named struct {
 	s string
 	p *int
@@ -116,4 +125,24 @@ func main() {
 	var it2 any = reflect.TypeOf((*fmt.Stringer)(nil)).Elem()
 	ifaceE2I((*eface)(unsafe.Pointer(&it2)).data, named{"via ifaceE2I", nil}, unsafe.Pointer(&st))
 	fmt.Println(st.String())
+
+	// makemap: reflect2's MakeMap.
+	mm := makemap(rtypeOf(map[int]string(nil)), 4)
+	made := *(*map[int]string)(unsafe.Pointer(&mm))
+	made[1], made[2] = "one", "two"
+	fmt.Println(len(made), made[2])
+
+	// typelinks and resolveTypeOff: reflect2's type-by-name map finds an
+	// unnamed composite type.
+	want := rtypeOf([]*named(nil))
+	found := false
+	sections, offs := typelinks2()
+	for i, base := range sections {
+		for _, off := range offs[i] {
+			if resolveTypeOff(base, off) == want {
+				found = true
+			}
+		}
+	}
+	fmt.Println("typelinks has []*named:", found)
 }

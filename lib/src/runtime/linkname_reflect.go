@@ -115,3 +115,54 @@ func reflect_unsafe_NewArray(t *_type, n int) unsafe.Pointer { return newarray(t
 func reflect_ifaceE2I(inter *interfacetype, e eface, dst *iface) {
 	*dst = iface{assertE2I(inter, e.typ), e.data}
 }
+
+//go:linkname reflect_makemap reflect.makemap
+func reflect_makemap(t *maptype, cap int) *hmap { return makemap(t, cap) }
+
+// reflect_typelinks gives gc's view of the type links: per module a base
+// and the offsets of the unnamed composite types from it (reflect2 builds
+// its type-by-name map from these with resolveTypeOff). marmot has one
+// list of descriptor pointers (section marmot_tlinks); the base is the
+// lowest of them, and a descriptor more than 2 GB above it is left out.
+//
+//go:linkname reflect_typelinks reflect.typelinks
+func reflect_typelinks() ([]unsafe.Pointer, [][]int32) {
+	var n int
+	p := gccompatTypelinks(&n)
+	if p == nil || n == 0 {
+		return nil, nil
+	}
+	ts := unsafe.Slice((*unsafe.Pointer)(p), n)
+	base := ts[0]
+	for _, t := range ts {
+		if uintptr(t) < uintptr(base) {
+			base = t
+		}
+	}
+	// Built from raw memory and runtime's own slice header: make, slice
+	// literals or typed stores of []int32 would need type descriptors that
+	// every program would then get from the runtime object.
+	op := mallocgc(uintptr(n)*4, nil)
+	k := 0
+	for _, t := range ts {
+		if d := uintptr(t) - uintptr(base); d <= 1<<31-1 {
+			*(*int32)(unsafe.Add(op, uintptr(k)*4)) = int32(d)
+			k++
+		}
+	}
+	bp := mallocConservative(unsafe.Sizeof(base))
+	*(*unsafe.Pointer)(bp) = base
+	sp := (*slice)(mallocConservative(unsafe.Sizeof(slice{})))
+	sp.array, sp.len, sp.cap = op, k, n
+	bases := slice{array: bp, len: 1, cap: 1}
+	all := slice{array: unsafe.Pointer(sp), len: 1, cap: 1}
+	return *(*[]unsafe.Pointer)(unsafe.Pointer(&bases)), *(*[][]int32)(unsafe.Pointer(&all))
+}
+
+// reflect_resolveTypeOff resolves an offset from a base reflect_typelinks
+// returned.
+//
+//go:linkname reflect_resolveTypeOff reflect.resolveTypeOff
+func reflect_resolveTypeOff(rtype unsafe.Pointer, off int32) unsafe.Pointer {
+	return unsafe.Add(rtype, off)
+}
