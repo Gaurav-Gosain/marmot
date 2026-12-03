@@ -203,6 +203,10 @@ bool signal_waiting(void) { return false; }
 bool signal_deliver(void) { return false; }
 void signal_raise_sigpipe(void) {}
 RT_API void rt_sigpipe(void) {}
+RT_API void rt_before_fork(void) {}  // no fork on WASI
+RT_API int32_t rt_signal_idle(void) { return 1; }
+RT_API void rt_after_fork(void) {}
+RT_API void rt_after_fork_in_child(void) {}
 RT_API int32_t rt_signal_enable(int32_t sig) { return -WASI_ENOSYS; }
 RT_API int32_t rt_signal_disable(int32_t sig) { return -WASI_ENOSYS; }
 RT_API int32_t rt_signal_ignore(int32_t sig) { return -WASI_ENOSYS; }

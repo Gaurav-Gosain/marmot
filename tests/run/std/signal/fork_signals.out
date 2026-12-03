@@ -1,0 +1,3 @@
+children that ended otherwise: 0
+ignored SIGINT: "alive\n", <nil>
+handled SIGTERM: "", killed by terminated

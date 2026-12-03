@@ -204,13 +204,22 @@ func syscall_Getpagesize() int { return physPageSize }
 func syscall_Exit(code int) { rt_exit(int32(code)) }
 
 //go:linkname syscall_runtime_BeforeFork syscall.runtime_BeforeFork
-func syscall_runtime_BeforeFork() {}
+func syscall_runtime_BeforeFork() { rt_before_fork() }
 
 //go:linkname syscall_runtime_AfterFork syscall.runtime_AfterFork
-func syscall_runtime_AfterFork() {}
+func syscall_runtime_AfterFork() { rt_after_fork() }
 
 //go:linkname syscall_runtime_AfterForkInChild syscall.runtime_AfterForkInChild
-func syscall_runtime_AfterForkInChild() {}
+func syscall_runtime_AfterForkInChild() { rt_after_fork_in_child() }
+
+//go:linkname rt_before_fork rt_before_fork
+func rt_before_fork()
+
+//go:linkname rt_after_fork rt_after_fork
+func rt_after_fork()
+
+//go:linkname rt_after_fork_in_child rt_after_fork_in_child
+func rt_after_fork_in_child()
 
 //go:linkname syscall_runtime_BeforeExec syscall.runtime_BeforeExec
 func syscall_runtime_BeforeExec() {}
@@ -478,7 +487,14 @@ func signal_ignored(sig uint32) bool { return rt_signal_ignored(int32(sig)) != 0
 func signal_recv() uint32 { return uint32(rt_signal_recv()) }
 
 //go:linkname signalWaitUntilIdle os/signal.signalWaitUntilIdle
-func signalWaitUntilIdle() {}
+func signalWaitUntilIdle() {
+	for rt_signal_idle() == 0 {
+		Gosched()
+	}
+}
+
+//go:linkname rt_signal_idle rt_signal_idle
+func rt_signal_idle() int32
 
 // crypto. The FIPS service indicator and the bypass flag are
 // per-goroutine state in gc; marmot keeps them in g.

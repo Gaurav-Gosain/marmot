@@ -32,6 +32,7 @@ static uint64_t sig_ignored;          // bit n: ignored (inherited or rt_signal_
 static rt_spin sig_lock;
 static rt_g *sig_waiter;
 static _Atomic int32_t sig_nwaiting;
+static _Atomic int32_t sig_delivering;  // handlers between their start and the pending bit (rt_signal_idle)
 
 // Signals whose default action ends the process. When the Go side asked
 // for one (signal.Notify) but no goroutine takes it, the process must still
@@ -53,14 +54,27 @@ static void sig_die(int sig) {
 
 static void sig_queue(int sig, siginfo_t *info, void *ctx) {
   int saved = errno;
+  atomic_fetch_add(&sig_delivering, 1);
   uint64_t bit = 1ull << sig;
   uint64_t old = atomic_fetch_or(&sig_pending, bit);
   if (bit & SIG_TERMINATING) {
     if (old & bit) sig_die(sig);  // second one while the first waits: give up on the Go side
     atomic_store(&sig_since[sig], os_nanotime());
   }
+  atomic_fetch_sub(&sig_delivering, 1);
   sysmon_kick();
   errno = saved;
+}
+
+// os/signal's signalWaitUntilIdle, which signal.Stop calls after it took
+// the channel off the list: true once no handler is mid-delivery and the
+// receiving goroutine is parked in rt_signal_recv with nothing pending, so
+// every signal that arrived before has gone through os/signal's process.
+// As in gc. Without it Stop returned while a signal that arrived before was
+// still on its way to the channel.
+RT_API int32_t rt_signal_idle(void) {
+  if (atomic_load(&sig_delivering) != 0) return 0;
+  return atomic_load(&sig_pending) == 0 && atomic_load(&sig_nwaiting) > 0;
 }
 
 // sysmon, every round: terminating signals nobody took for 3 seconds.
@@ -390,6 +404,47 @@ void signal_init_thread(rt_m *m) {
   sigemptyset(&set);
   sigaddset(&set, SIGURG);
   pthread_sigmask(SIG_UNBLOCK, &set, NULL);
+}
+
+// ---- fork, as gc's syscall.runtime_BeforeFork, AfterFork and
+// AfterForkInChild. The child of syscall.forkExec runs Go code until
+// execve. A signal there would run a runtime handler in the child: the
+// signal was lost (a SIGINT to the process group did not stop the child),
+// and the handler worked on state copied from another thread. So the
+// forking thread blocks every signal, and the child sets the signals that
+// have a runtime handler back to the default action and restores the mask
+// before it goes on: a signal that arrived meanwhile then acts as it would
+// on the new program. Ignored signals stay ignored, as in gc. ----
+
+static __thread sigset_t fork_oldmask;
+
+RT_API void rt_before_fork(void) {
+  rt_m *m = getm();
+  if (m) m->locks++;  // no preemption request between here and AfterFork
+  sigset_t all;
+  sigfillset(&all);
+  pthread_sigmask(SIG_SETMASK, &all, &fork_oldmask);
+}
+
+RT_API void rt_after_fork(void) {
+  pthread_sigmask(SIG_SETMASK, &fork_oldmask, NULL);
+  rt_m *m = getm();
+  if (m) m->locks--;
+}
+
+// In the child, before execve: only calls that are safe after fork.
+RT_API void rt_after_fork_in_child(void) {
+  for (int sig = 1; sig < NSIG; sig++) {
+    if (sig == SIGKILL || sig == SIGSTOP) continue;
+    struct sigaction old;
+    if (sigaction(sig, NULL, &old) != 0) continue;
+    if (old.sa_handler == SIG_IGN || old.sa_handler == SIG_DFL) continue;
+    struct sigaction sa;
+    __builtin_memset(&sa, 0, sizeof sa);
+    sa.sa_handler = SIG_DFL;
+    sigaction(sig, &sa, NULL);
+  }
+  pthread_sigmask(SIG_SETMASK, &fork_oldmask, NULL);
 }
 
 // Called by rt_write on EPIPE for stdout or stderr: die by SIGPIPE.
