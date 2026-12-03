@@ -746,6 +746,13 @@ void sched_stop_self(void *sp, uintptr_t hi, void *fp) {
 }
 
 NOINLINE void rt_safepoint(void) {
+#if RT_OS_WASI
+  // One thread: the goroutine that stops the world is the only one that
+  // runs, and no other ever reaches this point while it waits. Wasm has no
+  // preemption either (signal_preempt is empty), as in gc's wasm port. So
+  // nothing stops here, and allocation does not reach rt_spill_regs, which
+  // would make Asyncify instrument every function that can allocate.
+#else
   if (!atomic_load_explicit(&sched.gcwaiting, memory_order_acquire)) return;
   rt_m *m = getm();
   if (!m || !m->curg || m->locks > 0) return;
@@ -753,6 +760,7 @@ NOINLINE void rt_safepoint(void) {
   void *sp = rt_spill_regs(regs);
   sched_stop_self(sp, m->curg->stack_hi, __builtin_frame_address(0));
   __asm__ volatile("" ::"r"(regs) : "memory");
+#endif
 }
 
 void stop_the_world(void) {

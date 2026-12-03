@@ -33,6 +33,12 @@ for prog in reactor exe; do
 			fail=1
 			continue
 		fi
+		# -release drops DWARF (MARMOT_WASM_DWARF=1 keeps it); other modes keep it.
+		if grep -q -a '\.debug_info' "$out.wasm"; then dwarf=yes; else dwarf=no; fi
+		case $mode/$dwarf in release/yes | dev/no)
+			echo "FAIL $prog $mode: DWARF $dwarf"
+			fail=1 ;;
+		esac
 		"$NODE" tests/wasm/export/host.mjs $prog "$out.wasm" > "$out.out" 2>&1
 		if diff -u "$work/gc-$prog.out" "$out.out" > "$out.diff"; then
 			echo "ok   $prog $mode"

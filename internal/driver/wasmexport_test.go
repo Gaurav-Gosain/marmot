@@ -96,3 +96,26 @@ func TestWranglerConfig(t *testing.T) {
 		t.Errorf("existing config replaced: %s", b)
 	}
 }
+
+// TestWasmStripDWARF: -release and -target workers drop DWARF from a wasm
+// module; MARMOT_WASM_DWARF=1 keeps it in -release (a Worker never has it).
+func TestWasmStripDWARF(t *testing.T) {
+	for _, c := range []struct {
+		mode    string
+		release bool
+		env     string
+		want    bool
+	}{
+		{"exe", false, "", false},
+		{"exe", true, "", true},
+		{"c-shared", true, "", true},
+		{"exe", true, "1", false},
+		{"workers", false, "", true},
+		{"workers", true, "1", true},
+	} {
+		t.Setenv("MARMOT_WASM_DWARF", c.env)
+		if got := wasmStripDWARF(c.mode, c.release); got != c.want {
+			t.Errorf("wasmStripDWARF(%q, %v) with MARMOT_WASM_DWARF=%q = %v, want %v", c.mode, c.release, c.env, got, c.want)
+		}
+	}
+}

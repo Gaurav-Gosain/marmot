@@ -29,6 +29,10 @@ package model
 // (0ce97806). gc_collect_body returns before a cycle when the M is pinned (11a1c77f): a cycle
 // not started, a run the model already has. It calls sync's pool cleanup with the world stopped
 // (ce85a874): Go code that neither allocates nor yields, so no scheduling point.
+//
+// Re-read for the WASI rt_safepoint (pin of rt_safepoint, now pp): on WASI the function is
+// empty, since one thread runs and no stop can be pending at a safepoint there. The model
+// follows the host branch, which did not change.
 
 import (
 	"fmt"

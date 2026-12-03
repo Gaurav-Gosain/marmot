@@ -135,9 +135,7 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 			return err
 		}
 	}
-	// A Worker has no use for DWARF (2.9 MB of an 8 MB hello): it goes;
-	// the names stay for tracebacks.
-	if err := cleanWasm(out, b.cfg.Strip, b.cfg.BuildMode == "workers", wasmKeep(reactor, exports)); err != nil {
+	if err := cleanWasm(out, b.cfg.Strip, wasmStripDWARF(b.cfg.BuildMode, b.cfg.Release), wasmKeep(reactor, exports)); err != nil {
 		return err
 	}
 	if tbl == nil {
@@ -151,6 +149,15 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 		return fmt.Errorf("%s: %v", out, err)
 	}
 	return os.WriteFile(out, data, 0o755)
+}
+
+// wasmStripDWARF reports whether the final module drops its DWARF sections.
+// A Worker has no use for them (2.9 MB of an 8 MB hello), and -release drops
+// them unless MARMOT_WASM_DWARF=1 (a third of a release hello). The names
+// stay for tracebacks (-s drops them too), and the pc table is made from the
+// source map before this step.
+func wasmStripDWARF(buildMode string, release bool) bool {
+	return buildMode == "workers" || release && os.Getenv("MARMOT_WASM_DWARF") != "1"
 }
 
 // linkedExports lists the functions that wasm-ld exported from the module at

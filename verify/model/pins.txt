@@ -36,7 +36,7 @@ model/runq_test.go runtime/core/src/sched.c runqsteal 557465bcae36e8b9
 model/stw_test.go runtime/core/src/sched.c stop_the_world 2f13b77baa7d4438 pp
 model/stw_test.go runtime/core/src/sched.c start_the_world f24fca1381a67f07 pp
 model/stw_test.go runtime/core/src/sched.c sched_stop_self ee1e8aaa961eaf46 pp
-model/stw_test.go runtime/core/src/sched.c rt_safepoint ca8cb00aa0920eb4
+model/stw_test.go runtime/core/src/sched.c rt_safepoint b64c779408738f0d pp
 model/stw_test.go runtime/core/src/sched.c rt_entersyscall 4662d52145cccbda pp
 model/stw_test.go runtime/core/src/sched.c rt_exitsyscall cfb2c5ca873ad0fe pp
 model/stw_test.go runtime/core/src/sched.c findrunnable e77175571c0da8a8
