@@ -508,10 +508,10 @@ func fips140_isBypassed() bool { return getg().fipsOnlyBypass }
 func fips140_unsetBypass() { getg().fipsOnlyBypass = false }
 
 //go:linkname subtle_setDITEnabled crypto/subtle.setDITEnabled
-func subtle_setDITEnabled() bool { return false }
+func subtle_setDITEnabled() bool { return rt_dit_set(1) != 0 }
 
 //go:linkname subtle_setDITDisabled crypto/subtle.setDITDisabled
-func subtle_setDITDisabled() {}
+func subtle_setDITDisabled() { rt_dit_set(0) }
 
 // weak. A weak pointer is a handle: a word in pointer free memory that
 // holds the object's address and that the collector zeroes, during the

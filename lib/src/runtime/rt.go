@@ -125,6 +125,12 @@ func rt_maxprocs_config(container, update int32)
 //go:linkname rt_set_default_gomaxprocs rt_set_default_gomaxprocs
 func rt_set_default_gomaxprocs()
 
+//go:linkname rt_dit_config rt_dit_config
+func rt_dit_config(all int32)
+
+//go:linkname rt_dit_set rt_dit_set
+func rt_dit_set(on int32) int32
+
 // Goroutines.
 
 //go:linkname rt_go rt_go

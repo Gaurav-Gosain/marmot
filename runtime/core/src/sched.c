@@ -581,6 +581,72 @@ static void checkdead(void) {
 // ---- Ms ----
 
 #if !RT_OS_WASI  // one thread on WASI
+// ---- data independent timing (arm64 PSTATE.DIT), as in gc: a goroutine
+// in crypto/subtle.WithDataIndependentTiming, and the goroutines it starts,
+// run with DIT set; the scheduler sets the bit of the thread to match the
+// goroutine it runs. GODEBUG=dataindependenttiming=1 sets it on every
+// thread for the whole run. ----
+
+static bool dit_ok;   // the CPU has FEAT_DIT
+static bool dit_all;  // GODEBUG=dataindependenttiming=1
+
+static bool dit_read(void) {
+#if defined(__aarch64__)
+  uint64_t v;
+  __asm__ volatile("mrs %0, s3_3_c4_c2_5" : "=r"(v));  // DIT
+  return (v >> 24) & 1;
+#else
+  return false;
+#endif
+}
+
+static void dit_write(bool on) {
+#if defined(__aarch64__)
+  uint64_t v = on ? (uint64_t)1 << 24 : 0;
+  __asm__ volatile("msr s3_3_c4_c2_5, %0" ::"r"(v) : "memory");
+#if RT_OS_DARWIN
+  // Apple asks for barriers after a write of PSTATE.DIT (gc: go.dev/issue/77776).
+  if (on) __asm__ volatile("dsb nsh\n\tisb" ::: "memory");
+#endif
+#else
+  (void)on;
+#endif
+}
+
+static inline void dit_switch(rt_m *m, rt_g *g) {
+  bool want = g->dit_wanted | dit_all;
+  if (UNLIKELY(want != m->dit_on)) {
+    dit_write(want);
+    m->dit_on = want;
+  }
+}
+
+// From the runtime package's init: whether the CPU has DIT, and GODEBUG.
+RT_API void rt_dit_config(int32_t all) {
+  dit_ok = os_has_dit();
+  dit_all = dit_ok && all;
+  rt_m *m = getm();
+  if (dit_all && m) {
+    dit_write(true);
+    m->dit_on = true;
+  }
+}
+
+RT_API int32_t rt_has_dit(void) { return os_has_dit(); }
+
+// crypto/subtle's setDITEnabled (on 1) and setDITDisabled (on 0): sets the
+// wish of the current goroutine and the bit of its thread; returns whether
+// the bit was set before.
+RT_API int32_t rt_dit_set(int32_t on) {
+  rt_m *m = getm();
+  if (!dit_ok || !m || !m->curg) return false;
+  bool was = dit_read();
+  m->curg->dit_wanted = on != 0;
+  m->dit_on = on != 0 || dit_all;
+  dit_write(m->dit_on);
+  return was;
+}
+
 static void mstart(void *arg) {
   rt_m *m = arg;
   setm(m);
@@ -589,6 +655,10 @@ static void mstart(void *arg) {
 #endif
   m->thread = THREAD_SELF();
   signal_init_thread(m);
+  if (dit_all) {
+    dit_write(true);
+    m->dit_on = true;
+  }
   rt_p *p = m->nextp;
   m->nextp = NULL;
   acquirep(m, p);
@@ -981,6 +1051,7 @@ static void execute(rt_m *m, rt_g *g) {
   }
   m->curg = g;
   g->m = m;
+  dit_switch(m, g);
 #if RT_TRACE
   if (tv2_active()) tv2_ev(m, TV2_EV_GO_START, 2, (uint64_t)g->id, ++g->tv2_seq, 0, 0);
 #endif
@@ -1533,6 +1604,7 @@ static rt_g *newproc(void (*fn)(void *), void *arg, bool system) {
     atomic_fetch_add(&g->group->running, 1);
   }
   g->system = system;
+  g->dit_wanted = !system && parent && parent->dit_wanted;
   g->preempt = false;
   g->id = new_goid(p);
   g->sp = NULL;  // context built by execute

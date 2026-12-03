@@ -27,6 +27,11 @@ func init() {
 		update = 1
 	}
 	rt_maxprocs_config(container, update)
+	var dit int32
+	if godebugValue("dataindependenttiming") == "1" {
+		dit = 1
+	}
+	rt_dit_config(dit)
 }
 
 // sigpanic is called by the C core on the faulting goroutine for a memory

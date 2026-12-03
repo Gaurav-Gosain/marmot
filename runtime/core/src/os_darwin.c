@@ -92,6 +92,16 @@ void os_protect_rw(void *p, uintptr_t n) { mprotect(p, n, PROT_READ | PROT_WRITE
 
 int32_t os_cgroup_cpu_limit(void) { return 0; }  // no cgroups
 
+bool os_has_dit(void) {
+#if defined(__aarch64__)
+  int v = 0;
+  size_t len = sizeof v;
+  return sysctlbyname("hw.optional.arm.FEAT_DIT", &v, &len, NULL, 0) == 0 && v;
+#else
+  return false;
+#endif
+}
+
 int32_t os_ncpu(void) {
   int n = 0;
   size_t len = sizeof n;

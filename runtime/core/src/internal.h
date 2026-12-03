@@ -120,7 +120,8 @@ extern bool rt_madv_reuse;
 void os_protect_none(void *p, uintptr_t n);
 void os_protect_rw(void *p, uintptr_t n);
 int32_t os_ncpu(void);
-int32_t os_cgroup_cpu_limit(void);  // CPU limit of the cgroup, rounded up; 0 for none
+int32_t os_cgroup_cpu_limit(void);
+bool os_has_dit(void);  // arm64 FEAT_DIT  // CPU limit of the cgroup, rounded up; 0 for none
 int64_t os_nanotime(void);
 void os_walltime(int64_t *sec, int32_t *nsec);
 void os_write_err(const void *buf, uintptr_t n);
@@ -395,6 +396,7 @@ struct rt_g {
   uintptr_t map_size;
   _Atomic uint32_t status;
   bool system;            // runtime goroutine, not counted, not in deadlock check
+  bool dit_wanted;        // crypto/subtle.WithDataIndependentTiming: run with PSTATE.DIT (arm64)
   bool preempt;           // yield at the next scheduling point
   bool async_parked;      // parked by asynchronous preemption (preempt.c), between calls
   int64_t id;
@@ -496,6 +498,7 @@ struct rt_m {
   bool in_timers;           // running timer functions (timers_check)
   bool in_park;             // running a parking goroutine's unlock function
   bool idle;                // on the idle M list
+  bool dit_on;              // the thread has PSTATE.DIT set (arm64; dit_switch)
   note park;
   // Scheduling request from curg.
   int32_t req;

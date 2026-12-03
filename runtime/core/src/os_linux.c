@@ -18,6 +18,7 @@ int mallopt(int param, int value);
 #include <sched.h>
 #include <stdlib.h>
 #include <sys/mman.h>
+#include <sys/auxv.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
@@ -301,6 +302,14 @@ int32_t os_cgroup_cpu_limit(void) {
   if (q <= 0 || p <= 0) return 0;
   int64_t n = (q + p - 1) / p;
   return n > 1 << 20 ? 1 << 20 : (int32_t)n;
+}
+
+bool os_has_dit(void) {
+#if defined(__aarch64__)
+  return (getauxval(AT_HWCAP) & (1ul << 24)) != 0;  // HWCAP_DIT
+#else
+  return false;
+#endif
 }
 
 int64_t os_nanotime(void) {

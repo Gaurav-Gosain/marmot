@@ -8,7 +8,7 @@ cgocheck	honored
 checkfinalizers	ignored
 clobberfree	ignored
 containermaxprocs	honored
-dataindependenttiming	ignored
+dataindependenttiming	honored
 decoratemappings	ignored
 disablethp	ignored
 dontfreezetheworld	ignored

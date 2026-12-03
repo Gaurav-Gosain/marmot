@@ -96,6 +96,7 @@ void os_protect_rw(void *p, uintptr_t n) {}
 
 int32_t os_ncpu(void) { return 1; }
 int32_t os_cgroup_cpu_limit(void) { return 0; }
+bool os_has_dit(void) { return false; }
 
 int64_t os_nanotime(void) {
   uint64_t t = 0;
