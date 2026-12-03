@@ -268,7 +268,7 @@ static void stack_take(rt_p *p, rt_g *g) {
 // Free goroutine structures: per P, overflow to global.
 static void gfput(rt_p *p, rt_g *g) {
   if (g == rt_main_g) return;  // never reused
-  if (g->stack_hi && g->stack_hi - g->stack_lo != g_stacksize) {
+  if (g->stack_hi && g->map_size != g_stacksize + rt_pagesize) {  // stack_lo may be raised (stack_limit)
     // A fallback stack (stack_alloc): not cached; the next start takes a
     // standard one.
     os_unmap((void *)g->map_base, g->map_size);

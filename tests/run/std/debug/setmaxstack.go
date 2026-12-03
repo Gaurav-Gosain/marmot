@@ -15,27 +15,30 @@ import (
 
 var sink int
 
-// deepFn is deep, called through a function value: the compiler can turn
-// neither the recursion into a loop nor the frame into registers.
-var deepFn func(int) int
+// touch keeps pad in the frame of deep, and the call after the recursive
+// one keeps the compiler from turning the recursion into a loop.
+//
+//go:noinline
+func touch(p *[256]byte, n int) int {
+	p[n%256]++
+	return int(p[n%256])
+}
 
 //go:noinline
 func deep(n int) int {
-	var pad [1024]byte
-	pad[n%1024] = byte(n)
+	var pad [256]byte
 	if n == 0 {
-		return int(pad[0])
+		return touch(&pad, n)
 	}
-	return deepFn(n-1) + int(pad[n%1024])
+	r := deep(n - 1)
+	return r + touch(&pad, n)
 }
-
-func init() { deepFn = deep }
 
 func main() {
 	if os.Getenv("MAXSTACK_CHILD") == "1" {
 		fmt.Println("old limit:", debug.SetMaxStack(1<<20))
 		done := make(chan int)
-		go func() { done <- deepFn(1 << 17) }() // over 1 MiB with any frame size
+		go func() { done <- deep(1 << 17) }() // over 1 MiB with any frame size
 		sink = <-done
 		fmt.Println("no overflow")
 		return
