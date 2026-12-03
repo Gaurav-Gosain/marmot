@@ -12,3 +12,6 @@ func unlockFile(*os.File) {}
 func lockShared(*os.File) bool { return true }
 
 func processAlive(int) bool { return true }
+
+// lockHeld: one process, so a registration is always live.
+func lockHeld(*os.File) bool { return true }

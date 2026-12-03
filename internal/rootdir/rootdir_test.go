@@ -1,6 +1,7 @@
 package rootdir
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -138,5 +139,70 @@ func TestTrimKeepsFilesOfRunningBuilds(t *testing.T) {
 	}
 	if _, err := os.Stat(used); err == nil {
 		t.Error("a trim kept the file after its build ended")
+	}
+}
+
+// usedAt sets the use time of the cache file p to d ago.
+func usedAt(t *testing.T, p string, d time.Duration) {
+	t.Helper()
+	at := time.Now().Add(-d)
+	if err := os.Chtimes(p, at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// With no running build, a trim over the cap removes files however recently
+// they were used (before, every file of the last 10 minutes stayed, so
+// builds in quick succession grew the cache past the cap). Only the tier 1
+// spool, which the background runner reads, keeps its recent files.
+func TestTrimRecentFilesWithoutBuilds(t *testing.T) {
+	root := t.TempDir()
+	a := oldEntry(t, root, "mlir/a.mlir", 2<<20)
+	b := oldEntry(t, root, "obj/b.o", 2<<20)
+	s := oldEntry(t, root, "tier1/s.mlir", 1<<10)
+	for _, p := range []string{a, b, s} {
+		usedAt(t, p, time.Minute)
+	}
+	t.Setenv("MARMOT_CACHE_MAX_MB", "1")
+	if _, after, err := TrimCache(root, true); err != nil {
+		t.Fatal(err)
+	} else if after > 1<<20 {
+		t.Errorf("after the trim the cache has %d bytes, over the 1 MB cap", after)
+	}
+	for _, p := range []string{a, b} {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("a trim over the cap kept %s, used a minute ago, with no build running", filepath.Base(p))
+		}
+	}
+	if _, err := os.Stat(s); err != nil {
+		t.Error("a trim removed a tier 1 spool file of the last minute")
+	}
+}
+
+// A registration whose build is gone (its file exists, nobody holds its
+// lock) does not count, even when its pid is that of a live process (a
+// reused pid), and the trim removes it.
+func TestTrimDeadRegistration(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(CacheDir(root), buildsDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reg := filepath.Join(dir, fmt.Sprintf("%d-1-l", os.Getpid()))
+	if err := os.WriteFile(reg, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	usedAt(t, reg, 3*time.Hour)
+	e := oldEntry(t, root, "mlir/e.mlir", 2<<20)
+	usedAt(t, e, time.Hour)
+	t.Setenv("MARMOT_CACHE_MAX_MB", "1")
+	if _, _, err := TrimCache(root, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(e); err == nil {
+		t.Error("a dead registration kept a file used after it")
+	}
+	if _, err := os.Stat(reg); err == nil {
+		t.Error("the trim kept a dead registration")
 	}
 }

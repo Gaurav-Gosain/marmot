@@ -45,17 +45,26 @@ func Find() (string, error) {
 // reads later (the backend opens cached MLIR files by path). Builds look
 // entries up with Use, which touches the entry under a shared lock on the
 // same file, so no trim runs between the lookup and the touch. A trim keeps
-// every file used in the last minEntryAge, and every file used since the
-// start of the oldest running build (BeginBuild registers builds in
-// build/cache/.builds), so a long build keeps what it looked up.
+// every file used since the start of the oldest running build (BeginBuild
+// registers builds in build/cache/.builds and holds an flock on the
+// registration while the build runs), so a build keeps what it looked up.
+// The tier 1 spool, which the background runner reads and which no build
+// registration covers, keeps the files of the last minEntryAge. Before, every
+// file of the last minEntryAge stayed, so builds in quick succession grew
+// the cache past the cap without bound (12 GB under a 4 GB cap in 6 test
+// builds of one program).
 
 // DefaultCacheMB is the cache cap when MARMOT_CACHE_MAX_MB is unset.
 const DefaultCacheMB = 4096
 
 const (
-	minEntryAge  = 10 * time.Minute
+	minEntryAge  = 10 * time.Minute // the tier 1 spool only
 	trimInterval = 30 * time.Second
 	buildsDir    = ".builds" // under the cache: one file per running build
+	// legacyBuildAge bounds a registration without a lock (from a marmot
+	// before the locks): it counts while its pid lives, for at most this
+	// long, as a reused pid would keep it for good.
+	legacyBuildAge = 6 * time.Hour
 )
 
 // trimHook, for tests, runs in TrimCache between listing the entries and
@@ -81,17 +90,54 @@ func Use(root, p string) bool {
 
 // BeginBuild registers a running build of the repository at root, so that
 // trims keep the cache files it uses for as long as it runs; the returned
-// function ends the registration.
+// function ends the registration. The build holds an flock on its
+// registration file (name PID-NS-l): a trim counts the registration while
+// the lock is held, so a build that died leaves nothing that counts, even
+// when its pid is reused.
 func BeginBuild(root string) func() {
 	dir := filepath.Join(CacheDir(root), buildsDir)
 	if os.MkdirAll(dir, 0o755) != nil {
 		return func() {}
 	}
-	p := filepath.Join(dir, fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano()))
-	if os.WriteFile(p, nil, 0o644) != nil {
+	name := fmt.Sprintf("%d-%d-l", os.Getpid(), time.Now().UnixNano())
+	p, tmp := filepath.Join(dir, name), filepath.Join(dir, ".new-"+name)
+	f, err := os.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
 		return func() {}
 	}
-	return func() { _ = os.Remove(p) } // a file left behind is dropped once its process is gone
+	// Locked before it has its name, so a trim never sees it unlocked.
+	if !lockFile(f, true) || os.Rename(tmp, p) != nil {
+		_ = os.Remove(tmp)
+		_ = f.Close()
+		return func() {}
+	}
+	return func() {
+		_ = os.Remove(p) // first: a trim then never opens a file whose lock is gone
+		_ = f.Close()    // releases the lock
+	}
+}
+
+// liveBuild reports whether the registration p (base name name) is of a
+// running build, and removes it when not.
+func liveBuild(p, name string, mod time.Time) bool {
+	pid, rest, _ := strings.Cut(name, "-")
+	n, err := strconv.Atoi(pid)
+	if err != nil {
+		return false // not a registration (a .new- file being made)
+	}
+	live := false
+	if strings.HasSuffix(rest, "-l") {
+		if f, err := os.Open(p); err == nil {
+			live = lockHeld(f)
+			_ = f.Close()
+		}
+	} else {
+		live = processAlive(n) && time.Since(mod) < legacyBuildAge
+	}
+	if !live {
+		_ = os.Remove(p) // stale: its build died
+	}
+	return live
 }
 
 // oldestBuild is the start of the oldest running build registered in the
@@ -105,17 +151,11 @@ func oldestBuild(dir string) (time.Time, bool) {
 	var oldest time.Time
 	found := false
 	for _, e := range ents {
-		pid, _, _ := strings.Cut(e.Name(), "-")
-		n, err := strconv.Atoi(pid)
-		if err != nil {
-			continue
-		}
-		if !processAlive(n) {
-			_ = os.Remove(filepath.Join(dir, e.Name())) // stale: its build died
-			continue
-		}
 		info, err := e.Info()
 		if err != nil {
+			continue
+		}
+		if !liveBuild(filepath.Join(dir, e.Name()), e.Name(), info.ModTime()) {
 			continue
 		}
 		if !found || info.ModTime().Before(oldest) {
@@ -223,10 +263,12 @@ func TrimCache(root string, force bool) (before, after int64, err error) {
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].mod.Before(entries[j].mod) })
 	goal := limit / 10 * 8
-	keep := time.Now().Add(-minEntryAge) // files used since then stay
-	if t, ok := oldestBuild(dir); ok && t.Before(keep) {
+	now := time.Now()
+	keep := now // files used since then stay: since the oldest running build
+	if t, ok := oldestBuild(dir); ok {
 		keep = t
 	}
+	spool, spoolKeep := filepath.Join(dir, "tier1")+string(filepath.Separator), now.Add(-minEntryAge)
 	if trimHook != nil {
 		trimHook()
 	}
@@ -236,6 +278,9 @@ func TrimCache(root string, force bool) (before, after int64, err error) {
 		}
 		if !e.mod.Before(keep) {
 			break // sorted: everything after is newer
+		}
+		if strings.HasPrefix(e.path, spool) && !e.mod.Before(spoolKeep) {
+			continue // the background runner may not have read it yet
 		}
 		if os.Remove(e.path) == nil {
 			after -= e.size
