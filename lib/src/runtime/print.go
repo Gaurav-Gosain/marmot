@@ -10,7 +10,7 @@
 // toolchain exactly.
 //
 // Pure file: depends only on the primitives (see prim_marmot.go). Floats
-// are formatted by ftoa.go.
+// are printed by printfloat.go (printfloat_small.go with MARMOT_WASM_SMALL).
 
 package runtime
 
@@ -95,41 +95,6 @@ func printbool(v bool) {
 		printstring("false")
 	}
 }
-
-// printfloat64 prints v in the shortest form that reads back exactly, as
-// strconv.FormatFloat(v, 'g', -1, 64) does.
-func printfloat64(v float64) {
-	printlock()
-	gwriteBytes(appendFloat(numBuf[:0], v, 64))
-	printunlock()
-}
-
-// printfloat32 prints v as strconv.FormatFloat(float64(v), 'g', -1, 32).
-func printfloat32(v float32) {
-	printlock()
-	gwriteBytes(appendFloat(numBuf[:0], float64(v), 32))
-	printunlock()
-}
-
-// printfloat is printfloat64 (the name used by early compiler versions).
-func printfloat(v float64) { printfloat64(v) }
-
-// printcomplex128 prints c as (re+imi) with shortest floats.
-func printcomplex128(c complex128) {
-	printlock()
-	gwriteBytes(appendComplex(numBuf[:0], c, 128))
-	printunlock()
-}
-
-// printcomplex64 prints c with float32 precision.
-func printcomplex64(c complex64) {
-	printlock()
-	gwriteBytes(appendComplex(numBuf[:0], complex128(c), 64))
-	printunlock()
-}
-
-// printcomplex is printcomplex128 (the name used by early compiler versions).
-func printcomplex(c complex128) { printcomplex128(c) }
 
 // numBuf is scratch space for formatting numbers, protected by printMu
 // (a local array would be heap allocated on every call).

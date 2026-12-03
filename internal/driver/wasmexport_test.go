@@ -119,3 +119,24 @@ func TestWasmStripDWARF(t *testing.T) {
 		}
 	}
 }
+
+// TestWasmSmallTag: MARMOT_WASM_SMALL=1 adds the build tag marmot_small to
+// wasm builds only, and a build without it has no such tag.
+func TestWasmSmallTag(t *testing.T) {
+	for _, c := range []struct {
+		goarch, env string
+		want        bool
+	}{
+		{"wasm", "", false},
+		{"wasm", "0", false},
+		{"wasm", "1", true},
+		{"amd64", "1", false},
+		{"arm64", "1", false},
+	} {
+		t.Setenv("MARMOT_WASM_SMALL", c.env)
+		b := &build{cfg: Config{Root: t.TempDir()}, goos: "wasip1", goarch: c.goarch}
+		if got := slices.Contains(b.loaderTags(), "marmot_small"); got != c.want {
+			t.Errorf("%s with MARMOT_WASM_SMALL=%q: tag marmot_small %v, want %v", c.goarch, c.env, got, c.want)
+		}
+	}
+}

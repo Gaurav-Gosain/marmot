@@ -7,6 +7,8 @@
 //
 // Adapted from the Go project's strconv (BSD license).
 
+//go:build !marmot_small
+
 package runtime
 
 import "unsafe"

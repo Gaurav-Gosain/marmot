@@ -3,6 +3,9 @@
 // and tools compare it). In a terminal the report shows the frames of the
 // program with their source lines and folds runtime and library frames; with
 // MARMOT_OUTPUT=json it is one JSON object (schema 1, kind panic).
+// panicreport_small.go replaces this file for MARMOT_WASM_SMALL=1.
+
+//go:build !marmot_small
 
 package runtime
 

@@ -89,6 +89,9 @@ func (b *build) buildStamp(goos, goarch string) string {
 	if v := os.Getenv("MARMOT_LOOPNF_ALIGN"); v != "" {
 		fmt.Fprintf(h, "MARMOT_LOOPNF_ALIGN=%s\n", v)
 	}
+	if wasmSmall(goarch) { // the runtime files differ; the line also marks the stamp
+		fmt.Fprintf(h, "MARMOT_WASM_SMALL=1\n")
+	}
 	if v := os.Getenv("MARMOT_LAYOUT_PAD"); v != "" && v != "0" { // layoutpad.go: the link differs
 		fmt.Fprintf(h, "MARMOT_LAYOUT_PAD=%s\n", v)
 	}

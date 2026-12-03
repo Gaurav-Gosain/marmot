@@ -172,6 +172,16 @@ func wasmStripDWARF(buildMode string, release bool) bool {
 	return buildMode == "workers" || release && os.Getenv("MARMOT_WASM_DWARF") != "1"
 }
 
+// wasmSmall reports whether a wasm build trades runtime output for size
+// (MARMOT_WASM_SMALL=1, build tag marmot_small): fatal panics print the
+// plain trace without its frames, with no human or JSON report, and print,
+// println and panic values print floats in gc's fixed form up to Go 1.25
+// (+1.500000e+000). The runtime files under the tag are
+// panicreport_small.go, traceback_small.go and printfloat_small.go.
+func wasmSmall(goarch string) bool {
+	return goarch == "wasm" && os.Getenv("MARMOT_WASM_SMALL") == "1"
+}
+
 // linkedExports lists the functions that wasm-ld exported from the module at
 // path besides the entry: the //go:wasmexport wrappers, which carry their
 // export names (wasm-export-name). The linked module is the one list that

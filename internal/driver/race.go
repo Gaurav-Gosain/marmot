@@ -67,6 +67,10 @@ func (b *build) loaderTags() []string {
 	if b.cfg.BuildMode == "workers" {
 		tags = append(slices.Clip(tags), "marmot_workers")
 	}
+	// MARMOT_WASM_SMALL=1: the small runtime output of wasmSmall (wasm.go).
+	if wasmSmall(b.goarch) {
+		tags = append(slices.Clip(tags), "marmot_small")
+	}
 	return b.traceV2Tags(tags)
 }
 
