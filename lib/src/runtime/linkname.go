@@ -384,12 +384,14 @@ func debug_setMaxThreads(in int) int {
 	return old
 }
 
-var panicOnFault bool
-
+// debug_setPanicOnFault sets the flag of the calling goroutine only, as in
+// gc: sigpanic reads it.
+//
 //go:linkname debug_setPanicOnFault runtime/debug.setPanicOnFault
 func debug_setPanicOnFault(new bool) bool {
-	old := panicOnFault
-	panicOnFault = new
+	gp := getg()
+	old := gp.paniconfault
+	gp.paniconfault = new
 	return old
 }
 

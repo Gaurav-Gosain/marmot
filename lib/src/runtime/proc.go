@@ -25,6 +25,9 @@ func sigpanic(addr uintptr, kind int32) {
 	if kind == 1 {
 		panicmem()
 	}
+	if getg().paniconfault {
+		panicmemAddr(addr)
+	}
 	printlock()
 	printstring("unexpected fault address ")
 	printhex(uint64(addr))

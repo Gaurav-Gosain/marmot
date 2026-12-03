@@ -1,0 +1,6 @@
+old setting: false
+PROT_NONE read: runtime.Error true, Addr true, address in the mapping true, message "runtime error: invalid memory address or nil pointer dereference"
+read before truncate: 0 <nil>
+read after truncate: runtime.Error true, Addr true, address in the mapping true, message "runtime error: invalid memory address or nil pointer dereference"
+new goroutine's old setting: false
+this goroutine's setting: true

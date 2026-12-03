@@ -275,6 +275,25 @@ func panicmem() {
 	panic(errorString("invalid memory address or nil pointer dereference"))
 }
 
+// errorAddressString is the panic value of a memory fault under
+// runtime/debug.SetPanicOnFault: a runtime.Error with the faulting address.
+type errorAddressString struct {
+	msg  string
+	addr uintptr
+}
+
+func (e errorAddressString) RuntimeError() {}
+
+func (e errorAddressString) Error() string { return "runtime error: " + e.msg }
+
+// Addr returns the address of the fault. debug.SetPanicOnFault documents
+// it as a method the panic value may have.
+func (e errorAddressString) Addr() uintptr { return e.addr }
+
+func panicmemAddr(addr uintptr) {
+	panic(errorAddressString{msg: "invalid memory address or nil pointer dereference", addr: addr})
+}
+
 // panicnil is the doc name for panicmem.
 func panicnil() {
 	panic(errorString("invalid memory address or nil pointer dereference"))

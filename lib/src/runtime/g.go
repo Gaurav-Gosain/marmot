@@ -61,6 +61,9 @@ type g struct {
 	// parkDurable makes the next semaphore park count as durably blocked
 	// (WaitGroup.Wait inside a bubble).
 	parkDurable bool
+	// paniconfault turns a memory fault at a non-nil address into a
+	// recoverable panic (runtime/debug.SetPanicOnFault), as gc's.
+	paniconfault bool
 	// labels is the runtime/pprof label set of this goroutine.
 	labels unsafe.Pointer
 }
