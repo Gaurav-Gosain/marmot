@@ -429,6 +429,7 @@ type gstackRec struct {
 	id     int64
 	status int32
 	n      int32
+	slot   unsafe.Pointer // the goroutine's *g, or nil
 	pc     [64]uintptr
 }
 

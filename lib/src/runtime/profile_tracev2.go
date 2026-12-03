@@ -130,14 +130,6 @@ func MemProfile(p []MemProfileRecord, inuseZero bool) (n int, ok bool) {
 	return len(recs), true
 }
 
-// ThreadCreateProfile returns the thread creation profile. It is always
-// empty.
-func ThreadCreateProfile(p []StackRecord) (n int, ok bool) { return 0, true }
-
-// GoroutineProfile returns the stacks of all goroutines. marmot has no
-// unwinder and reports no records.
-func GoroutineProfile(p []StackRecord) (n int, ok bool) { return 0, true }
-
 //go:linkname rt_prof_start rt_prof_start
 func rt_prof_start(hz int32) int32
 
@@ -179,11 +171,6 @@ func SetCPUProfileRate(hz int) {
 	unlock(&cpuprof.lock)
 }
 
-//go:linkname pprof_goroutineProfileWithLabels
-func pprof_goroutineProfileWithLabels(p []profilerecord.StackRecord, labels []unsafe.Pointer) (n int, ok bool) {
-	return 0, true
-}
-
 //go:linkname pprof_goroutineLeakProfileWithLabels
 func pprof_goroutineLeakProfileWithLabels(p []profilerecord.StackRecord, labels []unsafe.Pointer) (n int, ok bool) {
 	return 0, true
@@ -205,11 +192,6 @@ func pprof_memProfileInternal(p []profilerecord.MemProfileRecord, inuseZero bool
 			FreeObjects: r.freeObjects, Stack: append([]uintptr(nil), r.stk[:r.nstk]...)}
 	}
 	return len(recs), true
-}
-
-//go:linkname pprof_threadCreateInternal
-func pprof_threadCreateInternal(p []profilerecord.StackRecord) (n int, ok bool) {
-	return 0, true
 }
 
 //go:linkname pprof_fpunwindExpand

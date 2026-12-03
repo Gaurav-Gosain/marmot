@@ -1851,6 +1851,7 @@ typedef struct {
   int64_t id;
   int32_t status;  // G_*
   int32_t n;       // return addresses in pc
+  void *slot;      // the goroutine's rt_gslot (the Go runtime's *g), for pprof labels
   uintptr_t pc[64];
 } rt_gstack;
 
@@ -1968,12 +1969,24 @@ RT_API intptr_t rt_gstacks(rt_gstack *out, intptr_t n) {
       rt_gstack *r = &out[k];
       r->id = g->id;
       r->status = (int32_t)(st | (st == G_WAITING ? (uint32_t)g->waitreason << 8 : 0));  // reason in bits 8-15
+      // The slot can still hold the g of an ended goroutine that ran on
+      // this rt_g (getgSlow replaces it on first use): its first word,
+      // handle, names the rt_g it belongs to.
+      r->slot = (g->slot && *(void **)g->slot == (void *)g) ? g->slot : NULL;
       r->n = g_frames(g, st, r->pc, 64);
     }
     k++;
   }
   start_the_world();
   return k;
+}
+
+// The number of threads the runtime has had (runtime.ThreadCreateProfile,
+// as gc counts its allm list): every M, including those whose thread ended.
+RT_API int32_t rt_thread_count(void) {
+  int32_t n = 0;
+  for (rt_m *m = __atomic_load_n(&sched.allm, __ATOMIC_ACQUIRE); m; m = m->alllink) n++;
+  return n;
 }
 
 // The reason the current goroutine is about to wait (WAIT_*).
