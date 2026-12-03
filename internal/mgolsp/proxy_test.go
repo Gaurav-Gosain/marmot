@@ -212,6 +212,15 @@ func TestProxy(t *testing.T) {
 		t.Fatalf("formatting gave %+v", edits)
 	}
 
+	// gopls's warning about edits to a generated file does not reach the
+	// editor (the editor edits the .mgo file). Other messages do.
+	s.srvOut.write(map[string]any{"jsonrpc": "2.0", "method": "window/showMessage", "params": map[string]any{"type": 2, "message": "Warning: editing a.mgo.go, a generated file."}})
+	s.srvOut.write(map[string]any{"jsonrpc": "2.0", "method": "window/showMessage", "params": map[string]any{"type": 3, "message": "other"}})
+	sm := s.client(func(m message) bool { return m.method() == "window/showMessage" })
+	if v := get[struct{ Message string }](t, sm["params"]); v.Message != "other" {
+		t.Fatalf("the editor got %q", v.Message)
+	}
+
 	// a .go request passes through unchanged.
 	gofile := pathURI(filepath.Join(dir, "x.go"))
 	s.toProxy.write(map[string]any{"jsonrpc": "2.0", "id": 8, "method": "textDocument/hover", "params": map[string]any{

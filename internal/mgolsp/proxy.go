@@ -186,6 +186,11 @@ func (p *proxy) fromServer(r *reader) error {
 				m["result"] = raw(p.toMgo(decode(res), g))
 			}
 			p.mu.Unlock()
+		case method == "window/showMessage" && generatedWarning(m["params"]):
+			// gopls warns once per output that the editor edits a
+			// generated file: the editor edits the .mgo file, and the
+			// proxy edits the output.
+			continue
 		case method == "textDocument/publishDiagnostics":
 			if p.diagnostics(m["params"]) {
 				continue
@@ -201,6 +206,16 @@ func (p *proxy) fromServer(r *reader) error {
 			return err
 		}
 	}
+}
+
+// generatedWarning reports whether a window/showMessage of gopls is its
+// warning about edits to a generated file, on a marmot gen output.
+func generatedWarning(params json.RawMessage) bool {
+	var p struct{ Message string }
+	if json.Unmarshal(params, &p) != nil {
+		return false
+	}
+	return strings.Contains(p.Message, mgo.Ext+".go, a generated file") || strings.Contains(p.Message, mgo.Ext+"_test.go, a generated file")
 }
 
 func decode(b json.RawMessage) any {
