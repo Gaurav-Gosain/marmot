@@ -1,0 +1,2 @@
+finalizers run after GC(); GC(): 21 of 21
+GOMAXPROCS=1: finalizers run after GC(); GC(): 21 of 21

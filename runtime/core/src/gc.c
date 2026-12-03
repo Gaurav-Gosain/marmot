@@ -79,6 +79,7 @@ static finrec *finq;        // queued to run, GC roots
 static uintptr_t finqlen, finqcap;
 static rt_g *fing;
 static bool fing_parked;
+static _Atomic bool fin_running;  // the finalizer goroutine runs a finalizer
 
 static uintptr_t fin_hash(uintptr_t obj, uintptr_t cap) {
   return (uintptr_t)((obj >> 3) * 0x9E3779B97F4A7C15ull) & (cap - 1);
@@ -160,9 +161,32 @@ static void finproc(void *unused) {
     }
     finrec r = finq[--finqlen];
     finq[finqlen].obj = 0;
+    atomic_store(&fin_running, true);
     spin_unlock(&fin_lock);
     r.fn((void *)r.obj);
     r.obj = 0;
+    atomic_store(&fin_running, false);
+  }
+}
+
+// runtime.GC returns after the finalizer goroutine ran what the collection
+// queued, as gc's does in practice: its caller parks while it waits for the
+// mark, and the finalizer goroutine runs meanwhile. Test suites check the
+// effects of finalizers right after runtime.GC(). The wait ends when the
+// finalizer goroutine waits on something else (a finalizer that blocks),
+// and the finalizer goroutine itself does not wait.
+static void fin_wait(void) {
+  rt_g *f = fing;
+  rt_m *m = getm();
+  if (!f || !m || !m->curg || m->curg == f || m->locks) return;
+  for (int i = 0; i < 10000; i++) {
+    spin_lock(&fin_lock);
+    bool busy = finqlen > 0 || atomic_load(&fin_running);
+    spin_unlock(&fin_lock);
+    if (!busy) return;
+    uint32_t st = atomic_load(&f->status);
+    if (st != G_RUNNABLE && st != G_RUNNING && st != G_SYSCALL) return;
+    rt_gosched();
   }
 }
 
@@ -2006,6 +2030,7 @@ static _Atomic uint64_t num_forced_gc;
 RT_API void rt_gc_collect(void) {
   atomic_fetch_add(&num_forced_gc, 1);
   gc_collect(true);
+  fin_wait();
 }
 
 // debug.FreeOSMemory: a forced collection, then every free page goes back
