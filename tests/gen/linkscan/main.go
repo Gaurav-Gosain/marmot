@@ -108,17 +108,29 @@ func pulls(path string) []string {
 				continue
 			}
 			t := fs[2]
-			i := strings.LastIndex(t, ".")
-			if i <= 0 {
+			pkg, ok := symbolPkg(t)
+			if !ok {
 				continue // a C symbol
 			}
-			if first, _, _ := strings.Cut(t[:i], "/"); strings.Contains(first, ".") {
+			if first, _, _ := strings.Cut(pkg, "/"); strings.Contains(first, ".") {
 				continue // a package outside the standard library
 			}
 			out = append(out, t)
 		}
 	}
 	return out
+}
+
+// symbolPkg is the package path of a Go symbol: up to the first dot after
+// the last slash, so a method symbol (reflect.(*rtype).ptrTo) names its
+// package (reflect), not "reflect.(*rtype)".
+func symbolPkg(sym string) (string, bool) {
+	slash := strings.LastIndex(sym, "/")
+	dot := strings.Index(sym[slash+1:], ".")
+	if dot <= 0 {
+		return "", false
+	}
+	return sym[:slash+1+dot], true
 }
 
 // unescape undoes the module cache's escape of an upper case letter as !x.

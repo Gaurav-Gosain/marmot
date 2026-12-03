@@ -62,7 +62,10 @@ func TestWorldLinknames(t *testing.T) {
 	syms := slices.Sorted(maps.Keys(targets))
 	imports := map[string]bool{}
 	for _, s := range syms {
-		pkg := s[:strings.LastIndex(s, ".")]
+		// The package: up to the first dot after the last slash (a method
+		// symbol, reflect.(*rtype).ptrTo, names package reflect).
+		slash := strings.LastIndex(s, "/")
+		pkg := s[:slash+1+strings.Index(s[slash+1:], ".")]
 		if !strings.Contains(pkg, "internal") && !strings.HasPrefix(pkg, "vendor/") && pkg != "main" {
 			imports[pkg] = true
 		}
