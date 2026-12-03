@@ -359,6 +359,51 @@ static void stat_add(uintptr_t key, uintptr_t pc, int why) {
 // allocating goroutine). The slow path runs at least once every 64 small
 // allocations of a size class. The call site is a safe point for the same
 // rules as the signal handler's: user code, no locks, not in C.
+// Without inlining (dev builds), the slow path's caller is the runtime's
+// allocation entry: new(T) calls runtime.newobject, which calls mallocgc,
+// which calls rt_alloc. Those leave nothing in flight before the
+// allocation, and an allocation may block in gc too (a GC assist parks), so
+// they count as user code here; other runtime code does not. The answer is
+// cached per function entry.
+static bool streq(const char *a, const char *b) {
+  while (*a && *a == *b) a++, b++;
+  return *a == *b;
+}
+
+static bool alloc_frame(const pt_frame *f) {
+  static const char *const names[] = {"newobject", "newarray", "mallocgc", "mallocPrecise", "mallocNoZero",
+                                      "makeslice", "makeslicecopy", "mallocConservative", NULL};
+  if (!f->pkg[0]) return streq(f->name, "rt_alloc");  // C inlined by LTO
+  if (!runtime_pkg(f->pkg)) return true;
+  if (!streq(f->pkg, "runtime.")) return false;
+  for (int i = 0; names[i]; i++)
+    if (streq(f->name, names[i])) return true;
+  return false;
+}
+
+static bool alloc_entry(uintptr_t ra, uintptr_t entry) {
+  enum { N = 16 };
+  static _Atomic uintptr_t yes[N], no[N];
+  for (int i = 0; i < N; i++) {
+    if (atomic_load_explicit(&yes[i], memory_order_relaxed) == entry) return true;
+    if (atomic_load_explicit(&no[i], memory_order_relaxed) == entry) return false;
+  }
+  pt_frame fr[8];
+  int n = pt_frames(ra, fr, 8);
+  bool ok = n > 0 && n < 8;
+  for (int i = 0; ok && i < n; i++) ok = alloc_frame(&fr[i]);
+  // Only the containing function is cached: its inlined calls differ by pc,
+  // so a function with inlined allocation calls is not cached as yes.
+  if (entry && (!ok || n == 1)) {
+    _Atomic uintptr_t *t = ok ? yes : no;
+    for (int i = 0; i < N; i++) {
+      uintptr_t z = 0;
+      if (atomic_compare_exchange_strong(&t[i], &z, entry)) break;
+    }
+  }
+  return ok;
+}
+
 static _Atomic uint64_t preempt_kept_n, preempt_kept_skip[9];  // skip: by pc_unsafe reason, last = no flag
 
 void preempt_kept(uintptr_t ra) {
@@ -367,6 +412,7 @@ void preempt_kept(uintptr_t ra) {
   if (!g || !g->preempt || g->system || m->locks != 0 || m->incgo > 0 || !m->p) return;
   uintptr_t entry;
   int why = pc_unsafe_at(ra, &entry);
+  if (why == RF_RUNTIME && alloc_entry(ra, entry)) why = -1;
   if (why >= 0) {  // runtime code: kept for a later call
     if (preempt_stats && why < 8) atomic_fetch_add_explicit(&preempt_kept_skip[why], 1, memory_order_relaxed);
     return;
