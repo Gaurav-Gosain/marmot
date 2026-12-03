@@ -69,9 +69,10 @@ type bubbleTimer struct {
 
 // bubbleStart is the closure argument of a goroutine started in a bubble.
 type bubbleStart struct {
-	fn   func()
-	b    *bubble
-	join bool // the starter is not a member (the driver firing a timer)
+	fn     func()
+	b      *bubble
+	join   bool           // the starter is not a member (the driver firing a timer)
+	labels unsafe.Pointer // the creator's pprof labels, inherited as in gc
 }
 
 var (
@@ -110,7 +111,7 @@ func bubbleDriverParkCommit(p unsafe.Pointer) {
 
 // newprocBubble starts fn in a goroutine of bubble b.
 func newprocBubble(fn func(), b *bubble, join bool) {
-	s := &bubbleStart{fn: fn, b: b, join: join}
+	s := &bubbleStart{fn: fn, b: b, join: join, labels: getg().labels}
 	if join {
 		atomicXadd32(&b.pending, 1)
 	}
@@ -125,6 +126,7 @@ func gostartBubble(p unsafe.Pointer) {
 	gp := getg()
 	resetGoroutineState(gp)
 	gp.bubble = s.b
+	gp.labels = s.labels
 	if s.join {
 		rt_group_join(s.b.grp)
 		atomicXadd32(&s.b.pending, -1)

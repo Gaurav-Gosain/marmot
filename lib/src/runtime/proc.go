@@ -96,7 +96,31 @@ func newproc(fn func()) {
 		}
 		return
 	}
+	if l := getg().labels; l != nil {
+		// A new goroutine inherits its creator's pprof labels, as in gc.
+		s := &labeledStart{fn: fn, labels: l}
+		rt_go(lazyPC(&gostartLabeledPC, gostartLabeledCode), unsafe.Pointer(s))
+		return
+	}
 	rt_go(gostartPC, *(*unsafe.Pointer)(unsafe.Pointer(&fn)))
+}
+
+type labeledStart struct {
+	fn     func()
+	labels unsafe.Pointer
+}
+
+var gostartLabeledPC unsafe.Pointer
+
+func gostartLabeledCode() unsafe.Pointer { return cfuncPC(abi.FuncPCABI0(gostartLabeled)) }
+
+// gostartLabeled is gostart for a goroutine whose creator had pprof labels.
+func gostartLabeled(arg unsafe.Pointer) {
+	s := (*labeledStart)(arg)
+	gp := getg()
+	resetGoroutineState(gp)
+	gp.labels = s.labels
+	s.fn()
 }
 
 // gostart is the C entry of a new goroutine. arg is the closure object of
