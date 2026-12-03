@@ -3,9 +3,10 @@
 
 #include "internal.h"
 
-#include <setjmp.h>
 
 #if RT_OS_LINUX
+
+#include <setjmp.h>
 
 #include <errno.h>
 #include <fcntl.h>

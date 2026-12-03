@@ -2,9 +2,10 @@
 
 #include "internal.h"
 
-#include <setjmp.h>
 
 #if RT_OS_DARWIN
+
+#include <setjmp.h>
 
 #include <errno.h>
 #include <stdlib.h>
