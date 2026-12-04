@@ -188,7 +188,7 @@ func TestTrimPathCgo(t *testing.T) {
 	if h, err := os.UserHomeDir(); err == nil && h != "" && h != "/" {
 		private = append(private, h)
 	}
-	var exes [][]byte
+	exes := map[string][][]byte{}
 	for _, name := range []string{"one", "two"} {
 		src := filepath.Join(dir, name, "app")
 		if err := os.MkdirAll(src, 0o755); err != nil {
@@ -199,33 +199,53 @@ func TestTrimPathCgo(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		out := filepath.Join(dir, name+".exe")
-		cfg := Config{Root: root, Dir: src, Output: out, OptLevel: "2", Emit: "exe", GC: "precise", Dialect: "llvm",
-			Patterns: []string{"."}, Stderr: os.Stderr, TrimPath: true}
-		if _, err := Build(cfg); err != nil {
-			t.Fatal(err)
-		}
-		data, err := os.ReadFile(out)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, p := range private {
-			if i := bytes.Index(data, []byte(p)); i >= 0 {
-				t.Errorf("%s: output holds %s: %q", name, p, data[max(0, i-40):min(len(data), i+len(p)+40)])
+		for _, mode := range []string{"dev", "release"} {
+			out := filepath.Join(dir, name+"-"+mode)
+			cfg := Config{Root: root, Dir: src, Output: out, OptLevel: "2", Emit: "exe", GC: "precise", Dialect: "llvm",
+				Patterns: []string{"."}, Stderr: os.Stderr, TrimPath: true}
+			if mode == "release" {
+				// A -release build links cgo's C as bitcode with the program.
+				cfg.OptLevel, cfg.Dialect, cfg.Release = "3", "go", true
 			}
+			if _, err := Build(cfg); err != nil {
+				t.Fatalf("%s %s: %v", name, mode, err)
+			}
+			checkTrimCgo(t, name+" "+mode, out, private)
+			data, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exes[mode] = append(exes[mode], data)
 		}
-		cmd := exec.Command(out)
-		cmd.Env = append(os.Environ(), "MARMOT_OUTPUT=plain")
-		msg, _ := cmd.CombinedOutput()
-		if !bytes.HasPrefix(msg, []byte("where.c 5\n")) {
-			t.Errorf("%s: __FILE__ is not where.c (as go build -trimpath gives):\n%s", name, msg)
-		}
-		if !bytes.Contains(msg, []byte("\texample.com/trimcgo/main.go:")) {
-			t.Errorf("%s: traceback does not name example.com/trimcgo/main.go:\n%s", name, msg)
-		}
-		exes = append(exes, data)
 	}
-	if !bytes.Equal(exes[0], exes[1]) {
-		t.Errorf("the program in two directories gives two executables (%d and %d bytes)", len(exes[0]), len(exes[1]))
+	for mode, e := range exes {
+		if !bytes.Equal(e[0], e[1]) {
+			t.Errorf("%s: the program in two directories gives two executables (%d and %d bytes)", mode, len(e[0]), len(e[1]))
+		}
+	}
+}
+
+// checkTrimCgo checks the executable out of TestTrimPathCgo: no private
+// path, __FILE__ as go build -trimpath gives it, and the traceback's name
+// of main.go.
+func checkTrimCgo(t *testing.T, name, out string, private []string) {
+	t.Helper()
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range private {
+		if i := bytes.Index(data, []byte(p)); i >= 0 {
+			t.Errorf("%s: output holds %s: %q", name, p, data[max(0, i-40):min(len(data), i+len(p)+40)])
+		}
+	}
+	cmd := exec.Command(out)
+	cmd.Env = append(os.Environ(), "MARMOT_OUTPUT=plain")
+	msg, _ := cmd.CombinedOutput()
+	if !bytes.HasPrefix(msg, []byte("where.c 5\n")) {
+		t.Errorf("%s: __FILE__ is not where.c (as go build -trimpath gives):\n%s", name, msg)
+	}
+	if !bytes.Contains(msg, []byte("\texample.com/trimcgo/main.go:")) {
+		t.Errorf("%s: traceback does not name example.com/trimcgo/main.go:\n%s", name, msg)
 	}
 }
