@@ -79,6 +79,14 @@ func (b *build) loaderTags() []string {
 	return b.traceV2Tags(tags)
 }
 
+// hostPackages reports whether the program may import marmot's host
+// packages: package web and its bindings under -target web, package workers
+// under -target workers. A module that does not require marmot then gets
+// them from the root (loader.Config.HostPackages).
+func (b *build) hostPackages() bool {
+	return b.cfg.BuildMode == "web" || b.cfg.BuildMode == "workers"
+}
+
 // dropRaceOff removes, in package runtime, every statement
 // if raceenabled { ... } and if raceenabled && x { ... } (no init, no else)
 // while raceenabled is the false constant of race_off.go: a build without

@@ -97,6 +97,26 @@ for mode in $modes; do
 		"$NODE" $H bench "$work/callcost-$mode" || fail=1
 	fi
 done
+# A program in another module: the triangle example in a module named play, in a
+# temporary directory, built offline with -mod=readonly. marmot's host packages
+# come from its root, and the module's go.mod stays as it is.
+R=$(pwd)
+M=$(cd "$(dirname "$MARMOT")" && pwd)/$(basename "$MARMOT")
+p=$work/play
+mkdir -p "$p"
+cp web/examples/triangle/main.go "$p/"
+printf 'module play\n\ngo 1.24\n' > "$p/go.mod"
+if (cd "$p" && MARMOT_ROOT=${MARMOT_ROOT:-$R} GOPROXY=off GOFLAGS=-mod=readonly "$M" build -target web -release -o "$work/triangle-module" .) > "$work/module.log" 2>&1; then
+	if [ -f "$p/go.sum" ] || [ "$(cat "$p/go.mod")" != "$(printf 'module play\n\ngo 1.24')" ]; then
+		echo "FAIL triangle module: the build changed go.mod or wrote go.sum"
+		fail=1
+	fi
+	pixels triangle module
+else
+	echo "FAIL triangle module: build"
+	cat "$work/module.log"
+	fail=1
+fi
 # The same calls with syscall/js under gc.
 mkdir -p "$work/gc"
 if GOOS=js GOARCH=wasm "$GO" build -o "$work/gc/main.wasm" ./tests/wasm/web/callcost_gc > "$work/gc.log" 2>&1; then

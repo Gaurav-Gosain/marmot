@@ -47,6 +47,10 @@ type Config struct {
 	// ModFlag is go build's -mod (readonly, mod or vendor), "" for the go
 	// command's default. It goes to go list in GOFLAGS.
 	ModFlag string
+	// HostPackages: the program may import marmot's host packages (web,
+	// workers); a module that does not require marmot gets them from Root
+	// (hostmod.go).
+	HostPackages bool
 	// TypesOnly stops after type checking: Program has Packages, All, GOROOT and
 	// RealGOROOT, no SSA, and package errors do not fail the load (they stay in each
 	// package's Errors). For editor features over code that does not build yet.
@@ -119,7 +123,7 @@ func setup(cfg Config) (pcfg *packages.Config, patterns []string, goroot, realRo
 		"CGO_ENABLED=0",
 		"GOOS="+cfg.GOOS,
 		"GOARCH="+cfg.GOARCH,
-		"GOFLAGS="+goFlags(tags, cfg.ModFlag),
+		"GOFLAGS="+goFlags(tags, cfg.ModFlag, hostModFlag(cfg)),
 		"GOTOOLCHAIN=local",
 	)
 	pcfg = &packages.Config{
@@ -354,12 +358,15 @@ func goEnv(name string) (string, error) {
 
 var goEnvMemo sync.Map // go env results by variable and environment (MARMOT_FASTSTART=0: none)
 
-// goFlags is the GOFLAGS of marmot's go list: the build tags, and -mod
-// when the build sets one.
-func goFlags(tags []string, mod string) string {
+// goFlags is the GOFLAGS of marmot's go list: the build tags, -mod when
+// the build sets one, and -modfile for host packages (hostmod.go).
+func goFlags(tags []string, mod, modFile string) string {
 	s := "-tags=" + strings.Join(tags, ",")
 	if mod != "" {
 		s += " -mod=" + mod
+	}
+	if modFile != "" {
+		s += " -modfile=" + modFile
 	}
 	return s
 }
@@ -423,7 +430,7 @@ func InputFiles(cfg Config) ([]string, string, error) {
 	}
 	tags := append([]string{"marmot", "purego", "noasm", "math_big_pure_go"}, cfg.Tags...)
 	env := append(os.Environ(), "GOROOT="+goroot, "GOCACHE="+GoCache(cfg.Root), "CGO_ENABLED=0", "GOOS="+cfg.GOOS,
-		"GOARCH="+cfg.GOARCH, "GOFLAGS="+goFlags(tags, cfg.ModFlag), "GOTOOLCHAIN=local")
+		"GOARCH="+cfg.GOARCH, "GOFLAGS="+goFlags(tags, cfg.ModFlag, hostModFlag(cfg)), "GOTOOLCHAIN=local")
 	list := func(patterns ...string) (string, error) {
 		cmd := exec.Command("go", append([]string{"list", "-e", "-deps", "-f",
 			"{{.Dir}}{{range .GoFiles}}\t{{.}}{{end}}{{range .EmbedFiles}}\t{{.}}{{end}}{{if not .Standard}}{{range .IgnoredGoFiles}}\t{{.}}{{end}}{{range .IgnoredOtherFiles}}\t{{.}}{{end}}{{range .HFiles}}\t{{.}}{{end}}{{end}}{{if .Error}}\tERROR{{end}}"}, patterns...)...)

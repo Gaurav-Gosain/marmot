@@ -34,6 +34,31 @@ for ex in hello kv; do
 		fi
 	done
 done
+# A program in another module: the hello example in a module named play, in a
+# temporary directory, built offline with -mod=readonly. marmot's host packages
+# come from its root, and the module's go.mod stays as it is.
+R=$(pwd)
+M=$(cd "$(dirname "$MARMOT")" && pwd)/$(basename "$MARMOT")
+p=$work/play
+mkdir -p "$p"
+cp workers/examples/hello/*.go "$p/"
+printf 'module play\n\ngo 1.24\n' > "$p/go.mod"
+if (cd "$p" && MARMOT_ROOT=${MARMOT_ROOT:-$R} GOPROXY=off GOFLAGS=-mod=readonly "$M" build -target workers -o "$work/module/dist" .) > "$work/module.log" 2>&1; then
+	"$NODE" tests/wasm/workers/harness.mjs "$work/module/dist" hello > "$work/module.out" 2>&1
+	if ! diff -u tests/wasm/workers/hello.golden "$work/module.out"; then
+		echo "FAIL hello module"
+		fail=1
+	elif [ -f "$p/go.sum" ] || [ "$(cat "$p/go.mod")" != "$(printf 'module play\n\ngo 1.24')" ]; then
+		echo "FAIL hello module: the build changed go.mod or wrote go.sum"
+		fail=1
+	else
+		echo "ok   hello from another module, offline"
+	fi
+else
+	echo "FAIL hello module: build"
+	cat "$work/module.log"
+	fail=1
+fi
 # The workers package builds in every other configuration too, where
 # Serve reports ErrNotWorker: a plain wasip1 build and a native one.
 for t in wasip1/wasm native; do
