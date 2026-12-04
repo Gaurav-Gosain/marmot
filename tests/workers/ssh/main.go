@@ -1,0 +1,100 @@
+// An SSH echo server on Workers: ssh connects through a WebSocket at /ssh
+// (run.sh). Each session echoes what the client sends until the client
+// closes its side.
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/Gaurav-Gosain/marmot/workers"
+	"golang.org/x/crypto/ssh"
+)
+
+func main() {
+	l, err := workers.Listen("/ssh")
+	if err != nil {
+		panic(err)
+	}
+	go serveSSH(l)
+	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintln(w, "ssh over a WebSocket at /ssh")
+	})
+	workers.Serve(nil)
+}
+
+func config() *ssh.ServerConfig {
+	cfg := &ssh.ServerConfig{NoClientAuth: true}
+	var signer ssh.Signer
+	if pem := workers.Env("SSH_HOST_KEY"); pem != "" {
+		s, err := ssh.ParsePrivateKey([]byte(pem))
+		if err != nil {
+			panic(err)
+		}
+		signer = s
+	} else {
+		// No key in the Worker's secrets: one per isolate. Random values
+		// are only allowed in a request, so not in an initializer.
+		_, key, _ := ed25519.GenerateKey(rand.Reader)
+		signer, _ = ssh.NewSignerFromKey(key)
+	}
+	cfg.AddHostKey(signer)
+	return cfg
+}
+
+func serveSSH(l net.Listener) {
+	var cfg *ssh.ServerConfig
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			fmt.Println("accept:", err)
+			return
+		}
+		if cfg == nil {
+			cfg = config()
+		}
+		go handle(c, cfg)
+	}
+}
+
+func handle(c net.Conn, cfg *ssh.ServerConfig) {
+	t := time.Now()
+	sc, chans, reqs, err := ssh.NewServerConn(c, cfg)
+	if err != nil {
+		fmt.Println("handshake:", err)
+		return
+	}
+	fmt.Printf("ssh: %s logged in (%s, handshake %v wall)\n", sc.User(), sc.ClientVersion(), time.Since(t))
+	go ssh.DiscardRequests(reqs)
+	for nc := range chans {
+		if nc.ChannelType() != "session" {
+			nc.Reject(ssh.UnknownChannelType, "only sessions")
+			continue
+		}
+		ch, creqs, err := nc.Accept()
+		if err != nil {
+			continue
+		}
+		go func() {
+			for r := range creqs {
+				switch r.Type {
+				case "pty-req", "shell", "exec", "window-change", "env":
+					r.Reply(true, nil)
+				default:
+					r.Reply(false, nil)
+				}
+			}
+		}()
+		go func() {
+			n, _ := io.Copy(ch, ch)
+			fmt.Printf("ssh: session echoed %d bytes\n", n)
+			ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
+			ch.Close()
+		}()
+	}
+}

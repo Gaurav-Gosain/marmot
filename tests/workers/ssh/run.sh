@@ -1,0 +1,116 @@
+#!/bin/sh
+# run.sh: build the SSH echo server in this directory with marmot -target
+# workers -release, serve it with wrangler dev (workerd), and connect with
+# OpenSSH through a WebSocket (wsproxy.mjs as the ProxyCommand). Each run
+# sends 13 KB of text and checks that the echo is the same. The runs cover
+# the WebSockets in a Durable Object and in the Worker itself, two key
+# exchanges, and three WebSocket message sizes. In each server, the first
+# request is the WebSocket upgrade.
+#
+# Before that, and also without wrangler, mock.mjs runs the Worker in Node
+# with a mock WebSocketPair and connects client/main.go to it.
+#
+#   sh tests/workers/ssh/run.sh
+#
+# MARMOT_BIN names the marmot binary (default build/bin/marmot). WRANGLER
+# names wrangler (default wrangler on PATH). NODE names node and GO names go
+# (defaults on PATH). Without wrangler or ssh, the wrangler runs are skipped.
+set -u
+cd "$(dirname "$0")/../../.."
+ROOT=$(pwd)
+MARMOT=${MARMOT_BIN:-$ROOT/build/bin/marmot}
+case $MARMOT in /*) ;; *) MARMOT=$ROOT/$MARMOT ;; esac
+NODE=${NODE:-node}
+GO=${GO:-go}
+WRANGLER=${WRANGLER:-$(command -v wrangler || true)}
+work=$(mktemp -d)
+pid=
+cleanup() {
+	[ -n "$pid" ] && kill -TERM -- -"$pid" 2> /dev/null
+	rm -rf "$work"
+}
+trap cleanup EXIT
+export WRANGLER_SEND_METRICS=false CI=1 NO_COLOR=1 XDG_CONFIG_HOME=$work/cfg
+fail=0
+if ! (cd tests/workers/ssh && "$MARMOT" build -target workers -release -o "$work/w/dist" .) > "$work/build.log" 2>&1; then
+	echo "FAIL ssh: marmot build"
+	cat "$work/build.log"
+	exit 1
+fi
+if ! (cd tests/workers/ssh && "$GO" build -o "$work/client" ./client) > "$work/client.log" 2>&1; then
+	echo "FAIL ssh: go build ./client"
+	cat "$work/client.log"
+	exit 1
+fi
+"$NODE" tests/workers/ssh/mock.mjs "$work/w/dist" "$work/client" 200 2>&1 || fail=1
+if [ -z "$WRANGLER" ] || ! command -v ssh > /dev/null; then
+	echo "skip ssh under wrangler: wrangler or ssh is not installed. Set WRANGLER to the wrangler binary to run it."
+	exit $fail
+fi
+head -c 10000 /dev/urandom | base64 > "$work/in.txt"
+port=$("$NODE" -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+# serve: start wrangler dev in its own process group and wait until its port
+# takes connections. No request is sent: the first one is the upgrade.
+serve() {
+	(cd "$work/w" && exec setsid "$WRANGLER" dev --ip 127.0.0.1 --port "$port" --inspector-port 0 --log-level info > "$work/wrangler.log" 2>&1) &
+	pid=$!
+	i=0
+	while [ $i -lt 120 ]; do
+		"$NODE" -e 'require("net").connect(+process.argv[1], "127.0.0.1").on("connect", () => process.exit(0)).on("error", () => process.exit(1))' "$port" && return 0
+		sleep 0.5
+		i=$((i + 1))
+	done
+	echo "FAIL ssh: wrangler dev does not answer"
+	tail -30 "$work/wrangler.log"
+	return 1
+}
+stop() {
+	kill -TERM -- -"$pid" 2> /dev/null
+	wait "$pid" 2> /dev/null
+	pid=
+}
+# sshrun LABEL SPLIT KEX: one session; SPLIT is the largest WebSocket message
+# the proxy sends (0: whole reads).
+sshrun() {
+	WS_SPLIT=$2 timeout 60 ssh -F /dev/null -T -o BatchMode=yes -o StrictHostKeyChecking=no \
+		-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o KexAlgorithms="$3" \
+		-o "ProxyCommand=$NODE $ROOT/tests/workers/ssh/wsproxy.mjs ws://127.0.0.1:$port/ssh" \
+		x@workers < "$work/in.txt" > "$work/out.txt" 2> "$work/ssh.log"
+	r=$?
+	if [ $r = 0 ] && cmp -s "$work/in.txt" "$work/out.txt"; then
+		echo "ok   ssh $1"
+	else
+		echo "FAIL ssh $1: exit $r, $(wc -c < "$work/out.txt") of $(wc -c < "$work/in.txt") bytes echoed"
+		tail -5 "$work/ssh.log"
+		fail=1
+	fi
+}
+for mode in object plain; do
+	if [ $mode = object ]; then
+		cat > "$work/w/wrangler.jsonc" << EOF
+{
+  "name": "ssh",
+  "main": "dist/worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": { "bindings": [{ "name": "MARMOT_OBJECT", "class_name": "MarmotObject" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MarmotObject"] }]
+}
+EOF
+	else
+		printf '{ "name": "ssh", "main": "dist/worker.mjs", "compatibility_date": "2026-11-01" }\n' > "$work/w/wrangler.jsonc"
+	fi
+	if ! serve; then
+		fail=1
+		stop
+		continue
+	fi
+	sshrun "$mode, mlkem768x25519, whole messages" 0 mlkem768x25519-sha256
+	sshrun "$mode, curve25519, 1-byte messages" 1 curve25519-sha256
+	sshrun "$mode, mlkem768x25519, 7-byte messages" 7 mlkem768x25519-sha256
+	stop
+	if [ $fail = 1 ]; then
+		echo "-- wrangler log ($mode)"
+		tail -30 "$work/wrangler.log"
+	fi
+done
+exit $fail

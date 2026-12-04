@@ -59,6 +59,36 @@ func kvDelete(binding, key string) int32
 //go:wasmimport workers fetch
 func fetch(rec *byte, n int32, body *byte, bn int32) int32
 
+// WebSockets (websocket.go). ws_listen claims a path (-1: taken);
+// ws_accept waits for the next socket at a path; ws_recv waits until a
+// socket has a message (status 0) or is closed (status 1); ws_peek copies
+// the next message, ws_pop removes it. ws_send returns -1 on a closed
+// socket.
+
+//go:wasmimport workers ws_listen
+func wsListen(path string) int32
+
+//go:wasmimport workers ws_unlisten
+func wsUnlisten(path string)
+
+//go:wasmimport workers ws_accept
+func wsAccept(path string) int32
+
+//go:wasmimport workers ws_recv
+func wsRecv(id int32) int32
+
+//go:wasmimport workers ws_peek
+func wsPeek(id int32, p *byte, n int32) int32
+
+//go:wasmimport workers ws_pop
+func wsPop(id int32)
+
+//go:wasmimport workers ws_send
+func wsSend(id int32, p *byte, n int32) int32
+
+//go:wasmimport workers ws_close
+func wsClose(id int32)
+
 //go:wasmexport marmot_workers_request
 func exportRequest(id int32) int64 {
 	go serve(id)

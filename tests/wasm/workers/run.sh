@@ -72,4 +72,6 @@ for t in wasip1/wasm native; do
 		fail=1
 	fi
 done
+# SSH through a WebSocket under wrangler dev (skipped without wrangler).
+MARMOT_BIN=$MARMOT NODE=$NODE sh tests/workers/ssh/run.sh || fail=1
 exit $fail

@@ -279,7 +279,124 @@ const workers = {
       }),
     );
   },
+  ws_listen(p, n) {
+    const path = str(p, n);
+    if (listening.has(path)) return -1;
+    listening.set(path, { queue: [], wake: null });
+    return 0;
+  },
+  ws_unlisten: (p, n) => listening.delete(str(p, n)),
+  ws_accept(p, n) {
+    const l = listening.get(str(p, n));
+    if (!l) return -1;
+    return park(l, l.queue.length > 0, () => {
+      if (!l.queue.length) return { status: 1, bytes: new Uint8Array() };
+      const { id, remote } = l.queue.shift();
+      const parts = [new Uint8Array(4)];
+      new DataView(parts[0].buffer).setUint32(0, id, true);
+      putString(parts, remote);
+      return value(concat(parts));
+    });
+  },
+  ws_recv(id) {
+    const s = sockets.get(id);
+    if (!s) return -1;
+    return park(s, s.queue.length > 0 || s.closed, () => (s.queue.length ? value(new Uint8Array()) : { status: 1, bytes: new Uint8Array() }));
+  },
+  ws_peek: (id, p, n) => copyOut(sockets.get(id).queue[0], p, n),
+  ws_pop: (id) => sockets.get(id).queue.shift(),
+  ws_send(id, p, n) {
+    const s = sockets.get(id);
+    if (!s || s.closed) return -1;
+    try {
+      s.ws.send(bytes(p, n));
+    } catch {
+      return -1;
+    }
+    return 0;
+  },
+  ws_close(id) {
+    const s = sockets.get(id);
+    if (!s) return;
+    sockets.delete(id);
+    s.closed = true;
+    try {
+      s.ws.close(1000);
+    } catch {}
+  },
 };
+
+// ---- WebSockets (workers.Listen) ----
+
+const listening = new Map(); // path -> { queue: accepted sockets, wake }
+const sockets = new Map(); // id -> { ws, queue: messages, closed, wake }
+let nextSocket = 1;
+
+// park returns a handle for Go's wait on o (a listener or a socket). The
+// answer runs in the context of the event that makes it: the upgrade or
+// the message. workerd does not run a promise continuation in a request
+// other than the one that made the promise, so a promise from Go's
+// Accept at startup would never resume Go. Go runs only inside calls from
+// this file, so the event calls Go directly. When ready is set (an event
+// is queued already), Go is answered after the current call returns.
+// A waiter that Go gave up (a deadline) is answered first with status 1,
+// and Go drops its handle.
+function park(o, ready, give) {
+  const h = nextHandle++;
+  const answer = (r) => {
+    results.set(h, r);
+    after(ex.marmot_host_complete(h));
+  };
+  if (o.wake) {
+    const old = o.wake;
+    o.wake = null;
+    queueMicrotask(() => old(true));
+  }
+  if (ready) queueMicrotask(() => answer(give()));
+  else
+    o.wake = (abandoned) => {
+      o.wake = null;
+      answer(abandoned ? { status: 1, bytes: new Uint8Array() } : give());
+    };
+  return h;
+}
+
+const isUpgrade = (request) => (request.headers.get("Upgrade") || "").toLowerCase() === "websocket";
+
+// upgrade accepts the WebSocket of request for Go's listener at its path.
+function upgrade(request) {
+  const l = listening.get(new URL(request.url).pathname);
+  const [client, server] = Object.values(new WebSocketPair());
+  server.accept();
+  // Binary messages as ArrayBuffers: with the standard binary type
+  // (compatibility dates from 2025), workerd gives Blobs by default, and
+  // reading a Blob needs a promise, so the order of messages could change.
+  server.binaryType = "arraybuffer";
+  const id = nextSocket++;
+  const s = { ws: server, queue: [], closed: false, wake: null };
+  sockets.set(id, s);
+  server.addEventListener("message", (ev) => {
+    const d = ev.data;
+    if (typeof d === "string") s.queue.push(enc.encode(d));
+    else if (d instanceof ArrayBuffer) s.queue.push(new Uint8Array(d));
+    else {
+      // Never a silent empty message: Go would read nothing and wait.
+      console.error("marmot: a WebSocket message of an unknown type:", Object.prototype.toString.call(d));
+      server.close(1003, "unsupported message type");
+      return;
+    }
+    if (s.wake) s.wake();
+  });
+  const closed = () => {
+    s.closed = true;
+    if (s.wake) s.wake();
+  };
+  server.addEventListener("close", closed);
+  server.addEventListener("error", closed);
+  l.queue.push({ id, remote: request.headers.get("Cf-Connecting-Ip") || "" });
+  if (l.wake) l.wake();
+  return new Response(null, { status: 101, webSocket: client });
+}
 
 // The results of host calls that waited for a promise (internal/hostcall).
 const marmot_host = {
@@ -302,26 +419,63 @@ let atStartup = true;
 }
 atStartup = false;
 
+// The goroutines that main started (a listener's Accept loop) have not run
+// yet: _initialize returns when main does, and Go runs only in calls from
+// this file. A request runs them on its way into Go, but an upgrade calls
+// Go only when Accept waits already. So the first request of an isolate
+// (always an upgrade for a Durable Object) runs Go's ready goroutines
+// first, inside the request, where timers and crypto.getRandomValues work.
+let goStarted = false;
+
+// handle runs request: a WebSocket for a listener, or Go's handler.
+async function handle(request, bindings, ctx) {
+  env = bindings;
+  if (!goStarted) {
+    goStarted = true;
+    after(ex.marmot_host_tick());
+  }
+  if (isUpgrade(request) && listening.has(new URL(request.url).pathname)) return upgrade(request);
+  const parts = [];
+  putString(parts, request.method);
+  putString(parts, request.url);
+  putHeaders(parts, request.headers);
+  const body = request.body ? new Uint8Array(await request.arrayBuffer()) : new Uint8Array();
+  const id = nextId++;
+  let done;
+  const finished = new Promise((r) => (done = r));
+  if (ctx) ctx.waitUntil(finished);
+  return new Promise((resolve, reject) => {
+    requests.set(id, { record: concat(parts), body, method: request.method, resolve, reject, done, writer: null });
+    try {
+      after(ex.marmot_workers_request(id));
+    } catch (e) {
+      requests.delete(id);
+      done();
+      reject(e);
+    }
+  });
+}
+
 export default {
-  async fetch(request, bindings, ctx) {
-    env = bindings;
-    const parts = [];
-    putString(parts, request.method);
-    putString(parts, request.url);
-    putHeaders(parts, request.headers);
-    const body = request.body ? new Uint8Array(await request.arrayBuffer()) : new Uint8Array();
-    const id = nextId++;
-    let done;
-    ctx.waitUntil(new Promise((r) => (done = r)));
-    return new Promise((resolve, reject) => {
-      requests.set(id, { record: concat(parts), body, method: request.method, resolve, reject, done, writer: null });
-      try {
-        after(ex.marmot_workers_request(id));
-      } catch (e) {
-        requests.delete(id);
-        done();
-        reject(e);
-      }
-    });
+  fetch(request, bindings, ctx) {
+    // WebSockets of a listener live in a Durable Object when the Worker
+    // has one: the object named by the path.
+    const ns = bindings.MARMOT_OBJECT;
+    if (ns && isUpgrade(request) && listening.has(new URL(request.url).pathname)) {
+      return ns.get(ns.idFromName(new URL(request.url).pathname)).fetch(request);
+    }
+    return handle(request, bindings, ctx);
   },
 };
+
+// MarmotObject is the Durable Object class for the WebSockets of
+// workers.Listen. Its isolate runs the same Go program.
+export class MarmotObject {
+  constructor(state, bindings) {
+    this.state = state;
+    this.bindings = bindings;
+  }
+  fetch(request) {
+    return handle(request, this.bindings, null);
+  }
+}
