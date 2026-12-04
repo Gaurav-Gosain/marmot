@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Minimal lit-style runner for backend tests.
 
+Before any test, the tools under test (build/backend-test/bin, BACKEND_BIN_DIR
+or build/bin) must exist and match the backend sources of this tree by their
+source stamp (marmot-backend.src); BACKEND_ALLOW_STALE=1 skips the match.
+
 Each test file holds one or more `// RUN: <shell command>` lines (a trailing
 backslash continues a RUN line). Substitutions:
   %s               the test file
@@ -19,8 +23,10 @@ LLVM = os.environ.get("LLVM_PREFIX", "/opt/homebrew/opt/llvm@22")
 BIN = os.path.join(LLVM, "bin")
 WORK = os.path.join(ROOT, "build", "backend-test", "work")
 # The tools under test: the private build of backend/test.sh, or build/bin.
+# An explicit BACKEND_BIN_DIR is final: falling back from it would test other
+# tools than the ones named (check_tools stops the run instead).
 TOOLS = os.environ.get("BACKEND_BIN_DIR") or os.path.join(ROOT, "build", "backend-test", "bin")
-if not os.path.exists(os.path.join(TOOLS, "marmot-backend")):
+if not os.environ.get("BACKEND_BIN_DIR") and not os.path.exists(os.path.join(TOOLS, "marmot-backend")):
     TOOLS = os.path.join(ROOT, "build", "bin")
 TOOLS = os.path.abspath(TOOLS)
 
@@ -51,6 +57,43 @@ def marmot_root():
     return r
 
 
+def check_tools():
+    """Stop before any test when a tool under test is missing: a wrong
+    BACKEND_BIN_DIR or a partial build otherwise fails each test that uses
+    the tool, one by one, and looks like a regression."""
+    need = [(os.path.join(TOOLS, t), "BACKEND_BIN_DIR" if os.environ.get("BACKEND_BIN_DIR") else "the tools directory")
+            for t in ("marmot-backend", "marmot-opt", "marmot-pcln")]
+    need.append((os.path.join(ROOT, "build", "bin", "marmot"), "build/bin"))
+    bad = [(p, where) for p, where in need if not os.access(p, os.X_OK)]
+    for p, where in bad:
+        print(f"run.py: {os.path.basename(p)} is not in {os.path.dirname(p)} ({where}). "
+              "Build the backend, or set BACKEND_BIN_DIR to the directory that has it.", file=sys.stderr)
+    if bad:
+        sys.exit(2)
+    # Tools copied from another tree pass every presence check and fail the
+    # tests that use newer options, one by one. backend/build.sh writes the
+    # source stamp of the tools (scripts/srcstamp.sh) beside marmot-backend;
+    # the tools must match the backend sources of this tree.
+    if os.environ.get("BACKEND_ALLOW_STALE") == "1":
+        return
+    stamp = os.path.join(TOOLS, "marmot-backend.src")
+    try:
+        have = open(stamp).read().split()
+    except OSError:
+        print(f"run.py: {stamp} is missing, so the tools in {TOOLS} cannot be matched to the sources. "
+              "Build them with backend/build.sh, or set BACKEND_ALLOW_STALE=1.", file=sys.stderr)
+        sys.exit(2)
+    now = subprocess.run(["sh", os.path.join(ROOT, "scripts", "srcstamp.sh"), "backend"],
+                         capture_output=True, text=True).stdout.split()
+    if len(have) < 4 or len(now) < 4 or have[1] != now[1]:
+        print(f"run.py: the tools in {TOOLS} are built from rev {have[3] if len(have) > 3 else '?'} "
+              f"(src {have[1][:12] if len(have) > 1 else '?'}), but the backend sources here are rev "
+              f"{now[3] if len(now) > 3 else '?'} (src {now[1][:12] if len(now) > 1 else '?'}). "
+              "Rebuild the backend, or set BACKEND_ALLOW_STALE=1.", file=sys.stderr)
+        sys.exit(2)
+
+
+check_tools()
 MARMOT_ROOT_DIR = marmot_root()
 # seconds per RUN line (marmot build -nocache waits for build slots under load).
 # MARMOT_TEST_TIMEOUT=N sets it, 0 none: a freezable queue job must not keep a
@@ -193,6 +236,7 @@ def main():
             dirs[:] = [x for x in dirs if x != "Inputs"]
             tests += [os.path.join(d, f) for f in files if f.endswith((".mlir", ".ll"))]
     tests.sort()
+    print(f"tools: {TOOLS}")
     fails = skips = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as ex:
         for path, status, log in ex.map(run_test, tests):
