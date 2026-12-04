@@ -99,20 +99,12 @@ func specOverlay(t *testing.T, dir string) (string, int, string) {
 	return ov, res.Sites, gen
 }
 
-// libOverlay maps GOROOT/src paths to the entry point files under _lib.
+// libOverlay maps GOROOT/src paths to the entry point files in lib/src.
 func libOverlay(t *testing.T) map[string]string {
 	m := map[string]string{}
 	root := goroot(t)
-	err := filepath.WalkDir("_lib", func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
-			return err
-		}
-		rel, _ := filepath.Rel("_lib", path)
-		m[filepath.Join(root, "src", rel)] = mustAbs(t, path)
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	for _, rel := range EntryPoints {
+		m[filepath.Join(root, "src", rel)] = mustAbs(t, filepath.Join("..", "..", "lib", "src", rel))
 	}
 	return m
 }

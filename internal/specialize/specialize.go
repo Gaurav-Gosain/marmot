@@ -26,6 +26,17 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// EntryPoints are the files of marmot's standard library overlay (lib/src)
+// that the rewritten calls use, relative to lib/src. A build with go build
+// and a stock GOROOT overlays them (spec_test.go, cmd/specdump, cmd/specaudit).
+var EntryPoints = []string{
+	"encoding/json/marmot_spec.go",
+	"fmt/marmot_spec.go",
+	"regexp/exec.go",
+	"regexp/marmot_spec.go",
+	"regexp/regexp.go",
+}
+
 // Input is what the driver hands the pass.
 type Input struct {
 	Packages []*packages.Package // every package, type checked, with syntax, dependencies first

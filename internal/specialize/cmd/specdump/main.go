@@ -5,8 +5,8 @@
 //	go run ./internal/specialize/cmd/specdump -o out/fmtout ./bench/programs/fmtout
 //
 // The package is loaded against the stock GOROOT plus the fmt entry points
-// (internal/specialize/_lib), so the output builds with go build only when
-// that file is overlaid too; specdump writes overlay.json for that.
+// (specialize.EntryPoints in lib/src), so the output builds with go build
+// only when those files are overlaid too; specdump writes overlay.json for that.
 package main
 
 import (
@@ -26,7 +26,7 @@ import (
 
 func main() {
 	out := flag.String("o", "", "output directory")
-	lib := flag.String("lib", "internal/specialize/_lib", "directory with the fmt entry points")
+	lib := flag.String("lib", "lib/src", "marmot's standard library overlay, with the entry points (specialize.EntryPoints)")
 	flag.Parse()
 	if *out == "" || flag.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "usage: specdump -o dir ./pkg")
@@ -46,12 +46,12 @@ func run(out, lib, pkg string) error {
 	goroot := strings.TrimSpace(string(gr))
 	ov := map[string][]byte{}
 	repl := map[string]string{}
-	err = filepath.WalkDir(lib, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+	for _, rel := range specialize.EntryPoints {
+		path := filepath.Join(lib, rel)
+		abs, err := filepath.Abs(path)
+		if err != nil {
 			return err
 		}
-		rel, _ := filepath.Rel(lib, path)
-		abs, _ := filepath.Abs(path)
 		src, err := os.ReadFile(path)
 		if err != nil {
 			return err
@@ -59,10 +59,6 @@ func run(out, lib, pkg string) error {
 		key := filepath.Join(goroot, "src", rel)
 		ov[key] = src
 		repl[key] = abs
-		return nil
-	})
-	if err != nil {
-		return err
 	}
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |

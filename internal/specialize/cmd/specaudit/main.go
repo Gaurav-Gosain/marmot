@@ -27,7 +27,7 @@ var reflective = map[string]bool{
 }
 
 func main() {
-	lib := flag.String("lib", "internal/specialize/_lib", "directory with the entry point overlays")
+	lib := flag.String("lib", "lib/src", "marmot's standard library overlay, with the entry points (specialize.EntryPoints)")
 	flag.Parse()
 	if flag.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "usage: specaudit [-lib dir] ./pkg")
@@ -40,20 +40,13 @@ func main() {
 	}
 	goroot := strings.TrimSpace(string(gr))
 	ov := map[string][]byte{}
-	err = filepath.WalkDir(*lib, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
-			return err
+	for _, rel := range specialize.EntryPoints {
+		src, err := os.ReadFile(filepath.Join(*lib, rel))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
 		}
-		rel, _ := filepath.Rel(*lib, path)
-		src, err := os.ReadFile(path)
-		if err == nil {
-			ov[filepath.Join(goroot, "src", rel)] = src
-		}
-		return nil
-	})
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		ov[filepath.Join(goroot, "src", rel)] = src
 	}
 	cfg := &packages.Config{Overlay: ov, Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles |
 		packages.NeedImports | packages.NeedDeps | packages.NeedSyntax | packages.NeedTypes |

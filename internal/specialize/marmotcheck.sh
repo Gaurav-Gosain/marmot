@@ -8,10 +8,6 @@ cd "$(dirname "$0")/../.."
 R=$PWD; O=${2:--release}; [ "${1:-}" = -O ] && O="-O $2"
 export GOCACHE=${GOCACHE:-$R/.work/gocache}
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
-# The overlay sources of truth (_lib) must equal what marmot compiles (lib/src).
-for f in $(cd internal/specialize/_lib && find . -name '*.go'); do
-	cmp -s "internal/specialize/_lib/$f" "lib/src/$f" || { echo "lib/src/$f differs from internal/specialize/_lib/$f"; exit 1; }
-done
 SPEC_TEST_PROGRAMS=$D go test ./internal/specialize/ >/dev/null || { echo "go test failed"; exit 1; }
 go build -o "$D/marmot" ./cmd/marmot || exit 1
 st=0
