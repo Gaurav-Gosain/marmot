@@ -27,6 +27,20 @@ func (f *funcGen) binop(op token.Token, X, Y ssa.Value, t types.Type) string {
 		}
 		return eq
 	case token.SHL, token.SHR:
+		// go/types leaves an untyped constant shift count untyped
+		// (x << 1., x << (1+0i), and 1. << x inside a count), so it has no
+		// size; as a count it is an integer of type uint (goroot/shift3).
+		uintConst := func(v ssa.Value) ssa.Value {
+			if c, ok := v.(*ssa.Const); ok && c.Value != nil && isUntypedBasic(c.Type()) {
+				return ssa.NewConst(constant.ToInt(c.Value), types.Typ[types.Uint])
+			}
+			return v
+		}
+		if isUntypedBasic(t) {
+			t = types.Typ[types.Uint]
+			X = uintConst(X)
+		}
+		Y = uintConst(Y)
 		return f.shift(op, f.value(X), f.value(Y), t, Y)
 	}
 	if r, ok := f.tryFMA(op, X, Y, t); ok {
@@ -480,6 +494,11 @@ func tempString(v *ssa.Convert) bool {
 
 // convert implements the Convert instruction.
 func (f *funcGen) convert(x string, from, to types.Type) string {
+	if isUntypedBasic(from) {
+		// The untyped result of a shift inside a shift count (1. << x),
+		// which binop lowers as a uint.
+		from = types.Typ[types.Uint]
+	}
 	ft, tt := f.tm.valType(from), f.tm.valType(to)
 	switch {
 	case isInteger(from) && isInteger(to):
@@ -637,4 +656,11 @@ func (f *funcGen) floatToIntAMD64(x, ft, tt string, signed bool) string {
 		}
 		return r
 	}
+}
+
+// isUntypedBasic reports whether t is an untyped basic type (an untyped
+// constant's type that go/types left in place).
+func isUntypedBasic(t types.Type) bool {
+	b, ok := t.(*types.Basic)
+	return ok && b.Info()&types.IsUntyped != 0
 }

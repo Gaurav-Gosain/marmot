@@ -3,7 +3,6 @@
 # NAME@release covers one config, NAME@wasm (or @native) one target, NAME@wasm/dev one config on one
 # target. A line whose every run passes fails the conform run: remove it, or narrow it.
 goroot/genmeth1
-goroot/shift3
 run/opt/panic_in_loop@Oz  # recovered panic then nil deref panic is not recoverable at -Oz
 run/mem/regionstore@lifetime  # MARMOT_LIFETIME=all: region store use-after-free, expected until fixed
 run/audit/evalorder_gaps  # map index evaluation order differs from gc
