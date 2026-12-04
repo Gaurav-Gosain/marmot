@@ -148,9 +148,8 @@ func buildSrc(t *testing.T, fset *token.FileSet, imp types.Importer, name, src s
 	if err != nil {
 		return nil, err
 	}
-	pkg, _, err := ssautil.BuildPackage(&types.Config{Importer: imp, Error: func(error) {}}, fset,
+	return buildPackageNoPanic(&types.Config{Importer: imp, Error: func(error) {}}, fset,
 		types.NewPackage(f.Name.Name, ""), []*ast.File{f}, ssa.InstantiateGenerics|ssa.SanityCheckFunctions)
-	return pkg, err
 }
 
 func TestOpenDeferOrder(t *testing.T) {

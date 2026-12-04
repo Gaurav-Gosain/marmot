@@ -44,7 +44,8 @@ func embedOverlays(pkgs []*packages.Package, inline bool) (map[string][]byte, []
 	for _, p := range pkgs {
 		jumps := asmJumps(p)
 		pg := puregoUser(p)
-		if len(p.EmbedFiles) == 0 && len(p.EmbedPatterns) == 0 && len(jumps) == 0 && !pg {
+		gm := genMethExprUser(p.TypesInfo)
+		if len(p.EmbedFiles) == 0 && len(p.EmbedPatterns) == 0 && len(jumps) == 0 && !pg && !gm {
 			continue
 		}
 		needFS := false
@@ -66,6 +67,13 @@ func embedOverlays(pkgs []*packages.Package, inline bool) (map[string][]byte, []
 					return nil, nil, err
 				}
 				edits = append(edits, pe...)
+			}
+			if gm {
+				ge, err := genMethExprEdits(p, f)
+				if err != nil {
+					return nil, nil, err
+				}
+				edits = append(edits, ge...)
 			}
 			if len(edits) == 0 {
 				continue
