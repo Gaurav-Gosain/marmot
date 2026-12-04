@@ -9,8 +9,18 @@
 #   make check-syntax    compile every source for every target, output discarded
 #   make GOOS=wasip1 GOARCH=wasm [test]   WASI preview 1 (tests run under Node)
 
+# LLVM is the prefix of the LLVM the backend is built with, found as the
+# driver finds it (internal/driver/llvm.go): LLVM_BIN, then the install
+# record build/llvm-bin, then the platform default. The system clang can be
+# another LLVM: its rtcore.bc then names intrinsics the backend does not
+# know (llvm.returnaddress.p0 from clang 23), and -release links fail.
 UNAME_S := $(shell uname -s)
-ifeq ($(UNAME_S),Darwin)
+LLVM_RECORD := $(abspath ../..)/build/llvm-bin
+ifneq ($(LLVM_BIN),)
+LLVM    ?= $(abspath $(LLVM_BIN)/..)
+else ifneq ($(wildcard $(LLVM_RECORD)),)
+LLVM    ?= $(abspath $(shell cat $(LLVM_RECORD))/..)
+else ifeq ($(UNAME_S),Darwin)
 LLVM    ?= /opt/homebrew/opt/llvm@22
 else
 LLVM    ?= /usr
@@ -135,7 +145,7 @@ S_OBJS  := $(patsubst src/%.S,$(OBJ)/%.o,$(S_SRCS))
 BCS     := $(patsubst %.c,$(OBJ)/%.bc,$(notdir $(C_SRCS)))
 HDRS    := $(wildcard src/*.h) include/rt.h
 
-.PHONY: all test test-asan test-tsan bench clean check-targets check-syntax race tracev2
+.PHONY: all test test-asan test-tsan bench clean check-targets check-syntax print-llvm race tracev2
 
 all: $(OUT)/librtcore.a $(OUT)/rtcore.bc $(if $(WASM),$(OUT)/wasm-callers.o) $(OUT)/rtcore.src
 
@@ -166,7 +176,7 @@ $(OUT)/wasm-callers.o: wasm/callers.c | $(OUT)
 # make reads any time, the files that changed since the last build are
 # touched: a git archive can bring them with older times.
 SRCLIST := $(OBJ)/srcfiles.sha256
-ifeq ($(filter check-syntax,$(MAKECMDGOALS)),)
+ifeq ($(filter check-syntax print-llvm,$(MAKECMDGOALS)),)
 _ := $(shell sh $(ROOT)/scripts/srcstamp.sh touch runtime $(SRCLIST))
 endif
 $(OUT)/rtcore.src: $(OUT)/librtcore.a $(OUT)/rtcore.bc FORCE | $(OBJ)
@@ -275,6 +285,11 @@ check-syntax:
 	done; \
 	[ -n "$(DARWIN_SDK)" ] || echo "check-syntax: darwin skipped: no macOS SDK (set DARWIN_SDK)"; \
 	exit $$fail
+
+# print-llvm: the LLVM prefix and the clang this Makefile uses (it writes
+# nothing). go test ./internal/driver runs it (TestRuntimeMakefileLLVM).
+print-llvm:
+	@echo $(LLVM) $(CC)
 
 clean:
 	rm -rf $(OBJ) $(OUT)/librtcore.a $(OUT)/rtcore.bc

@@ -783,6 +783,11 @@ func (b *build) compile(mods []codegen.Module, emit string, want int) ([]string,
 		if emit == "llvm" {
 			emitKind = "llvm"
 		}
+		if rt := b.rtLib("rtcore.bc"); fileExists(rt) {
+			if err := b.checkRuntimeBitcode(rt); err != nil {
+				return nil, err
+			}
+		}
 		if err := b.run(backend, b.backendArgs(emitKind, listFile)...); err != nil {
 			return nil, err
 		}

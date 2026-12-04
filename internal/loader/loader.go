@@ -37,8 +37,9 @@ type Config struct {
 	// Tests loads the test variant of the (single) package pattern; the
 	// root becomes the generated "pkg.test" main package (go list -test).
 	Tests bool
-	// CC is the C compiler for cgo packages (default clang), CCFlags flags
-	// it needs for the target (cross builds).
+	// CC is the C compiler for cgo packages (required when the program uses
+	// cgo; the driver passes LLVMTool("clang")), CCFlags flags it needs for
+	// the target (cross builds).
 	CC      string
 	CCFlags []string
 	// Overlay replaces or adds source files: absolute path to contents

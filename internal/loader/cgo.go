@@ -2,6 +2,7 @@ package loader
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/build"
 	"go/parser"
@@ -205,9 +206,12 @@ func applyCgo(cfg Config, goroot string, roots []*packages.Package,
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// No default: a bare "clang" is whatever PATH has, and C from another
+	// LLVM than the backend's breaks the build far from the cause. The
+	// driver passes the clang it resolves (LLVMTool).
 	cc := cfg.CC
 	if cc == "" {
-		cc = "clang"
+		return nil, nil, nil, errors.New("loader: no C compiler for cgo (Config.CC is empty)")
 	}
 	ccfg := cgo.Config{CC: cc, CCFlags: cfg.CCFlags, GOOS: cfg.GOOS, GOARCH: cfg.GOARCH,
 		Tags:       append([]string{"marmot", "purego", "noasm", "math_big_pure_go"}, cfg.Tags...),

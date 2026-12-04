@@ -38,6 +38,9 @@ func (b *build) prepareCgo(pkgs map[string]*cgo.Package) error {
 	if !fileExists(rt) {
 		return nil
 	}
+	if err := b.checkRuntimeBitcode(rt); err != nil {
+		return err
+	}
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\n", statSig(rt))
 	for _, bc := range bcs {
