@@ -398,6 +398,9 @@ var noCodeEffect = map[string]bool{
 	"MARMOT_STD_AUTO": true,
 	// A check before the link (linkorder.go): it changes no object.
 	"MARMOT_CHECK_LINKS": true,
+	// A test switch that fails build tries (incremental.go). The last try
+	// gives the same code.
+	"MARMOT_TEST_INCREMENTAL_MISS": true,
 }
 
 func init() {

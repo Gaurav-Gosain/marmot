@@ -129,7 +129,8 @@ type build struct {
 	rtBitcode      string            // runtime bitcode with the cgo packages' C, when not the installed one
 	out            string
 	incr           bool // packages without a cached module are loaded from source, the others from export data
-	noIncr         bool
+	allSource      bool // build1's last try: every package from source, still compiled separately
+	try            int  // which try of build1 this is (0, 1, 2)
 	keyMu          sync.Mutex
 	escHash        map[string]string // package path -> its escape tags' hash (esctags.go), when tags are on
 	tagKeys        []string          // per package: the escape tags of its imports its module is built against
@@ -234,12 +235,18 @@ func build1(cfg Config) (*build, error) {
 	if errors.Is(err, errIncrementalMiss) {
 		// The program flags changed, or a cached module was removed.
 		b.logf("%v; building again", err)
-		b = &build{cfg: cfg}
+		b = &build{cfg: cfg, try: 1}
 		out, err = b.run1()
 	}
 	if errors.Is(err, errIncrementalMiss) {
+		// Every package from source, with no module from the cache to
+		// miss. The build stays incremental (separate compilation, the
+		// same module keys): a whole program build (MARMOT_INCREMENTAL=0)
+		// drops functions that separate compilation keeps, so the
+		// executable depended on whether a cache entry was removed during
+		// the build (net/http: 5072408 against 6432952 bytes).
 		b.logf("%v; loading every package from source", err)
-		b = &build{cfg: cfg, noIncr: true}
+		b = &build{cfg: cfg, try: 2, allSource: true}
 		out, err = b.run1()
 	}
 	b.out = out

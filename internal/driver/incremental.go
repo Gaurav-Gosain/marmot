@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/Gaurav-Gosain/marmot/internal/codegen"
 	"github.com/Gaurav-Gosain/marmot/internal/loader"
@@ -31,10 +32,18 @@ import (
 // syntax was not in the cache after all (removed during the build).
 var errIncrementalMiss = errors.New("incremental: cached module missing")
 
+// testIncrementalMiss, for TestIncrementalMissSameExe only: with
+// MARMOT_TEST_INCREMENTAL_MISS=n, the first n tries of build1 fail with
+// errIncrementalMiss, as when a cached module is removed during the build.
+func testIncrementalMiss() int {
+	n, _ := strconv.Atoi(os.Getenv("MARMOT_TEST_INCREMENTAL_MISS"))
+	return n
+}
+
 // incremental reports whether this build may load packages from export
 // data.
 func (b *build) incremental() bool {
-	if b.noIncr || os.Getenv("MARMOT_INCREMENTAL") == "0" {
+	if os.Getenv("MARMOT_INCREMENTAL") == "0" {
 		return false
 	}
 	if b.frontEnd() {
@@ -136,6 +145,9 @@ func (b *build) incrementalConfig(cfg *loader.Config) {
 		// Only the program's own packages from source; std from its export data.
 		cfg.NeedSource = func(p *packages.Package, _ string) bool { return mainModule(p) }
 	}
+	if b.allSource {
+		cfg.NeedSource = func(*packages.Package, string) bool { return true }
+	}
 }
 
 // frontEnd: MARMOT_FRONTEND=1 with -emit mlir, the browser playground's build (no backend):
@@ -167,6 +179,9 @@ func incrementalFacts(lp *loader.Program) map[string]*loader.Facts {
 func (b *build) checkIncremental(lp *loader.Program, pkgs []*ssa.Package, mods []codegen.Module) error {
 	if lp.Incremental == nil {
 		return nil
+	}
+	if b.try < testIncrementalMiss() {
+		return fmt.Errorf("%w: MARMOT_TEST_INCREMENTAL_MISS", errIncrementalMiss)
 	}
 	for i, sp := range pkgs {
 		if mods[i].Path != "" || mods[i].Text != nil {
