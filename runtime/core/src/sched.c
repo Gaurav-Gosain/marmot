@@ -1707,13 +1707,26 @@ RT_API int32_t rt_procpin(void) {
   return m->p ? m->p->id : 0;
 }
 
-RT_API void rt_procunpin(void) { getm()->locks--; }
+RT_API void rt_procunpin(void) {
+  rt_m *m = getm();
+  // A pin is taken and released on one M. An unpin on an M that holds none
+  // means the goroutine moved while pinned, and the counts of both Ms are
+  // wrong from then on: an M with m->locks != 0 refuses every stop signal.
+  if (UNLIKELY(m->locks <= 0)) rt_throw("procUnpin: this M holds no pin (the goroutine moved to another M while pinned)");
+  m->locks--;
+}
 
 RT_API void rt_procyield(int32_t n) {
   for (int32_t i = 0; i < n; i++) cpu_relax_sched();
 }
 
 RT_API void rt_yield(void) {
+  // A pinned M (procPin) or one that counts an rt_mutex does not yield, as
+  // gc's semrelease1 yields only when m.locks == 0. sync.Pool's pinSlow
+  // unlocks a Mutex while pinned; a handoff yield there resumed the
+  // goroutine on another M, which then released a pin it never took.
+  rt_m *m = getm();
+  if (m && (m->locks > 0 || m->rtlocks > 0)) return;
   rt_safepoint();
   mcall(REQ_YIELD);
 }
