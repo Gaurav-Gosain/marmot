@@ -1,8 +1,10 @@
 package codegen
 
 import (
+	"go/constant"
 	"go/types"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
 	"golang.org/x/tools/go/ssa"
@@ -43,6 +45,9 @@ func (f *funcGen) intrinsic(fn *ssa.Function, args []string) (res string, ok boo
 		if r, ok := f.bitsIntrinsic(fn, args); ok {
 			return r, true
 		}
+	}
+	if r, ok := f.trimFold(fn, args); ok {
+		return r, true
 	}
 	if pkg := originPkg(fn); pkg != nil && pkg.Pkg.Path() == "sync/atomic" && !f.m.p.opts.Release {
 		if op, ok := f.m.p.syncAtomicOp(fn); ok {
@@ -199,6 +204,83 @@ func (p *Program) syncAtomicOp(fn *ssa.Function) (atomicOp, bool) {
 		return atomicOp{"rmw", "_or", typ, "old"}, true
 	}
 	return atomicOp{}, false
+}
+
+// trimHelpers are the helpers of marmot's strings and bytes overlays
+// (lib/src/strings/strings_marmot.go, lib/src/bytes/bytes_marmot.go) that
+// trimFold calls, with the type of their second parameter; the first
+// parameter and the result are the package's string or []byte.
+// TestTrimHelpersMatchOverlay keeps them in step with the overlays, since
+// a declaration by symbol has no type check.
+var trimHelpers = map[string]string{
+	"trimLeftByte": "byte", "trimRightByte": "byte",
+	"trimLeftASCII": "*asciiSet", "trimRightASCII": "*asciiSet",
+}
+
+// trimFold expands a call of strings or bytes TrimLeft, TrimRight or Trim
+// whose cutset is a constant of ASCII bytes into the overlay's own fast
+// path: one byte calls trimLeftByte and trimRightByte; more bytes call
+// trimLeftASCII and trimRightASCII with the cutset's [256]bool table as a
+// constant of this module. Trim's s == "" check is the helpers' own (they
+// loop zero times), and cutset is not empty. gc's inliner folds
+// makeASCIISet of a constant cutset the same way; a dev build does not
+// inline across packages, so it built the table on every call. Dev builds
+// only: -release inlines and folds already. The helpers are unexported, so
+// they are declared by symbol: in a dev build the package may come from
+// export data, which has none of them.
+func (f *funcGen) trimFold(fn *ssa.Function, args []string) (string, bool) {
+	if f.m.p.opts.Release || fn.Pkg == nil || fn.Signature.Recv() != nil || len(f.curArgs) != 2 {
+		return "", false
+	}
+	pkg := fn.Pkg.Pkg.Path()
+	if pkg != "strings" && pkg != "bytes" {
+		return "", false
+	}
+	name := fn.Name()
+	if name != "TrimLeft" && name != "TrimRight" && name != "Trim" {
+		return "", false
+	}
+	c, ok := f.curArgs[1].(*ssa.Const)
+	if !ok || c.Value == nil || c.Value.Kind() != constant.String {
+		return "", false
+	}
+	cut := constant.StringVal(c.Value)
+	if cut == "" {
+		return "", false
+	}
+	for i := range len(cut) {
+		if cut[i] >= utf8.RuneSelf {
+			return "", false
+		}
+	}
+	st := tString
+	if pkg == "bytes" {
+		st = tSlice
+	}
+	call := func(helper, extraType, s, extra string) string {
+		sym := pkg + "." + helper
+		f.m.declareRaw(sym, []string{st, extraType}, st, "")
+		a := f.gcArgs([]string{s, extra})
+		return f.op("llvm.call %s(%s, %s) : (%s, %s) -> %s", mlir.Symbol(sym), a[0], a[1], st, extraType, st)
+	}
+	var kind, extra, extraType string
+	if len(cut) == 1 {
+		kind, extra, extraType = "Byte", f.constInt(int64(cut[0]), mlir.I8), mlir.I8
+	} else {
+		var table [256]byte
+		for i := range len(cut) {
+			table[cut[i]] = 1
+		}
+		kind, extra, extraType = "ASCII", f.addressOf(f.m.stringData(string(table[:]))), tP
+	}
+	s := args[0]
+	if name != "TrimLeft" {
+		s = call("trimRight"+kind, extraType, s, extra)
+	}
+	if name != "TrimRight" {
+		s = call("trimLeft"+kind, extraType, s, extra)
+	}
+	return s, true
 }
 
 // originPkg is fn's package, or for an instance of a generic function or
