@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"slices"
 	"sort"
 	"strings"
 
@@ -356,8 +357,9 @@ func (p *Program) globalDead(g *ssa.Global) bool {
 }
 
 // PackageKey returns the whole-program facts that the module of pkg depends
-// on beyond its own sources and dependencies: method pruning and the set of
-// its package variables whose initialization is dropped.
+// on beyond its own sources and dependencies: method pruning, the set of
+// its package variables whose initialization is dropped, and the
+// compatibility pushes of pkg that dropUnusedPushes removed.
 func (p *Program) PackageKey(pkg *ssa.Package) string {
 	var dead []string
 	for name, m := range pkg.Members {
@@ -366,7 +368,15 @@ func (p *Program) PackageKey(pkg *ssa.Package) string {
 		}
 	}
 	sort.Strings(dead)
-	return p.usedMethodsHash + "|" + strings.Join(dead, ",")
+	key := p.usedMethodsHash + "|" + strings.Join(dead, ",")
+	if d := p.droppedPushes[pkg]; len(d) > 0 {
+		// The package's object lacks these pushes: a program that pulls one
+		// must not reuse it (linkname_add after a program without the pull
+		// linked against a runtime with no runtime.add).
+		d = slices.Sorted(slices.Values(d))
+		key += "|dropped " + strings.Join(d, ",")
+	}
+	return key
 }
 
 // implementers returns the concrete types converted to interfaces by

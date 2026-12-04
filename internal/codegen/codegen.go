@@ -173,8 +173,12 @@ type Program struct {
 
 	usedMethods     map[string]bool // method keys called through interfaces
 	usedMethodsHash string
-	keepExported    bool // reflect method lookups: keep all exported methods
-	reflectCall     bool // reflect.Value.Call reachable: emit call adapters
+	// droppedPushes: per package, the symbols of the compatibility pushes
+	// dropUnusedPushes removed. They differ between programs with the same
+	// package source, so they enter PackageKey.
+	droppedPushes map[*ssa.Package][]string
+	keepExported  bool // reflect method lookups: keep all exported methods
+	reflectCall   bool // reflect.Value.Call reachable: emit call adapters
 
 	ifaceTypes map[string]bool    // canonical names of types that can be in interfaces
 	fmaBlocked map[token.Pos]bool // float multiplications under an explicit conversion

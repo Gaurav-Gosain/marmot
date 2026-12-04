@@ -193,6 +193,10 @@ func (p *Program) dropUnusedPushes() {
 			sym, ok := p.linkname[fn]
 			if ok && (compatPushes[sym] || strings.Contains(sym, gcCompatSuffix)) && !p.bodyless(fn) && !wanted[sym] {
 				drop[fn] = true
+				if p.droppedPushes == nil {
+					p.droppedPushes = map[*ssa.Package][]string{}
+				}
+				p.droppedPushes[pkg] = append(p.droppedPushes[pkg], sym)
 			}
 		}
 	}
