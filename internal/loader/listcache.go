@@ -117,6 +117,9 @@ func listSig(pcfg *packages.Config, patterns []string) string {
 	if noGoCommand() {
 		fmt.Fprintln(h, "gobuild v1") // listed by buildList: its own graphs
 	}
+	if len(pcfg.BuildFlags) > 0 {
+		fmt.Fprintf(h, "flags %q\n", pcfg.BuildFlags) // -modfile of host packages (hostmod.go)
+	}
 	env := append([]string(nil), pcfg.Env...)
 	sort.Strings(env)
 	for _, e := range env {

@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"golang.org/x/mod/modfile"
 )
@@ -36,7 +35,7 @@ var hostPackages = []string{"web", "workers", "internal/hostcall"}
 // generics and range over integers.
 const hostGo = "1.22"
 
-// hostModFlag returns the -modfile flag for go list of a load, or "" when
+// hostModFlag returns the -modfile go.mod for go list of a load, or "" when
 // the build needs none (see above). A go.mod that cannot be read or
 // written gives "": go list then reports the missing packages itself.
 func hostModFlag(cfg Config) string {
@@ -50,17 +49,11 @@ func hostModFlag(cfg Config) string {
 		}
 		return ""
 	}
-	if strings.ContainsAny(f, " \t") {
-		if cfg.Log != nil {
-			cfg.Log("host packages: GOFLAGS cannot hold the path %s", f)
-		}
-		return ""
-	}
 	return f
 }
 
-// HostModFlag is the -modfile flag (or "") that go list of cfg gets, for
-// other go commands of the build that must resolve the same imports.
+// HostModFlag is the go.mod (or "") that go list of cfg gets as -modfile,
+// for other go commands of the build that must resolve the same imports.
 func HostModFlag(cfg Config) string {
 	return hostModFlag(cfg)
 }

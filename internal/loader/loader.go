@@ -123,7 +123,7 @@ func setup(cfg Config) (pcfg *packages.Config, patterns []string, goroot, realRo
 		"CGO_ENABLED=0",
 		"GOOS="+cfg.GOOS,
 		"GOARCH="+cfg.GOARCH,
-		"GOFLAGS="+goFlags(tags, cfg.ModFlag, hostModFlag(cfg)),
+		"GOFLAGS="+goFlags(tags, cfg.ModFlag),
 		"GOTOOLCHAIN=local",
 	)
 	pcfg = &packages.Config{
@@ -134,6 +134,11 @@ func setup(cfg Config) (pcfg *packages.Config, patterns []string, goroot, realRo
 		Dir:   cfg.Dir,
 		Env:   env,
 		Tests: cfg.Tests,
+	}
+	// -modfile goes on the command line of go list, not in GOFLAGS: go/packages asks the go
+	// command its version with GO111MODULE=off, where -modfile is an error.
+	if m := hostModFlag(cfg); m != "" {
+		pcfg.BuildFlags = []string{"-modfile=" + m}
 	}
 	// The runtime is an implicit dependency of every program. go list cannot
 	// mix .go files with package patterns, so for file lists an overlay file
@@ -358,15 +363,12 @@ func goEnv(name string) (string, error) {
 
 var goEnvMemo sync.Map // go env results by variable and environment (MARMOT_FASTSTART=0: none)
 
-// goFlags is the GOFLAGS of marmot's go list: the build tags, -mod when
-// the build sets one, and -modfile for host packages (hostmod.go).
-func goFlags(tags []string, mod, modFile string) string {
+// goFlags is the GOFLAGS of marmot's go list: the build tags, and -mod
+// when the build sets one.
+func goFlags(tags []string, mod string) string {
 	s := "-tags=" + strings.Join(tags, ",")
 	if mod != "" {
 		s += " -mod=" + mod
-	}
-	if modFile != "" {
-		s += " -modfile=" + modFile
 	}
 	return s
 }
@@ -430,10 +432,14 @@ func InputFiles(cfg Config) ([]string, string, error) {
 	}
 	tags := append([]string{"marmot", "purego", "noasm", "math_big_pure_go"}, cfg.Tags...)
 	env := append(os.Environ(), "GOROOT="+goroot, "GOCACHE="+GoCache(cfg.Root), "CGO_ENABLED=0", "GOOS="+cfg.GOOS,
-		"GOARCH="+cfg.GOARCH, "GOFLAGS="+goFlags(tags, cfg.ModFlag, hostModFlag(cfg)), "GOTOOLCHAIN=local")
+		"GOARCH="+cfg.GOARCH, "GOFLAGS="+goFlags(tags, cfg.ModFlag), "GOTOOLCHAIN=local")
+	var modFile []string
+	if m := hostModFlag(cfg); m != "" {
+		modFile = []string{"-modfile=" + m}
+	}
 	list := func(patterns ...string) (string, error) {
-		cmd := exec.Command("go", append([]string{"list", "-e", "-deps", "-f",
-			"{{.Dir}}{{range .GoFiles}}\t{{.}}{{end}}{{range .EmbedFiles}}\t{{.}}{{end}}{{if not .Standard}}{{range .IgnoredGoFiles}}\t{{.}}{{end}}{{range .IgnoredOtherFiles}}\t{{.}}{{end}}{{range .HFiles}}\t{{.}}{{end}}{{end}}{{if .Error}}\tERROR{{end}}"}, patterns...)...)
+		cmd := exec.Command("go", append(append(append([]string{"list", "-e", "-deps"}, modFile...), "-f",
+			"{{.Dir}}{{range .GoFiles}}\t{{.}}{{end}}{{range .EmbedFiles}}\t{{.}}{{end}}{{if not .Standard}}{{range .IgnoredGoFiles}}\t{{.}}{{end}}{{range .IgnoredOtherFiles}}\t{{.}}{{end}}{{range .HFiles}}\t{{.}}{{end}}{{end}}{{if .Error}}\tERROR{{end}}"), patterns...)...)
 		cmd.Dir = cfg.Dir
 		cmd.Env = env
 		out, err := cmd.Output()
