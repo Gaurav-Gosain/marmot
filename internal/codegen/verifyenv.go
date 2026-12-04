@@ -16,18 +16,19 @@ func (p *Program) verifyEnv() *ssacheck.Env {
 			byValue = p.byValueFreeVars
 		}
 		p.verifyEnvV = &ssacheck.Env{
-			Summaries: optEscSummary,
-			XPkg:      optXPkgEscape,
-			Ext:       optEscapeExt,
-			Devirt1:   optDevirt1,
-			CtorSlot:  optCtorSlot,
-			StackBox:  optStackBox,
-			Fixpoint:  optEscFixpoint,
-			ByValue:   byValue,
-			Sizes:     p.opts.Sizes,
-			BodyLinks: p.bodyLinks,
-			SameUnit:  p.sameUnit,
-			ImportTag: p.importTag,
+			Summaries:  optEscSummary,
+			XPkg:       optXPkgEscape,
+			Ext:        optEscapeExt,
+			Devirt1:    optDevirt1,
+			CtorSlot:   optCtorSlot,
+			StackBox:   optStackBox,
+			Fixpoint:   optEscFixpoint,
+			LocalStore: optLocalStore,
+			ByValue:    byValue,
+			Sizes:      p.opts.Sizes,
+			BodyLinks:  p.bodyLinks,
+			SameUnit:   p.sameUnit,
+			ImportTag:  p.importTag,
 			NoEscapePragma: func(fn *ssa.Function) bool {
 				return p.pragmas[fn]&pragmaNoescape != 0
 			},

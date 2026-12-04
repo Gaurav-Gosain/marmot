@@ -45,6 +45,9 @@ type Env struct {
 	// Fixpoint: MARMOT_ESC_FIXPOINT: plain summaries take the least fixpoint over recursion,
 	// as deep summaries always do (see summary).
 	Fixpoint bool
+	// LocalStore: MARMOT_ESC_LOCALSTORE: a value stored into a frame variable that is only
+	// addressed, stored into and loaded is followed through the loads (frameVarLoads).
+	LocalStore bool
 	// ByValue: the free variables of closure fn the compiler captures by value
 	// (MARMOT_BYVALUE); nil when none are. These are decisions: ByValueCaptures checks them.
 	ByValue func(fn *ssa.Function) map[int]bool
@@ -322,6 +325,19 @@ func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCyc
 		return "" // a load through t, or an operator
 	case *ssa.Store:
 		if x.Val == t {
+			if env.LocalStore {
+				if loads, ok := frameVarLoads(x.Addr); ok {
+					for _, l := range loads {
+						if env.Ext && noPtr(l.Type()) {
+							continue
+						}
+						if why := c.leaksFrom(l, seen, inCycle, ret); why != "" {
+							return "stored into a frame variable, then " + why
+						}
+					}
+					return ""
+				}
+			}
 			return "stored as a value"
 		}
 		return ""
@@ -646,4 +662,62 @@ func (c *esc) returnedClosure(fv, t ssa.Value) *ssa.Function {
 		return nil
 	}
 	return g
+}
+
+// frameVarLoads: addr is the address of a frame variable (a non-heap Alloc) or of a field or
+// array element in it, and the variable's memory has no use other than field and array
+// element addresses, stores into it and loads from it. It returns every load from the
+// variable's memory, of any part: a value stored into one part is assumed to reach all of
+// them.
+func frameVarLoads(addr ssa.Value) ([]ssa.Value, bool) {
+	var root *ssa.Alloc
+	for root == nil {
+		switch a := addr.(type) {
+		case *ssa.Alloc:
+			if a.Heap {
+				return nil, false
+			}
+			root = a
+		case *ssa.FieldAddr:
+			addr = a.X
+		case *ssa.IndexAddr:
+			if _, isPtr := a.X.Type().Underlying().(*types.Pointer); !isPtr {
+				return nil, false // an element of a slice's array
+			}
+			addr = a.X
+		default:
+			return nil, false
+		}
+	}
+	var loads []ssa.Value
+	work := []ssa.Value{root}
+	for len(work) > 0 {
+		v := work[len(work)-1]
+		work = work[:len(work)-1]
+		refs := v.Referrers()
+		if refs == nil {
+			return nil, false
+		}
+		for _, r := range *refs {
+			switch x := r.(type) {
+			case *ssa.DebugRef:
+			case *ssa.FieldAddr:
+				work = append(work, x)
+			case *ssa.IndexAddr:
+				work = append(work, x)
+			case *ssa.Store:
+				if x.Addr != v {
+					return nil, false // the address is the stored value
+				}
+			case *ssa.UnOp:
+				if x.Op != token.MUL {
+					return nil, false
+				}
+				loads = append(loads, x)
+			default:
+				return nil, false
+			}
+		}
+	}
+	return loads, true
 }

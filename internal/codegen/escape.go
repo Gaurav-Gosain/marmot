@@ -184,7 +184,21 @@ func (p *Program) escapesF(q *escQuery, v ssa.Value, seen map[ssa.Value]bool, no
 			// Loads through v do not leak v.
 		case *ssa.Store:
 			if x.Val == v {
-				return true // v itself is written to memory
+				// v itself is written to memory. Into a frame-local
+				// variable that is only addressed, stored into and loaded
+				// (MARMOT_ESC_LOCALSTORE): v escapes iff a value loaded
+				// from that variable does (sort.Slice's lessSwap{less,
+				// swap}, passed on by value). noPhi callers track one
+				// value's identity: a load may merge stores, so not there.
+				if optLocalStore && !noPhi {
+					if a := localStoreRoot(x.Addr); a != nil {
+						if p.localLoadsEscape(q, a, seen, ret) {
+							return true
+						}
+						continue
+					}
+				}
+				return true
 			}
 		case *ssa.Field, *ssa.Index, *ssa.Extract:
 			// A value read out of v holds no reference to v's memory unless
@@ -694,4 +708,83 @@ func uintOnly(v ssa.Value, depth int) bool {
 		}
 	}
 	return true
+}
+
+// localStoreRoot returns the frame-local variable that address addr points
+// into through field and array element addresses, when every use of that
+// variable's memory is a field or element address, a store into it or a
+// load from it (localOnlyUses); else nil.
+func localStoreRoot(addr ssa.Value) *ssa.Alloc {
+	for {
+		switch a := addr.(type) {
+		case *ssa.FieldAddr:
+			addr = a.X
+		case *ssa.IndexAddr:
+			if _, ok := a.X.Type().Underlying().(*types.Pointer); !ok {
+				return nil // a slice element: the array may be shared
+			}
+			addr = a.X
+		case *ssa.Alloc:
+			if a.Heap || !localOnlyUses(a) {
+				return nil
+			}
+			return a
+		default:
+			return nil
+		}
+	}
+}
+
+// localOnlyUses reports whether every use of address v (and of the field
+// and element addresses derived from it) is such an address, a store into
+// it, a load from it or a debug reference.
+func localOnlyUses(v ssa.Value) bool {
+	refs := v.Referrers()
+	if refs == nil {
+		return false
+	}
+	for _, r := range *refs {
+		switch x := r.(type) {
+		case *ssa.DebugRef:
+		case *ssa.FieldAddr, *ssa.IndexAddr:
+			if !localOnlyUses(x.(ssa.Value)) {
+				return false
+			}
+		case *ssa.Store:
+			if x.Val == v {
+				return false // the address itself is stored
+			}
+		case *ssa.UnOp:
+			if x.Op != token.MUL {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// localLoadsEscape reports whether a value loaded from local variable a, or
+// from a field or element of it, may escape. Every load counts, whichever
+// store it reads.
+func (p *Program) localLoadsEscape(q *escQuery, a ssa.Value, seen map[ssa.Value]bool, ret bool) bool {
+	for _, r := range *a.Referrers() {
+		switch x := r.(type) {
+		case *ssa.FieldAddr, *ssa.IndexAddr:
+			if p.localLoadsEscape(q, x.(ssa.Value), seen, ret) {
+				return true
+			}
+		case *ssa.UnOp:
+			// A pointer-free load holds no reference (under MARMOT_ESCAPE_EXT,
+			// as for Field and Index above; the checker's rule is the same).
+			if x.Op != token.MUL || (optEscapeExt && len(ptrWords(x.Type(), p.opts.Sizes)) == 0) {
+				continue
+			}
+			if p.escapesF(q, x, seen, false, ret) {
+				return true
+			}
+		}
+	}
+	return false
 }

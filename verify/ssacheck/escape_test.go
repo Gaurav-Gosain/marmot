@@ -511,3 +511,113 @@ func TestEscapeCheckerFixpointCache(t *testing.T) {
 		}
 	}
 }
+
+const escLocalStoreSrc = `package p
+
+type pair struct {
+	f func() int
+	n int
+}
+
+var sink pair
+var psink *pair
+var fsink func() int
+
+func call(p pair) int { return p.f() }
+func keep(p pair)     { sink = p }
+
+func viaLocal() int {
+	x := 1
+	return call(pair{func() int { return x }, 1})
+}
+
+func viaLocalKeep() {
+	x := 1
+	keep(pair{func() int { return x }, 1})
+}
+
+func addrTaken() {
+	x := 1
+	p := pair{func() int { return x }, 1}
+	psink = &p
+}
+
+func arrayLocal() int {
+	x := 1
+	var a [2]func() int
+	a[0] = func() int { return x }
+	return a[0]()
+}
+
+func arrayKeep() {
+	x := 1
+	var a [2]func() int
+	a[0] = func() int { return x }
+	fsink = a[1]
+}
+
+func byAddr() int {
+	x := 1
+	p := pair{func() int { return x }, 1}
+	return callPtr(&p)
+}
+
+func callPtr(p *pair) int { return p.f() }
+
+func sliceOf() int {
+	x := 1
+	var a [2]func() int
+	a[0] = func() int { return x }
+	return callSlice(a[:])
+}
+
+func callSlice(s []func() int) int { return s[0]() }
+`
+
+// TestEscapeCheckerLocalStore checks Env.LocalStore (MARMOT_ESC_LOCALSTORE): a closure stored
+// into a frame variable that is only addressed, stored into and loaded may stay in the frame
+// when every load from that variable stays (viaLocal, arrayLocal), and not when a load leaves
+// (viaLocalKeep; arrayKeep, which loads an element the closure was not stored into) or when
+// the variable's address goes elsewhere (addrTaken, byAddr). Without the switch every store of
+// the closure is rejected.
+func TestEscapeCheckerLocalStore(t *testing.T) {
+	pkg := buildSSA(t, escLocalStoreSrc)
+	for _, c := range []struct {
+		fn      string
+		on, off bool // rejected with and without Env.LocalStore
+	}{
+		{"viaLocal", false, true},
+		{"viaLocalKeep", true, true},
+		{"addrTaken", true, true},
+		{"arrayLocal", false, true},
+		{"arrayKeep", true, true},
+		{"byAddr", true, true},
+		{"sliceOf", true, true},
+	} {
+		fn := pkg.Func(c.fn)
+		if fn == nil {
+			t.Fatalf("no function %s", c.fn)
+		}
+		for _, on := range []bool{true, false} {
+			stack := map[ssa.Value]bool{}
+			for _, b := range fn.Blocks {
+				for _, in := range b.Instrs {
+					if mc, ok := in.(*ssa.MakeClosure); ok {
+						stack[mc] = true
+					}
+				}
+			}
+			if len(stack) != 1 {
+				t.Fatalf("%s: %d closures, want 1", c.fn, len(stack))
+			}
+			_, bad := Escape(fn, stack, &Env{Summaries: true, XPkg: true, Ext: true, LocalStore: on})
+			want := c.off
+			if on {
+				want = c.on
+			}
+			if got := len(bad) > 0; got != want {
+				t.Errorf("localstore=%v: %s: rejected=%v, want %v: %v", on, c.fn, got, want, bad)
+			}
+		}
+	}
+}

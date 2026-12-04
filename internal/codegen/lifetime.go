@@ -52,6 +52,11 @@ import (
 //	                     default, =0 turns it off
 //	MARMOT_DEADINIT      drop initializers of package variables nothing reads
 //	                     (only computations that cannot panic; spec audit)
+//	MARMOT_ESC_FIXPOINT  escape summaries take the least fixed point over
+//	                     recursion (escape.go summary)
+//	MARMOT_ESC_LOCALSTORE a value stored into a frame-local variable whose
+//	                     memory is only addressed, stored into and loaded
+//	                     escapes only if a loaded value does (escape.go)
 //
 // What stays on: intraprocedural escape analysis (a value passed to any
 // call, other than len, cap, copy and print builtins, escapes).
@@ -88,12 +93,13 @@ var (
 	optDevirt1      = lifetimeDefault("MARMOT_DEVIRT1")
 	optCtorSlot     = lifetimeDefault("MARMOT_CTORSLOT")
 	optEscFixpoint  = lifetimeOn("MARMOT_ESC_FIXPOINT")
+	optLocalStore   = lifetimeOn("MARMOT_ESC_LOCALSTORE")
 )
 
 // LifetimeEnv lists the switch variables (for cache keys).
 var LifetimeEnv = []string{"MARMOT_LIFETIME", "MARMOT_REUSE", "MARMOT_REGIONS", "MARMOT_FRAME_REGIONS",
 	"MARMOT_ALLOCSINK", "MARMOT_ESCAPE_SUMMARY", "MARMOT_XPKG_ESCAPE", "MARMOT_ESCAPE_EXT", "MARMOT_STACKCONV", "MARMOT_BYVALUE", "MARMOT_STACKBOX", "MARMOT_LOOPTEMP",
-	"MARMOT_MAPFUSE", "MARMOT_APPENDMAKE", "MARMOT_DEFERELIDE", "MARMOT_DEADINIT", "MARMOT_EVALORDER", "MARMOT_NO_EVALORDER", "MARMOT_ROCONV", "MARMOT_DEVIRT1", "MARMOT_CTORSLOT", "MARMOT_ESC_FIXPOINT"}
+	"MARMOT_MAPFUSE", "MARMOT_APPENDMAKE", "MARMOT_DEFERELIDE", "MARMOT_DEADINIT", "MARMOT_EVALORDER", "MARMOT_NO_EVALORDER", "MARMOT_ROCONV", "MARMOT_DEVIRT1", "MARMOT_CTORSLOT", "MARMOT_ESC_FIXPOINT", "MARMOT_ESC_LOCALSTORE"}
 
 // LifetimeSummary describes which lifetime transforms are on.
 func LifetimeSummary() string {
