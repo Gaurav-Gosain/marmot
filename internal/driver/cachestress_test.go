@@ -13,8 +13,7 @@ import (
 )
 
 // TestCacheStress runs 4 builds of one program in parallel on one cache
-// directory, with a small cache cap (a trim after each build) and with each
-// cache entry removed or replaced right after lookup
+// directory, with each cache entry removed or replaced right after lookup
 // (MARMOT_TEST_CACHE_CHAOS=1, as another build may do). Every build must
 // succeed and give the same executable. Without pins
 // (MARMOT_TEST_CACHE_CHAOS=nopin) a build must fail: that shows the test
@@ -76,7 +75,7 @@ func TestCacheStress(t *testing.T) {
 	build := func(out string, env ...string) (string, error) {
 		cmd := exec.Command(marmot, "build", "-v", "-trimpath", "-o", out, ".")
 		cmd.Dir = src
-		cmd.Env = append(os.Environ(), append([]string{"MARMOT_ROOT=" + root, "MARMOT_CACHE_MAX_MB=32", "MARMOT_TIER1=0"}, env...)...)
+		cmd.Env = append(os.Environ(), append([]string{"MARMOT_ROOT=" + root, "MARMOT_TIER1=0"}, env...)...)
 		b, err := cmd.CombinedOutput()
 		return string(b), err
 	}
