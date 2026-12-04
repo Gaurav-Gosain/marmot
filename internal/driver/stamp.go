@@ -346,8 +346,18 @@ func (b *build) saveModule(k, esc string, segs [][]byte) string {
 	if esc != "" {
 		head = append([]byte(escHeader+esc+"\n"), head...)
 	}
-	if writeModuleFile(p, head, segs) == nil {
+	if writeModuleFile(p, head, segs) != nil {
+		return ""
+	}
+	if b.pins == nil || cacheChaos == "nopin" {
 		return p
+	}
+	// The backend reads the module later, by path, and another build may
+	// remove or replace the new entry before that (TestCacheStress: a
+	// build tried again and its backend could not open modules it had
+	// just written).
+	if q, ok := b.pins.Keep(p); ok {
+		return q
 	}
 	return ""
 }

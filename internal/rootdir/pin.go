@@ -28,8 +28,9 @@ type Pins struct {
 	dir  string
 	err  error
 	mu   sync.Mutex
-	// Counts by kind, for -v: link, copy, miss.
-	Links, Copies, Misses int
+	// Counts by kind, for -v: link, copy, miss; New: entries this build
+	// wrote and pinned (Keep).
+	Links, Copies, Misses, New int
 }
 
 // NewPins returns the pins of a build of the repository at root. The
@@ -79,6 +80,27 @@ func (ps *Pins) Pin(p string) (string, bool) {
 	return dst, true
 }
 
+// Keep pins the entry p that this build has just written, for a backend
+// that reads it later: another build may remove or replace the entry
+// before that, as with an entry it looked up. It returns false when p is
+// gone already or cannot be pinned; the caller then keeps its own copy.
+func (ps *Pins) Keep(p string) (string, bool) {
+	dir, err := ps.mkdir()
+	if err != nil {
+		return "", false
+	}
+	dst := filepath.Join(dir, filepath.Base(p))
+	_ = os.Remove(dst) // a pin of an earlier lookup in this build
+	if os.Link(p, dst) != nil && copyFile(p, dst) != nil {
+		return "", false
+	}
+	ps.count(&ps.New)
+	if PinHook != nil {
+		PinHook(p)
+	}
+	return dst, true
+}
+
 func (ps *Pins) count(n *int) {
 	ps.mu.Lock()
 	*n++
@@ -89,7 +111,7 @@ func (ps *Pins) count(n *int) {
 func (ps *Pins) Summary() string {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
-	return fmt.Sprintf("cache pins: %d links, %d copies, %d misses", ps.Links, ps.Copies, ps.Misses)
+	return fmt.Sprintf("cache pins: %d links, %d copies, %d misses, %d new", ps.Links, ps.Copies, ps.Misses, ps.New)
 }
 
 // End removes the pin directory.
