@@ -1,10 +1,13 @@
 package reflect
 
-import "unsafe"
+import (
+	"internal/rtabi"
+	"unsafe"
+)
 
-// Functions gc's reflect has that goccy/go-json pulls with //go:linkname and
-// marmot's reflect does not: the method (*rtype).ptrTo, ifaceIndir and
-// rtypeOff. Each has gc's signature, and a whole-program build emits it only
+// Functions gc's reflect has that packages outside the standard library pull
+// with //go:linkname and marmot's reflect does not: for goccy/go-json the
+// method (*rtype).ptrTo, ifaceIndir and rtypeOff; typesByString. Each has gc's signature, and a whole-program build emits it only
 // when a program pulls it (codegen compatPushes). The other (*rtype)
 // methods goccy pulls (Align, Kind, Name and 26 more) are marmot's own.
 
@@ -20,4 +23,20 @@ func compat_ifaceIndir(t *rtype) bool { return t.t.IfaceIndir() }
 //go:linkname compat_rtypeOff reflect.rtypeOff
 func compat_rtypeOff(section unsafe.Pointer, off int32) unsafe.Pointer {
 	return unsafe.Add(section, off)
+}
+
+// compat_typesByString returns the descriptors of the unnamed composite
+// types with type string s that the program has (aristanetworks/goarista,
+// fortio.org/log). gc's comes from its typelinks; marmot's from the same
+// list of unnamed composite types (section marmot_tlinks). A descriptor the
+// list holds twice is returned once.
+//
+//go:linkname compat_typesByString reflect.typesByString
+func compat_typesByString(s string) []*rtabi.Type {
+	var ret []*rtabi.Type
+	typelinksFind(s, func(t *rtabi.Type) bool {
+		ret = append(ret, t)
+		return false
+	})
+	return ret
 }

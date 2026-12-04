@@ -80,7 +80,7 @@ runtime.memmove native github.com/bytedance/sonic
 runtime.moduledataverify1 missing github.com/bytedance/sonic/loader
 runtime.morestack_noctxt missing github.com/bytedance/sonic/loader
 runtime.newarray native github.com/bytedance/sonic github.com/ugorji/go/codec
-runtime.noescape missing github.com/bytedance/gopkg
+runtime.noescape native github.com/bytedance/gopkg
 runtime.procPin native github.com/bytedance/gopkg
 runtime.procUnpin native github.com/bytedance/gopkg
 runtime.strhash native github.com/bytedance/sonic

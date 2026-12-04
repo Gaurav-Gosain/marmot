@@ -1,0 +1,5 @@
+noescape: 43 true
+canSpin(4): false
+doSpin: ok
+typesByString []main.point: 1 true []main.point
+typesByString none: 0

@@ -10,12 +10,12 @@ import (
 )
 
 // TestCompatPushesListed checks that compatPushes names exactly the
-// symbols runtime/linkname_reflect.go and reflect/linkname_compat.go push: a push missing from the set
+// symbols runtime/linkname_reflect.go, runtime/linkname_compat.go and reflect/linkname_compat.go push: a push missing from the set
 // is emitted in every program (and changes -release binaries), a name in
 // the set that the file does not push is a stale entry.
 func TestCompatPushesListed(t *testing.T) {
 	var pushed []string
-	for _, path := range []string{"../../lib/src/runtime/linkname_reflect.go", "../../lib/src/reflect/linkname_compat.go"} {
+	for _, path := range []string{"../../lib/src/runtime/linkname_reflect.go", "../../lib/src/runtime/linkname_compat.go", "../../lib/src/reflect/linkname_compat.go"} {
 		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ParseComments)
 		if err != nil {
 			t.Fatal(err)

@@ -130,7 +130,7 @@ reflect.typedmemmove native func gitee.com/quant1x/gox github.com/goccy/json git
 reflect.typedslicecopy native func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/RomiChan/protobuf github.com/segmentio/encoding github.com/v2pro/plz
 reflect.typehash missing func
 reflect.typelinks native func gitee.com/quant1x/gox github.com/goccy/json github.com/modern-go/reflect2 github.com/vmware/govmomi github.com/pinpoint-apm/pinpoint-go-agent github.com/timandy/routine github.com/v2pro/plz
-reflect.typesByString missing func github.com/aristanetworks/goarista fortio.org/log
+reflect.typesByString native func github.com/aristanetworks/goarista fortio.org/log
 reflect.unsafe_New native func gitee.com/quant1x/gox github.com/goccy/json github.com/modern-go/reflect2 github.com/v2pro/plz
 reflect.unsafe_NewArray native func gitee.com/quant1x/gox github.com/bytedance/sonic github.com/goccy/json github.com/modern-go/reflect2 github.com/segmentio/encoding github.com/segmentio/kafka-go github.com/v2pro/plz
 reflect.unsafeslice missing func
@@ -211,7 +211,7 @@ runtime.netpollWaiters missing var
 runtime.newInlineUnwinder missing func github.com/phuslu/log
 runtime.newarray native func github.com/RomiChan/protobuf github.com/segmentio/encoding github.com/ugorji/go/codec
 runtime.nilinterhash native func github.com/anacrolix/stm github.com/aristanetworks/goarista
-runtime.noescape missing func github.com/bytedance/gopkg github.com/ebitengine/purego github.com/hamba/avro/v2 github.com/puzpuzpuz/xsync/v3 github.com/songzhibin97/gkit
+runtime.noescape native func github.com/bytedance/gopkg github.com/ebitengine/purego github.com/hamba/avro/v2 github.com/puzpuzpuz/xsync/v3 github.com/songzhibin97/gkit
 runtime.overrideWrite missing var golang.zx2c4.com/wireguard/windows
 runtime.pprof_blockProfileInternal native func
 runtime.pprof_fpunwindExpand native func
@@ -270,8 +270,8 @@ sync.runtime_Semacquire native func gvisor.dev/gvisor github.com/sagernet/gvisor
 sync.runtime_SemacquireRWMutex native func
 sync.runtime_SemacquireRWMutexR native func
 sync.runtime_Semrelease native func gvisor.dev/gvisor github.com/sagernet/gvisor
-sync.runtime_canSpin missing func github.com/livekit/protocol github.com/sagernet/gvisor gvisor.dev/gvisor
-sync.runtime_doSpin missing func github.com/livekit/protocol github.com/sagernet/gvisor gvisor.dev/gvisor
+sync.runtime_canSpin native func github.com/livekit/protocol github.com/sagernet/gvisor gvisor.dev/gvisor
+sync.runtime_doSpin native func github.com/livekit/protocol github.com/sagernet/gvisor gvisor.dev/gvisor
 sync.runtime_notifyListAdd layout func
 sync.runtime_notifyListCheck native func
 sync.runtime_notifyListNotifyAll layout func
