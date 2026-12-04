@@ -30,7 +30,7 @@ func TestMainPackage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go test: %v\n%s", err, want)
 	}
-	got, err := run(dir, []string{"MARMOT_ROOT=" + root, "MARMOT_DAEMON=0", "MARMOT_TIER1=0", "MARMOT_OUTPUT=plain", "MARMOT_CACHE_MAX_MB=1024"}, bin, "test", "-v", ".")
+	got, err := run(dir, []string{"MARMOT_ROOT=" + root, "MARMOT_TIER1=0", "MARMOT_OUTPUT=plain", "MARMOT_CACHE_MAX_MB=1024"}, bin, "test", "-v", ".")
 	if err != nil {
 		t.Fatalf("marmot test: %v\n%s", err, got)
 	}

@@ -53,7 +53,6 @@ func TestLayoutPadBuild(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "build", "bin", "marmot-backend")); err != nil {
 		t.Skip("no installed backend")
 	}
-	t.Setenv("MARMOT_DAEMON", "0")
 	t.Setenv("MARMOT_TIER1", "0")
 	t.Setenv("MARMOT_KEEP_SYMBOLS", "1")
 	dir := t.TempDir()

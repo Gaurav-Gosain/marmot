@@ -80,7 +80,7 @@ func TestInstallStdHits(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", marmot, ".").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
-	env := append(os.Environ(), "MARMOT_ROOT="+p, "MARMOT_DAEMON=0")
+	env := append(os.Environ(), "MARMOT_ROOT="+p)
 	run := func(d string, extra []string, args ...string) string {
 		c := exec.Command(marmot, args...)
 		c.Dir, c.Env = d, append(env, extra...)

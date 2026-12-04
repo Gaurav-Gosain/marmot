@@ -146,7 +146,7 @@ func runCase(dir, cond, marmot, root string) result {
 		if cond == "go" {
 			out, _ = build(tmp, nil, "go", "build", "-o", os.DevNull, ".")
 		} else {
-			out, _ = build(tmp, []string{"MARMOT_OUTPUT=json", "MARMOT_ROOT=" + root, "MARMOT_DAEMON=0"}, marmot, "build", "-o", filepath.Join(tmp, "prog"), ".")
+			out, _ = build(tmp, []string{"MARMOT_OUTPUT=json", "MARMOT_ROOT=" + root}, marmot, "build", "-o", filepath.Join(tmp, "prog"), ".")
 		}
 		src, _ := os.ReadFile(filepath.Join(tmp, failing))
 		start := time.Now()

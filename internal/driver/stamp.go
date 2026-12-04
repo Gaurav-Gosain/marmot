@@ -399,7 +399,7 @@ var noCodeEffect = map[string]bool{
 	// the machine.
 	"MARMOT_CPUPROFILE": true, "MARMOT_MEMPROFILE": true,
 	"MARMOT_CHECK_CPUPROFILE": true, "MARMOT_CHECK_MEMPROFILE": true,
-	"MARMOT_OUTPUT": true, "MARMOT_DAEMON": true, "MARMOT_SLOTS": true, "MARMOT_SLOTS_DIR": true,
+	"MARMOT_OUTPUT": true, "MARMOT_SLOTS": true, "MARMOT_SLOTS_DIR": true,
 	// How the up-to-date stamp reads the commit (vcsfast.go): the stamp
 	// itself differs, the code does not.
 	"MARMOT_VCS_FAST": true,

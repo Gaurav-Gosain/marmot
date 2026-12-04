@@ -166,7 +166,7 @@ func TestGoCompatTurbopack(t *testing.T) {
 	}
 	files := map[string]string{
 		filepath.Join(app, "go.mod"):     "module example.com/app\n\ngo 1.24\n",
-		filepath.Join(app, "marmot.env"): "MARMOT_TIER1=0\nMARMOT_DAEMON=0\n",
+		filepath.Join(app, "marmot.env"): "MARMOT_TIER1=0\n",
 	}
 	route := filepath.Join(app, "app", "api", "hello", "_next_go_route_fecadb79")
 	replace := map[string]string{}

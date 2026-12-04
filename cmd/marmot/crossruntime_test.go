@@ -67,7 +67,7 @@ func TestCrossStaticNoMake(t *testing.T) {
 	run := func(d string, args ...string) {
 		t.Helper()
 		c := exec.Command(marmot, args...)
-		c.Dir, c.Env = d, append(os.Environ(), "MARMOT_ROOT="+p, "MARMOT_DAEMON=0", "MARMOT_TIER1=0")
+		c.Dir, c.Env = d, append(os.Environ(), "MARMOT_ROOT="+p, "MARMOT_TIER1=0")
 		out, err := c.CombinedOutput()
 		t.Logf("marmot %v:\n%s", args, out)
 		if err != nil {

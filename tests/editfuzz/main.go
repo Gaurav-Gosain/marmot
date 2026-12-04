@@ -210,7 +210,7 @@ func (f *fuzzer) goEnv() []string {
 }
 
 func (f *fuzzer) marmotEnv() []string {
-	return append(f.goEnv(), "MARMOT_ROOT="+f.root, "MARMOT_DAEMON=0", "MARMOT_TIER1=0", "MARMOT_OUTPUT=plain", "MARMOT_CACHE_MAX_MB=8192", "MARMOT_INCREMENTAL=")
+	return append(f.goEnv(), "MARMOT_ROOT="+f.root, "MARMOT_TIER1=0", "MARMOT_OUTPUT=plain", "MARMOT_CACHE_MAX_MB=8192", "MARMOT_INCREMENTAL=")
 }
 
 // applyIn tries mutation m in package p up to a few times; an edit stock Go

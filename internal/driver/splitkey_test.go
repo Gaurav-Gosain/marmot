@@ -44,7 +44,6 @@ func TestSplitKeyOnly(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "build", "bin", "marmot-backend")); err != nil {
 		t.Skip("no installed backend")
 	}
-	t.Setenv("MARMOT_DAEMON", "0")
 	t.Setenv("MARMOT_TIER1", "0")
 	t.Setenv("MARMOT_SPLIT", "300")        // split every module above 300 instructions
 	t.Setenv("MARMOT_PART_INSTRS", "2000") // packages in frontend parts of 2000 instructions

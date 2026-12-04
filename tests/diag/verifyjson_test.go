@@ -17,7 +17,7 @@ func TestVerifyJSON(t *testing.T) {
 	dir, _ := filepath.Abs(filepath.Dir(cases[0]))
 	for _, v := range []string{"MARMOT_VERIFY=1", "MARMOT_VERIFY=all", "MARMOT_PASSCHECK=all", "MARMOT_PASSCHECK=escpae"} {
 		t.Run(v, func(t *testing.T) {
-			env := []string{"MARMOT_ROOT=" + root, "MARMOT_DAEMON=0", "NO_COLOR=1", "MARMOT_OUTPUT=json", v}
+			env := []string{"MARMOT_ROOT=" + root, "NO_COLOR=1", "MARMOT_OUTPUT=json", v}
 			// Twice: the second build may find the packages cached.
 			for range 2 {
 				checkSchema(t, run(dir, env, bin, "build", "-o", os.DevNull, "."))

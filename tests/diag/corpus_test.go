@@ -73,7 +73,7 @@ func TestCorpus(t *testing.T) {
 	if len(cases) < 60 {
 		t.Fatalf("%d cases, want at least 60", len(cases))
 	}
-	env := []string{"MARMOT_ROOT=" + root, "MARMOT_DAEMON=0", "NO_COLOR=1"}
+	env := []string{"MARMOT_ROOT=" + root, "NO_COLOR=1"}
 	sem := make(chan bool, 3)
 	var wg sync.WaitGroup
 	for _, c := range cases {

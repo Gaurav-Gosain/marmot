@@ -52,7 +52,7 @@ func TestTraceV2Stress(t *testing.T) {
 		exe := filepath.Join(dir, "stress-"+mode.name)
 		c := exec.Command(marmot, append(append([]string{"build"}, mode.flags...), "-o", exe, ".")...)
 		c.Dir = src
-		c.Env = append(os.Environ(), "MARMOT_ROOT="+root, "MARMOT_DAEMON=0", "MARMOT_TIER1=0", "CGO_ENABLED=0",
+		c.Env = append(os.Environ(), "MARMOT_ROOT="+root, "MARMOT_TIER1=0", "CGO_ENABLED=0",
 			"MARMOT_TRACE_V2=1", "MARMOT_WB=cards")
 		if out, err := c.CombinedOutput(); err != nil {
 			t.Fatalf("marmot build %v: %v\n%s", mode.flags, err, out)

@@ -12,7 +12,7 @@ LP=${LLVM_PREFIX:-$(dirname "$LLVM_BIN")}
 W=$TMPDIR/san; rm -rf "$W"; mkdir -p "$W"
 export UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ASAN_OPTIONS=detect_leaks=0:abort_on_error=0
 # Sanitized compiles of the MLIR-heavy sources take up to 2 GB each.
-export CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-2} MARMOT_TIER1=0 MARMOT_DAEMON=0
+export CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-2} MARMOT_TIER1=0
 # The compilers and the zstd shim as in a native build (the release LLVM's clang carries the sanitizer runtimes).
 CC=${SAN_CC:-$LP/bin/clang} CXX=${SAN_CXX:-$LP/bin/clang++}
 shim=; [ -f "$T/build/zstd-shim.cmake" ] && shim="-DCMAKE_PROJECT_INCLUDE_BEFORE=$T/build/zstd-shim.cmake"

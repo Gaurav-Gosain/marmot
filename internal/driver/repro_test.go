@@ -31,7 +31,6 @@ func TestReproducibleBuild(t *testing.T) {
 	save := partOrder
 	partOrder = true
 	defer func() { partOrder = save }()
-	t.Setenv("MARMOT_DAEMON", "0")
 	t.Setenv("MARMOT_TIER1", "0")
 	dir := t.TempDir()
 	src := filepath.Join(dir, "prog")

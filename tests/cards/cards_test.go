@@ -78,7 +78,7 @@ func TestCardAfterCall(t *testing.T) {
 			}
 			cmd := exec.Command(bin, args...)
 			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "MARMOT_ROOT="+root, "MARMOT_DAEMON=0", "MARMOT_WB=cards", "MARMOT_OUTPUT=plain")
+			cmd.Env = append(os.Environ(), "MARMOT_ROOT="+root, "MARMOT_WB=cards", "MARMOT_OUTPUT=plain")
 			var log bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &log, &log
 			if err := cmd.Run(); err != nil {
