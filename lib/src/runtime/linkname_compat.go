@@ -227,3 +227,10 @@ func compat_reflect_growslice(et *_type, old slice, num int) slice {
 func compat_stringHash(s string, seed uintptr) uintptr {
 	return strhash(unsafe.Pointer(&s), seed)
 }
+
+// compat_add is gc's runtime.add (fortio.org/log): p advanced by x bytes.
+//
+//go:linkname compat_add runtime.add
+func compat_add(p unsafe.Pointer, x uintptr) unsafe.Pointer {
+	return unsafe.Add(p, x)
+}

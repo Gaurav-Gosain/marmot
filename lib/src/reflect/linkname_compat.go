@@ -40,3 +40,12 @@ func compat_typesByString(s string) []*rtabi.Type {
 	})
 	return ret
 }
+
+// compat_add is gc's reflect.add (vmware/govmomi,
+// pinpoint-apm/pinpoint-go-agent): p advanced by x bytes; whySafe is
+// documentation.
+//
+//go:linkname compat_add reflect.add
+func compat_add(p unsafe.Pointer, x uintptr, whySafe string) unsafe.Pointer {
+	return unsafe.Add(p, x)
+}
