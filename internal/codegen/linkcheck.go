@@ -70,6 +70,7 @@ func (p *Program) checkLinknames() error {
 			}
 		}
 	}
+	errs = append(errs, p.checkVarLinknames(tm)...)
 	if len(errs) == 0 {
 		return nil
 	}
@@ -81,6 +82,48 @@ func (p *Program) checkLinknames() error {
 		out[i] = e
 	}
 	return errors.Join(out...)
+}
+
+// checkVarLinknames reports each variable that a package outside the
+// standard library pulls (//go:linkname local target on a var) whose type
+// has another memory layout than the variable the program defines under
+// that symbol: the puller reads and writes the target's memory in its own
+// layout. gc's standard library makes 30 variables linkable
+// (tests/std/linknames.txt), such as runtime.zeroVal; before this check a
+// pull of one was never compared. A target that is not defined is not
+// reported, as for functions.
+func (p *Program) checkVarLinknames(tm *typeMapper) []*Error {
+	defs := map[string]*ssa.Global{}
+	for _, pkg := range p.pkgs {
+		for _, mem := range pkg.Members {
+			g, ok := mem.(*ssa.Global)
+			if !ok {
+				continue
+			}
+			sym := pkg.Pkg.Path() + "." + g.Name()
+			if t, pulled := p.globalLink[g]; pulled && t != sym {
+				continue
+			}
+			defs[sym] = g
+		}
+	}
+	var errs []*Error
+	for g, sym := range p.globalLink {
+		if len(p.opts.StdPkgs) == 0 || p.opts.StdPkgs[g.Pkg.Pkg.Path()] {
+			continue
+		}
+		def := defs[sym]
+		if def == nil || def == g {
+			continue
+		}
+		elem := func(g *ssa.Global) types.Type { return g.Type().(*types.Pointer).Elem() }
+		if a, b := tm.memType(elem(g)), tm.memType(elem(def)); a != b {
+			errs = append(errs, p.errorf(g.Pos(), "//go:linkname %s %s: the variable %s %s (%s) does not match the definition %s %s at %s (%s)",
+				g.Name(), sym, g.Name(), types.TypeString(elem(g), types.RelativeTo(g.Pkg.Pkg)), a,
+				def.Name(), types.TypeString(elem(def), types.RelativeTo(def.Pkg.Pkg)), p.fset.Position(def.Pos()), b))
+		}
+	}
+	return errs
 }
 
 // lowered is fn's signature as LLVM types: the receiver and the parameters,
@@ -106,8 +149,8 @@ func sigString(fn *ssa.Function) string {
 }
 
 // compatPushes are the symbols marmot pushes only for pullers outside the
-// standard library (runtime/linkname_reflect.go and
-// reflect/linkname_compat.go; TestCompatPushesListed keeps them in step).
+// standard library (runtime/linkname_reflect.go, runtime/linkname_compat.go
+// and reflect/linkname_compat.go; TestCompatPushesListed keeps them in step).
 var compatPushes = map[string]bool{
 	"reflect.mapiterinit": true, "reflect.mapiternext": true, "reflect.mapiterkey": true, "reflect.mapiterelem": true,
 	"reflect.mapaccess": true, "reflect.mapaccess_faststr": true, "reflect.mapassign": true, "reflect.mapassign0": true,
@@ -116,6 +159,10 @@ var compatPushes = map[string]bool{
 	"reflect.makemap": true, "reflect.typelinks": true, "reflect.resolveTypeOff": true,
 	// lib/src/reflect/linkname_compat.go (goccy/go-json)
 	"reflect.(*rtype).ptrTo": true, "reflect.ifaceIndir": true, "reflect.rtypeOff": true,
+	// lib/src/reflect/linkname_compat.go (goarista, fortio)
+	"reflect.typesByString": true,
+	// lib/src/runtime/linkname_compat.go
+	"runtime.noescape": true, "sync.runtime_canSpin": true, "sync.runtime_doSpin": true,
 }
 
 // dropUnusedPushes removes from a whole-program build the functions that

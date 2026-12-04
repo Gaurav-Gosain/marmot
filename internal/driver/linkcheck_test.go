@@ -16,7 +16,8 @@ import (
 // growslice) or fails; one that passes or returns a runtime struct the
 // caller lays out as gc does fails (an iterator buffer), and so does
 // runtime.getg. A pull with the target's layout in other Go types
-// (unsafe.Pointer for *T) still builds.
+// (unsafe.Pointer for *T) still builds. A variable pull must have the
+// defining variable's memory layout.
 func TestLinknameMismatch(t *testing.T) {
 	if testing.Short() {
 		t.Skip("loads a program")
@@ -58,6 +59,12 @@ func TestLinknameMismatch(t *testing.T) {
 			"_ = kind", nil},
 		{"method result", "//go:linkname kind reflect.(*rtype).Kind\nfunc kind(t unsafe.Pointer) (uint, bool)\n",
 			"_ = kind", []string{"//go:linkname kind reflect.(*rtype).Kind: the declaration kind(t unsafe.Pointer) (uint, bool)", "does not match the definition Kind"}},
+		// A variable pull is checked as a function pull is: its memory
+		// layout against the variable that defines the symbol.
+		{"variable", "//go:linkname slots reflect.tlSlots\nvar slots []uint32\n",
+			"_ = slots", nil},
+		{"variable type", "//go:linkname slots reflect.tlSlots\nvar slots [5]string\n",
+			"_ = slots", []string{"//go:linkname slots reflect.tlSlots: the variable slots [5]string", "does not match the definition tlSlots []uint32"}},
 		// The target's layout in other Go types (unsafe.Pointer for *_type).
 		{"same layout", "//go:linkname clr runtime.typedmemclr\nfunc clr(t, p unsafe.Pointer)\n",
 			"_ = clr", nil},

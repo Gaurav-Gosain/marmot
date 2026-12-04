@@ -48,7 +48,9 @@ func TestStdLinknames(t *testing.T) {
 //	layout     refused: a runtime struct in gc's layout, or runtime.getg
 //	missing    no report: marmot does not define it (an undefined target is
 //	           not an error), or its package is not in the program
-//	unchecked  a variable: the linkname check compares functions only
+//
+// A variable (whose list text starts with "var") is pulled as a variable of
+// two types no definition has, and the variable check reports it the same way.
 //
 // The test fails on any difference (a target newly served natively must be
 // looked at: the rule cannot see a buffer typed unsafe.Pointer).
@@ -85,16 +87,11 @@ func checkLinknameStatus(t *testing.T, dir string, extra []string) {
 		targets[sym] = rest
 	}
 	syms := slices.Sorted(maps.Keys(targets))
-	var funcs []string
 	imports := map[string]bool{}
 	for _, p := range extra {
 		imports[p] = true
 	}
 	for _, s := range syms {
-		if strings.HasPrefix(targets[s], "var") {
-			continue
-		}
-		funcs = append(funcs, s)
 		// The package: up to the first dot after the last slash (a method
 		// symbol, reflect.(*rtype).ptrTo, names package reflect).
 		slash := strings.LastIndex(s, "/")
@@ -104,20 +101,29 @@ func checkLinknameStatus(t *testing.T, dir string, extra []string) {
 		}
 	}
 	status := map[string]string{}
-	re := regexp.MustCompile(`//go:linkname f\d+ (\S+): (.*)`)
-	for i, sig := range []string{"()", "(a, b, c, d, e, f, g, h, i, j, k [3]complex128) [5]string"} {
+	re := regexp.MustCompile(`//go:linkname [fv]\d+ (\S+): (.*)`)
+	for i, pair := range [][2]string{{"()", "[7]complex128"}, {"(a, b, c, d, e, f, g, h, i, j, k [3]complex128) [5]string", "[11]string"}} {
+		sig, vtyp := pair[0], pair[1]
 		var b strings.Builder
 		b.WriteString("package main\n\nimport (\n\t_ \"unsafe\"\n")
 		for _, p := range slices.Sorted(maps.Keys(imports)) {
 			fmt.Fprintf(&b, "\t_ %q\n", p)
 		}
 		b.WriteString(")\n\n")
-		for j, s := range funcs {
-			fmt.Fprintf(&b, "//go:linkname f%d %s\nfunc f%d%s\n\n", j, s, j, sig)
+		for j, s := range syms {
+			if strings.HasPrefix(targets[s], "var") {
+				fmt.Fprintf(&b, "//go:linkname v%d %s\nvar v%d %s\n\n", j, s, j, vtyp)
+			} else {
+				fmt.Fprintf(&b, "//go:linkname f%d %s\nfunc f%d%s\n\n", j, s, j, sig)
+			}
 		}
 		b.WriteString("var keep = []any{")
-		for j := range funcs {
-			fmt.Fprintf(&b, "f%d, ", j)
+		for j, s := range syms {
+			if strings.HasPrefix(targets[s], "var") {
+				fmt.Fprintf(&b, "&v%d, ", j)
+			} else {
+				fmt.Fprintf(&b, "f%d, ", j)
+			}
 		}
 		b.WriteString("}\n\nfunc main() { println(len(keep)) }\n")
 		src := t.TempDir()
@@ -156,10 +162,7 @@ func checkLinknameStatus(t *testing.T, dir string, extra []string) {
 	missing := 0
 	for _, s := range syms {
 		st := status[s]
-		switch {
-		case strings.HasPrefix(targets[s], "var"):
-			st = "unchecked"
-		case st == "":
+		if st == "" {
 			st = "missing"
 			missing++
 		}

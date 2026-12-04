@@ -5,29 +5,29 @@ crypto/internal/boring/bcache.registerCache native func
 crypto/internal/fips140deps/time.monoTime native func
 crypto/internal/fips140hash.sha3Unwrap native func
 crypto/tls.aeadAESGCMTLS13 native func github.com/xtls/xray-core github.com/v2fly/v2ray-core
-crypto/tls.cipherSuitesTLS13 unchecked var github.com/quic-go/quic-go github.com/sagernet/quic-go
-crypto/tls.defaultCipherSuitesTLS13 unchecked var github.com/quic-go/quic-go github.com/sagernet/quic-go
-crypto/tls.defaultCipherSuitesTLS13NoAES unchecked var github.com/quic-go/quic-go github.com/sagernet/quic-go
-crypto/tls.errNoCertificates unchecked var github.com/xtls/xray-core
-crypto/x509.systemRoots unchecked var github.com/breml/rootcerts
+crypto/tls.cipherSuitesTLS13 native var github.com/quic-go/quic-go github.com/sagernet/quic-go
+crypto/tls.defaultCipherSuitesTLS13 native var github.com/quic-go/quic-go github.com/sagernet/quic-go
+crypto/tls.defaultCipherSuitesTLS13NoAES native var github.com/quic-go/quic-go github.com/sagernet/quic-go
+crypto/tls.errNoCertificates native var github.com/xtls/xray-core
+crypto/x509.systemRoots native var github.com/breml/rootcerts
 database/sql.convertAssign native func ariga.io/entcache
-database/sql.drivers unchecked var github.com/instana/go-sensor
-debug/buildinfo.errNotGoExe unchecked var github.com/quay/claircore
-go/build.defaultReleaseTags unchecked var github.com/gopherjs/gopherjs
-go/build.defaultToolTags unchecked var github.com/gopherjs/gopherjs
+database/sql.drivers native var github.com/instana/go-sensor
+debug/buildinfo.errNotGoExe native var github.com/quay/claircore
+go/build.defaultReleaseTags native var github.com/gopherjs/gopherjs
+go/build.defaultToolTags native var github.com/gopherjs/gopherjs
 go/build.parseFileHeader native func github.com/bazelbuild/bazel-gazelle
 go/build.readComments native func github.com/bazelbuild/bazel-gazelle
 go/types.srcimporter_setUsesCgo native func
 internal/bytealg.MakeNoZero native func
 internal/coverage/cfile.getCovCounterList native func
-internal/cpu.ARM unchecked var
-internal/cpu.ARM64 unchecked var
-internal/cpu.Loong64 unchecked var
-internal/cpu.MIPS64X unchecked var
-internal/cpu.PPC64 unchecked var
-internal/cpu.RISCV64 unchecked var
-internal/cpu.S390X unchecked var
-internal/cpu.X86 unchecked var
+internal/cpu.ARM native var
+internal/cpu.ARM64 native var
+internal/cpu.Loong64 native var
+internal/cpu.MIPS64X native var
+internal/cpu.PPC64 native var
+internal/cpu.RISCV64 native var
+internal/cpu.S390X native var
+internal/cpu.X86 native var
 internal/godebug.registerMetric native func
 internal/godebug.setNewIncNonDefault native func
 internal/godebug.setUpdate native func
@@ -60,7 +60,7 @@ math/big.addMulVVW missing func github.com/remyoudompheng/bigfft
 math/big.addVW native func github.com/remyoudompheng/bigfft
 math/big.shlVU missing func github.com/remyoudompheng/bigfft
 math/big.subVW native func github.com/remyoudompheng/bigfft
-net.defaultNS unchecked var github.com/pojntfx/hydrapp/hydrapp github.com/mtibben/androiddnsfix
+net.defaultNS native var github.com/pojntfx/hydrapp/hydrapp github.com/mtibben/androiddnsfix
 net.favoriteAddrFamily native func A github.com/database64128/tfo-go/v2 github.com/metacubex/tfo-go github.com/sagernet/tfo-go
 net.ipToSockaddr native func github.com/database64128/tfo-go/v2 github.com/metacubex/tfo-go github.com/sagernet/tfo-go
 net.isDomainName native func github.com/sagernet/sing
@@ -136,8 +136,8 @@ reflect.unsafe_NewArray native func gitee.com/quant1x/gox github.com/bytedance/s
 reflect.unsafeslice missing func
 reflect.verifyNotInHeapPtr missing func
 runtime.FuncForPC layout func gitee.com/quant1x/gox
-runtime._cgo_setenv unchecked var github.com/ebitengine/purego
-runtime._cgo_unsetenv unchecked var github.com/ebitengine/purego
+runtime._cgo_setenv missing var github.com/ebitengine/purego
+runtime._cgo_unsetenv missing var github.com/ebitengine/purego
 runtime.add missing func fortio.org/log
 runtime.atomicwb missing func github.com/bytedance/gopkg github.com/songzhibin97/gkit
 runtime.callers native func github.com/phuslu/log
@@ -162,8 +162,8 @@ runtime.funcline1 missing func github.com/phuslu/log
 runtime.getAuxv native func
 runtime.getitab native func github.com/bytedance/sonic
 runtime.getm missing func fortio.org/log
-runtime.goarm unchecked var github.com/creativeprojects/go-selfupdate
-runtime.goarmsoftfp unchecked var
+runtime.goarm missing var github.com/creativeprojects/go-selfupdate
+runtime.goarmsoftfp missing var
 runtime.gopanic native func
 runtime.gopark missing func gvisor.dev/gvisor github.com/sagernet/gvisor
 runtime.goready layout func gvisor.dev/gvisor github.com/sagernet/gvisor
@@ -171,8 +171,8 @@ runtime.gostring missing func
 runtime.goyield missing func gvisor.dev/gvisor github.com/sagernet/gvisor
 runtime.growslice gccompat func github.com/bytedance/sonic github.com/chenzhuoyu/iasm github.com/cloudwego/dynamicgo github.com/ugorji/go/codec
 runtime.heapObjectsCanMove missing func
-runtime.iscgo unchecked var github.com/ebitengine/purego
-runtime.lastmoduledatap unchecked var github.com/bytedance/sonic
+runtime.iscgo missing var github.com/ebitengine/purego
+runtime.lastmoduledatap missing var github.com/bytedance/sonic
 runtime.libfuzzerHookEqualFold missing func
 runtime.libfuzzerHookStrCmp missing func
 runtime.libfuzzerTraceCmp1 missing func
@@ -207,12 +207,12 @@ runtime.memhash native func github.com/aacfactory/fns github.com/dgraph-io/ristr
 runtime.moduledataverify1 missing func github.com/bytedance/sonic
 runtime.morestackc missing func
 runtime.nanotime native func
-runtime.netpollWaiters unchecked var
+runtime.netpollWaiters missing var
 runtime.newInlineUnwinder missing func github.com/phuslu/log
 runtime.newarray native func github.com/RomiChan/protobuf github.com/segmentio/encoding github.com/ugorji/go/codec
 runtime.nilinterhash native func github.com/anacrolix/stm github.com/aristanetworks/goarista
 runtime.noescape missing func github.com/bytedance/gopkg github.com/ebitengine/purego github.com/hamba/avro/v2 github.com/puzpuzpuz/xsync/v3 github.com/songzhibin97/gkit
-runtime.overrideWrite unchecked var golang.zx2c4.com/wireguard/windows
+runtime.overrideWrite missing var golang.zx2c4.com/wireguard/windows
 runtime.pprof_blockProfileInternal native func
 runtime.pprof_fpunwindExpand native func
 runtime.pprof_goroutineProfileWithLabels native func
@@ -226,7 +226,7 @@ runtime.procyield native func github.com/sagernet/sing-tun github.com/slackhq/ne
 runtime.rand native func
 runtime.randn native func
 runtime.setCrashFD native func
-runtime.set_crosscall2 unchecked var github.com/ebitengine/purego
+runtime.set_crosscall2 missing var github.com/ebitengine/purego
 runtime.setsigsegv missing func
 runtime.sigpanic native func
 runtime.strhash native func github.com/aristanetworks/goarista github.com/bytedance/sonic github.com/bytedance/go-tagexpr/v2 github.com/cloudwego/dynamicgo github.com/v2fly/v2ray-core/v5
@@ -237,11 +237,11 @@ runtime.traceClockNow native func
 runtime.typedmemmove native func github.com/RomiChan/protobuf github.com/segmentio/encoding
 runtime.typedslicecopy native func github.com/segmentio/encoding
 runtime.typehash native func github.com/puzpuzpuz/xsync/v2 github.com/puzpuzpuz/xsync/v3
-runtime.vdsoGettimeofdaySym unchecked var
+runtime.vdsoGettimeofdaySym missing var
 runtime.vgetrandom native func
 runtime.wakep missing func gvisor.dev/gvisor
-runtime.writeBarrier unchecked var github.com/bytedance/sonic
-runtime.zeroVal unchecked var github.com/ugorji/go/codec
+runtime.writeBarrier missing var github.com/bytedance/sonic
+runtime.zeroVal native var github.com/ugorji/go/codec
 runtime/debug.SetTraceback native func
 runtime/debug.WriteHeapDump native func
 runtime/debug.freeOSMemory native func
