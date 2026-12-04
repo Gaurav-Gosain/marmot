@@ -164,6 +164,7 @@ var compatPushes = map[string]bool{
 	"reflect.typesByString": true,
 	// lib/src/runtime/linkname_compat.go
 	"runtime.noescape": true, "sync.runtime_canSpin": true, "sync.runtime_doSpin": true, "runtime.atomicwb": true,
+	"runtime.findfunc": true, "runtime.funcInfo.entry": true, "runtime.funcline1": true, "runtime.newInlineUnwinder": true, "runtime.srcFunc.name": true,
 	// lib/src/math/big/arith_marmot.go (remyoudompheng/bigfft)
 	"math/big.addMulVVW": true, "math/big.shlVU": true,
 }

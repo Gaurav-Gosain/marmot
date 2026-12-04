@@ -157,8 +157,8 @@ runtime.fastrand native func
 runtime.fastrand64 native func
 runtime.fastrandn native func
 runtime.findObject missing func github.com/bytedance/sonic
-runtime.findfunc missing func github.com/phuslu/log
-runtime.funcline1 missing func github.com/phuslu/log
+runtime.findfunc native func github.com/phuslu/log
+runtime.funcline1 native func github.com/phuslu/log
 runtime.getAuxv native func
 runtime.getitab native func github.com/bytedance/sonic
 runtime.getm missing func fortio.org/log
@@ -208,7 +208,7 @@ runtime.moduledataverify1 missing func github.com/bytedance/sonic
 runtime.morestackc missing func
 runtime.nanotime native func
 runtime.netpollWaiters missing var
-runtime.newInlineUnwinder missing func github.com/phuslu/log
+runtime.newInlineUnwinder native func github.com/phuslu/log
 runtime.newarray native func github.com/RomiChan/protobuf github.com/segmentio/encoding github.com/ugorji/go/codec
 runtime.nilinterhash native func github.com/anacrolix/stm github.com/aristanetworks/goarista
 runtime.noescape native func github.com/bytedance/gopkg github.com/ebitengine/purego github.com/hamba/avro/v2 github.com/puzpuzpuz/xsync/v3 github.com/songzhibin97/gkit

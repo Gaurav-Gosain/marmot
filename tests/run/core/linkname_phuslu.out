@@ -1,0 +1,3 @@
+linkname_phuslu.go 111 main.site
+linkname_phuslu.go 120 main.logger.where
+findfunc(0) nil: true
