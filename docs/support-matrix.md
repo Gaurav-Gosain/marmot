@@ -289,6 +289,7 @@ Stress modes used by the conformance runner: `gcstress` (`MARMOT_GCSTRESS=1`), `
 - Unexported methods of embedded types from different packages with the same name: see `world/audit_unexported` under open failures.
 - Plugins and Windows are not supported. DWARF is line tables only (Linux, `MARMOT_DWARF=1`). The race detector (`-race`) is opt-in.
 - `reflect`: see the open failures below for the current gaps.
+- Pulls of gc runtime internals with `//go:linkname`: marmot defines the symbols of gc's linkname list that modules use (`tests/std/linknames_status.txt`). It does not support code that depends on gc's runtime layout. The JIT of `github.com/bytedance/sonic` reads gc's heap spans and module data, so it does not run. `github.com/agiledragon/gomonkey` patches through offsets in gc's type descriptors, so its pulls are refused at compile time with the reason.
 
 ## Open failures
 

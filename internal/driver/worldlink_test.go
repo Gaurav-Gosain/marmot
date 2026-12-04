@@ -18,7 +18,7 @@ import (
 // client). tests/world/linknames_status.txt holds the reviewed statuses;
 // see checkLinknameStatus for the probe and the statuses.
 func TestWorldLinknames(t *testing.T) {
-	checkLinknameStatus(t, "world", nil)
+	checkLinknameStatus(t, "world", nil, nil)
 }
 
 // TestStdLinknames checks how marmot serves every symbol gc's standard
@@ -32,7 +32,7 @@ func TestWorldLinknames(t *testing.T) {
 func TestStdLinknames(t *testing.T) {
 	// Packages that reach the internal packages of the list, which a probe
 	// cannot import itself.
-	checkLinknameStatus(t, "std", []string{"crypto/tls", "fmt", "net/http", "os", "os/exec", "os/signal", "reflect", "runtime/coverage", "runtime/debug", "runtime/metrics", "runtime/pprof", "runtime/trace", "sync", "syscall", "testing", "time"})
+	checkLinknameStatus(t, "std", stdLeftMissing, []string{"crypto/tls", "fmt", "net/http", "os", "os/exec", "os/signal", "reflect", "runtime/coverage", "runtime/debug", "runtime/metrics", "runtime/pprof", "runtime/trace", "sync", "syscall", "testing", "time"})
 }
 
 // checkLinknameStatus probes the targets of tests/DIR/linknames.txt (one
@@ -58,7 +58,7 @@ func TestStdLinknames(t *testing.T) {
 // MARMOT_UPDATE_GOLDEN=1 rewrites the file, but not when it would list more
 // missing targets than before, unless MARMOT_ALLOW_NEW_MISSING=1: the
 // missing list may only shrink.
-func checkLinknameStatus(t *testing.T, dir string, extra []string) {
+func checkLinknameStatus(t *testing.T, dir string, leftMissing map[string]string, extra []string) {
 	if testing.Short() {
 		t.Skip("loads a program")
 	}
@@ -169,6 +169,22 @@ func checkLinknameStatus(t *testing.T, dir string, extra []string) {
 		}
 		fmt.Fprintf(&b, "%s %s %s\n", s, st, targets[s])
 	}
+	if leftMissing != nil {
+		for _, s := range syms {
+			_, listed := leftMissing[s]
+			switch missingNow := status[s] == ""; {
+			case missingNow && !listed:
+				t.Errorf("%s is missing and has no reason in stdLeftMissing: define it, or add it with the reason", s)
+			case !missingNow && listed:
+				t.Errorf("%s is served now (%s): remove it from stdLeftMissing", s, status[s])
+			}
+		}
+		for s := range leftMissing {
+			if _, ok := targets[s]; !ok {
+				t.Errorf("stdLeftMissing lists %s, which tests/std/linknames.txt does not", s)
+			}
+		}
+	}
 	path := filepath.Join(base, "linknames_status.txt")
 	want, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
@@ -200,4 +216,94 @@ func checkLinknameStatus(t *testing.T, dir string, extra []string) {
 		}
 		t.Errorf("%s differs; review, then rewrite it with MARMOT_UPDATE_GOLDEN=1", path)
 	}
+}
+
+// Reasons for the targets of tests/std/linknames.txt that marmot leaves
+// undefined (lead, 2026-12-04). TestStdLinknames fails on a missing target
+// without a reason here, and on a listed one that is served.
+const (
+	whyStd       = "gc's standard library pulls it for itself, marmot's version of that package does not, and gc names no module outside std that pulls it"
+	whyLibfuzzer = "a libFuzzer hook of gc's -d=libfuzzer builds; marmot has no libFuzzer mode"
+	whyMoreStack = "gc's split-stack entry and its -d=maymorestack debug hooks; marmot has no split stacks"
+	whySonic     = "bytedance/sonic's JIT loader reads gc's heap spans, moduledata and write barrier state; marmot cannot run sonic's JIT (docs/support-matrix.md)"
+	whyGvisor    = "gvisor's own sync parks goroutines with gc's g and wait reasons; not supported"
+	whyPurego    = "ebitengine/purego: its fakecgo, which the loader empties, and runtime_cgocall, which the loader rewrites to rt_purego_syscall (internal/loader/purego.go)"
+	whyGetm      = "fortio pulls it next to kortschak/goroutine, which reads gc's g layout (runtime.getg is refused)"
+	whyArm       = "GOARM settings of 32-bit arm, which marmot does not target"
+	whyWindows   = "a Windows-only hook (golang.zx2c4.com/wireguard/windows); marmot does not target Windows"
+	whyPlugin    = "plugin loading registers gc's moduledata; marmot has no -buildmode=plugin"
+	whyOffsets   = "it makes offsets into gc's type descriptors, which marmot's descriptors do not have"
+)
+
+var stdLeftMissing = map[string]string{
+	"crypto/internal/boring.runtime_arg0":  whyStd,
+	"internal/reflectlite.chanlen":         whyStd,
+	"internal/reflectlite.ifaceE2I":        whyStd,
+	"internal/reflectlite.maplen":          whyStd,
+	"internal/reflectlite.resolveNameOff":  whyStd,
+	"internal/reflectlite.resolveTypeOff":  whyStd,
+	"internal/reflectlite.typedmemmove":    whyStd,
+	"internal/reflectlite.unsafe_New":      whyStd,
+	"internal/runtime/atomic.casPointer":   whyStd,
+	"internal/runtime/atomic.storePointer": whyStd,
+	"internal/syscall/unix.gostring":       whyStd,
+	"plugin.lastmoduleinit":                whyPlugin,
+	"reflect.addReflectOff":                whyOffsets,
+	"reflect.chancap":                      whyStd,
+	"reflect.chanclose":                    whyStd,
+	"reflect.chanlen":                      whyStd,
+	"reflect.chanrecv":                     whyStd,
+	"reflect.chansend0":                    whyStd,
+	"reflect.gcbits":                       whyStd,
+	"reflect.makechan":                     whyStd,
+	"reflect.mapclear":                     whyStd,
+	"reflect.mapdelete":                    whyStd,
+	"reflect.mapdelete_faststr":            whyStd,
+	"reflect.memclrNoHeapPointers":         whyStd,
+	"reflect.memmove":                      whyStd,
+	"reflect.rselect":                      whyStd,
+	"reflect.typedarrayclear":              whyStd,
+	"reflect.typedmemclrpartial":           whyStd,
+	"reflect.typehash":                     whyStd,
+	"reflect.unsafeslice":                  whyStd,
+	"reflect.verifyNotInHeapPtr":           whyStd,
+	"runtime._cgo_setenv":                  whyPurego,
+	"runtime._cgo_unsetenv":                whyPurego,
+	"runtime.cgocall":                      whyPurego,
+	"runtime.checkptrBase":                 whySonic,
+	"runtime.entersyscallblock":            whyGvisor,
+	"runtime.findObject":                   whySonic,
+	"runtime.getm":                         whyGetm,
+	"runtime.goarm":                        whyArm,
+	"runtime.goarmsoftfp":                  whyArm,
+	"runtime.gopark":                       whyGvisor,
+	"runtime.gostring":                     whyStd,
+	"runtime.goyield":                      whyGvisor,
+	"runtime.heapObjectsCanMove":           whyStd,
+	"runtime.iscgo":                        whyPurego,
+	"runtime.lastmoduledatap":              whySonic,
+	"runtime.libfuzzerHookEqualFold":       whyLibfuzzer,
+	"runtime.libfuzzerHookStrCmp":          whyLibfuzzer,
+	"runtime.libfuzzerTraceCmp1":           whyLibfuzzer,
+	"runtime.libfuzzerTraceCmp2":           whyLibfuzzer,
+	"runtime.libfuzzerTraceCmp4":           whyLibfuzzer,
+	"runtime.libfuzzerTraceCmp8":           whyLibfuzzer,
+	"runtime.libfuzzerTraceConstCmp1":      whyLibfuzzer,
+	"runtime.libfuzzerTraceConstCmp2":      whyLibfuzzer,
+	"runtime.libfuzzerTraceConstCmp4":      whyLibfuzzer,
+	"runtime.libfuzzerTraceConstCmp8":      whyLibfuzzer,
+	"runtime.mayMoreStackMove":             whyMoreStack,
+	"runtime.mayMoreStackPreempt":          whyMoreStack,
+	"runtime.memclrHasPointers":            whySonic,
+	"runtime.moduledataverify1":            whySonic,
+	"runtime.morestackc":                   whyMoreStack,
+	"runtime.netpollWaiters":               whyStd,
+	"runtime.overrideWrite":                whyWindows,
+	"runtime.set_crosscall2":               whyPurego,
+	"runtime.setsigsegv":                   whyStd,
+	"runtime.vdsoGettimeofdaySym":          whyStd,
+	"runtime.wakep":                        whyGvisor,
+	"runtime.writeBarrier":                 whySonic,
+	"syscall.cgocaller":                    whyStd,
+	"syscall.runtime_doAllThreadsSyscall":  whyStd,
 }
