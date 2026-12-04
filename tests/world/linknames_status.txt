@@ -1,6 +1,6 @@
 # How marmot serves each target of tests/world/linknames.txt (TestWorldLinknames): symbol, status, modules.
 reflect.ifaceE2I native github.com/modern-go/reflect2
-reflect.ifaceIndir missing github.com/goccy/go-json
+reflect.ifaceIndir native github.com/goccy/go-json
 reflect.makemap native github.com/bytedance/sonic github.com/goccy/go-json github.com/modern-go/reflect2
 reflect.mapaccess native github.com/modern-go/reflect2
 reflect.mapassign native github.com/goccy/go-json github.com/modern-go/reflect2
@@ -10,7 +10,7 @@ reflect.mapiterkey native github.com/goccy/go-json
 reflect.mapiternext native github.com/goccy/go-json github.com/modern-go/reflect2
 reflect.maplen native github.com/bytedance/sonic github.com/goccy/go-json
 reflect.resolveTypeOff native github.com/modern-go/reflect2
-reflect.rtypeOff missing github.com/goccy/go-json
+reflect.rtypeOff native github.com/goccy/go-json
 reflect.toType native github.com/goccy/go-json
 reflect.typedmemclr native github.com/ugorji/go/codec
 reflect.typedmemmove native github.com/goccy/go-json github.com/modern-go/reflect2 github.com/ugorji/go/codec

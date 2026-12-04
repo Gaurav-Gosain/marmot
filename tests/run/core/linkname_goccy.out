@@ -1,0 +1,4 @@
+struct point main.point 32 3
+*main.point ptr point true
+true false false
+typelinks has []point: true

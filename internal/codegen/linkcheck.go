@@ -101,15 +101,17 @@ func sigString(fn *ssa.Function) string {
 	return strings.TrimPrefix(types.TypeString(fn.Signature, types.RelativeTo(fn.Pkg.Pkg)), "func")
 }
 
-// compatPushes are the symbols runtime pushes only for pullers outside the
-// standard library (runtime/linkname_reflect.go; TestCompatPushesListed
-// keeps the two in step).
+// compatPushes are the symbols marmot pushes only for pullers outside the
+// standard library (runtime/linkname_reflect.go and
+// reflect/linkname_compat.go; TestCompatPushesListed keeps them in step).
 var compatPushes = map[string]bool{
 	"reflect.mapiterinit": true, "reflect.mapiternext": true, "reflect.mapiterkey": true, "reflect.mapiterelem": true,
 	"reflect.mapaccess": true, "reflect.mapaccess_faststr": true, "reflect.mapassign": true, "reflect.mapassign0": true,
 	"reflect.mapassign_faststr0": true, "reflect.maplen": true, "reflect.typedmemmove": true, "reflect.typedslicecopy": true,
 	"reflect.unsafe_New": true, "reflect.unsafe_NewArray": true, "reflect.ifaceE2I": true, "reflect.typedmemclr": true,
 	"reflect.makemap": true, "reflect.typelinks": true, "reflect.resolveTypeOff": true,
+	// lib/src/reflect/linkname_compat.go (goccy/go-json)
+	"reflect.(*rtype).ptrTo": true, "reflect.ifaceIndir": true, "reflect.rtypeOff": true,
 }
 
 // dropUnusedPushes removes from a whole-program build the functions that
