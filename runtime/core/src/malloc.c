@@ -41,6 +41,12 @@ int32_t gc_percent = 100;
 int64_t rt_gcstress;
 static _Atomic int64_t gcstress_count;
 
+// holds_rtmutex: this M holds or waits for an rt_mutex (lock.c).
+INLINE bool holds_rtmutex(void) {
+  rt_m *m = getm();
+  return m && m->rtlocks > 0;
+}
+
 static mspan empty_span;  // alloc_cache 0: always takes the slow path
 static fixalloc span_alloc;
 static fixalloc bits_alloc[5];  // 1, 2, 4, 8, 16 words
@@ -753,8 +759,8 @@ static void *alloc_slow(uintptr_t size, uint32_t kind, const uint8_t *ptrmap, ui
     kind = RT_ALLOC_CONSERVATIVE;
   rt_safepoint();
   if (UNLIKELY(rt_gcstress) &&
-      (atomic_fetch_add(&gcstress_count, 1) + 1) % rt_gcstress == 0)
-    gc_collect(true);
+      (atomic_fetch_add(&gcstress_count, 1) + 1) % rt_gcstress == 0 && !holds_rtmutex())
+    gc_collect(true);  // not under an rt_mutex: the stop would wait for its waiters (lock.c)
   void *p;
   if (size > MAX_SMALL) {
     p = alloc_large(size, kind, ptrmap, elemsize, zero);

@@ -11,8 +11,10 @@ package model
 // free for others while it waits), return if a cycle ended meanwhile (num_gc moved); else
 // the first stop (the cycle begins), the mark inside a syscall bracket, rt_exitsyscall (which
 // needs a P: its own if nobody took it, an idle one, or the global run queue), the second
-// stop (the cycle ends), and rt_unlock_nocount(gc_mu). A stop of the world is one step: every
-// M can be stopped, a sleeper on R included (rt_mutex waiters keep no m->locks). sysmon
+// stop (the cycle ends), and rt_unlock_nocount(gc_mu). A stop of the world is one step. Before
+// the rt_mutex count every M could be stopped, a sleeper on R included; with it (rtfix) a stop
+// waits until no other M holds R or sleeps on it (rt_lock counts m->rtlocks before it tries the
+// word, and rt_safepoint and sigurg leave such an M running). sysmon
 // retakes a P in a syscall and hands it to a queued goroutine or idles it.
 //
 // Checked: from every reachable state every goroutine can still finish (no deadlock), and,
@@ -23,6 +25,10 @@ package model
 // Re-read at 9c608f07 (gc_collect_body): the return when the M is pinned (m->locks > 0,
 // 11a1c77f) is another cycle not started, like the rt_mutex return modeled here; the pool
 // cleanup at the stop (ce85a874) runs with the world stopped and is no scheduling point.
+
+// Re-read for the rt_mutex count (pins of gc_collect_body, rt_lock, rt_unlock): the return
+// when the M holds an rt_mutex now holds in every mode, not only with MARMOT_GC_CONC (the 'a'
+// of a holder, as modeled with fix); the stops wait for the holders and sleepers of R (rtBusy).
 
 import (
 	"fmt"
@@ -60,6 +66,21 @@ type cstate struct {
 	cycle bool
 	numgc int
 	fix   bool
+	rtfix bool // a stop waits for every M that counts R (m->rtlocks > 0): its holder and sleepers
+}
+
+// rtBusy: with rtfix, an M other than i counts R (it holds R or sleeps on it), so a stop of
+// the world waits for it: sigurg and rt_safepoint do not stop an M with m->rtlocks > 0.
+func (s *cstate) rtBusy(i int) bool {
+	if !s.rtfix {
+		return false
+	}
+	for j, g := range s.gs {
+		if j != i && g.pc != cDone && (g.locks > 0 || g.pc == cLockR) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *cstate) clone() *cstate {
@@ -182,6 +203,9 @@ func (s *cstate) moves() []move2 {
 			if s.fix && g.locks > 0 {
 				panic("a cycle starts with R held")
 			}
+			if s.rtBusy(i) {
+				continue // the first stop waits until no M counts R
+			}
 			t.cycle = true
 			t.enter(i)
 			tg.pc = cMark
@@ -197,6 +221,9 @@ func (s *cstate) moves() []move2 {
 				add(fmt.Sprintf("g%d exitsyscall: no P, queued", i), t)
 			}
 		case cStop2:
+			if s.rtBusy(i) {
+				continue // the second stop waits until no M counts R
+			}
 			t.cycle = false
 			t.numgc++
 			t.mu = -1
@@ -361,13 +388,18 @@ func TestGCConcLockBeforeE4a12d87(t *testing.T) {
 	t.Fatal("the deadlock of e4a12d87 is no longer found: update the model to the runtime")
 }
 
-// With e4a12d87 no state is stuck, and no M waits for or runs a cycle with R held.
+// With e4a12d87 no state is stuck, and no M waits for or runs a cycle with R held. Also with
+// the stop rule of rt_lock's count (rtfix), where a stop waits for the holder and sleepers of R.
 func TestGCConcLockFixed(t *testing.T) {
-	for _, c := range gcScripts {
-		trace, n := gcCheck(newGC(c.nps, true, c.scripts...))
-		t.Logf("%d Ps %v: %d states", c.nps, c.scripts, n)
-		if trace != nil {
-			t.Errorf("%d Ps %v: stuck after:\n  %s", c.nps, c.scripts, strings.Join(trace, "\n  "))
+	for _, rtfix := range []bool{false, true} {
+		for _, c := range gcScripts {
+			s := newGC(c.nps, true, c.scripts...)
+			s.rtfix = rtfix
+			trace, n := gcCheck(s)
+			t.Logf("rtfix %v, %d Ps %v: %d states", rtfix, c.nps, c.scripts, n)
+			if trace != nil {
+				t.Errorf("rtfix %v, %d Ps %v: stuck after:\n  %s", rtfix, c.nps, c.scripts, strings.Join(trace, "\n  "))
+			}
 		}
 	}
 }

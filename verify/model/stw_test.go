@@ -34,6 +34,14 @@ package model
 // empty, since one thread runs and no stop can be pending at a safepoint there. The model
 // follows the host branch, which did not change.
 
+// Re-read for the rt_mutex count (pins of rt_lock, rt_unlock, rt_safepoint, sigurg,
+// stop_the_world, start_the_world, gc_collect_body): rt_lock raises m->rtlocks before it tries
+// the word and rt_unlock lowers it after the release, and rt_safepoint and sigurg do not stop
+// an M with m->rtlocks > 0 (nostop: gRmLock and gRmHold with rtfix). stop_the_world takes
+// worldsema with rt_lock_nocount, so its sleeper (gLockWS) stays stoppable, as modeled.
+// gc_collect_body starts no cycle while the M counts an rt_mutex in every mode: the 'L'
+// sections run no 'g', a cycle not started.
+
 import (
 	"fmt"
 	"sort"
@@ -62,6 +70,9 @@ const (
 	gExitSys         // rt_exitsyscall
 	gQueuing         // exitsyscall decided to queue itself (mcall(REQ_EXITSYSCALL) pending)
 	gQueued          // on the global run queue (needs an M with a P)
+	gRmLock          // rt_lock(&R) of a runtime mutex R (sema root lock): takes it or sleeps
+	gRmHold          // holds R, at an allocation safepoint inside the section (rt_safepoint)
+	gPinLock         // pinned (procPin, m->locks > 0): rt_lock(&R), then rt_unlock and unpin
 	gDone
 )
 
@@ -93,6 +104,9 @@ type sstate struct {
 	spinPh int // 0 no spinner; 1 holds a P (findrunnable); 2 released its P, still spinning;
 	// 3 stopped spinning (6ce0382: rechecks the global queue)
 	parked []bool // goroutines parked by 'x', waiting for rt_ready from an M without a P
+	rm     int    // holder of the runtime mutex R; -1 free
+	rtfix  bool   // an M that holds an rt_mutex (m->rtlocks > 0) is not stopped, as m->locks > 0
+	holder bool   // mutant of rtfix: only the holder counts R, a sleeper on it can be stopped
 }
 
 func (s *sstate) clone() *sstate {
@@ -108,7 +122,7 @@ func (s *sstate) clone() *sstate {
 
 func (s *sstate) key() string {
 	var b strings.Builder
-	fmt.Fprint(&b, s.ps, s.owner, s.gcwaiting, s.stopwait, s.mu, s.ws, s.runq, s.spinners, s.nmspin, s.spinPh, s.parked, "|")
+	fmt.Fprint(&b, s.ps, s.owner, s.gcwaiting, s.stopwait, s.mu, s.ws, s.runq, s.spinners, s.nmspin, s.spinPh, s.parked, s.rm, "|")
 	for _, g := range s.gs {
 		st := 0
 		if g.stop > 0 {
@@ -144,6 +158,15 @@ func (s *sstate) npidle() int {
 // locks: m->locks > 0 for these program counters (stop_the_world after its rt_lock, the
 // collection, start_the_world)
 func locked(pc int) bool { return pc == gSTWSetup || pc == gSTWWait || pc == gGC || pc == gStart }
+
+// nostop: sigurg and rt_safepoint do not stop the M at pc: m->locks > 0 (locked, or pinned
+// in gPinLock, asleep or not), or, with rtfix, m->rtlocks > 0, which rt_lock raises before it
+// tries the word, so a sleeper on R (gRmLock) counts it as well as the holder (gRmHold), as
+// gc's lock raises m.locks. Before rtfix rt_lock counted R only once it had it, and nothing
+// stopped on that count.
+func (s *sstate) nostop(pc int) bool {
+	return locked(pc) || pc == gPinLock || s.rtfix && (pc == gRmHold || pc == gRmLock && !s.holder)
+}
 
 // ack: sched_stop_self for goroutine i
 func (s *sstate) ack(i int) bool {
@@ -181,6 +204,17 @@ func (s *sstate) unlock(l *int, pcWait int) {
 	}
 }
 
+// unlockRm: unlock(&R), waking one sleeper (os_futex_wake of a contended word)
+func (s *sstate) unlockRm() {
+	s.rm = -1
+	for i := range s.gs {
+		if s.gs[i].waits && (s.gs[i].pc == gRmLock || s.gs[i].pc == gPinLock) {
+			s.gs[i].waits = false
+			return
+		}
+	}
+}
+
 type move struct {
 	label string
 	s     *sstate
@@ -203,7 +237,7 @@ func (s *sstate) moves() []move {
 		if g.sig {
 			t := s.clone()
 			t.gs[i].sig = false
-			if !locked(g.pc) && g.pc != gSyscall && g.pc != gQueued && g.pc != gQueuing {
+			if !s.nostop(g.pc) && g.pc != gSyscall && g.pc != gQueued && g.pc != gQueuing {
 				t.ack(i)
 			}
 			add(fmt.Sprintf("g%d SIGURG", i), t)
@@ -266,6 +300,12 @@ func (s *sstate) moves() []move {
 				}
 				add(fmt.Sprintf("g%d parks", i), t)
 				continue
+			} else if a == 'L' { // runtime lock(&R), as semacquire1 takes its root lock
+				tg.pc = gRmLock
+				add(fmt.Sprintf("g%d lock(R)", i), t)
+			} else if a == 'P' { // procPin, then lock(&R), as sync.Pool's pinSlow unlocks a Mutex
+				tg.pc = gPinLock
+				add(fmt.Sprintf("g%d procPin, lock(R)", i), t)
 			} else if a == 'r' { // rt_gc_stats: stop_the_world without gc_mu
 				tg.pc = gLockWS
 				tg.stats = true
@@ -384,6 +424,33 @@ func (s *sstate) moves() []move {
 				t.gs[i].pc = gRun
 			}
 			add(fmt.Sprintf("g%d start_the_world (work %v)", i, work), t)
+		case gRmLock, gPinLock:
+			t := s.clone()
+			if s.rm != -1 {
+				t.gs[i].waits = true
+				add(fmt.Sprintf("g%d sleeps on R (pinned %v)", i, g.pc == gPinLock), t)
+				continue
+			}
+			if g.pc == gRmLock {
+				t.rm = i
+				t.gs[i].pc = gRmHold
+				add(fmt.Sprintf("g%d takes R", i), t)
+				continue
+			}
+			t.unlockRm() // the pinned section: lock, unlock, then procUnpin
+			t.gs[i].pc = gRun
+			add(fmt.Sprintf("g%d takes and releases R, unpins", i), t)
+		case gRmHold:
+			if s.gcwaiting && !s.rtfix && g.p >= 0 && s.ps[g.p] == pRun {
+				// rt_safepoint in alloc_slow (acquireSudog) with R held: m->locks == 0
+				t := s.clone()
+				t.ack(i)
+				add(fmt.Sprintf("g%d safepoint ack holding R", i), t)
+			}
+			t := s.clone()
+			t.unlockRm()
+			t.gs[i].pc = gRun
+			add(fmt.Sprintf("g%d unlock(R)", i), t)
 		case gUnlockMu:
 			t := s.clone()
 			t.unlock(&t.mu, gLockMu)
@@ -634,7 +701,7 @@ func stwCheck(s0 *sstate) ([]string, int) {
 }
 
 func newSTW(scripts ...string) *sstate {
-	s := &sstate{mu: -1, ws: -1, parked: make([]bool, len(scripts))}
+	s := &sstate{mu: -1, ws: -1, rm: -1, parked: make([]bool, len(scripts))}
 	for i, sc := range scripts {
 		s.ps = append(s.ps, pRun)
 		s.owner = append(s.owner, i)
@@ -708,4 +775,53 @@ func TestSTWTwoOwnersFixed(t *testing.T) {
 			t.Errorf("%v: stuck after:\n  %s", sc, strings.Join(trace, "\n  "))
 		}
 	}
+}
+
+// Scripts with the runtime mutex R: 'L' holds it across an allocation safepoint, 'P' takes it
+// pinned. The deadlock of caller_fileline_rt under MARMOT_GC_CONC (also possible without it):
+// the holder of a sema root lock stops at the safepoint of its sudog allocation, a pinned
+// goroutine (sync.Pool pinSlow, Mutex.Unlock, semrelease1) sleeps on that lock and refuses
+// SIGURG (m->locks > 0), and stop_the_world waits for it forever.
+var stwLockScripts = [][]string{{"L", "P", "g"}, {"LL", "P", "g"}, {"L", "PP", "g"}, {"L", "P", "r"}, {"L", "L", "P", "g"}, {"LgL", "P"}, {"L", "Ps", "g"}}
+
+func TestSTWPinnedWaiterBeforeRtlocks(t *testing.T) {
+	for _, sc := range stwLockScripts {
+		s := newSTW(sc...)
+		s.fix = true
+		if trace, _ := stwCheck(s); trace != nil {
+			t.Logf("%v: deadlock:\n  %s", sc, strings.Join(trace, "\n  "))
+			return
+		}
+	}
+	t.Fatal("the pinned waiter deadlock is not found: update the model to the runtime")
+}
+
+// With the fix (rt_lock counts R before it tries the word; rt_safepoint, sigurg and preemption
+// leave an M with m->rtlocks > 0 running, as gc's lock raises m.locks), no state is stuck.
+// Counting only the holder is not enough: an unpinned sleeper woken by the unlock and stopped
+// by SIGURG before it takes R leaves the pinned sleeper asleep on a free R ([L L P g]).
+func TestSTWPinnedWaiterFixed(t *testing.T) {
+	for _, sc := range append(stwLockScripts, stwScripts...) {
+		s := newSTW(sc...)
+		s.fix = true
+		s.rtfix = true
+		trace, n := stwCheck(s)
+		t.Logf("%v: %d states", sc, n)
+		if trace != nil {
+			t.Errorf("%v: stuck after:\n  %s", sc, strings.Join(trace, "\n  "))
+		}
+	}
+}
+
+// The half fix, where only the holder of R is not stopped, still deadlocks.
+func TestSTWPinnedWaiterHolderOnly(t *testing.T) {
+	for _, sc := range stwLockScripts {
+		s := newSTW(sc...)
+		s.fix, s.rtfix, s.holder = true, true, true
+		if trace, _ := stwCheck(s); trace != nil {
+			t.Logf("%v: deadlock:\n  %s", sc, strings.Join(trace, "\n  "))
+			return
+		}
+	}
+	t.Fatal("the deadlock with a stopped sleeper on R is not found")
 }

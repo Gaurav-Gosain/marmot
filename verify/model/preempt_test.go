@@ -39,6 +39,11 @@ package model
 // before its first request and sends none if that fails (8b1c550b): a request not sent, a run
 // the model already has.
 
+// Re-read for the rt_mutex count (pins of preempt_signal, preempt_kept, refuse, sigurg,
+// gc_collect_body): each refuses an M with m->rtlocks > 0 as one with m->locks > 0. The goroutines
+// here hold no rt_mutex in user code, and a refusal is a preemption or a signal stop not taken,
+// runs the model already has; gc_collect_body starts no cycle there, a cycle not started.
+
 import (
 	"fmt"
 	"strings"

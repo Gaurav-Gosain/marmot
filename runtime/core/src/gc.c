@@ -1831,11 +1831,13 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
     if (pm && pm->locks > 0) return;
   }
   // An allocation whose M holds an rt_mutex does not start or wait for a
-  // concurrent cycle: a waiter on that mutex sleeps with its P, and the
-  // cycle's goroutine may need that P to come back from its concurrent mark
+  // cycle: a waiter on that mutex sleeps with its P, and the cycle's
+  // goroutine may need that P to come back from its concurrent mark
   // (semacquire1 allocated a sudog under its root lock and the cycle never
-  // ended). It allocates past the goal; a later allocation starts the cycle.
-  if (!forced && gc_conc) {
+  // ended); a stop of the world waits for every M that holds or waits for an
+  // rt_mutex (lock.c), so its holder cannot stop the world either. It
+  // allocates past the goal; a later allocation starts the cycle.
+  if (!forced) {
     rt_m *lm = getm();
     if (lm && lm->rtlocks > 0) {
       __atomic_fetch_add(&gc_lock_skips, 1, __ATOMIC_RELAXED);

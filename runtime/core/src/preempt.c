@@ -310,7 +310,7 @@ static void refuse(int why) {
   rt_p *p = m ? m->p : NULL;
   int s = !g                                       ? 0
           : !p                                     ? 1
-          : m->locks != 0                          ? 2
+          : m->locks != 0 || m->rtlocks != 0      ? 2
           : m->incgo > 0                           ? 3
           : atomic_load(&p->status) != P_RUNNING   ? 4
           : p->m != m                              ? 5
@@ -409,7 +409,7 @@ static _Atomic uint64_t preempt_kept_n, preempt_kept_skip[9];  // skip: by pc_un
 void preempt_kept(uintptr_t ra) {
   rt_m *m = getm();
   rt_g *g = m ? m->curg : NULL;
-  if (!g || !g->preempt || g->system || m->locks != 0 || m->incgo > 0 || !m->p) return;
+  if (!g || !g->preempt || g->system || m->locks != 0 || m->rtlocks != 0 || m->incgo > 0 || !m->p) return;
   uintptr_t entry;
   int why = pc_unsafe_at(ra, &entry);
   if (why == RF_RUNTIME && alloc_entry(ra, entry)) why = -1;
@@ -525,7 +525,7 @@ bool preempt_signal(rt_m *m, void *ctx) {
   ucontext_t *uc = ctx;
   rt_g *g = m->curg;
   rt_p *p = m->p;
-  if (!g || !p || m->locks != 0 || m->incgo > 0 || atomic_load(&p->status) != P_RUNNING || p->m != m ||
+  if (!g || !p || m->locks != 0 || m->rtlocks != 0 || m->incgo > 0 || atomic_load(&p->status) != P_RUNNING || p->m != m ||
       atomic_load(&g->status) != G_RUNNING || g->system) {
     refuse(RF_STATE);
     return false;

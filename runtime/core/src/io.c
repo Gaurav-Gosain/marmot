@@ -11,13 +11,19 @@
 #include <unistd.h>
 
 RT_API intptr_t rt_write(int32_t fd, const void *buf, uintptr_t n) {
-  rt_entersyscall();
+  // Under an rt_mutex (print's printMu, the CPU profiler's lock) the write
+  // keeps its P, as gc's raw write of print does: the M must not stop in
+  // rt_exitsyscall while it holds the mutex, since its waiters cannot stop
+  // (lock.c).
+  rt_m *m = getm();
+  bool bracket = !m || m->rtlocks == 0;
+  if (bracket) rt_entersyscall();
   intptr_t r;
   do {
     r = write(fd, buf, n);
   } while (r < 0 && errno == EINTR);
   if (r < 0) r = -(intptr_t)errno;
-  rt_exitsyscall();
+  if (bracket) rt_exitsyscall();
   // runtime/debug.SetCrashOutput: a fatal report that Go code prints (an
   // unrecovered panic) goes to the crash file too, as os_write_err does
   // for the C core's reports.

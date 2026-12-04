@@ -202,7 +202,7 @@ static void sigurg(int sig, siginfo_t *info, void *ctx) {
   if (m) {
     atomic_fetch_add_explicit(&m->nsigurg, 1, memory_order_relaxed);
     int why = !atomic_load(&sched.gcwaiting) ? 1
-              : m->locks != 0                ? 2
+              : m->locks != 0 || m->rtlocks != 0 ? 2
               : !m->curg                     ? 3
               : !m->p                        ? 4
               : atomic_load(&m->p->status) != P_RUNNING ? 5

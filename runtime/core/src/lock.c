@@ -40,25 +40,39 @@ INLINE void unlock_word(_Atomic uint32_t *v) {
     os_futex_wake(v, false);
 }
 
-// rt_mutex: a waiting M stays stoppable for GC (no m->locks), so a waiter
-// sleeping in the kernel does not block stop-the-world. m->rtlocks counts the
-// rt_mutexes the M holds: an allocation that holds one must not wait for a
-// concurrent GC cycle (gc.c), since a waiter on its mutex sleeps with its P
-// and the cycle may need that P to finish. A mutex is released on the M that
-// took it, even when a goroutine parks with it (the unlock runs on g0).
+// rt_mutex: m->rtlocks counts the rt_mutexes the M holds or waits for, from
+// before it tries the word until after it released it, and an M with
+// m->rtlocks > 0 is not stopped for GC or preempted (rt_safepoint, sigurg,
+// preempt.c), as gc's lock raises m.locks. A stop of the world waits until
+// the holder lets go and every waiter has had its turn. A holder must not
+// stop: a pinned M (procPin, m->locks > 0) waiting on its mutex cannot stop
+// either, and the stop would wait for it forever (sync.Pool's pinSlow
+// unlocks a Mutex, semrelease1 takes the sema root lock, whose holder had
+// stopped at the safepoint of its sudog allocation). A waiter must not stop
+// either: woken by the unlock and stopped before it takes the word, it
+// leaves a pinned waiter asleep on a free mutex (verify/model stw_test.go).
+// So a critical section never blocks, enters a syscall or waits for a GC:
+// an allocation that holds one starts no collection (gc.c). The signal
+// fences order the count against the word for this M's own handler. A
+// mutex is released on the M that took it, even when a goroutine parks with
+// it (the unlock runs on g0).
 RT_API void rt_lock(rt_mutex *mu) {
-  lock_word((_Atomic uint32_t *)&mu->state);
   rt_m *m = getm();
   if (m) m->rtlocks++;
+  atomic_signal_fence(memory_order_seq_cst);
+  lock_word((_Atomic uint32_t *)&mu->state);
 }
 RT_API void rt_unlock(rt_mutex *mu) {
+  unlock_word((_Atomic uint32_t *)&mu->state);
+  atomic_signal_fence(memory_order_seq_cst);
   rt_m *m = getm();
   if (m) m->rtlocks--;
-  unlock_word((_Atomic uint32_t *)&mu->state);
 }
 
 // The same, not counted, for a mutex held across a syscall or a stop of the
-// world, whose holder may change M before it releases it (gc_mu).
+// world, whose holder may change M before it releases it (gc_mu), and for
+// worldsema, whose waiters must stay stoppable: they wait for a whole
+// collection, and its holder stops the world itself.
 void rt_lock_nocount(rt_mutex *mu) { lock_word((_Atomic uint32_t *)&mu->state); }
 void rt_unlock_nocount(rt_mutex *mu) { unlock_word((_Atomic uint32_t *)&mu->state); }
 

@@ -868,7 +868,7 @@ NOINLINE void rt_safepoint(void) {
 #else
   if (!atomic_load_explicit(&sched.gcwaiting, memory_order_acquire)) return;
   rt_m *m = getm();
-  if (!m || !m->curg || m->locks > 0) return;
+  if (!m || !m->curg || m->locks > 0 || m->rtlocks > 0) return;
   void *regs[24] = {0};  // see gc_collect: the scan covers the whole array
   void *sp = rt_spill_regs(regs);
   sched_stop_self(sp, m->curg->stack_hi, __builtin_frame_address(0));
@@ -877,7 +877,7 @@ NOINLINE void rt_safepoint(void) {
 }
 
 void stop_the_world(void) {
-  rt_lock(&worldsema);
+  rt_lock_nocount(&worldsema);
   rt_m *m = getm();
   m->locks++;
 #if RT_TRACE
@@ -995,7 +995,7 @@ void start_the_world(void) {
   }
 #endif
   m->locks--;
-  rt_unlock(&worldsema);
+  rt_unlock_nocount(&worldsema);
   // Wake a thread only for queued work: a spinning thread holds a P, and on
   // a loaded machine the next stop the world would wait for it to run.
   if (work) wakep();
