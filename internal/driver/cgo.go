@@ -93,6 +93,12 @@ func (b *build) cgoObjects(pkgs map[string]*cgo.Package, bitcode bool) ([]string
 		p := pkgs[path]
 		headers := headerSig(p.Dir) + headerSig(p.OutDir)
 		flags := append(append(append([]string{}, target...), opt, "-fno-omit-frame-pointer", "-fno-stack-protector", "-w"), p.CFLAGS...)
+		if b.cfg.TrimPath {
+			// __FILE__ names the source as go build -trimpath does: x.c,
+			// not the directory of this machine (the package directory, or
+			// cgo's output directory in build/cache/cgo).
+			flags = append(flags, "-ffile-prefix-map="+p.Dir+string(filepath.Separator)+"=", "-ffile-prefix-map="+p.OutDir+string(filepath.Separator)+"=")
+		}
 		for _, src := range append(append([]string{}, p.CFiles...), p.SFiles...) {
 			data, err := os.ReadFile(src)
 			if err != nil {

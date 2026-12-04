@@ -13,8 +13,11 @@ import (
 // GOROOT/src (runtime/proc.go), a module's file by the module path, with
 // @version for a dependency, and its path in the module
 // (example.com/app/cmd/app/main.go, golang.org/x/text@v0.20.0/width/kind.go),
-// and anything else (generated files in a cache) by the package path and
-// the file's name. No name keeps a directory of this machine.
+// and anything else (generated files in a cache: cgo's, -cover's) by the
+// package path and the file's name. cgo's files name their source file in
+// //line comments, so positions in them name the file in the package
+// directory: those files get their names too. No name keeps a directory of
+// this machine.
 func trimNames(goroot string, pkgs []*packages.Package) map[string]string {
 	out := map[string]string{}
 	src := ""
@@ -26,6 +29,13 @@ func trimNames(goroot string, pkgs []*packages.Package) map[string]string {
 			if _, ok := out[f]; !ok {
 				out[f] = trimName(src, p, f)
 			}
+			// cgo's x.cgo1.go has //line comments that name x.go in the
+			// package directory (internal/cgo runs cgo -srcdir there).
+			if base, ok := strings.CutSuffix(filepath.Base(f), ".cgo1.go"); ok && p.Dir != "" {
+				if orig := filepath.Join(p.Dir, base+".go"); out[orig] == "" {
+					out[orig] = trimName(src, p, orig)
+				}
+			}
 		}
 	}
 	return out
@@ -34,6 +44,12 @@ func trimNames(goroot string, pkgs []*packages.Package) map[string]string {
 func trimName(gorootSrc string, p *packages.Package, f string) string {
 	if gorootSrc != "" && strings.HasPrefix(f, gorootSrc) {
 		return filepath.ToSlash(f[len(gorootSrc):])
+	}
+	// A file outside the package directory was generated in a cache (cgo's
+	// files are in build/cache/cgo, which is in the module of a program in
+	// marmot's own tree).
+	if p.Dir != "" && !within(p.Dir, f) {
+		return p.PkgPath + "/" + filepath.Base(f)
 	}
 	if m := p.Module; m != nil && m.Dir != "" {
 		if rel, err := filepath.Rel(m.Dir, f); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -45,4 +61,10 @@ func trimName(gorootSrc string, p *packages.Package, f string) string {
 		}
 	}
 	return p.PkgPath + "/" + filepath.Base(f)
+}
+
+// within reports whether file f is in directory dir or below it.
+func within(dir, f string) bool {
+	rel, err := filepath.Rel(dir, f)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
