@@ -13,8 +13,6 @@ run/opt/fma_cases@O2  # amd64: negMul(Inf, 0, 1) has another NaN sign than gc. L
 run/opt/fma_cases@release  # amd64: negMul(Inf, 0, 1) has another NaN sign than gc. LLVM turns -(x*y) + z into z - x*y, and SUBSD keeps the sign of the NaN that x*y makes. gc flips it. Go does not define the sign of a NaN.
 run/core/xsys_unix@wasm  # golang.org/x/sys/unix has no wasip1 port (gc cannot build it for wasip1 either)
 run/core/linkname_ugorji@wasm  # wasip1: FuncForPC of a linknamed runtime.growslice gives an empty name (no pc table on wasm); wasm owns the fix
-run/core/linkname_reflect2@wasm  # wasip1: reflect.typelinks is empty because rt_typelinks has no wasm branch (no __start/__stop of marmot_tlinks with entry liveness tied to the descriptor, as ELF SHF_LINK_ORDER gives); wasm owns the fix
-run/core/linkname_goccy@wasm  # wasip1: same cause as linkname_reflect2: reflect.typelinks is empty on wasm, so "typelinks has []point" prints false; wasm owns the fix
 run/std/runtime/callers_inline@release  # FuncForPC of runtime.Caller(1) in an inlined method names the inlined callee
 run/std/runtime/callers_inline@O2  # same as release: the inlined caller has no code of its own left (virtual pc follow-up)
 run/std/runtime/finalizer_gc@release  # 20 of 21: the object of the closure inlined into run stays in a dead slot of its frame, which the release stack scan still reads, until a later store overwrites it
