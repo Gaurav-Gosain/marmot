@@ -61,7 +61,8 @@ func TestEnvNoClash(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if d.IsDir() && d.Name() == "testdata" {
+			// internal/envtab lists every name, the runtime's too: it reads none.
+			if d.IsDir() && (d.Name() == "testdata" || p == filepath.Join(root, "internal", "envtab")) {
 				return filepath.SkipDir
 			}
 			// envswitches_gen.go is the backend's own list; this file lists the shared names.
