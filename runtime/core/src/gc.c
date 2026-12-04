@@ -449,6 +449,22 @@ RT_API RT_PRESERVE_ALL void rt_wb(void **slot, void *new_value) {
   shade((uintptr_t)new_value);
 }
 
+// gc's runtime.atomicwb for pullers outside the standard library
+// (runtime/linkname_compat.go), with the default calling convention: rt_wb
+// is preserve_all, and a Go declaration of it would give compiled barrier
+// calls another convention in one LTO module. Called before a pointer store
+// that the caller makes itself, atomically and without a barrier. While a
+// concurrent cycle marks, the old and the new pointer are shaded, so a card
+// rescan between this call and the store finds new marked already; the
+// slot's card is dirtied as a compiled store dirties it.
+RT_API void rt_atomicwb(void **slot, void *new_value) {
+  if (rt_gc_marking) {
+    shade(*(uintptr_t *)slot);
+    shade((uintptr_t)new_value);
+  }
+  rt_card_range(slot, sizeof(void *));
+}
+
 // Before a copy of n bytes of pointer words from src over dst. Every word
 // is shaded; words that are not pointers find no object.
 RT_API RT_PRESERVE_ALL void rt_wb_range(void *dst, const void *src, uintptr_t n) {

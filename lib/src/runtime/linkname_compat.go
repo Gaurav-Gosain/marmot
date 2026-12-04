@@ -29,3 +29,16 @@ func compat_sync_runtime_canSpin(i int) bool { return canSpin(i) }
 //
 //go:linkname compat_sync_runtime_doSpin sync.runtime_doSpin
 func compat_sync_runtime_doSpin() { procyield(30) }
+
+// compat_atomicwb is the write barrier of a pointer store that the caller
+// makes itself, atomically and without a barrier, right after this call
+// (bytedance/gopkg, songzhibin97/gkit). While a concurrent cycle marks,
+// the C core (rt_atomicwb) shades the old and the new pointer, as gc's
+// atomicwb does, so a card rescan that runs between this call and the store
+// finds new marked already. The slot's card is dirtied too, as a compiled
+// store dirties it. With the world-stopped collector neither matters.
+//
+//go:linkname compat_atomicwb runtime.atomicwb
+func compat_atomicwb(ptr *unsafe.Pointer, new unsafe.Pointer) {
+	rt_atomicwb(ptr, new)
+}

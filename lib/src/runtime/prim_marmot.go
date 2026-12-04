@@ -323,6 +323,11 @@ func procyield(n int32) { rt_procyield(n) }
 // one thread runs goroutines and others are busy (gc's sync_runtime_canSpin).
 func canSpin(i int) bool { return rt_can_spin(int32(i)) != 0 }
 
+// rt_atomicwb is the barrier of runtime.atomicwb (linkname_compat.go).
+//
+//go:linkname rt_atomicwb rt_atomicwb
+func rt_atomicwb(slot *unsafe.Pointer, new unsafe.Pointer)
+
 //go:linkname rt_set_waitreason rt_set_waitreason
 func rt_set_waitreason(r uint32)
 

@@ -56,9 +56,9 @@ internal/syscall/unix.gostring missing func
 internal/testlog.SetPanicOnExit0 native func
 maps.clone native func
 math.Float32bits native func gitee.com/quant1x/num
-math/big.addMulVVW missing func github.com/remyoudompheng/bigfft
+math/big.addMulVVW native func github.com/remyoudompheng/bigfft
 math/big.addVW native func github.com/remyoudompheng/bigfft
-math/big.shlVU missing func github.com/remyoudompheng/bigfft
+math/big.shlVU native func github.com/remyoudompheng/bigfft
 math/big.subVW native func github.com/remyoudompheng/bigfft
 net.defaultNS native var github.com/pojntfx/hydrapp/hydrapp github.com/mtibben/androiddnsfix
 net.favoriteAddrFamily native func A github.com/database64128/tfo-go/v2 github.com/metacubex/tfo-go github.com/sagernet/tfo-go
@@ -139,7 +139,7 @@ runtime.FuncForPC layout func gitee.com/quant1x/gox
 runtime._cgo_setenv missing var github.com/ebitengine/purego
 runtime._cgo_unsetenv missing var github.com/ebitengine/purego
 runtime.add missing func fortio.org/log
-runtime.atomicwb missing func github.com/bytedance/gopkg github.com/songzhibin97/gkit
+runtime.atomicwb native func github.com/bytedance/gopkg github.com/songzhibin97/gkit
 runtime.callers native func github.com/phuslu/log
 runtime.cgocall missing func github.com/ebitengine/purego
 runtime.chanbuf native func github.com/fjl/memsize

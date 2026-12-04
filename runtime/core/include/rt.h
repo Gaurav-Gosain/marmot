@@ -162,6 +162,9 @@ extern volatile uint8_t rt_gc_marking __attribute__((visibility("hidden")));
 extern const uint8_t rt_wb_kind;
 RT_PRESERVE_ALL void rt_wb(void **slot, void *new_value);
 RT_PRESERVE_ALL void rt_wb_range(void *dst, const void *src, uintptr_t n);
+// gc's runtime.atomicwb, default calling convention: rt_wb's shading plus
+// the slot's card, before a store the caller makes without a barrier.
+void rt_atomicwb(void **slot, void *new_value);
 // Card marking, the barrier of macOS and Linux builds: after every store of
 // a pointer to memory that may be the heap, compiled code clears the card
 // byte of the destination when it is not clear yet:

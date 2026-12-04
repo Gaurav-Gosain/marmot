@@ -149,8 +149,9 @@ func sigString(fn *ssa.Function) string {
 }
 
 // compatPushes are the symbols marmot pushes only for pullers outside the
-// standard library (runtime/linkname_reflect.go, runtime/linkname_compat.go
-// and reflect/linkname_compat.go; TestCompatPushesListed keeps them in step).
+// standard library (runtime/linkname_reflect.go, runtime/linkname_compat.go,
+// reflect/linkname_compat.go and math/big/arith_marmot.go;
+// TestCompatPushesListed keeps them in step).
 var compatPushes = map[string]bool{
 	"reflect.mapiterinit": true, "reflect.mapiternext": true, "reflect.mapiterkey": true, "reflect.mapiterelem": true,
 	"reflect.mapaccess": true, "reflect.mapaccess_faststr": true, "reflect.mapassign": true, "reflect.mapassign0": true,
@@ -162,7 +163,9 @@ var compatPushes = map[string]bool{
 	// lib/src/reflect/linkname_compat.go (goarista, fortio)
 	"reflect.typesByString": true,
 	// lib/src/runtime/linkname_compat.go
-	"runtime.noescape": true, "sync.runtime_canSpin": true, "sync.runtime_doSpin": true,
+	"runtime.noescape": true, "sync.runtime_canSpin": true, "sync.runtime_doSpin": true, "runtime.atomicwb": true,
+	// lib/src/math/big/arith_marmot.go (remyoudompheng/bigfft)
+	"math/big.addMulVVW": true, "math/big.shlVU": true,
 }
 
 // dropUnusedPushes removes from a whole-program build the functions that
