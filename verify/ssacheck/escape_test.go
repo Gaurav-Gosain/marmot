@@ -382,3 +382,132 @@ func TestEscapeNoEscapeFunc(t *testing.T) {
 		t.Error("without NoEscapeFunc: accepted an argument of the uintptr round trip")
 	}
 }
+
+const escFixpointSrc = `package p
+
+var sink *int
+
+// rec only reads through p; recStore stores p at the bottom of its recursion; ping and pong
+// store it across a mutual recursion.
+func rec(p *int, n int) int {
+	if n == 0 {
+		return *p
+	}
+	return rec(p, n-1)
+}
+
+func recStore(p *int, n int) {
+	if n == 0 {
+		sink = p
+		return
+	}
+	recStore(p, n-1)
+}
+
+func ping(p *int, n int) {
+	if n > 0 {
+		pong(p, n-1)
+	}
+}
+
+func pong(p *int, n int) {
+	if n == 3 {
+		sink = p
+	}
+	ping(p, n)
+}
+
+func useRec() int {
+	x := 1
+	return rec(&x, 3)
+}
+
+func useRecStore() {
+	x := 1
+	recStore(&x, 3)
+}
+
+func usePing() {
+	x := 1
+	ping(&x, 3)
+}
+`
+
+// TestEscapeCheckerFixpoint checks the checker's least fixpoint over recursion for plain
+// summaries (Env.Fixpoint, MARMOT_ESC_FIXPOINT): a value passed to a recursive callee that
+// only reads it may stay in the frame; one that a callee in the cycle stores may not, with a
+// direct or a mutual recursion. Without the switch every recursive callee keeps its argument.
+func TestEscapeCheckerFixpoint(t *testing.T) {
+	pkg := buildSSA(t, escFixpointSrc)
+	for _, c := range []struct {
+		fn              string
+		fixpoint, plain bool // rejected with and without Env.Fixpoint
+	}{
+		{"useRec", false, true},
+		{"useRecStore", true, true},
+		{"usePing", true, true},
+	} {
+		for _, on := range []bool{true, false} {
+			fn := pkg.Func(c.fn)
+			if fn == nil {
+				t.Fatalf("no function %s", c.fn)
+			}
+			stack := allocsOf(fn)
+			if len(stack) == 0 {
+				t.Fatalf("%s: no allocation to decide", c.fn)
+			}
+			_, bad := Escape(fn, stack, &Env{Summaries: true, XPkg: true, Ext: true, Fixpoint: on})
+			want := c.plain
+			if on {
+				want = c.fixpoint
+			}
+			if got := len(bad) > 0; got != want {
+				t.Errorf("fixpoint=%v: %s: rejected=%v, want %v: %v", on, c.fn, got, want, bad)
+			}
+		}
+	}
+}
+
+const escFixpointSharedSrc = `package p
+
+var sink *int
+
+func a(p *int) {
+	b(p)
+	sink = p
+}
+
+func b(p *int) { a(p) }
+
+func useA() {
+	x := 1
+	a(&x)
+}
+
+func useB() {
+	y := 1
+	b(&y)
+}
+`
+
+// TestEscapeCheckerFixpointCache decides two functions on one Env, so the second reads the
+// summary cache the first filled (dx's review): while useA runs, b's summary is computed
+// under the assumption that a does not escape, which a's own store refutes. A checker that
+// cached b's result from that pass would accept useB; both must be rejected.
+func TestEscapeCheckerFixpointCache(t *testing.T) {
+	pkg := buildSSA(t, escFixpointSharedSrc)
+	env := &Env{Summaries: true, XPkg: true, Ext: true, Fixpoint: true}
+	for _, name := range []string{"useA", "useB"} {
+		fn := pkg.Func(name)
+		if fn == nil {
+			t.Fatalf("no function %s", name)
+		}
+		stack := allocsOf(fn)
+		if len(stack) == 0 {
+			t.Fatalf("%s: no allocation to decide", name)
+		}
+		if _, bad := Escape(fn, stack, env); len(bad) == 0 {
+			t.Errorf("%s: accepted; a's parameter is stored, so the value escapes through b too", name)
+		}
+	}
+}

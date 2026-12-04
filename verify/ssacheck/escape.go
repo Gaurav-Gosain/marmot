@@ -42,6 +42,9 @@ type Env struct {
 	Devirt1   bool // MARMOT_DEVIRT1: one-type interface receivers
 	CtorSlot  bool // MARMOT_CTORSLOT: slot constructors
 	StackBox  bool // MARMOT_STACKBOX: interface boxes in the frame
+	// Fixpoint: MARMOT_ESC_FIXPOINT: plain summaries take the least fixpoint over recursion,
+	// as deep summaries always do (see summary).
+	Fixpoint bool
 	// ByValue: the free variables of closure fn the compiler captures by value
 	// (MARMOT_BYVALUE); nil when none are. These are decisions: ByValueCaptures checks them.
 	ByValue func(fn *ssa.Function) map[int]bool
@@ -190,19 +193,23 @@ type esc struct {
 }
 
 // summary reports whether v, a parameter or free variable of k.fn, may escape k.fn; with
-// k.ret, leaving through the results does not count. A summary that is being computed is
-// assumed to escape.
+// k.ret, leaving through the results does not count. A plain summary that is being computed
+// is assumed to escape, unless Env.Fixpoint is set.
 func (c *esc) summary(k sumKey, v ssa.Value) bool {
 	if r, ok := c.env.lookup(k); ok {
 		return r
 	}
 	if c.running[k] {
-		// A recursive use of a summary being computed. Plain summaries assume escape. Deep
-		// summaries take the least fixpoint, as go-escape's go.noescape (Escape.lean): the
-		// recursive call adds no escape the other uses do not, so assume none. Results that
-		// used the assumption are not stored.
+		// A recursive use of a summary being computed. Plain summaries assume escape, unless
+		// Env.Fixpoint. Deep summaries, and plain ones under Env.Fixpoint, take the least
+		// fixpoint, as go-escape's go.noescape (Escape.lean): the recursive call adds no
+		// escape the other uses do not, so assume none. If the result then escapes, it
+		// escapes in the least fixpoint too; if it does not, the assumption is a fixpoint.
+		// Results that used the assumption are not stored. Under Env.Fixpoint the checker
+		// takes the same optimistic rule as codegen's MARMOT_ESC_FIXPOINT, so on recursion it
+		// checks the code against that rule, not against an independent one.
 		c.cycle = true
-		return !k.deep
+		return !k.deep && !c.env.Fixpoint
 	}
 	c.running[k] = true
 	outer, outerDeep := c.cycle, c.deep

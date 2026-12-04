@@ -22,6 +22,7 @@ func (p *Program) verifyEnv() *ssacheck.Env {
 			Devirt1:   optDevirt1,
 			CtorSlot:  optCtorSlot,
 			StackBox:  optStackBox,
+			Fixpoint:  optEscFixpoint,
 			ByValue:   byValue,
 			Sizes:     p.opts.Sizes,
 			BodyLinks: p.bodyLinks,
