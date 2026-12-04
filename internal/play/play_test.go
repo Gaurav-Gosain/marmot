@@ -15,9 +15,18 @@ func TestFilesAndImports(t *testing.T) {
 	if err != nil || len(f) != 2 || f["go.mod"] != nil {
 		t.Errorf("txtar: %v %v", f, err)
 	}
-	d := checkImports(map[string][]byte{"main.go": []byte("package main\n\nimport (\n\t\"C\"\n\t\"fmt\"\n\t\"github.com/a/b\"\n)\n")})
+	d := checkImports(map[string][]byte{"main.go": []byte("package main\n\nimport (\n\t\"C\"\n\t\"fmt\"\n\t\"github.com/a/b\"\n)\n")}, false)
 	if len(d) != 2 || d[0].Line != 4 || !strings.Contains(d[1].Message, "github.com/a/b") {
 		t.Errorf("imports: %+v", d)
+	}
+	// Target web: package web and its bindings, and no other module.
+	webSrc := []byte("package main\n\nimport (\n\t\"github.com/Gaurav-Gosain/marmot/web\"\n\t\"github.com/Gaurav-Gosain/marmot/web/wgpu\"\n\t\"github.com/Gaurav-Gosain/marmot/webx\"\n\t\"github.com/Gaurav-Gosain/marmot/internal/hostcall\"\n)\n")
+	d = checkImports(map[string][]byte{"main.go": webSrc}, true)
+	if len(d) != 2 || d[0].Line != 6 || d[1].Line != 7 {
+		t.Errorf("imports for the web: %+v", d)
+	}
+	if d := checkImports(map[string][]byte{"main.go": webSrc}, false); len(d) != 4 {
+		t.Errorf("web imports without target web: %+v", d)
 	}
 }
 

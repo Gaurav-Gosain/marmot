@@ -46,6 +46,7 @@ import (
 	"golang.org/x/tools/txtar"
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
+	"github.com/Gaurav-Gosain/marmot/internal/loader"
 )
 
 //go:embed static
@@ -139,7 +140,7 @@ type Request struct {
 	Txtar  string   `json:"txtar,omitempty"`  // or a txtar of .go files (and an ignored go.mod)
 	Mode   string   `json:"mode"`             // dev, O2 or release
 	Stages []string `json:"stages"`           // of StageNames; none: diagnostics only
-	Target string   `json:"target,omitempty"` // "" (this machine) or "wasm": also return the .wasm
+	Target string   `json:"target,omitempty"` // "" (this machine), "wasm": also return the .wasm, or "web" (stages only)
 }
 
 // Stage is one stage's output: its text, and for each text line the line
@@ -367,7 +368,11 @@ var reFileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*\.go$`)
 
 // checkImports turns imports the service cannot build into diagnostics:
 // cgo, and anything outside the standard library.
-func checkImports(files map[string][]byte) []Diagnostic {
+// web (target "web"): package web and its bindings are allowed too.
+// hostWeb is package web, the import path of programs for a web page.
+const hostWeb = loader.MarmotModule + "/web"
+
+func checkImports(files map[string][]byte, web bool) []Diagnostic {
 	var out []Diagnostic
 	fset := token.NewFileSet()
 	for name, data := range files {
@@ -382,6 +387,7 @@ func checkImports(files map[string][]byte) []Diagnostic {
 			switch {
 			case path == "C":
 				msg = "cgo is not available in the playground"
+			case web && (path == hostWeb || strings.HasPrefix(path, hostWeb+"/")):
 			case strings.Contains(strings.Split(path, "/")[0], "."):
 				msg = fmt.Sprintf("the playground builds with the standard library only; %s is a module", path)
 			}
@@ -407,8 +413,11 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 			return nil, fmt.Errorf("stage %q: one of %s", st, strings.Join(StageNames, ", "))
 		}
 	}
-	if q.Target != "" && q.Target != "wasm" {
-		return nil, fmt.Errorf("target %q: \"\" or wasm", q.Target)
+	if q.Target != "" && q.Target != "wasm" && q.Target != "web" {
+		return nil, fmt.Errorf("target %q: \"\", wasm or web", q.Target)
+	}
+	if q.Target == "web" && s.opt.FrontEnd {
+		return nil, fmt.Errorf("target web: the playground in the browser cannot build it")
 	}
 	files, err := s.files(q)
 	if err != nil {
@@ -423,7 +432,7 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 	s.mu.Unlock()
 	t0 := time.Now()
 	res := &Response{Stages: map[string]Stage{}, Diagnostics: []Diagnostic{}}
-	if bad := checkImports(files); len(bad) > 0 {
+	if bad := checkImports(files, q.Target == "web"); len(bad) > 0 {
 		res.Diagnostics = bad
 		var b strings.Builder
 		for _, d := range bad {
@@ -464,6 +473,8 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 		exeFlags = []string{"-dialect", "go", "-emit", "mlir", "-o", "out.mlir"}
 	} else if q.Target == "wasm" {
 		exeFlags = []string{"-target", "wasip1/wasm", "-o", "prog.wasm"}
+	} else if q.Target == "web" {
+		exeFlags = []string{"-target", "web", "-o", "web"}
 	}
 	diags, other, ok := s.build(ctx, dir, q.Mode, exeFlags...)
 	res.Diagnostics, res.OK = diags, ok
@@ -496,6 +507,8 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 			exe := filepath.Join(dir, "prog")
 			if q.Target == "wasm" {
 				exe += ".wasm"
+			} else if q.Target == "web" {
+				exe = filepath.Join(dir, "web", "app.wasm")
 			}
 			if rep, err := sizeReport(exe); err == nil {
 				res.Size = rep
@@ -503,7 +516,7 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 			continue
 		}
 		wg.Go(func() {
-			r := s.stage(ctx, dir, q.Mode, st)
+			r := s.stage(ctx, dir, q.Mode, q.Target, st)
 			mu.Lock()
 			res.Stages[st] = r
 			mu.Unlock()
@@ -736,10 +749,19 @@ func humanText(out []byte, dir string) string {
 }
 
 // stage builds one stage in dir (where the program already builds).
-func (s *Server) stage(ctx context.Context, dir, mode, stage string) Stage {
+// target "web" builds each stage with -target web: wasm32 code.
+func (s *Server) stage(ctx context.Context, dir, mode, target, stage string) Stage {
 	files := requestFiles(dir)
 	limit := s.opt.Limits.MaxOutput
+	web := target == "web"
+	arch := runtime.GOARCH
+	if web {
+		arch = "wasm"
+	}
 	emit := func(flags ...string) string {
+		if web {
+			flags = append([]string{"-target", "web"}, flags...)
+		}
 		if _, other, ok := s.build(ctx, dir, mode, flags...); !ok {
 			return firstNonEmpty(other, "the stage did not build")
 		}
@@ -748,7 +770,7 @@ func (s *Server) stage(ctx context.Context, dir, mode, stage string) Stage {
 	var st Stage
 	switch stage {
 	case "ssa":
-		text, lines, hovers, err := ssaText(s.opt.Root, dir, s.opt.FrontEnd)
+		text, lines, hovers, err := ssaText(s.opt.Root, dir, s.opt.FrontEnd, web)
 		if err != nil {
 			return Stage{Error: err.Error()}
 		}
@@ -773,11 +795,11 @@ func (s *Server) stage(ctx context.Context, dir, mode, stage string) Stage {
 		st = Stage{Note: "package main in LLVM IR after the backend's pipeline for the mode"}
 		finish(&st, text, lines, limit)
 	case "asm":
-		st = Stage{Note: "package main's " + runtime.GOARCH + " machine code"}
+		st = Stage{Note: "package main's " + arch + " machine code"}
 		// Dev objects (tier0) carry no line table: disassemble the
 		// executable the build already linked, with the lines of
 		// marmot's pc table, as tracebacks read them.
-		if mode == "dev" {
+		if mode == "dev" && !web {
 			if text, lines, err := asmFromExe(filepath.Join(dir, "prog"), files); err == nil {
 				st.Note += ", from the linked executable with the lines of marmot's pc table"
 				finish(&st, text, lines, limit)

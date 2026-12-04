@@ -27,6 +27,7 @@ type playFlags struct {
 	json    *bool
 	mode    *string
 	stages  *string
+	target  *string
 }
 
 func newPlayFlags() (*flag.FlagSet, *playFlags) {
@@ -39,6 +40,7 @@ func newPlayFlags() (*flag.FlagSet, *playFlags) {
 	f.json = fs.Bool("json", false, "do not serve: compile the file (or the .go files of the directory) once and print the compile service's JSON reply, stages and line maps included")
 	f.mode = fs.String("mode", "O2", "with -json: dev, O2 or release")
 	f.stages = fs.String("stages", strings.Join(play.StageNames, ","), "with -json: the stages, comma separated")
+	f.target = fs.String("target", "", "with -json: \"\" (this machine) or web (a program for a web page, as marmot build -target web)")
 	return fs, f
 }
 
@@ -75,7 +77,7 @@ func cmdPlay(args []string) int {
 		return argError((outputFlags{}).reporter("play"), "play", "marmot play [-addr HOST:PORT] [-open] [dir or file.go]", fs.Args(), "dir")
 	}
 	if *pf.json {
-		return playJSON(fs.Args(), *pf.mode, *pf.stages)
+		return playJSON(fs.Args(), *pf.mode, *pf.stages, *pf.target)
 	}
 	initial := playSample
 	if fs.NArg() == 1 {
@@ -128,12 +130,12 @@ func cmdPlay(args []string) int {
 
 // playJSON compiles one program the way the compile service does and
 // prints its reply: what the docs capture for the playground's examples.
-func playJSON(args []string, mode, stages string) int {
+func playJSON(args []string, mode, stages, target string) int {
 	rep := (outputFlags{}).reporter("play")
 	if len(args) != 1 {
 		return argError(rep, "play", "marmot play -json [-mode M] [-stages LIST] FILE.go|DIR", args, "FILE.go")
 	}
-	q := &play.Request{Mode: mode}
+	q := &play.Request{Mode: mode, Target: target}
 	if stages != "" {
 		q.Stages = strings.Split(stages, ",")
 	}

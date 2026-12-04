@@ -47,10 +47,14 @@ func requestFiles(dir string) fileNamer {
 	}
 }
 
-// loaderConfig loads package main in dir as the stages do.
-func loaderConfig(root, dir string, frontEnd bool) loader.Config {
+// loaderConfig loads package main in dir as the stages do; web loads it as
+// -target web does.
+func loaderConfig(root, dir string, frontEnd, web bool) loader.Config {
 	cfg := loader.Config{Dir: dir, Root: root, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Patterns: []string{"."},
 		CC: driver.LLVMTool("clang")}
+	if web {
+		cfg.GOOS, cfg.GOARCH, cfg.Tags, cfg.HostPackages = "wasip1", "wasm", []string{"marmot_web"}, true
+	}
 	if frontEnd {
 		// As the front end's MLIR build loads (MARMOT_FRONTEND): std from export data.
 		cfg.Incremental = true
@@ -64,8 +68,8 @@ func loaderConfig(root, dir string, frontEnd bool) loader.Config {
 
 // ssaText is package main's SSA, function by function in source order, and the hovers of
 // main.go from the same load.
-func ssaText(root, dir string, frontEnd bool) (string, []srcLoc, *Hovers, error) {
-	lp, err := loader.Load(loaderConfig(root, dir, frontEnd))
+func ssaText(root, dir string, frontEnd, web bool) (string, []srcLoc, *Hovers, error) {
+	lp, err := loader.Load(loaderConfig(root, dir, frontEnd, web))
 	if err != nil {
 		return "", nil, nil, err
 	}

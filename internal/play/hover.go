@@ -373,7 +373,7 @@ func loadImports(root string, paths []string, frontEnd bool) (map[string]*types.
 	if err != nil {
 		return nil, err
 	}
-	cfg := loaderConfig(root, dir, frontEnd)
+	cfg := loaderConfig(root, dir, frontEnd, false)
 	cfg.TypesOnly = true
 	lp, err := loader.Load(cfg)
 	if err != nil {
