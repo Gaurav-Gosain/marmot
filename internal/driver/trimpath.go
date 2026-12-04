@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -36,6 +37,44 @@ func trimNames(goroot string, pkgs []*packages.Package) map[string]string {
 					out[orig] = trimName(src, p, orig)
 				}
 			}
+		}
+	}
+	return out
+}
+
+// trimDirs maps each package directory, module directory and GOROOT/src to
+// the name a -trimpath build gives it: the package path, the module path
+// (with @version for a dependency), and "" for GOROOT/src. A //line comment
+// can name a file that is not a source file of the program (marmot gen's
+// output names main.mgo), and go/scanner makes a relative name absolute with
+// the directory of the file that holds the comment. Such a file is named by
+// its nearest directory here and the rest of its path, as gc's -trimpath
+// rewrites dir=>importpath in every position.
+func trimDirs(goroot string, pkgs []*packages.Package) map[string]string {
+	out := map[string]string{}
+	if goroot != "" {
+		out[filepath.Join(filepath.Clean(goroot), "src")] = ""
+	}
+	src := ""
+	if goroot != "" {
+		src = filepath.Clean(goroot) + string(filepath.Separator) + "src" + string(filepath.Separator)
+	}
+	for _, p := range pkgs {
+		if m := p.Module; m != nil && m.Dir != "" {
+			mp := m.Path
+			if m.Version != "" {
+				mp += "@" + m.Version
+			}
+			if _, ok := out[filepath.Clean(m.Dir)]; !ok {
+				out[filepath.Clean(m.Dir)] = mp
+			}
+		}
+		if p.Dir == "" {
+			continue
+		}
+		d := filepath.Clean(p.Dir)
+		if _, ok := out[d]; !ok {
+			out[d] = path.Dir(trimName(src, p, filepath.Join(d, "x.go")))
 		}
 	}
 	return out

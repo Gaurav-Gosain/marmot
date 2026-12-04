@@ -34,6 +34,9 @@ type Options struct {
 	// FileNames, when set, maps a source file (as positions name it) to the
 	// name its locations record (-trimpath: no directory of this machine).
 	FileNames map[string]string
+	// TrimDirs, with FileNames, maps directories to their -trimpath names,
+	// for files that only //line comments name (locs.go, trimDir).
+	TrimDirs map[string]string
 	// GoDialect emits the go dialect instead of the
 	// equivalent llvm dialect sequences (Phase B, -dialect=go).
 	GoDialect bool

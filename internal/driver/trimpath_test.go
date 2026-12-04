@@ -47,7 +47,8 @@ func TestTrimName(t *testing.T) {
 }
 
 // A -trimpath build of a program that panics holds no directory of this
-// machine: not the checkout, the home directory, the program's directory,
+// machine (also for a file that only a relative //line comment names):
+// not the checkout, the home directory, the program's directory,
 // the merged or the real GOROOT, in any mode, for the host, wasip1/wasm and
 // a Linux cross build (when ld.lld is there).
 func TestTrimPathBuild(t *testing.T) {
@@ -75,7 +76,11 @@ func TestTrimPathBuild(t *testing.T) {
 	}
 	for name, text := range map[string]string{
 		"go.mod":  "module example.com/trim\n\ngo 1.24\n",
-		"main.go": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\txs := []int{1, 2}\n\tfor i := 0; i <= len(xs); i++ {\n\t\tfmt.Println(xs[i])\n\t}\n}\n",
+		"main.go": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\txs := []int{1, 2}\n\tfor i := 0; i <= len(xs); i++ {\n\t\tfmt.Println(at(xs, i))\n\t}\n}\n",
+		// generated code whose //line comment names a relative file (as
+		// marmot gen names main.mgo): go/scanner makes the name absolute,
+		// so without the fix the pc table names the program's directory
+		"gen.go": "package main\n\n//go:noinline\nfunc at(xs []int, i int) int {\n//line main.mgo:5\n\treturn xs[i]\n}\n",
 	} {
 		if err := os.WriteFile(filepath.Join(src, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -139,6 +144,12 @@ func TestTrimPathBuild(t *testing.T) {
 				if !bytes.Contains(data, []byte("example.com/trim")) {
 					t.Errorf("no example.com/trim in the output: the pc table names the program's file by its module path")
 				}
+				// the pc table keeps a file's directory and name apart; a
+				// wasm -release build can inline at (wasm-opt does not keep
+				// go:noinline), and then no position names main.mgo
+				if !(target == "wasip1/wasm" && mode == "release") && !bytes.Contains(data, []byte("main.mgo")) {
+					t.Errorf("no main.mgo in the output: the pc table does not name the //line file")
+				}
 				if target != "" {
 					return
 				}
@@ -146,8 +157,10 @@ func TestTrimPathBuild(t *testing.T) {
 				cmd := exec.Command(out)
 				cmd.Env = append(os.Environ(), "MARMOT_OUTPUT=plain")
 				msg, _ := cmd.CombinedOutput()
-				if !bytes.Contains(msg, []byte("\texample.com/trim/main.go:")) {
-					t.Errorf("traceback does not name example.com/trim/main.go:\n%s", msg)
+				for _, want := range []string{"\texample.com/trim/main.mgo:5", "\texample.com/trim/main.go:"} {
+					if !bytes.Contains(msg, []byte(want)) {
+						t.Errorf("traceback does not name %s:\n%s", strings.TrimSpace(want), msg)
+					}
 				}
 			})
 		}

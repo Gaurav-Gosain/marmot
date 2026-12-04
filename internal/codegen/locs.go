@@ -141,6 +141,10 @@ func (p *Program) locFile(name string) string {
 	if r, ok := p.opts.FileNames[name]; ok {
 		return r
 	}
+	if p.opts.TrimDirs != nil {
+		// a //line name that is no source file of the program
+		return trimDir(p.opts.TrimDirs, name)
+	}
 	if p.opts.MergedGOROOT == "" || !strings.HasPrefix(name, p.opts.MergedGOROOT+string(os.PathSeparator)) {
 		return name
 	}
@@ -164,6 +168,27 @@ func (p *Program) locFile(name string) string {
 	}
 	p.locFiles.Store(name, r)
 	return r
+}
+
+// trimDir names file f by the nearest directory of dirs (Options.TrimDirs)
+// that holds it, or returns f when no directory holds it (gc's -trimpath
+// keeps such a name too).
+func trimDir(dirs map[string]string, f string) string {
+	for d := filepath.Dir(f); ; d = filepath.Dir(d) {
+		if to, ok := dirs[d]; ok {
+			rel, err := filepath.Rel(d, f)
+			if err != nil {
+				return f
+			}
+			if to == "" {
+				return filepath.ToSlash(rel)
+			}
+			return to + "/" + filepath.ToSlash(rel)
+		}
+		if filepath.Dir(d) == d {
+			return f
+		}
+	}
 }
 
 // stockCopyMark marks a lib/src file that is a stock file with only its
