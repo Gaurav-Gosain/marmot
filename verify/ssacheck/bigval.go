@@ -30,6 +30,17 @@ import (
 var readOnlyRuntime = map[string][]int{
 	// typeequal(t, p, q) compares *p and *q (lib/src/runtime/alg.go): loads only.
 	"runtime.typeequal": {1, 2},
+	// The generic map entry points take the key by pointer (lib/src/runtime/map.go):
+	// they hash it, compare it and copy it into a slot (typedmemmove from it), and
+	// keep no pointer to it. The map and type operands are not big values.
+	"runtime.mapaccess1": {2},
+	"runtime.mapaccess2": {2},
+	"runtime.mapassign":  {2},
+	"runtime.mapdelete":  {2},
+	// chansend1(c, elem) copies *elem into the buffer or to a receiver
+	// (typedmemmove from it); a blocked sender's elem is read by the receiver
+	// while the sender waits. chanrecv1 and chanrecv2 write their elem: not listed.
+	"runtime.chansend1": {1},
 }
 
 var (
