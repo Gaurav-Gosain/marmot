@@ -1,6 +1,7 @@
 package codegen
 
 import (
+	"go/types"
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
@@ -43,6 +44,11 @@ func (f *funcGen) intrinsic(fn *ssa.Function, args []string) (res string, ok boo
 			return r, true
 		}
 	}
+	if pkg := originPkg(fn); pkg != nil && pkg.Pkg.Path() == "sync/atomic" && !f.m.p.opts.Release {
+		if op, ok := f.m.p.syncAtomicOp(fn); ok {
+			return f.atomicIntrinsic(op, args)
+		}
+	}
 	if !f.m.p.bodyless(fn) || fn.Pkg == nil {
 		return "", false
 	}
@@ -59,6 +65,13 @@ func (f *funcGen) intrinsic(fn *ssa.Function, args []string) (res string, ok boo
 	if !found {
 		return "", false
 	}
+	return f.atomicIntrinsic(op, args)
+}
+
+// atomicIntrinsic emits op on the address args[0], with the operands that
+// follow, and the write barrier of a pointer store, swap or compare and
+// swap.
+func (f *funcGen) atomicIntrinsic(op atomicOp, args []string) (res string, ok bool) {
 	t := op.typ
 	if t == "ptr" {
 		t = tP
@@ -103,6 +116,108 @@ func (f *funcGen) intrinsic(fn *ssa.Function, args []string) (res string, ok boo
 		return f.op("llvm.extractvalue %s[1] : !llvm.struct<(%s, i1)>", pair, mlir.Inner(t)), true
 	}
 	return "", false
+}
+
+// syncAtomicOp maps an exported function or method of sync/atomic onto
+// the operation intrinsic expands, as gc's compiler does: AddInt64 and
+// (*atomic.Int64).Add become one atomic instruction at the call. They have
+// Go bodies (lib/src/sync/atomic/atomic_marmot.go and the stock type.go),
+// so the body-less rule of atomicOps does not reach them, and a dev build
+// called them across packages, where nothing inlines. The bodies stay for
+// function values. A method is expanded only when the value field v of its
+// receiver is at offset 0, so the receiver pointer is the value's address;
+// Bool (a uint32 read as a bool) and Value stay calls. Dev builds only for
+// now: -release inlines most of these already, and expanding them there too
+// changes release code (about 1 KB smaller per program), which waits for a
+// timed comparison.
+func (p *Program) syncAtomicOp(fn *ssa.Function) (atomicOp, bool) {
+	name := fn.Name()
+	typ := ""
+	if recv := fn.Signature.Recv(); recv != nil {
+		ptr, ok := recv.Type().(*types.Pointer)
+		if !ok {
+			return atomicOp{}, false
+		}
+		named, ok := types.Unalias(ptr.Elem()).(*types.Named)
+		if !ok {
+			return atomicOp{}, false
+		}
+		typ = syncAtomicTypes[named.Obj().Name()]
+		st, ok := named.Underlying().(*types.Struct)
+		if typ == "" || !ok {
+			return atomicOp{}, false
+		}
+		at := -1
+		for i := range st.NumFields() {
+			if st.Field(i).Name() == "v" {
+				at = i
+			}
+		}
+		if at < 0 || p.opts.Sizes == nil {
+			return atomicOp{}, false
+		}
+		fields := make([]*types.Var, st.NumFields())
+		for i := range fields {
+			fields[i] = st.Field(i)
+		}
+		if p.opts.Sizes.Offsetsof(fields)[at] != 0 {
+			return atomicOp{}, false
+		}
+	} else {
+		for _, prefix := range []string{"CompareAndSwap", "Load", "Store", "Swap", "Add", "And", "Or"} {
+			if rest, ok := strings.CutPrefix(name, prefix); ok {
+				if typ = syncAtomicTypes[rest]; typ == "" {
+					return atomicOp{}, false
+				}
+				name = prefix
+				break
+			}
+		}
+		if typ == "" {
+			return atomicOp{}, false
+		}
+	}
+	switch name {
+	case "Load":
+		return atomicOp{"load", "", typ, ""}, true
+	case "Store":
+		return atomicOp{"store", "", typ, ""}, true
+	case "Swap":
+		return atomicOp{"rmw", "xchg", typ, "old"}, true
+	case "CompareAndSwap":
+		return atomicOp{"cas", "", typ, ""}, true
+	}
+	if typ == "ptr" {
+		return atomicOp{}, false
+	}
+	switch name {
+	case "Add":
+		return atomicOp{"rmw", "add", typ, "new"}, true
+	case "And":
+		return atomicOp{"rmw", "_and", typ, "old"}, true
+	case "Or":
+		return atomicOp{"rmw", "_or", typ, "old"}, true
+	}
+	return atomicOp{}, false
+}
+
+// originPkg is fn's package, or for an instance of a generic function or
+// method (atomic.Pointer[T].Load) its generic's package.
+func originPkg(fn *ssa.Function) *ssa.Package {
+	if fn.Pkg != nil {
+		return fn.Pkg
+	}
+	if o := fn.Origin(); o != nil {
+		return o.Pkg
+	}
+	return nil
+}
+
+// syncAtomicTypes gives the LLVM type of the value of each sync/atomic
+// function suffix (AddInt32) and receiver type (Int32). uintptr is 64 bit
+// on every supported target.
+var syncAtomicTypes = map[string]string{
+	"Int32": "i32", "Uint32": "i32", "Int64": "i64", "Uint64": "i64", "Uintptr": "i64", "Pointer": "ptr",
 }
 
 // funcPC implements internal/abi.FuncPCABI0 and FuncPCABIInternal: the code
