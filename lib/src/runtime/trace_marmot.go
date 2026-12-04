@@ -10,7 +10,7 @@
 //
 // Only a build with MARMOT_TRACE_V2=1 in the environment of marmot build has
 // the tracer (the marmot_tracev2 tag, and the trace build of the runtime
-// core, build/lib/tracev2). Every other build has the stubs in profile.go:
+// core, build/lib/tracev2). Every other build has the stubs in trace_off.go:
 // StartTrace fails, and no binary pays for the tracer.
 
 //go:build marmot_tracev2
@@ -402,7 +402,7 @@ func traceGeneration(out *rtTv2Out) [][]byte {
 }
 
 // The user annotations of runtime/trace go to the trace writer of the core
-// (rt_tv2_user), which drops them while tracing is off. profile.go has the
+// (rt_tv2_user), which drops them while tracing is off. trace_off.go has the
 // empty stubs of the default build.
 
 //go:linkname rt_tv2_user rt_tv2_user

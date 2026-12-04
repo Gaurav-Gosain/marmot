@@ -11,8 +11,8 @@ import (
 // gets the marmot_tracev2 tag (lib/src/runtime/trace_marmot.go) and the link
 // takes the trace build of the runtime core, build/lib/tracev2 (RT_TRACE=1:
 // the scheduler's trace hooks and tracev2.c; make -C runtime/core tracev2).
-// Without it the build is the build of before the tracer: profile.go with the
-// old stubs (profile_tracev2.go is its trace twin), and a runtime core with no hooks. (MARMOT_* variables are in the cache key.)
+// Without it the build is the build of before the tracer: the old stubs in
+// trace_off.go, and a runtime core with no hooks. (MARMOT_* variables are in the cache key.)
 
 const traceV2Tag = "marmot_tracev2"
 
