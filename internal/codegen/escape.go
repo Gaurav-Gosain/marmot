@@ -42,10 +42,17 @@ type escQuery struct {
 	running map[escKey]bool
 	cycle   bool
 	local   map[escKey]bool
+	// With MARMOT_ESC_FIXPOINT: the keys of local in the order they were
+	// added, the running keys whose optimistic assumption (does not
+	// escape) some result used, and the keys being recomputed with the
+	// pessimistic one.
+	order       []escKey
+	assumed     map[escKey]bool
+	pessimistic map[escKey]bool
 }
 
 func newEscQuery() *escQuery {
-	return &escQuery{running: map[escKey]bool{}, local: map[escKey]bool{}}
+	return &escQuery{running: map[escKey]bool{}, local: map[escKey]bool{}, assumed: map[escKey]bool{}, pessimistic: map[escKey]bool{}}
 }
 
 // paramEscapes reports whether parameter i of fn may escape fn.
@@ -108,15 +115,39 @@ func (p *Program) summary(q *escQuery, k escKey, v ssa.Value, ret bool) bool {
 	}
 	if q.running[k] {
 		q.cycle = true
+		if optEscFixpoint && !q.pessimistic[k] {
+			// Least fixed point: a value does not escape through a
+			// recursive call alone. If k's result under this
+			// assumption is "does not escape", the assumption holds;
+			// otherwise k is computed again assuming the worst.
+			q.assumed[k] = true
+			return false
+		}
 		return true // recursion: assume the worst
 	}
 	q.running[k] = true
 	outer := q.cycle
 	q.cycle = false
+	mark := len(q.order)
 	r = p.escapesF(q, v, map[ssa.Value]bool{}, false, ret)
+	if optEscFixpoint && r && q.assumed[k] {
+		// The assumption did not hold: drop what was computed under it
+		// and compute k again with the pessimistic answer for itself.
+		for _, kk := range q.order[mark:] {
+			delete(q.local, kk)
+		}
+		q.order = q.order[:mark]
+		delete(q.assumed, k)
+		q.pessimistic[k] = true
+		q.cycle = false
+		r = p.escapesF(q, v, map[ssa.Value]bool{}, false, ret)
+		delete(q.pessimistic, k)
+	}
+	delete(q.assumed, k)
 	delete(q.running, k)
 	if q.cycle {
 		q.local[k] = r
+		q.order = append(q.order, k)
 	} else {
 		p.escMu.Lock()
 		p.esc.done[k] = r
