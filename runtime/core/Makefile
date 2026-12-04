@@ -249,16 +249,22 @@ DARWIN_SDK ?= $(SDK)
 SYNTAX_JOBS ?= 8
 SYNTAX_SRCS := $(filter-out src/jspi_wasm32.c,$(wildcard src/*.c))
 SYNTAX_NATIVE := $(SYNTAX_SRCS) $(wildcard gpu/*.c)
+# A release clang does not add Debian's multiarch include directory for a
+# --target (bits/libc-header-start.h is not found): the target's own, else
+# the host's, comes after the system ones.
+SYNTAX_HOSTMA := $(firstword $(wildcard /usr/include/x86_64-linux-gnu /usr/include/aarch64-linux-gnu))
 check-syntax:
 	@fail=0; \
+	ma() { if [ -d /usr/include/$$1 ]; then echo -idirafter /usr/include/$$1; \
+		elif [ -n "$(SYNTAX_HOSTMA)" ]; then echo -idirafter $(SYNTAX_HOSTMA); fi; }; \
 	run() { name=$$1; shift; srcs=$$1; shift; \
-		out=$$(printf '%s\n' $$srcs | xargs -P $(SYNTAX_JOBS) -I{} sh -c '$(CC) "$$@" -c -o /dev/null {} 2>&1 || echo "check-syntax: {} fails"' sh "$$@" 2>&1); \
+		out=$$(printf '%s\n' $$srcs | xargs -P $(SYNTAX_JOBS) -I{} sh -c 'o=$$($(CC) "$$@" -c -o /dev/null {} 2>&1) && exit 0; printf "%s\n" "$$o"; r=$$(printf "%s\n" "$$o" | grep -m1 "error:" || printf "%s\n" "$$o" | head -1); echo "check-syntax: {} fails: $$r"' sh "$$@" 2>&1); \
 		if printf '%s\n' "$$out" | grep -q -e 'error:' -e '^check-syntax:'; then \
 			echo "== $$name: FAIL"; printf '%s\n' "$$out" | grep -e 'error:' -e '^check-syntax:' | head -20; fail=1; \
 		else echo "== $$name: ok"; fi; }; \
 	for v in "" -DRT_TRACE=1 -DRT_RACE=1; do \
 		for t in x86_64-linux-gnu aarch64-linux-gnu; do \
-			run "$$t$$v" "$(SYNTAX_NATIVE)" --target=$$t $(CFLAGS_LANG) $(CFLAGS_CODE) -fno-omit-frame-pointer $$v; \
+			run "$$t$$v" "$(SYNTAX_NATIVE)" --target=$$t $$(ma $$t) $(CFLAGS_LANG) $(CFLAGS_CODE) -fno-omit-frame-pointer $$v; \
 		done; \
 		if [ -n "$(DARWIN_SDK)" ]; then for t in arm64-apple-macosx11.0 x86_64-apple-macosx11.0; do \
 			run "$$t$$v" "$(SYNTAX_NATIVE)" --target=$$t $(CFLAGS_LANG) -isysroot $(DARWIN_SDK) $(CFLAGS_CODE) -fno-omit-frame-pointer $$v; \

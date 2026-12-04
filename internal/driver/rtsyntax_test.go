@@ -3,6 +3,7 @@
 package driver
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -26,14 +27,25 @@ func TestRuntimeSyntax(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("make", "-s", "check-syntax")
+	// The clang the driver uses ($LLVM_BIN, the install record, Homebrew,
+	// PATH), not the Makefile's default.
+	clang := LLVMTool("clang")
+	if _, err := os.Stat(clang); err != nil {
+		t.Skipf("no clang: %v", err)
+	}
+	cmd := exec.Command("make", "-s", "check-syntax", "CC="+clang)
 	cmd.Dir = filepath.Join(root, "runtime", "core")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		if strings.Contains(string(out), "clang: No such file") || strings.Contains(string(out), "clang: not found") {
-			t.Skip("no clang")
+		// Each failing source prints "check-syntax: FILE fails: " and the
+		// first error line of its compile (or its first line).
+		var why []string
+		for _, l := range strings.Split(string(out), "\n") {
+			if strings.HasPrefix(l, "== ") && strings.HasSuffix(l, ": FAIL") || strings.HasPrefix(l, "check-syntax: ") {
+				why = append(why, l)
+			}
 		}
-		t.Fatalf("make check-syntax: %v\n%s", err, out)
+		t.Fatalf("make check-syntax CC=%s: %v\n%s\n\nwhole output:\n%s", clang, err, strings.Join(why, "\n"), out)
 	}
 	t.Logf("%s", out)
 }
