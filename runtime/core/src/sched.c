@@ -2903,6 +2903,7 @@ void sched_dump(void) {
     kv("p", m->p ? m->p->id : -1);
     kv("curg", m->curg ? m->curg->id : -1);
     kv("locks", m->locks);
+    kv("rtlocks", m->rtlocks);
     kv("spinning", m->spinning);
     kv("idle", m->idle);
     kv("nextp", m->nextp ? m->nextp->id : -1);
