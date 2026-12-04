@@ -1,11 +1,14 @@
 package driver
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Gaurav-Gosain/marmot/internal/wasmfile"
 )
 
 // TestWasmBuildMode checks -buildmode c-shared: a wasip1 reactor only.
@@ -138,5 +141,52 @@ func TestWasmSmallTag(t *testing.T) {
 		if got := slices.Contains(b.loaderTags(), "marmot_small"); got != c.want {
 			t.Errorf("%s with MARMOT_WASM_SMALL=%q: tag marmot_small %v, want %v", c.goarch, c.env, got, c.want)
 		}
+	}
+}
+
+// TestTypeLinkSyms keeps the entries of the objects whose descriptors are
+// live in the link map (names with spaces too), and none when rt_typelinks
+// is not live.
+func TestTypeLinkSyms(t *testing.T) {
+	m := `    Addr      Off     Size Out     In      Symbol
+       -     2180    ae251 CODE
+       -     2186        4         /w/m000.o:(rt_typelinks)
+       -     2186        4                 rt_typelinks
+   14273    b464e        1         /w/m007.o:(.rodata.type:map[string]int.gcdata)
+   14273    b464e        1                 type:map[string]int.gcdata
+   14290    b466b       38         /w/m007.o:(.rodata.type:map[string]int)
+   14290    b466b       38                 type:map[string]int
+   1f6f0    bfacb       38                 type:[]int
+   1f730    bfb0b       38                 type:func(int) string
+`
+	dir := t.TempDir()
+	p := filepath.Join(dir, "link.map")
+	if err := os.WriteFile(p, []byte(m), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var objs []string
+	for i, syms := range [][]string{
+		{"type:map[string]int", "type:[]int", "type:[]string"}, // []string is dead
+		{"type:func(int) string", "type:[]int"},
+	} {
+		o := filepath.Join(dir, fmt.Sprintf("m%d.o", i))
+		if err := os.WriteFile(o, wasmfile.TypeLinkObject(syms), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		objs = append(objs, o)
+	}
+	syms, err := typeLinkSyms(p, objs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"type:[]int", "type:func(int) string", "type:map[string]int"}
+	if !slices.Equal(syms, want) {
+		t.Errorf("typeLinkSyms = %q, want %q", syms, want)
+	}
+	if err := os.WriteFile(p, []byte(strings.ReplaceAll(m, "rt_typelinks", "rt_other")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if syms, _ := typeLinkSyms(p, objs); syms != nil {
+		t.Errorf("entries %q without rt_typelinks", syms)
 	}
 }

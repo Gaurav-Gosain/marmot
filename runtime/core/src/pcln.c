@@ -153,9 +153,11 @@ RT_API void **rt_typelinks(intptr_t *n) {
   *n = (intptr_t)(size / sizeof(void *));
   return (void **)p;
 }
-#elif RT_OS_LINUX
+#elif RT_OS_LINUX || RT_OS_WASI
 // The linker defines these for a section named like a C identifier. The
-// link uses -z start-stop-gc, so these references keep no entry alive.
+// link uses -z start-stop-gc, so these references keep no entry alive. On
+// wasm the driver links the table from the live descriptors (linkTypeLinks
+// in internal/driver/wasm.go); without it the symbols are null.
 extern void *__start_marmot_tlinks[] __attribute__((weak, visibility("hidden")));
 extern void *__stop_marmot_tlinks[] __attribute__((weak, visibility("hidden")));
 RT_API void **rt_typelinks(intptr_t *n) {

@@ -71,7 +71,8 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 		return fmt.Errorf("-target wasip1/wasm needs wasm-opt (binaryen: brew install binaryen, or set MARMOT_WASMOPT)")
 	}
 	raw := filepath.Join(b.work, "link.wasm")
-	args := []string{"-o", raw}
+	linkMap := filepath.Join(b.work, "link.map")
+	args := []string{"-o", raw, "--Map=" + linkMap}
 	reactor := reactorMode(b.cfg.BuildMode)
 	if reactor {
 		// A WASI reactor: _initialize (the runtime and the package
@@ -92,6 +93,9 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 		args = append(args, cl)
 	}
 	if err := b.run(ld, args...); err != nil {
+		return err
+	}
+	if err := b.linkTypeLinks(ld, args, objs, linkMap); err != nil {
 		return err
 	}
 	exports, err := linkedExports(raw)
@@ -278,4 +282,79 @@ func buildWat(cfg Config) (string, error) {
 		return "", fmt.Errorf("wasm-dis: %v: %s", err, b)
 	}
 	return out, nil
+}
+
+// linkTypeLinks gives reflect its type link table on wasm. ELF and Mach-O
+// links keep a marmot_tlinks entry only while its descriptor is live
+// (SHF_LINK_ORDER, live_support); wasm-ld has no such rule and drops every
+// entry, so SliceOf and the like built new descriptors, not identical to
+// the static ones. When the first link kept rt_typelinks (reflect looks
+// types up), this takes the entries that codegen wrote into the objects,
+// keeps those whose descriptor the first link kept (the link map), writes
+// them as a retained marmot_tlinks segment (wasmfile.TypeLinkObject), and
+// links again with it. So no code or data stays alive that the first link
+// dropped.
+func (b *build) linkTypeLinks(ld string, args, objs []string, linkMap string) error {
+	syms, err := typeLinkSyms(linkMap, objs)
+	if err != nil || len(syms) == 0 {
+		return err
+	}
+	obj := filepath.Join(b.work, "tlinks.o")
+	if err := os.WriteFile(obj, wasmfile.TypeLinkObject(syms), 0o644); err != nil {
+		return err
+	}
+	return b.run(ld, append(slices.Clip(args), obj)...)
+}
+
+// typeLinkSyms returns, sorted, the type link entries of objs whose
+// descriptors are live in the wasm-ld link map, or none when rt_typelinks
+// is not live.
+func typeLinkSyms(linkMap string, objs []string) ([]string, error) {
+	live, err := liveSyms(linkMap)
+	if err != nil || !live["rt_typelinks"] {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var syms []string
+	for _, o := range objs {
+		data, err := os.ReadFile(o)
+		if err != nil {
+			return nil, err
+		}
+		ts, err := wasmfile.TypeLinkTargets(data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %v", o, err)
+		}
+		for _, s := range ts {
+			if live[s] && !seen[s] {
+				seen[s] = true
+				syms = append(syms, s)
+			}
+		}
+	}
+	slices.Sort(syms)
+	return syms, nil
+}
+
+// liveSyms reads a wasm-ld link map: the symbols in the output. Symbol
+// lines have no input file ("file:(section)"); the name, which may hold
+// spaces, follows the Addr, Off and Size columns.
+func liveSyms(linkMap string) (map[string]bool, error) {
+	data, err := os.ReadFile(linkMap)
+	if err != nil {
+		return nil, err
+	}
+	live := map[string]bool{}
+	for line := range strings.Lines(string(data)) {
+		if len(strings.Fields(line)) < 4 || strings.Contains(line, ":(") {
+			continue
+		}
+		rest := line
+		for range 3 {
+			rest = strings.TrimLeft(rest, " \t")
+			rest = rest[strings.IndexAny(rest+" ", " \t"):]
+		}
+		live[strings.TrimSpace(rest)] = true
+	}
+	return live, nil
 }

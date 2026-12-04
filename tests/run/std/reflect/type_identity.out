@@ -1,0 +1,11 @@
+SliceOf(int)           == true, map key found true
+PointerTo(T)           == true, map key found true
+PointerTo([]string)    == true, map key found true
+MapOf(string,int)      == true, map key found true
+ArrayOf(4,int)         == true, map key found true
+ChanOf(both,int)       == true, map key found true
+FuncOf(int)string      == true, map key found true
+SliceOf(*T)            == true, map key found true
+MakeSlice(SliceOf(int)).([]int): true
+New(T).(*T): true
+MakeMap(MapOf(string,int)).(map[string]int): true
