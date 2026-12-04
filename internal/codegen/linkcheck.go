@@ -25,11 +25,15 @@ import (
 func (p *Program) checkLinknames() error {
 	tm := newTypeMapper(p.opts.Sizes)
 	errs, failed := p.redirectGCCompat(tm)
+	// Every function the program defines, methods included (byPkg holds
+	// the methods of the named types too): goccy/go-json pulls
+	// reflect.(*rtype).Kind and 28 more, which a scan of package members
+	// alone did not see, so neither their signatures nor their presence
+	// were checked.
 	defs := map[string]*ssa.Function{}
 	for _, pkg := range p.pkgs {
-		for _, mem := range pkg.Members {
-			fn, ok := mem.(*ssa.Function)
-			if ok && fn.TypeParams().Len() == 0 && !p.bodyless(fn) {
+		for _, fn := range p.byPkg[pkg] {
+			if fn.TypeParams().Len() == 0 && !p.bodyless(fn) {
 				defs[p.computeSymbol(fn)] = fn
 			}
 		}

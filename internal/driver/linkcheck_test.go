@@ -32,7 +32,8 @@ func TestLinknameMismatch(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "build", "bin", "marmot-backend")); err != nil {
 		t.Skip("no installed backend")
 	}
-	const head = "package main\n\nimport \"unsafe\"\n\ntype slice struct {\n\tp    unsafe.Pointer\n\tl, c int\n}\n\n"
+	// reflect is in every case's program: the method cases pull its *rtype methods.
+	const head = "package main\n\nimport (\n\t_ \"reflect\"\n\t\"unsafe\"\n)\n\ntype slice struct {\n\tp    unsafe.Pointer\n\tl, c int\n}\n\n"
 	cases := []struct {
 		name, decl, call string
 		want             []string // in the error; none: the build succeeds
@@ -51,6 +52,12 @@ func TestLinknameMismatch(t *testing.T) {
 			"_ = iterstart", []string{"//go:linkname iterstart runtime.mapiterstart: the caller passes a *hiter in gc's layout"}},
 		{"getg", "//go:linkname getg runtime.getg\nfunc getg() unsafe.Pointer\n",
 			"_ = getg", []string{"//go:linkname getg runtime.getg: marmot's g is not gc's g"}},
+		// A method target (goccy/go-json pulls reflect.(*rtype).Kind): its
+		// definition is found, so the signature is checked.
+		{"method", "//go:linkname kind reflect.(*rtype).Kind\nfunc kind(t unsafe.Pointer) uint\n",
+			"_ = kind", nil},
+		{"method result", "//go:linkname kind reflect.(*rtype).Kind\nfunc kind(t unsafe.Pointer) (uint, bool)\n",
+			"_ = kind", []string{"//go:linkname kind reflect.(*rtype).Kind: the declaration kind(t unsafe.Pointer) (uint, bool)", "does not match the definition Kind"}},
 		// The target's layout in other Go types (unsafe.Pointer for *_type).
 		{"same layout", "//go:linkname clr runtime.typedmemclr\nfunc clr(t, p unsafe.Pointer)\n",
 			"_ = clr", nil},
