@@ -1,4 +1,34 @@
 # How marmot serves each target of tests/world/linknames.txt (TestWorldLinknames): symbol, status, modules.
+reflect.(*rtype).Align native github.com/goccy/go-json
+reflect.(*rtype).AssignableTo native github.com/goccy/go-json
+reflect.(*rtype).Bits native github.com/goccy/go-json
+reflect.(*rtype).ChanDir native github.com/goccy/go-json
+reflect.(*rtype).Comparable native github.com/goccy/go-json
+reflect.(*rtype).ConvertibleTo native github.com/goccy/go-json
+reflect.(*rtype).Elem native github.com/goccy/go-json
+reflect.(*rtype).Field native github.com/goccy/go-json
+reflect.(*rtype).FieldAlign native github.com/goccy/go-json
+reflect.(*rtype).FieldByIndex native github.com/goccy/go-json
+reflect.(*rtype).FieldByName native github.com/goccy/go-json
+reflect.(*rtype).FieldByNameFunc native github.com/goccy/go-json
+reflect.(*rtype).Implements native github.com/goccy/go-json
+reflect.(*rtype).In native github.com/goccy/go-json
+reflect.(*rtype).IsVariadic native github.com/goccy/go-json
+reflect.(*rtype).Key native github.com/goccy/go-json
+reflect.(*rtype).Kind native github.com/goccy/go-json
+reflect.(*rtype).Len native github.com/goccy/go-json
+reflect.(*rtype).Method native github.com/goccy/go-json
+reflect.(*rtype).MethodByName native github.com/goccy/go-json
+reflect.(*rtype).Name native github.com/goccy/go-json
+reflect.(*rtype).NumField native github.com/goccy/go-json
+reflect.(*rtype).NumIn native github.com/goccy/go-json
+reflect.(*rtype).NumMethod native github.com/goccy/go-json
+reflect.(*rtype).NumOut native github.com/goccy/go-json
+reflect.(*rtype).Out native github.com/goccy/go-json
+reflect.(*rtype).PkgPath native github.com/goccy/go-json
+reflect.(*rtype).Size native github.com/goccy/go-json
+reflect.(*rtype).String native github.com/goccy/go-json
+reflect.(*rtype).ptrTo native github.com/goccy/go-json
 reflect.ifaceE2I native github.com/modern-go/reflect2
 reflect.ifaceIndir native github.com/goccy/go-json
 reflect.makemap native github.com/bytedance/sonic github.com/goccy/go-json github.com/modern-go/reflect2
