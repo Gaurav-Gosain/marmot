@@ -1,4 +1,4 @@
-# How marmot serves each target of tests/world/linknames.txt (TestWorldLinknames): symbol, status, modules.
+# How marmot serves each target of tests/world/linknames.txt (TestWorldLinknames): symbol, status, then the list's text.
 reflect.(*rtype).Align native github.com/goccy/go-json
 reflect.(*rtype).AssignableTo native github.com/goccy/go-json
 reflect.(*rtype).Bits native github.com/goccy/go-json

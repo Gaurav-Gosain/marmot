@@ -1,0 +1,317 @@
+# Symbols gc's standard library makes linkable on linux/amd64 (tests/gen/linkgen): symbol, func or var, then the pullers gc names.
+bytes.Repeat func gitee.com/quant1x/num
+crypto/internal/boring.runtime_arg0 func
+crypto/internal/boring/bcache.registerCache func
+crypto/internal/fips140deps/time.monoTime func
+crypto/internal/fips140hash.sha3Unwrap func
+crypto/tls.aeadAESGCMTLS13 func github.com/xtls/xray-core github.com/v2fly/v2ray-core
+crypto/tls.cipherSuitesTLS13 var github.com/quic-go/quic-go github.com/sagernet/quic-go
+crypto/tls.defaultCipherSuitesTLS13 var github.com/quic-go/quic-go github.com/sagernet/quic-go
+crypto/tls.defaultCipherSuitesTLS13NoAES var github.com/quic-go/quic-go github.com/sagernet/quic-go
+crypto/tls.errNoCertificates var github.com/xtls/xray-core
+crypto/x509.systemRoots var github.com/breml/rootcerts
+database/sql.convertAssign func ariga.io/entcache
+database/sql.drivers var github.com/instana/go-sensor
+debug/buildinfo.errNotGoExe var github.com/quay/claircore
+go/build.defaultReleaseTags var github.com/gopherjs/gopherjs
+go/build.defaultToolTags var github.com/gopherjs/gopherjs
+go/build.parseFileHeader func github.com/bazelbuild/bazel-gazelle
+go/build.readComments func github.com/bazelbuild/bazel-gazelle
+go/types.srcimporter_setUsesCgo func
+internal/bytealg.MakeNoZero func
+internal/coverage/cfile.getCovCounterList func
+internal/cpu.ARM var
+internal/cpu.ARM64 var
+internal/cpu.Loong64 var
+internal/cpu.MIPS64X var
+internal/cpu.PPC64 var
+internal/cpu.RISCV64 var
+internal/cpu.S390X var
+internal/cpu.X86 var
+internal/godebug.registerMetric func
+internal/godebug.setNewIncNonDefault func
+internal/godebug.setUpdate func
+internal/poll.IsPollDescriptor func github.com/opencontainers/runc
+internal/poll.runtime_Semacquire func
+internal/poll.runtime_Semrelease func
+internal/poll.runtime_isPollServerDescriptor func
+internal/poll.runtime_pollClose func
+internal/poll.runtime_pollOpen func
+internal/poll.runtime_pollReset func
+internal/poll.runtime_pollServerInit func
+internal/poll.runtime_pollSetDeadline func
+internal/poll.runtime_pollUnblock func
+internal/poll.runtime_pollWait func
+internal/poll.runtime_pollWaitCanceled func
+internal/reflectlite.chanlen func
+internal/reflectlite.ifaceE2I func
+internal/reflectlite.maplen func
+internal/reflectlite.resolveNameOff func
+internal/reflectlite.resolveTypeOff func
+internal/reflectlite.typedmemmove func
+internal/reflectlite.unsafe_New func
+internal/runtime/atomic.casPointer func
+internal/runtime/atomic.storePointer func
+internal/syscall/unix.gostring func
+internal/testlog.SetPanicOnExit0 func
+maps.clone func
+math.Float32bits func gitee.com/quant1x/num
+math/big.addMulVVW func github.com/remyoudompheng/bigfft
+math/big.addVW func github.com/remyoudompheng/bigfft
+math/big.shlVU func github.com/remyoudompheng/bigfft
+math/big.subVW func github.com/remyoudompheng/bigfft
+net.defaultNS var github.com/pojntfx/hydrapp/hydrapp github.com/mtibben/androiddnsfix
+net.favoriteAddrFamily func A github.com/database64128/tfo-go/v2 github.com/metacubex/tfo-go github.com/sagernet/tfo-go
+net.ipToSockaddr func github.com/database64128/tfo-go/v2 github.com/metacubex/tfo-go github.com/sagernet/tfo-go
+net.isDomainName func github.com/sagernet/sing
+net.listenerBacklog func github.com/database64128/tfo-go/v2 github.com/metacubex/tfo-go github.com/sagernet/tfo-go
+net.loopbackIP func github.com/database64128/tfo-go/v2 github.com/metacubex/tfo-go github.com/sagernet/tfo-go
+net.newUnixFile func
+net/http.cloneMultipartFileHeader func github.com/searKing/golang
+net/http.cloneMultipartForm func github.com/searKing/golang
+net/http.cloneOrMakeHeader func github.com/searKing/golang
+net/http.cloneTLSConfig func github.com/searKing/golang
+net/http.cloneURL func github.com/searKing/golang
+net/http.cloneURLValues func github.com/searKing/golang
+net/http.parseBasicAuth func github.com/sagernet/sing
+net/http.readRequest func github.com/sagernet/sing github.com/v2fly/v2ray-core/v4 github.com/v2fly/v2ray-core/v5
+net/textproto.readMIMEHeader func github.com/qtgolang/SunnyNet
+os.checkClonePidfd func
+os.ignoreSIGSYS func
+os.restoreSIGSYS func
+os.runtime_args func
+os.runtime_beforeExit func
+os.sigpipe func
+os/signal.signalWaitUntilIdle func
+os/signal.signal_disable func
+os/signal.signal_enable func
+os/signal.signal_ignore func
+os/signal.signal_ignored func
+os/signal.signal_recv func
+plugin.lastmoduleinit func
+reflect.add func github.com/pinpoint-apm/pinpoint-go-agent github.com/vmware/govmomi
+reflect.addReflectOff func
+reflect.chancap func
+reflect.chanclose func
+reflect.chanlen func
+reflect.chanrecv func
+reflect.chansend0 func
+reflect.gcbits func
+reflect.growslice func github.com/cloudwego/dynamicgo
+reflect.ifaceE2I func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/v2pro/plz
+reflect.ifaceIndir func
+reflect.makechan func
+reflect.makemap func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/goccy/go-json github.com/RomiChan/protobuf github.com/segmentio/encoding github.com/v2pro/plz
+reflect.mapaccess func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/v2pro/plz
+reflect.mapaccess_faststr func
+reflect.mapassign func github.com/modern-go/reflect2 github.com/goccy/go-json
+reflect.mapassign0 func gitee.com/quant1x/gox github.com/v2pro/plz
+reflect.mapassign_faststr0 func
+reflect.mapclear func
+reflect.mapdelete func
+reflect.mapdelete_faststr func
+reflect.mapiterelem func github.com/goccy/go-json gonum.org/v1/gonum
+reflect.mapiterinit func github.com/modern-go/reflect2 gitee.com/quant1x/gox github.com/v2pro/plz github.com/wI2L/jettison
+reflect.mapiterkey func github.com/goccy/go-json gonum.org/v1/gonum
+reflect.mapiternext func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/goccy/go-json github.com/v2pro/plz github.com/wI2L/jettison
+reflect.maplen func github.com/goccy/go-json github.com/wI2L/jettison
+reflect.memclrNoHeapPointers func
+reflect.memmove func
+reflect.resolveNameOff func github.com/agiledragon/gomonkey/v2
+reflect.resolveTextOff func github.com/agiledragon/gomonkey/v2
+reflect.resolveTypeOff func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/v2pro/plz github.com/timandy/routine
+reflect.rselect func
+reflect.rtypeOff func github.com/goccy/go-json
+reflect.toType func fortio.org/log github.com/goccy/go-json github.com/goccy/go-reflect github.com/sohaha/zlsgo
+reflect.typedarrayclear func
+reflect.typedmemclr func github.com/ugorji/go/codec
+reflect.typedmemclrpartial func
+reflect.typedmemmove func gitee.com/quant1x/gox github.com/goccy/json github.com/modern-go/reflect2 github.com/ugorji/go/codec github.com/v2pro/plz
+reflect.typedslicecopy func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/RomiChan/protobuf github.com/segmentio/encoding github.com/v2pro/plz
+reflect.typehash func
+reflect.typelinks func gitee.com/quant1x/gox github.com/goccy/json github.com/modern-go/reflect2 github.com/vmware/govmomi github.com/pinpoint-apm/pinpoint-go-agent github.com/timandy/routine github.com/v2pro/plz
+reflect.typesByString func github.com/aristanetworks/goarista fortio.org/log
+reflect.unsafe_New func gitee.com/quant1x/gox github.com/goccy/json github.com/modern-go/reflect2 github.com/v2pro/plz
+reflect.unsafe_NewArray func gitee.com/quant1x/gox github.com/bytedance/sonic github.com/goccy/json github.com/modern-go/reflect2 github.com/segmentio/encoding github.com/segmentio/kafka-go github.com/v2pro/plz
+reflect.unsafeslice func
+reflect.verifyNotInHeapPtr func
+runtime.FuncForPC func gitee.com/quant1x/gox
+runtime._cgo_setenv var github.com/ebitengine/purego
+runtime._cgo_unsetenv var github.com/ebitengine/purego
+runtime.add func fortio.org/log
+runtime.atomicwb func github.com/bytedance/gopkg github.com/songzhibin97/gkit
+runtime.callers func github.com/phuslu/log
+runtime.cgocall func github.com/ebitengine/purego
+runtime.chanbuf func github.com/fjl/memsize
+runtime.cheaprand func github.com/bytedance/gopkg
+runtime.cheaprand64 func github.com/zhangyunhao116/fastrand
+runtime.cheaprandn func github.com/phuslu/log
+runtime.checkptrBase func github.com/bytedance/sonic
+runtime.convT64 func github.com/bytedance/sonic
+runtime.convTslice func github.com/bytedance/sonic
+runtime.convTstring func github.com/bytedance/sonic
+runtime.entersyscall func gvisor.dev/gvisor
+runtime.entersyscallblock func gvisor.dev/gvisor
+runtime.exitsyscall func gvisor.dev/gvisor
+runtime.fastrand func
+runtime.fastrand64 func
+runtime.fastrandn func
+runtime.findObject func github.com/bytedance/sonic
+runtime.findfunc func github.com/phuslu/log
+runtime.funcline1 func github.com/phuslu/log
+runtime.getAuxv func
+runtime.getitab func github.com/bytedance/sonic
+runtime.getm func fortio.org/log
+runtime.goarm var github.com/creativeprojects/go-selfupdate
+runtime.goarmsoftfp var
+runtime.gopanic func
+runtime.gopark func gvisor.dev/gvisor github.com/sagernet/gvisor
+runtime.goready func gvisor.dev/gvisor github.com/sagernet/gvisor
+runtime.gostring func
+runtime.goyield func gvisor.dev/gvisor github.com/sagernet/gvisor
+runtime.growslice func github.com/bytedance/sonic github.com/chenzhuoyu/iasm github.com/cloudwego/dynamicgo github.com/ugorji/go/codec
+runtime.heapObjectsCanMove func
+runtime.iscgo var github.com/ebitengine/purego
+runtime.lastmoduledatap var github.com/bytedance/sonic
+runtime.libfuzzerHookEqualFold func
+runtime.libfuzzerHookStrCmp func
+runtime.libfuzzerTraceCmp1 func
+runtime.libfuzzerTraceCmp2 func
+runtime.libfuzzerTraceCmp4 func
+runtime.libfuzzerTraceCmp8 func
+runtime.libfuzzerTraceConstCmp1 func
+runtime.libfuzzerTraceConstCmp2 func
+runtime.libfuzzerTraceConstCmp4 func
+runtime.libfuzzerTraceConstCmp8 func
+runtime.makemap func github.com/ugorji/go/codec
+runtime.makemap_small func github.com/bytedance/sonic
+runtime.makeslice func github.com/bytedance/sonic
+runtime.mallocgc func github.com/bytedance/gopkg github.com/bytedance/sonic github.com/cloudwego/frugal github.com/cockroachdb/cockroach github.com/cockroachdb/pebble github.com/ugorji/go/codec
+runtime.mapaccess2 func
+runtime.mapaccess2_fast32 func
+runtime.mapaccess2_fast64 func
+runtime.mapaccess2_faststr func
+runtime.mapassign func
+runtime.mapassign_fast32 func
+runtime.mapassign_fast32ptr func
+runtime.mapassign_fast64 func
+runtime.mapassign_fast64ptr func
+runtime.mapassign_faststr func
+runtime.mapdelete func github.com/ugorji/go/codec
+runtime.mapiterinit func github.com/bytedance/sonic github.com/goccy/go-json github.com/RomiChan/protobuf github.com/segmentio/encoding github.com/ugorji/go/codec github.com/wI2L/jettison
+runtime.mapiternext func github.com/bytedance/sonic github.com/RomiChan/protobuf github.com/segmentio/encoding github.com/ugorji/go/codec gonum.org/v1/gonum
+runtime.mayMoreStackMove func
+runtime.mayMoreStackPreempt func
+runtime.memclrHasPointers func github.com/bytedance/sonic
+runtime.memhash func github.com/aacfactory/fns github.com/dgraph-io/ristretto github.com/minio/simdjson-go github.com/nbd-wtf/go-nostr github.com/outcaste-io/ristretto github.com/puzpuzpuz/xsync/v2 github.com/puzpuzpuz/xsync/v3 github.com/authzed/spicedb github.com/pingcap/badger
+runtime.moduledataverify1 func github.com/bytedance/sonic
+runtime.morestackc func
+runtime.nanotime func
+runtime.netpollWaiters var
+runtime.newInlineUnwinder func github.com/phuslu/log
+runtime.newarray func github.com/RomiChan/protobuf github.com/segmentio/encoding github.com/ugorji/go/codec
+runtime.nilinterhash func github.com/anacrolix/stm github.com/aristanetworks/goarista
+runtime.noescape func github.com/bytedance/gopkg github.com/ebitengine/purego github.com/hamba/avro/v2 github.com/puzpuzpuz/xsync/v3 github.com/songzhibin97/gkit
+runtime.overrideWrite var golang.zx2c4.com/wireguard/windows
+runtime.pprof_blockProfileInternal func
+runtime.pprof_fpunwindExpand func
+runtime.pprof_goroutineProfileWithLabels func
+runtime.pprof_makeProfStack func
+runtime.pprof_memProfileInternal func
+runtime.pprof_mutexProfileInternal func
+runtime.pprof_threadCreateInternal func
+runtime.procPin func github.com/bytedance/gopkg github.com/choleraehyq/pid github.com/songzhibin97/gkit
+runtime.procUnpin func github.com/bytedance/gopkg github.com/choleraehyq/pid github.com/songzhibin97/gkit
+runtime.procyield func github.com/sagernet/sing-tun github.com/slackhq/nebula golang.zx2c4.com/wireguard
+runtime.rand func
+runtime.randn func
+runtime.setCrashFD func
+runtime.set_crosscall2 var github.com/ebitengine/purego
+runtime.setsigsegv func
+runtime.sigpanic func
+runtime.strhash func github.com/aristanetworks/goarista github.com/bytedance/sonic github.com/bytedance/go-tagexpr/v2 github.com/cloudwego/dynamicgo github.com/v2fly/v2ray-core/v5
+runtime.stringHash func github.com/k14s/starlark-go
+runtime.throw func github.com/bytedance/sonic github.com/cockroachdb/pebble github.com/dgraph-io/ristretto github.com/outcaste-io/ristretto github.com/pingcap/br gvisor.dev/gvisor github.com/sagernet/gvisor
+runtime.traceAdvance func
+runtime.traceClockNow func
+runtime.typedmemmove func github.com/RomiChan/protobuf github.com/segmentio/encoding
+runtime.typedslicecopy func github.com/segmentio/encoding
+runtime.typehash func github.com/puzpuzpuz/xsync/v2 github.com/puzpuzpuz/xsync/v3
+runtime.vdsoGettimeofdaySym var
+runtime.vgetrandom func
+runtime.wakep func gvisor.dev/gvisor
+runtime.writeBarrier var github.com/bytedance/sonic
+runtime.zeroVal var github.com/ugorji/go/codec
+runtime/debug.SetTraceback func
+runtime/debug.WriteHeapDump func
+runtime/debug.freeOSMemory func
+runtime/debug.modinfo func
+runtime/debug.readGCStats func
+runtime/debug.setGCPercent func
+runtime/debug.setMaxStack func
+runtime/debug.setMaxThreads func
+runtime/debug.setMemoryLimit func
+runtime/debug.setPanicOnFault func
+runtime/metrics.runtime_readMetrics func
+runtime/pprof.readProfile func github.com/pyroscope-io/pyroscope
+runtime/pprof.runtime_FrameStartLine func github.com/grafana/pyroscope-go/godeltaprof
+runtime/pprof.runtime_FrameSymbolName func github.com/grafana/pyroscope-go/godeltaprof
+runtime/pprof.runtime_cyclesPerSecond func github.com/grafana/pyroscope-go/godeltaprof github.com/pyroscope-io/godeltaprof
+runtime/pprof.runtime_expandFinalInlineFrame func github.com/grafana/pyroscope-go/godeltaprof github.com/pyroscope-io/godeltaprof
+runtime/pprof.runtime_getProfLabel func github.com/cloudwego/localsession
+runtime/pprof.runtime_setProfLabel func github.com/cloudwego/localsession
+runtime/trace.userLog func
+runtime/trace.userRegion func
+runtime/trace.userTaskCreate func
+runtime/trace.userTaskEnd func
+sync.fatal func
+sync.poolCleanup func github.com/bytedance/gopkg github.com/songzhibin97/gkit
+sync.runtime_Semacquire func gvisor.dev/gvisor github.com/sagernet/gvisor
+sync.runtime_SemacquireRWMutex func
+sync.runtime_SemacquireRWMutexR func
+sync.runtime_Semrelease func gvisor.dev/gvisor github.com/sagernet/gvisor
+sync.runtime_canSpin func github.com/livekit/protocol github.com/sagernet/gvisor gvisor.dev/gvisor
+sync.runtime_doSpin func github.com/livekit/protocol github.com/sagernet/gvisor gvisor.dev/gvisor
+sync.runtime_notifyListAdd func
+sync.runtime_notifyListCheck func
+sync.runtime_notifyListNotifyAll func
+sync.runtime_notifyListNotifyOne func
+sync.runtime_notifyListWait func
+sync.runtime_procPin func
+sync.runtime_procUnpin func
+sync.runtime_registerPoolCleanup func github.com/bytedance/gopkg github.com/songzhibin97/gkit
+sync.throw func
+sync/atomic.CompareAndSwapPointer func
+sync/atomic.StorePointer func
+sync/atomic.SwapPointer func
+sync/atomic.runtime_procPin func
+sync/atomic.runtime_procUnpin func
+syscall.Exit func
+syscall.Getpagesize func
+syscall.RawSyscall func
+syscall.RawSyscall6 func
+syscall.Syscall func
+syscall.Syscall6 func
+syscall.cgocaller func
+syscall.hasWaitingReaders func
+syscall.prlimit func
+syscall.runtimeSetenv func
+syscall.runtimeUnsetenv func
+syscall.runtime_AfterExec func
+syscall.runtime_AfterFork func gvisor.dev/gvisor
+syscall.runtime_AfterForkInChild func gvisor.dev/gvisor
+syscall.runtime_BeforeExec func
+syscall.runtime_BeforeFork func gvisor.dev/gvisor
+syscall.runtime_doAllThreadsSyscall func
+syscall.runtime_envs func
+time.Now func
+time.Sleep func
+time.absClock func
+time.absDate func
+time.newTimer func
+time.nextStdChunk func github.com/searKing/golang/go
+time.registerLoadFromEmbeddedTZData func
+time.resetTimer func
+time.stopTimer func
+weak.runtime_makeStrongFromWeak func
+weak.runtime_registerWeakPointer func

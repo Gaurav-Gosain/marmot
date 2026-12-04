@@ -1,0 +1,317 @@
+# How marmot serves each target of tests/std/linknames.txt (TestStdLinknames): symbol, status, then the list's text.
+bytes.Repeat native func gitee.com/quant1x/num
+crypto/internal/boring.runtime_arg0 missing func
+crypto/internal/boring/bcache.registerCache native func
+crypto/internal/fips140deps/time.monoTime native func
+crypto/internal/fips140hash.sha3Unwrap native func
+crypto/tls.aeadAESGCMTLS13 native func github.com/xtls/xray-core github.com/v2fly/v2ray-core
+crypto/tls.cipherSuitesTLS13 unchecked var github.com/quic-go/quic-go github.com/sagernet/quic-go
+crypto/tls.defaultCipherSuitesTLS13 unchecked var github.com/quic-go/quic-go github.com/sagernet/quic-go
+crypto/tls.defaultCipherSuitesTLS13NoAES unchecked var github.com/quic-go/quic-go github.com/sagernet/quic-go
+crypto/tls.errNoCertificates unchecked var github.com/xtls/xray-core
+crypto/x509.systemRoots unchecked var github.com/breml/rootcerts
+database/sql.convertAssign native func ariga.io/entcache
+database/sql.drivers unchecked var github.com/instana/go-sensor
+debug/buildinfo.errNotGoExe unchecked var github.com/quay/claircore
+go/build.defaultReleaseTags unchecked var github.com/gopherjs/gopherjs
+go/build.defaultToolTags unchecked var github.com/gopherjs/gopherjs
+go/build.parseFileHeader native func github.com/bazelbuild/bazel-gazelle
+go/build.readComments native func github.com/bazelbuild/bazel-gazelle
+go/types.srcimporter_setUsesCgo native func
+internal/bytealg.MakeNoZero native func
+internal/coverage/cfile.getCovCounterList native func
+internal/cpu.ARM unchecked var
+internal/cpu.ARM64 unchecked var
+internal/cpu.Loong64 unchecked var
+internal/cpu.MIPS64X unchecked var
+internal/cpu.PPC64 unchecked var
+internal/cpu.RISCV64 unchecked var
+internal/cpu.S390X unchecked var
+internal/cpu.X86 unchecked var
+internal/godebug.registerMetric native func
+internal/godebug.setNewIncNonDefault native func
+internal/godebug.setUpdate native func
+internal/poll.IsPollDescriptor native func github.com/opencontainers/runc
+internal/poll.runtime_Semacquire native func
+internal/poll.runtime_Semrelease native func
+internal/poll.runtime_isPollServerDescriptor native func
+internal/poll.runtime_pollClose native func
+internal/poll.runtime_pollOpen native func
+internal/poll.runtime_pollReset native func
+internal/poll.runtime_pollServerInit native func
+internal/poll.runtime_pollSetDeadline native func
+internal/poll.runtime_pollUnblock native func
+internal/poll.runtime_pollWait native func
+internal/poll.runtime_pollWaitCanceled native func
+internal/reflectlite.chanlen missing func
+internal/reflectlite.ifaceE2I missing func
+internal/reflectlite.maplen missing func
+internal/reflectlite.resolveNameOff missing func
+internal/reflectlite.resolveTypeOff missing func
+internal/reflectlite.typedmemmove missing func
+internal/reflectlite.unsafe_New missing func
+internal/runtime/atomic.casPointer missing func
+internal/runtime/atomic.storePointer missing func
+internal/syscall/unix.gostring missing func
+internal/testlog.SetPanicOnExit0 native func
+maps.clone native func
+math.Float32bits native func gitee.com/quant1x/num
+math/big.addMulVVW missing func github.com/remyoudompheng/bigfft
+math/big.addVW native func github.com/remyoudompheng/bigfft
+math/big.shlVU missing func github.com/remyoudompheng/bigfft
+math/big.subVW native func github.com/remyoudompheng/bigfft
+net.defaultNS unchecked var github.com/pojntfx/hydrapp/hydrapp github.com/mtibben/androiddnsfix
+net.favoriteAddrFamily native func A github.com/database64128/tfo-go/v2 github.com/metacubex/tfo-go github.com/sagernet/tfo-go
+net.ipToSockaddr native func github.com/database64128/tfo-go/v2 github.com/metacubex/tfo-go github.com/sagernet/tfo-go
+net.isDomainName native func github.com/sagernet/sing
+net.listenerBacklog native func github.com/database64128/tfo-go/v2 github.com/metacubex/tfo-go github.com/sagernet/tfo-go
+net.loopbackIP native func github.com/database64128/tfo-go/v2 github.com/metacubex/tfo-go github.com/sagernet/tfo-go
+net.newUnixFile native func
+net/http.cloneMultipartFileHeader native func github.com/searKing/golang
+net/http.cloneMultipartForm native func github.com/searKing/golang
+net/http.cloneOrMakeHeader native func github.com/searKing/golang
+net/http.cloneTLSConfig native func github.com/searKing/golang
+net/http.cloneURL native func github.com/searKing/golang
+net/http.cloneURLValues native func github.com/searKing/golang
+net/http.parseBasicAuth native func github.com/sagernet/sing
+net/http.readRequest native func github.com/sagernet/sing github.com/v2fly/v2ray-core/v4 github.com/v2fly/v2ray-core/v5
+net/textproto.readMIMEHeader native func github.com/qtgolang/SunnyNet
+os.checkClonePidfd native func
+os.ignoreSIGSYS native func
+os.restoreSIGSYS native func
+os.runtime_args native func
+os.runtime_beforeExit native func
+os.sigpipe native func
+os/signal.signalWaitUntilIdle native func
+os/signal.signal_disable native func
+os/signal.signal_enable native func
+os/signal.signal_ignore native func
+os/signal.signal_ignored native func
+os/signal.signal_recv native func
+plugin.lastmoduleinit missing func
+reflect.add missing func github.com/pinpoint-apm/pinpoint-go-agent github.com/vmware/govmomi
+reflect.addReflectOff missing func
+reflect.chancap missing func
+reflect.chanclose missing func
+reflect.chanlen missing func
+reflect.chanrecv missing func
+reflect.chansend0 missing func
+reflect.gcbits missing func
+reflect.growslice missing func github.com/cloudwego/dynamicgo
+reflect.ifaceE2I native func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/v2pro/plz
+reflect.ifaceIndir native func
+reflect.makechan missing func
+reflect.makemap native func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/goccy/go-json github.com/RomiChan/protobuf github.com/segmentio/encoding github.com/v2pro/plz
+reflect.mapaccess native func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/v2pro/plz
+reflect.mapaccess_faststr native func
+reflect.mapassign native func github.com/modern-go/reflect2 github.com/goccy/go-json
+reflect.mapassign0 native func gitee.com/quant1x/gox github.com/v2pro/plz
+reflect.mapassign_faststr0 native func
+reflect.mapclear missing func
+reflect.mapdelete missing func
+reflect.mapdelete_faststr missing func
+reflect.mapiterelem native func github.com/goccy/go-json gonum.org/v1/gonum
+reflect.mapiterinit native func github.com/modern-go/reflect2 gitee.com/quant1x/gox github.com/v2pro/plz github.com/wI2L/jettison
+reflect.mapiterkey native func github.com/goccy/go-json gonum.org/v1/gonum
+reflect.mapiternext native func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/goccy/go-json github.com/v2pro/plz github.com/wI2L/jettison
+reflect.maplen native func github.com/goccy/go-json github.com/wI2L/jettison
+reflect.memclrNoHeapPointers missing func
+reflect.memmove missing func
+reflect.resolveNameOff missing func github.com/agiledragon/gomonkey/v2
+reflect.resolveTextOff missing func github.com/agiledragon/gomonkey/v2
+reflect.resolveTypeOff native func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/v2pro/plz github.com/timandy/routine
+reflect.rselect missing func
+reflect.rtypeOff native func github.com/goccy/go-json
+reflect.toType native func fortio.org/log github.com/goccy/go-json github.com/goccy/go-reflect github.com/sohaha/zlsgo
+reflect.typedarrayclear missing func
+reflect.typedmemclr native func github.com/ugorji/go/codec
+reflect.typedmemclrpartial missing func
+reflect.typedmemmove native func gitee.com/quant1x/gox github.com/goccy/json github.com/modern-go/reflect2 github.com/ugorji/go/codec github.com/v2pro/plz
+reflect.typedslicecopy native func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/RomiChan/protobuf github.com/segmentio/encoding github.com/v2pro/plz
+reflect.typehash missing func
+reflect.typelinks native func gitee.com/quant1x/gox github.com/goccy/json github.com/modern-go/reflect2 github.com/vmware/govmomi github.com/pinpoint-apm/pinpoint-go-agent github.com/timandy/routine github.com/v2pro/plz
+reflect.typesByString missing func github.com/aristanetworks/goarista fortio.org/log
+reflect.unsafe_New native func gitee.com/quant1x/gox github.com/goccy/json github.com/modern-go/reflect2 github.com/v2pro/plz
+reflect.unsafe_NewArray native func gitee.com/quant1x/gox github.com/bytedance/sonic github.com/goccy/json github.com/modern-go/reflect2 github.com/segmentio/encoding github.com/segmentio/kafka-go github.com/v2pro/plz
+reflect.unsafeslice missing func
+reflect.verifyNotInHeapPtr missing func
+runtime.FuncForPC layout func gitee.com/quant1x/gox
+runtime._cgo_setenv unchecked var github.com/ebitengine/purego
+runtime._cgo_unsetenv unchecked var github.com/ebitengine/purego
+runtime.add missing func fortio.org/log
+runtime.atomicwb missing func github.com/bytedance/gopkg github.com/songzhibin97/gkit
+runtime.callers native func github.com/phuslu/log
+runtime.cgocall missing func github.com/ebitengine/purego
+runtime.chanbuf native func github.com/fjl/memsize
+runtime.cheaprand native func github.com/bytedance/gopkg
+runtime.cheaprand64 native func github.com/zhangyunhao116/fastrand
+runtime.cheaprandn native func github.com/phuslu/log
+runtime.checkptrBase missing func github.com/bytedance/sonic
+runtime.convT64 native func github.com/bytedance/sonic
+runtime.convTslice native func github.com/bytedance/sonic
+runtime.convTstring native func github.com/bytedance/sonic
+runtime.entersyscall native func gvisor.dev/gvisor
+runtime.entersyscallblock missing func gvisor.dev/gvisor
+runtime.exitsyscall native func gvisor.dev/gvisor
+runtime.fastrand native func
+runtime.fastrand64 native func
+runtime.fastrandn native func
+runtime.findObject missing func github.com/bytedance/sonic
+runtime.findfunc missing func github.com/phuslu/log
+runtime.funcline1 missing func github.com/phuslu/log
+runtime.getAuxv native func
+runtime.getitab native func github.com/bytedance/sonic
+runtime.getm missing func fortio.org/log
+runtime.goarm unchecked var github.com/creativeprojects/go-selfupdate
+runtime.goarmsoftfp unchecked var
+runtime.gopanic native func
+runtime.gopark missing func gvisor.dev/gvisor github.com/sagernet/gvisor
+runtime.goready layout func gvisor.dev/gvisor github.com/sagernet/gvisor
+runtime.gostring missing func
+runtime.goyield missing func gvisor.dev/gvisor github.com/sagernet/gvisor
+runtime.growslice gccompat func github.com/bytedance/sonic github.com/chenzhuoyu/iasm github.com/cloudwego/dynamicgo github.com/ugorji/go/codec
+runtime.heapObjectsCanMove missing func
+runtime.iscgo unchecked var github.com/ebitengine/purego
+runtime.lastmoduledatap unchecked var github.com/bytedance/sonic
+runtime.libfuzzerHookEqualFold missing func
+runtime.libfuzzerHookStrCmp missing func
+runtime.libfuzzerTraceCmp1 missing func
+runtime.libfuzzerTraceCmp2 missing func
+runtime.libfuzzerTraceCmp4 missing func
+runtime.libfuzzerTraceCmp8 missing func
+runtime.libfuzzerTraceConstCmp1 missing func
+runtime.libfuzzerTraceConstCmp2 missing func
+runtime.libfuzzerTraceConstCmp4 missing func
+runtime.libfuzzerTraceConstCmp8 missing func
+runtime.makemap gccompat func github.com/ugorji/go/codec
+runtime.makemap_small native func github.com/bytedance/sonic
+runtime.makeslice native func github.com/bytedance/sonic
+runtime.mallocgc gccompat func github.com/bytedance/gopkg github.com/bytedance/sonic github.com/cloudwego/frugal github.com/cockroachdb/cockroach github.com/cockroachdb/pebble github.com/ugorji/go/codec
+runtime.mapaccess2 native func
+runtime.mapaccess2_fast32 native func
+runtime.mapaccess2_fast64 native func
+runtime.mapaccess2_faststr native func
+runtime.mapassign native func
+runtime.mapassign_fast32 native func
+runtime.mapassign_fast32ptr gccompat func
+runtime.mapassign_fast64 native func
+runtime.mapassign_fast64ptr gccompat func
+runtime.mapassign_faststr native func
+runtime.mapdelete native func github.com/ugorji/go/codec
+runtime.mapiterinit gccompat func github.com/bytedance/sonic github.com/goccy/go-json github.com/RomiChan/protobuf github.com/segmentio/encoding github.com/ugorji/go/codec github.com/wI2L/jettison
+runtime.mapiternext gccompat func github.com/bytedance/sonic github.com/RomiChan/protobuf github.com/segmentio/encoding github.com/ugorji/go/codec gonum.org/v1/gonum
+runtime.mayMoreStackMove missing func
+runtime.mayMoreStackPreempt missing func
+runtime.memclrHasPointers missing func github.com/bytedance/sonic
+runtime.memhash native func github.com/aacfactory/fns github.com/dgraph-io/ristretto github.com/minio/simdjson-go github.com/nbd-wtf/go-nostr github.com/outcaste-io/ristretto github.com/puzpuzpuz/xsync/v2 github.com/puzpuzpuz/xsync/v3 github.com/authzed/spicedb github.com/pingcap/badger
+runtime.moduledataverify1 missing func github.com/bytedance/sonic
+runtime.morestackc missing func
+runtime.nanotime native func
+runtime.netpollWaiters unchecked var
+runtime.newInlineUnwinder missing func github.com/phuslu/log
+runtime.newarray native func github.com/RomiChan/protobuf github.com/segmentio/encoding github.com/ugorji/go/codec
+runtime.nilinterhash native func github.com/anacrolix/stm github.com/aristanetworks/goarista
+runtime.noescape missing func github.com/bytedance/gopkg github.com/ebitengine/purego github.com/hamba/avro/v2 github.com/puzpuzpuz/xsync/v3 github.com/songzhibin97/gkit
+runtime.overrideWrite unchecked var golang.zx2c4.com/wireguard/windows
+runtime.pprof_blockProfileInternal native func
+runtime.pprof_fpunwindExpand native func
+runtime.pprof_goroutineProfileWithLabels native func
+runtime.pprof_makeProfStack native func
+runtime.pprof_memProfileInternal native func
+runtime.pprof_mutexProfileInternal native func
+runtime.pprof_threadCreateInternal native func
+runtime.procPin native func github.com/bytedance/gopkg github.com/choleraehyq/pid github.com/songzhibin97/gkit
+runtime.procUnpin native func github.com/bytedance/gopkg github.com/choleraehyq/pid github.com/songzhibin97/gkit
+runtime.procyield native func github.com/sagernet/sing-tun github.com/slackhq/nebula golang.zx2c4.com/wireguard
+runtime.rand native func
+runtime.randn native func
+runtime.setCrashFD native func
+runtime.set_crosscall2 unchecked var github.com/ebitengine/purego
+runtime.setsigsegv missing func
+runtime.sigpanic native func
+runtime.strhash native func github.com/aristanetworks/goarista github.com/bytedance/sonic github.com/bytedance/go-tagexpr/v2 github.com/cloudwego/dynamicgo github.com/v2fly/v2ray-core/v5
+runtime.stringHash missing func github.com/k14s/starlark-go
+runtime.throw native func github.com/bytedance/sonic github.com/cockroachdb/pebble github.com/dgraph-io/ristretto github.com/outcaste-io/ristretto github.com/pingcap/br gvisor.dev/gvisor github.com/sagernet/gvisor
+runtime.traceAdvance native func
+runtime.traceClockNow native func
+runtime.typedmemmove native func github.com/RomiChan/protobuf github.com/segmentio/encoding
+runtime.typedslicecopy native func github.com/segmentio/encoding
+runtime.typehash native func github.com/puzpuzpuz/xsync/v2 github.com/puzpuzpuz/xsync/v3
+runtime.vdsoGettimeofdaySym unchecked var
+runtime.vgetrandom native func
+runtime.wakep missing func gvisor.dev/gvisor
+runtime.writeBarrier unchecked var github.com/bytedance/sonic
+runtime.zeroVal unchecked var github.com/ugorji/go/codec
+runtime/debug.SetTraceback native func
+runtime/debug.WriteHeapDump native func
+runtime/debug.freeOSMemory native func
+runtime/debug.modinfo native func
+runtime/debug.readGCStats native func
+runtime/debug.setGCPercent native func
+runtime/debug.setMaxStack native func
+runtime/debug.setMaxThreads native func
+runtime/debug.setMemoryLimit native func
+runtime/debug.setPanicOnFault native func
+runtime/metrics.runtime_readMetrics native func
+runtime/pprof.readProfile native func github.com/pyroscope-io/pyroscope
+runtime/pprof.runtime_FrameStartLine layout func github.com/grafana/pyroscope-go/godeltaprof
+runtime/pprof.runtime_FrameSymbolName layout func github.com/grafana/pyroscope-go/godeltaprof
+runtime/pprof.runtime_cyclesPerSecond native func github.com/grafana/pyroscope-go/godeltaprof github.com/pyroscope-io/godeltaprof
+runtime/pprof.runtime_expandFinalInlineFrame native func github.com/grafana/pyroscope-go/godeltaprof github.com/pyroscope-io/godeltaprof
+runtime/pprof.runtime_getProfLabel native func github.com/cloudwego/localsession
+runtime/pprof.runtime_setProfLabel native func github.com/cloudwego/localsession
+runtime/trace.userLog native func
+runtime/trace.userRegion native func
+runtime/trace.userTaskCreate native func
+runtime/trace.userTaskEnd native func
+sync.fatal native func
+sync.poolCleanup native func github.com/bytedance/gopkg github.com/songzhibin97/gkit
+sync.runtime_Semacquire native func gvisor.dev/gvisor github.com/sagernet/gvisor
+sync.runtime_SemacquireRWMutex native func
+sync.runtime_SemacquireRWMutexR native func
+sync.runtime_Semrelease native func gvisor.dev/gvisor github.com/sagernet/gvisor
+sync.runtime_canSpin missing func github.com/livekit/protocol github.com/sagernet/gvisor gvisor.dev/gvisor
+sync.runtime_doSpin missing func github.com/livekit/protocol github.com/sagernet/gvisor gvisor.dev/gvisor
+sync.runtime_notifyListAdd layout func
+sync.runtime_notifyListCheck native func
+sync.runtime_notifyListNotifyAll layout func
+sync.runtime_notifyListNotifyOne layout func
+sync.runtime_notifyListWait layout func
+sync.runtime_procPin native func
+sync.runtime_procUnpin native func
+sync.runtime_registerPoolCleanup native func github.com/bytedance/gopkg github.com/songzhibin97/gkit
+sync.throw native func
+sync/atomic.CompareAndSwapPointer native func
+sync/atomic.StorePointer native func
+sync/atomic.SwapPointer native func
+sync/atomic.runtime_procPin native func
+sync/atomic.runtime_procUnpin native func
+syscall.Exit native func
+syscall.Getpagesize native func
+syscall.RawSyscall native func
+syscall.RawSyscall6 native func
+syscall.Syscall native func
+syscall.Syscall6 native func
+syscall.cgocaller missing func
+syscall.hasWaitingReaders native func
+syscall.prlimit native func
+syscall.runtimeSetenv native func
+syscall.runtimeUnsetenv native func
+syscall.runtime_AfterExec native func
+syscall.runtime_AfterFork native func gvisor.dev/gvisor
+syscall.runtime_AfterForkInChild native func gvisor.dev/gvisor
+syscall.runtime_BeforeExec native func
+syscall.runtime_BeforeFork native func gvisor.dev/gvisor
+syscall.runtime_doAllThreadsSyscall missing func
+syscall.runtime_envs native func
+time.Now native func
+time.Sleep native func
+time.absClock native func
+time.absDate native func
+time.newTimer layout func
+time.nextStdChunk native func github.com/searKing/golang/go
+time.registerLoadFromEmbeddedTZData native func
+time.resetTimer layout func
+time.stopTimer layout func
+weak.runtime_makeStrongFromWeak native func
+weak.runtime_registerWeakPointer native func
