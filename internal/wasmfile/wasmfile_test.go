@@ -78,3 +78,26 @@ func TestImportModules(t *testing.T) {
 		t.Error("a cut section: no error")
 	}
 }
+
+// TestCleanFeatures writes the features section once, replacing an old one,
+// and a host reads it as lines.
+func TestCleanFeatures(t *testing.T) {
+	old := Section{SecCustom, append(appendName(nil, FeaturesSection), "old\n"...)}
+	m, err := Clean(Encode([]Section{old}), Options{Features: []string{"netpoll"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ss, err := Parse(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range ss {
+		if s.Name() == FeaturesSection {
+			got = append(got, string(s.Data[1+len(FeaturesSection):]))
+		}
+	}
+	if len(got) != 1 || got[0] != "netpoll\n" {
+		t.Errorf("features sections %q, want one with \"netpoll\\n\"", got)
+	}
+}

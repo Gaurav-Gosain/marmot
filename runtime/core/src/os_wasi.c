@@ -191,7 +191,7 @@ intptr_t os_syscall6(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3, ui
   return -WASI_ENOSYS;  // ENOSYS: no raw system calls on WASI
 }
 
-// ---- what signal.c, prof.c and netpoll.c give other targets ----
+// ---- what signal.c and prof.c give other targets (netpoll.c has a WASI part) ----
 
 static void (*sigpanic_fn)(uintptr_t addr, int32_t kind);
 RT_API void rt_set_sigpanic(void (*fn)(uintptr_t addr, int32_t kind)) { sigpanic_fn = fn; }
@@ -225,18 +225,6 @@ RT_API intptr_t rt_prof_read(uint64_t *buf, intptr_t n, intptr_t *ntagsp) {
   return -1;
 }
 RT_API void rt_prof_set_labels_offset(intptr_t off) {}
-
-_Atomic int32_t netpoll_waiters;
-_Atomic int32_t netpoll_blocked;
-_Atomic int64_t netpoll_last;
-bool netpoll_inited(void) { return false; }
-void netpoll_break(void) {}
-int32_t netpoll(int64_t ns) { return 0; }
-RT_API void *rt_poll_open(int32_t fd) { return 0; }
-RT_API void rt_poll_evict(void *h) {}
-RT_API void rt_poll_wake(void *h, int32_t mode) {}
-RT_API void rt_poll_close(void *h) {}
-RT_API int32_t rt_poll_wait(void *h, int32_t mode, int64_t deadline) { return -WASI_ENOSYS; }
 
 // ---- what io.c and libcall.c give other targets ----
 

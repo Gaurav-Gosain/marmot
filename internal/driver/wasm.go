@@ -243,6 +243,7 @@ func cleanWasm(path string, strip, stripDWARF bool, keep []string) error {
 		StripNames: strip,
 		StripDWARF: stripDWARF,
 		Producers:  [][2]string{{"marmot", "devel"}},
+		Features:   []string{"netpoll"}, // runtime/core/src/netpoll.c
 	})
 	if err != nil {
 		return fmt.Errorf("%s: %v", path, err)

@@ -128,7 +128,17 @@ type Options struct {
 	// Producers, when set, replaces the producers section with one
 	// processed-by entry per pair (tool name, version).
 	Producers [][2]string
+	// Features, when set, replaces the FeaturesSection custom section: one
+	// line per feature that a host may look for.
+	Features []string
 }
+
+// FeaturesSection is the custom section that names what the runtime of a
+// module does, one feature per line, for hosts that must know (with
+// WebAssembly.Module.customSections). "netpoll": a read or write of a
+// non-blocking descriptor that returns EAGAIN parks the goroutine and the
+// scheduler waits in poll_oneoff, so a host may return EAGAIN for stdin.
+const FeaturesSection = "marmot.features"
 
 // Clean rewrites a module as Options say.
 func Clean(b []byte, o Options) ([]byte, error) {
@@ -152,11 +162,20 @@ func Clean(b []byte, o Options) ([]byte, error) {
 			continue
 		case s.ID == SecCustom && s.Name() == "producers" && o.Producers != nil:
 			continue
+		case s.ID == SecCustom && s.Name() == FeaturesSection && o.Features != nil:
+			continue
 		}
 		out = append(out, s)
 	}
 	if o.Producers != nil {
 		out = append(out, producers(o.Producers))
+	}
+	if o.Features != nil {
+		d := appendName(nil, FeaturesSection)
+		for _, f := range o.Features {
+			d = append(d, f+"\n"...)
+		}
+		out = append(out, Section{SecCustom, d})
 	}
 	return Encode(out), nil
 }
