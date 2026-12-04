@@ -43,6 +43,17 @@ func reactorMode(m string) bool {
 // only; app.mjs then calls marmot_web_start (package web), which runs main
 // in a goroutine so that main can wait for the browser.
 func buildWeb(cfg Config) (string, error) {
+	// -emit mlir, llvm or obj: that file of the program as -target web
+	// builds it (a wasip1 reactor with package web's imports), and no page.
+	if cfg.Emit != "" && cfg.Emit != "exe" {
+		cfg.Target = "wasip1/wasm"
+		cfg.BuildMode = "web"
+		b, err := build1(cfg)
+		if err != nil {
+			return "", err
+		}
+		return b.out, nil
+	}
 	dir := cfg.Output
 	if dir == "" {
 		dir = "web"
