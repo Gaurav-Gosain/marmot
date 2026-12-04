@@ -10,12 +10,14 @@ import (
 )
 
 // TestRuntimeSyntax runs make check-syntax in runtime/core: every C source
-// through clang -fsyntax-only for each runtime target (linux amd64 and
+// compiled to /dev/null for each runtime target (linux amd64 and
 // arm64, wasip1 with Asyncify and JSPI, darwin when a macOS SDK is found),
 // with and without the trace and race hooks. A preprocessor guard that
 // leaves a call without its definition on one target (sched.c called
 // dit_switch, defined only for threaded systems, so the wasip1 runtime did
-// not build) fails here in seconds instead of in a full runtime build.
+// not build) fails here in seconds instead of in a full runtime build, and
+// so does code the target's backend rejects (rt_alloc_slow called
+// __builtin_return_address, which wasm has not, and -fsyntax-only passed it).
 func TestRuntimeSyntax(t *testing.T) {
 	if _, err := exec.LookPath("make"); err != nil {
 		t.Skip("no make")

@@ -6,7 +6,7 @@
 #   make test-tsan       tests with ThreadSanitizer
 #   make bench           build and run bench/*.c
 #   make check-targets   compile check for linux/amd64, linux/arm64, darwin/amd64
-#   make check-syntax    clang -fsyntax-only of every source for every target
+#   make check-syntax    compile every source for every target, output discarded
 #   make GOOS=wasip1 GOARCH=wasm [test]   WASI preview 1 (tests run under Node)
 
 UNAME_S := $(shell uname -s)
@@ -235,13 +235,15 @@ check-targets:
 		done; \
 	done
 
-# check-syntax: every source through clang -fsyntax-only for each target
+# check-syntax: every source compiled to /dev/null for each target
 # the driver builds a runtime for (linux/amd64, linux/arm64, wasip1/wasm
 # with Asyncify and with JSPI), each also with the trace hooks
 # (RT_TRACE=1) and, on linux, with the race hooks (RT_RACE=1); darwin/arm64
 # and darwin/amd64 too when a macOS SDK is found (xcrun, or DARWIN_SDK=dir).
 # A preprocessor guard that leaves a call without its definition on one
-# target fails here in seconds; it writes nothing. go test ./internal/driver
+# target fails here, and so does code the target's backend rejects
+# (__builtin_return_address on wasm), which -fsyntax-only does not reach.
+# It writes nothing. go test ./internal/driver
 # runs it (TestRuntimeSyntax).
 DARWIN_SDK ?= $(SDK)
 SYNTAX_JOBS ?= 8
@@ -250,7 +252,7 @@ SYNTAX_NATIVE := $(SYNTAX_SRCS) $(wildcard gpu/*.c)
 check-syntax:
 	@fail=0; \
 	run() { name=$$1; shift; srcs=$$1; shift; \
-		out=$$(printf '%s\n' $$srcs | xargs -P $(SYNTAX_JOBS) -I{} sh -c '$(CC) "$$@" -fsyntax-only {} 2>&1 || echo "check-syntax: {} fails"' sh "$$@" 2>&1); \
+		out=$$(printf '%s\n' $$srcs | xargs -P $(SYNTAX_JOBS) -I{} sh -c '$(CC) "$$@" -c -o /dev/null {} 2>&1 || echo "check-syntax: {} fails"' sh "$$@" 2>&1); \
 		if printf '%s\n' "$$out" | grep -q -e 'error:' -e '^check-syntax:'; then \
 			echo "== $$name: FAIL"; printf '%s\n' "$$out" | grep -e 'error:' -e '^check-syntax:' | head -20; fail=1; \
 		else echo "== $$name: ok"; fi; }; \
