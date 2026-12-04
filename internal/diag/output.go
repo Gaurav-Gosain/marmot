@@ -2,7 +2,6 @@ package diag
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -143,52 +142,4 @@ func WriteResult(w io.Writer, r Result) error {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	return enc.Encode(r)
-}
-
-// WritePlain writes diagnostics as file:line:col: message lines, the form
-// the go tool uses, with detail lines indented by a tab.
-func WritePlain(w io.Writer, ds []Diagnostic, dir string) {
-	for _, d := range ds {
-		var b strings.Builder
-		if d.Span.Valid() {
-			b.WriteString(RelPath(dir, d.Span.File))
-			b.WriteString(":")
-			b.WriteString(itoa(d.Span.Line))
-			if d.Span.Col > 0 {
-				b.WriteString(":")
-				b.WriteString(itoa(d.Span.Col))
-			}
-			b.WriteString(": ")
-		}
-		b.WriteString(d.Message)
-		b.WriteString("\n")
-		for _, n := range d.Notes {
-			b.WriteString("\t")
-			b.WriteString(n)
-			b.WriteString("\n")
-		}
-		fmt.Fprint(w, b.String())
-	}
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var buf [20]byte
-	i := len(buf)
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }

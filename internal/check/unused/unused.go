@@ -1732,16 +1732,3 @@ func (g *SerializedGraph) Dot() string {
 
 	return b.String()
 }
-
-func Graph(fset *token.FileSet,
-	files []*ast.File,
-	pkg *types.Package,
-	info *types.Info,
-	directives []lint.Directive,
-	generated map[string]generated.Generator,
-	opts Options,
-) []Node {
-	g := newGraph(fset, files, pkg, info, directives, generated, opts)
-	g.entry()
-	return g.nodes
-}

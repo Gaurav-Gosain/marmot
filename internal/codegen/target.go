@@ -152,18 +152,6 @@ func (f *funcGen) passDeferCallee(code string) {
 	}
 }
 
-// setDeferCallee stores code, the function a defer thunk is about to call,
-// in runtime.wasmDeferCallee.
-func (f *funcGen) setDeferCallee(code string) {
-	g := f.m.p.wasmDeferCalleeVar()
-	if g == nil {
-		return
-	}
-	addr := f.addressOf(f.m.globalRef(g))
-	v := f.op("llvm.ptrtoint %s : !llvm.ptr to i64", code)
-	f.emit("llvm.store %s, %s {alignment = 8 : i64} : i64, %s", v, addr, f.pty(addr))
-}
-
 // wasmDeferCalleeVar is runtime.wasmDeferCallee (wasm only), or nil.
 func (p *Program) wasmDeferCalleeVar() *ssa.Global {
 	if p.runtime == nil {

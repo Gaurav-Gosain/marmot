@@ -300,9 +300,6 @@ func (p *Program) methodLive(fn *types.Func, t types.Type) bool {
 	return p.usedMethods[p.methodKey(fn)]
 }
 
-// UsedMethodsHash identifies the pruning result; every module depends on it.
-func (p *Program) UsedMethodsHash() string { return p.usedMethodsHash }
-
 // isInitWrite reports whether the use of global g by instr in fn only
 // writes g: a store in g's package initializer, directly or through field
 // and element addresses that are only stored to.

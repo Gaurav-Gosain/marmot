@@ -14,13 +14,6 @@ type Text struct {
 	n    int
 }
 
-// NewText returns a Text that holds s.
-func NewText(s string) *Text {
-	t := &Text{}
-	t.add([]byte(s))
-	return t
-}
-
 // add appends b as a piece. It keeps b, not a copy: pass a chunk that is no
 // longer written (a finished textBuf chunk) or a fresh slice, never a buffer
 // that is reused.

@@ -314,11 +314,6 @@ func isSigned(t types.Type) bool {
 	})
 }
 
-func isUnsigned(t types.Type) bool {
-	b, ok := coreType(t).(*types.Basic)
-	return ok && b.Info()&types.IsUnsigned != 0
-}
-
 func nonZeroConst(v ssa.Value) bool {
 	c, ok := v.(*ssa.Const)
 	if !ok || c.Value == nil {

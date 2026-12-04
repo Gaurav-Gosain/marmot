@@ -68,15 +68,6 @@ type seqT struct {
 	arr, off, len, cap *smt.T
 }
 
-// EncodeReason is why fn cannot be encoded, "" when it can (for
-// measurements).
-func EncodeReason(fn *ssa.Function) string {
-	if _, err := encodeFunc(fn); err != nil {
-		return err.Error()
-	}
-	return ""
-}
-
 // encodable reports why fn cannot be encoded ("" when it can).
 func encodable(fn *ssa.Function) string {
 	if len(fn.Blocks) == 0 {
@@ -577,9 +568,6 @@ func (e *encoder) violation(o *Obligation) (res *smt.T) {
 		return smt.Bool(true)
 	}
 	return nil
-}
-
-func (e *encoder) freshVal(t types.Type) {
 }
 
 func (e *encoder) instr(b *ssa.BasicBlock, in ssa.Instruction) {

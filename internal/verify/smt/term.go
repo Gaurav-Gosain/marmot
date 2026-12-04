@@ -527,17 +527,3 @@ func apply(t *T, args []string) string {
 	}
 	return "(" + opNames[t.Op] + " " + strings.Join(args, " ") + ")"
 }
-
-// String prints t in SMT-LIB2 syntax as a tree: shared subterms are
-// printed at every use, so it is for small terms (tests, debugging).
-// Scripts use a printer.
-func String(t *T) string {
-	if len(t.Args) == 0 {
-		return leaf(t)
-	}
-	args := make([]string, len(t.Args))
-	for i, a := range t.Args {
-		args[i] = String(a)
-	}
-	return apply(t, args)
-}
