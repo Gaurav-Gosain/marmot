@@ -48,8 +48,9 @@ func (p *Program) checkLinknames() error {
 			// declaration without a directive takes a push's symbol
 			// (sync.runtime_Semacquire, defined in runtime).
 			sym := p.computeSymbol(fn)
-			if sym == "runtime.getg" && p.outsideStd(fn) {
-				// Whether marmot's getg has a Go body or the C core's.
+			if _, gcOnly := gcOnlyTargets[sym]; gcOnly && p.outsideStd(fn) {
+				// Whether or not marmot defines the name (getg has a Go
+				// body or the C core's).
 				errs = append(errs, p.errorf(fn.Pos(), "//go:linkname %s %s: %s", fn.Name(), sym, gcLayoutProblem(sym, nil)))
 				continue
 			}
@@ -165,6 +166,7 @@ var compatPushes = map[string]bool{
 	// lib/src/runtime/linkname_compat.go
 	"runtime.noescape": true, "sync.runtime_canSpin": true, "sync.runtime_doSpin": true, "runtime.atomicwb": true,
 	"runtime.findfunc": true, "runtime.funcInfo.entry": true, "runtime.funcline1": true, "runtime.newInlineUnwinder": true, "runtime.srcFunc.name": true,
+	"reflect.growslice": true, "runtime.stringHash": true,
 	// lib/src/math/big/arith_marmot.go (remyoudompheng/bigfft)
 	"math/big.addMulVVW": true, "math/big.shlVU": true,
 }

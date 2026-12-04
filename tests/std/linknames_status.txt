@@ -97,7 +97,7 @@ reflect.chanlen missing func
 reflect.chanrecv missing func
 reflect.chansend0 missing func
 reflect.gcbits missing func
-reflect.growslice missing func github.com/cloudwego/dynamicgo
+reflect.growslice native func github.com/cloudwego/dynamicgo
 reflect.ifaceE2I native func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/v2pro/plz
 reflect.ifaceIndir native func
 reflect.makechan missing func
@@ -117,8 +117,8 @@ reflect.mapiternext native func gitee.com/quant1x/gox github.com/modern-go/refle
 reflect.maplen native func github.com/goccy/go-json github.com/wI2L/jettison
 reflect.memclrNoHeapPointers missing func
 reflect.memmove missing func
-reflect.resolveNameOff missing func github.com/agiledragon/gomonkey/v2
-reflect.resolveTextOff missing func github.com/agiledragon/gomonkey/v2
+reflect.resolveNameOff layout func github.com/agiledragon/gomonkey/v2
+reflect.resolveTextOff layout func github.com/agiledragon/gomonkey/v2
 reflect.resolveTypeOff native func gitee.com/quant1x/gox github.com/modern-go/reflect2 github.com/v2pro/plz github.com/timandy/routine
 reflect.rselect missing func
 reflect.rtypeOff native func github.com/goccy/go-json
@@ -230,7 +230,7 @@ runtime.set_crosscall2 missing var github.com/ebitengine/purego
 runtime.setsigsegv missing func
 runtime.sigpanic native func
 runtime.strhash native func github.com/aristanetworks/goarista github.com/bytedance/sonic github.com/bytedance/go-tagexpr/v2 github.com/cloudwego/dynamicgo github.com/v2fly/v2ray-core/v5
-runtime.stringHash missing func github.com/k14s/starlark-go
+runtime.stringHash native func github.com/k14s/starlark-go
 runtime.throw native func github.com/bytedance/sonic github.com/cockroachdb/pebble github.com/dgraph-io/ristretto github.com/outcaste-io/ristretto github.com/pingcap/br gvisor.dev/gvisor github.com/sagernet/gvisor
 runtime.traceAdvance native func
 runtime.traceClockNow native func

@@ -100,6 +100,17 @@ var ownedRuntimeTypes = map[string]bool{
 	"eface": true, "iface": true, "slice": true, "stringStruct": true,
 }
 
+// gcOnlyTargets are targets whose result only means something in gc's
+// runtime, with the reason a pull of one from outside the standard library
+// is refused, whether or not marmot defines the name. gomonkey resolves
+// method and name offsets in gc's type descriptors (its uncommon type's
+// method table); marmot's descriptors hold neither.
+var gcOnlyTargets = map[string]string{
+	"runtime.getg":           "marmot's g is not gc's g: code that reads gc's g fields (goroutine ids) cannot run on marmot",
+	"reflect.resolveNameOff": "it resolves a name offset in gc's type descriptors, and marmot's descriptors have no name offsets (they hold strings)",
+	"reflect.resolveTextOff": "it resolves a method's code offset in gc's type descriptors, and marmot's descriptors have no text offsets",
+}
+
 // gcLayoutProblem returns why a pull from outside the standard library
 // cannot use def, marmot's runtime function: it passes or returns a
 // runtime struct the caller lays out as gc does (mapiterinit's hiter: the
@@ -107,8 +118,8 @@ var ownedRuntimeTypes = map[string]bool{
 // runtime.getg (callers read gc's g fields; def may be nil). "" if
 // neither.
 func gcLayoutProblem(sym string, def *ssa.Function) string {
-	if sym == "runtime.getg" {
-		return "marmot's g is not gc's g: code that reads gc's g fields (goroutine ids) cannot run on marmot"
+	if why, ok := gcOnlyTargets[sym]; ok {
+		return why
 	}
 	path := ""
 	if def != nil && def.Pkg != nil {

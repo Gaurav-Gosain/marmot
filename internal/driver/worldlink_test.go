@@ -45,7 +45,8 @@ func TestStdLinknames(t *testing.T) {
 //
 //	native     marmot's function of that name (signature checked at each pull)
 //	gccompat   a gc-compatible version (runtime/gccompat.go)
-//	layout     refused: a runtime struct in gc's layout, or runtime.getg
+//	layout     refused: a runtime struct in gc's layout, runtime.getg, or
+//	           an offset into gc's type descriptors (codegen gcOnlyTargets)
 //	missing    no report: marmot does not define it (an undefined target is
 //	           not an error), or its package is not in the program
 //
@@ -145,7 +146,7 @@ func checkLinknameStatus(t *testing.T, dir string, extra []string) {
 			switch msg := m[2]; {
 			case strings.Contains(msg, "gc-compatible") && strings.Contains(msg, "matches none"):
 				st = "gccompat"
-			case strings.Contains(msg, "in gc's layout") || strings.Contains(msg, "is not gc's g"):
+			case strings.Contains(msg, "in gc's layout") || strings.Contains(msg, "is not gc's g") || strings.Contains(msg, "gc's type descriptors"):
 				st = "layout"
 			case strings.Contains(msg, "does not match the definition"):
 				st = "native"

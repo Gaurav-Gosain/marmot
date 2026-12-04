@@ -202,3 +202,28 @@ func compat_srcFunc_name(s gcSrcFunc) string {
 	}
 	return r.names[s.nameOff]
 }
+
+// compat_reflect_growslice is gc's reflect.growslice (cloudwego/dynamicgo):
+// slices.Grow for reflect, where the caller makes sure that
+// old.len+num > old.cap. The memory of old[old.len:old.cap] is kept, the
+// new elements past old.cap are zero, and the result has old's length.
+//
+//go:linkname compat_reflect_growslice reflect.growslice
+func compat_reflect_growslice(et *_type, old slice, num int) slice {
+	num -= old.cap - old.len // keep the memory of old[old.len:old.cap]
+	s := growslice(et, old.array, old.cap, old.cap, old.cap+num)
+	// growslice leaves [old.cap, len) for the caller of append to write.
+	if et.ptrdata == 0 {
+		memclrNoHeapPointers(unsafe.Add(s.array, uintptr(old.cap)*et.size), uintptr(s.len-old.cap)*et.size)
+	}
+	s.len = old.len
+	return s
+}
+
+// compat_stringHash is gc's runtime.stringHash (k14s/starlark-go): the
+// hash of s with seed, as maps hash strings.
+//
+//go:linkname compat_stringHash runtime.stringHash
+func compat_stringHash(s string, seed uintptr) uintptr {
+	return strhash(unsafe.Pointer(&s), seed)
+}

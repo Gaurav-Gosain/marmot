@@ -53,6 +53,10 @@ func TestLinknameMismatch(t *testing.T) {
 			"_ = iterstart", []string{"//go:linkname iterstart runtime.mapiterstart: the caller passes a *hiter in gc's layout"}},
 		{"getg", "//go:linkname getg runtime.getg\nfunc getg() unsafe.Pointer\n",
 			"_ = getg", []string{"//go:linkname getg runtime.getg: marmot's g is not gc's g"}},
+		// gomonkey's: a target marmot does not define, refused with the
+		// reason instead of an undefined symbol at the link.
+		{"text offset", "//go:linkname resolveTextOff reflect.resolveTextOff\nfunc resolveTextOff(rtype unsafe.Pointer, off int32) unsafe.Pointer\n",
+			"_ = resolveTextOff", []string{"//go:linkname resolveTextOff reflect.resolveTextOff: it resolves a method's code offset in gc's type descriptors"}},
 		// A method target (goccy/go-json pulls reflect.(*rtype).Kind): its
 		// definition is found, so the signature is checked.
 		{"method", "//go:linkname kind reflect.(*rtype).Kind\nfunc kind(t unsafe.Pointer) uint\n",
