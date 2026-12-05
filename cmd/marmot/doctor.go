@@ -53,7 +53,7 @@ func cmdDoctor(args []string) int {
 		return strings.TrimSpace(string(out)), err
 	}
 
-	add("marmot", "ok", version+" ("+runtime.GOOS+"/"+runtime.GOARCH+")", "")
+	add("marmot", "ok", versionLine()+" "+runtime.GOOS+"/"+runtime.GOARCH, "")
 	root, err := driver.FindRoot()
 	if err != nil {
 		add("install", "fail", err.Error(), "set MARMOT_ROOT to the directory that holds build/ and lib/, or reinstall with make install")
@@ -107,11 +107,12 @@ func cmdDoctor(args []string) int {
 
 	// The go command: marmot uses it to list and load packages.
 	if out, err := run("go", "version"); err != nil {
-		add("go", "fail", "the go command is not on PATH", "install Go from go.dev/dl; marmot uses it to find and load packages")
+		add("go", "fail", "the go command is not on PATH", "install Go 1.27 or newer from https://go.dev/dl; marmot uses it to find and load packages")
 	} else {
 		v := regexp.MustCompile(`go(\d+)\.(\d+)`).FindStringSubmatch(out)
-		if v != nil && (v[1] != "1" || atoiOr(v[2], 0) < 27) {
-			add("go", "warn", out, "marmot needs go 1.27 or newer for the standard library sources it compiles")
+		if v != nil && v[1] == "1" && atoiOr(v[2], 0) < 27 {
+			add("go", "fail", out+": marmot needs Go 1.27 or newer for the standard library sources it compiles",
+				"install Go 1.27 or newer from https://go.dev/dl, or set GOTOOLCHAIN=go1.27.4 so that your go command downloads it")
 		} else {
 			add("go", "ok", out, "")
 		}
@@ -180,9 +181,11 @@ func cmdDoctor(args []string) int {
 	}
 	if runtime.GOOS == "darwin" {
 		if out, err := run("xcrun", "--find", "ld"); err != nil {
-			add("xcode", "fail", "no system linker (xcrun ld)", "install the command line tools: xcode-select --install")
+			add("xcode", "fail", "the Xcode command line tools are not installed: marmot links with their linker", "install them: xcode-select --install")
+		} else if sdk, err := run("xcrun", "--show-sdk-path"); err != nil || sdk == "" {
+			add("xcode", "fail", "the Xcode command line tools have no macOS SDK", "install them again: xcode-select --install")
 		} else {
-			add("xcode", "ok", out, "")
+			add("xcode", "ok", out+", SDK "+sdk, "")
 		}
 		if d := firstRunDelay(clang); d > 200*time.Millisecond {
 			add("first run", "warn", fmt.Sprintf("a new binary takes %v to start the first time (macOS scans every new executable)", d.Round(10*time.Millisecond)),
