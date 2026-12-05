@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/packages"
@@ -54,6 +55,64 @@ func TestBuildListMatchesGoList(t *testing.T) {
 				t.Errorf("%s: %s extra", target, path)
 			}
 		}
+	}
+}
+
+// A module that the main go.mod replaces with a directory, relative or absolute, is listed
+// from that directory as go list lists it; a replace to a missing directory is a clear error.
+func TestBuildListReplace(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs go list")
+	}
+	goroot, err := goEnv("GOROOT")
+	if err != nil {
+		t.Skip(err)
+	}
+	base := t.TempDir()
+	dir := filepath.Join(base, "main")
+	rel := filepath.Join(base, "rel")
+	abs := filepath.Join(base, "abs")
+	for _, d := range []string{dir, filepath.Join(rel, "sub"), abs} {
+		must(t, os.MkdirAll(d, 0o755))
+	}
+	must(t, os.WriteFile(filepath.Join(rel, "go.mod"), []byte("module example.com/rel\n\ngo 1.22\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(rel, "sub", "sub.go"), []byte("package sub\n\nimport \"example.com/abs\"\n\nvar X = abs.Y + 1\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(abs, "go.mod"), []byte("module example.com/abs\n\ngo 1.23\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(abs, "abs.go"), []byte("package abs\n\nimport \"strings\"\n\nvar Y = len(strings.Repeat(\"a\", 2))\n"), 0o644))
+	gomod := "module play\n\ngo 1.24\n\nrequire (\n\texample.com/rel v0.0.0\n\texample.com/abs v0.0.0\n)\n\nreplace example.com/rel => ../rel\n\nreplace example.com/abs => " + abs + "\n"
+	must(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte(gomod), 0o644))
+	must(t, os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nimport \"example.com/rel/sub\"\n\nfunc main() { println(sub.X) }\n"), 0o644))
+	env := append(os.Environ(), "GOROOT="+goroot, "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0",
+		"GOFLAGS=-tags=marmot,purego,noasm,math_big_pure_go -mod=mod", "GOTOOLCHAIN=local", "GOWORK=off", "GOPROXY=off")
+	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles |
+		packages.NeedImports | packages.NeedDeps | packages.NeedModule, Dir: dir, Env: env}
+	want, err := packages.Load(cfg, ".")
+	must(t, err)
+	got, err := buildList(cfg, []string{"."})
+	must(t, err)
+	w, g := flat(want), flat(got)
+	for _, path := range []string{"example.com/rel/sub", "example.com/abs"} {
+		wp, gp := w[path], g[path]
+		if wp == nil || gp == nil {
+			t.Fatalf("%s: go list %v, gobuild %v", path, wp != nil, gp != nil)
+		}
+		if len(gp.Errors) > 0 {
+			t.Errorf("%s: errors %v", path, gp.Errors)
+		}
+		if !slices.Equal(wp.CompiledGoFiles, gp.CompiledGoFiles) {
+			t.Errorf("%s files\n go list %v\n gobuild %v", path, wp.CompiledGoFiles, gp.CompiledGoFiles)
+		}
+		if gp.Module == nil || wp.Module == nil || gp.Module.Path != wp.Module.Path || gp.Module.GoVersion != wp.Module.GoVersion {
+			t.Errorf("%s module: go list %+v, gobuild %+v", path, wp.Module, gp.Module)
+		}
+	}
+	// a replace to a directory that is not there
+	must(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte(strings.Replace(gomod, abs, filepath.Join(base, "gone"), 1)), 0o644))
+	got, err = buildList(cfg, []string{"."})
+	must(t, err)
+	gp := flat(got)["example.com/abs"]
+	if gp == nil || len(gp.Errors) == 0 || !strings.Contains(gp.Errors[0].Msg, filepath.Join(base, "gone")) {
+		t.Errorf("a replace to a missing directory: want an error naming it, got %+v", gp)
 	}
 }
 

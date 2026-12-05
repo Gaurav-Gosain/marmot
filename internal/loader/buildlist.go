@@ -18,8 +18,9 @@ import (
 
 // Listing packages without the go command, for the browser playground's front end (wasip1,
 // where there is no go command to run) and for MARMOT_GOLIST=gobuild: go/build reads the
-// merged GOROOT and the program's own directory. Only the standard library and the main
-// module's own packages can be imported; no module cache, no cgo.
+// merged GOROOT and the program's own directory. Only the standard library, the main
+// module's own packages and modules that the main go.mod replaces with a directory can be
+// imported; no module cache, no cgo.
 
 // noGoCommand reports whether packages are listed with go/build instead of go list.
 func noGoCommand() bool {
@@ -49,6 +50,7 @@ func buildList(light *packages.Config, patterns []string) ([]*packages.Package, 
 	// The main module: its path and Go version from go.mod in Dir (or above), if any.
 	modDir, modPath, goVersion := findModule(light.Dir)
 	l := &lister{ctx: &ctx, modDir: modDir, modPath: modPath, goVersion: goVersion, byPath: map[string]*packages.Package{}, overlay: light.Overlay}
+	l.replaces = localReplaces(modDir)
 	var roots []*packages.Package
 	var files []string
 	for _, pat := range patterns {
@@ -71,6 +73,55 @@ type lister struct {
 	goVersion       string
 	byPath          map[string]*packages.Package
 	overlay         map[string][]byte
+	// replaces are the main module's replaces by a local directory, longest module path first:
+	// the only modules other than the main one that can be imported here (the playground's
+	// host packages and dependency packs)
+	replaces []replaced
+}
+
+// replaced is a module whose packages come from a directory.
+type replaced struct {
+	path, dir, goVersion string
+}
+
+// localReplaces reads the replace directives of the go.mod in modDir whose new path is a
+// directory (relative paths are from modDir), with the go version of the go.mod there.
+func localReplaces(modDir string) []replaced {
+	if modDir == "" {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(modDir, "go.mod"))
+	if err != nil {
+		return nil
+	}
+	f, err := modfile.Parse("go.mod", data, nil) // ParseLax drops replace directives
+	if err != nil {
+		return nil
+	}
+	var out []replaced
+	for _, r := range f.Replace {
+		if r.New.Version != "" || !modfile.IsDirectoryPath(r.New.Path) {
+			continue
+		}
+		dir := r.New.Path
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(modDir, dir)
+		}
+		_, _, gv := findModule(dir)
+		out = append(out, replaced{path: r.Old.Path, dir: filepath.Clean(dir), goVersion: gv})
+	}
+	sort.Slice(out, func(i, j int) bool { return len(out[i].path) > len(out[j].path) })
+	return out
+}
+
+// replacedFor is the replaced module that holds the package path, if any.
+func (l *lister) replacedFor(path string) (replaced, bool) {
+	for _, r := range l.replaces {
+		if path == r.path || strings.HasPrefix(path, r.path+"/") {
+			return r, true
+		}
+	}
+	return replaced{}, false
 }
 
 func findModule(dir string) (modDir, modPath, goVersion string) {
@@ -112,6 +163,15 @@ func (l *lister) load(path, srcDir string) *packages.Package {
 		bp, err := l.ctx.ImportDir(dir, 0)
 		return l.finish(path, bp, err)
 	}
+	// A module replaced by a directory in the main go.mod.
+	if r, ok := l.replacedFor(path); ok {
+		if p := l.byPath[path]; p != nil {
+			return p
+		}
+		dir := filepath.Join(r.dir, filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(path, r.path), "/")))
+		bp, err := l.ctx.ImportDir(dir, 0)
+		return l.finish(path, bp, err)
+	}
 	// The standard library, vendored packages of std first.
 	bp, err := l.ctx.Import(path, srcDir, 0)
 	ip := path
@@ -120,7 +180,7 @@ func (l *lister) load(path, srcDir string) *packages.Package {
 	} else if !strings.Contains(strings.Split(path, "/")[0], ".") {
 		err = fmt.Errorf("package %s is not in std (%s)", path, filepath.Join(l.ctx.GOROOT, "src", path))
 	} else {
-		err = fmt.Errorf("package %s: only the standard library and the program's own packages can be imported here", path)
+		err = fmt.Errorf("package %s: only the standard library, the program's own packages and modules its go.mod replaces with a directory can be imported here", path)
 	}
 	if p := l.byPath[ip]; p != nil {
 		return p
@@ -220,6 +280,8 @@ func (l *lister) linkImports(p *packages.Package, imports []string, dir string) 
 func (l *lister) setModule(p *packages.Package) {
 	if l.modPath != "" && (p.PkgPath == l.modPath || strings.HasPrefix(p.PkgPath, l.modPath+"/") || p.PkgPath == "command-line-arguments") {
 		p.Module = &packages.Module{Path: l.modPath, Dir: l.modDir, GoVersion: l.goVersion, Main: true}
+	} else if r, ok := l.replacedFor(p.PkgPath); ok {
+		p.Module = &packages.Module{Path: r.path, Dir: r.dir, GoVersion: r.goVersion}
 	}
 }
 
