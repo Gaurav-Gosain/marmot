@@ -409,6 +409,9 @@ func Stack(buf []byte, all bool) int {
 	var pcs [64]uintptr
 	k := callers(getcallerfp(), 0, pcs[:])
 	n += stackFrames(buf[n:], pcs[:k])
+	var parent int64
+	gopc := rt_gcreator(&parent)
+	n += createdBy(buf[n:], gopc, parent)
 	if all {
 		// The others, with the world stopped while their frames are read.
 		cnt := rt_gstacks(nil, 0)
@@ -421,6 +424,7 @@ func Stack(buf []byte, all bool) int {
 			g := &gs[i]
 			n += copy(buf[n:], "\ngoroutine "+itoa(g.id)+" ["+gstatusName(g.status&0xff, uint8(g.status>>8))+"]:\n")
 			n += stackFrames(buf[n:], g.pc[:g.n])
+			n += createdBy(buf[n:], g.gopc, g.parent)
 		}
 	}
 	return n
@@ -453,6 +457,49 @@ type gstackRec struct {
 	n      int32
 	slot   unsafe.Pointer // the goroutine's *g, or nil
 	pc     [64]uintptr
+	gopc   uintptr // the go statement's pc in the creator, or 0
+	parent int64   // the creating goroutine's id
+}
+
+// createdBy writes gc's "created by F in goroutine N" record of a goroutine
+// whose go statement is at gopc (a return address) in goroutine parent:
+// the function holding the statement and its file:line. Nothing when gopc
+// is 0 (the main goroutine, runtime goroutines) or names a hidden frame.
+func createdBy(buf []byte, gopc uintptr, parent int64) int {
+	if gopc == 0 {
+		return 0
+	}
+	var fr [maxInlineDepth]pcInfo
+	k := pcFrames(gopc-1, fr[:])
+	if k == 0 {
+		return 0
+	}
+	outer, inner := fr[k-1], fr[0]
+	name, show := showFrame(&outer, false)
+	if !show {
+		return 0
+	}
+	s := "created by " + name + " in goroutine " + itoa(parent) + "\n\t" +
+		inner.filePrefix + inner.file + ":" + itoa(int64(inner.line))
+	if outer.entry != 0 && gopc > outer.entry {
+		s += " +0x" + hexString(uint64(gopc-outer.entry))
+	}
+	return copy(buf, s+"\n")
+}
+
+// hexString formats v in lower-case hexadecimal.
+func hexString(v uint64) string {
+	var b [16]byte
+	i := len(b)
+	for {
+		i--
+		b[i] = "0123456789abcdef"[v&15]
+		v >>= 4
+		if v == 0 {
+			break
+		}
+	}
+	return string(b[i:])
 }
 
 //go:linkname rt_gstacks rt_gstacks

@@ -80,8 +80,16 @@ func newarray(t *_type, n int) unsafe.Pointer {
 }
 
 // newproc implements `go f(args)`. The compiler wraps the call in a func()
-// closure and passes it here.
+// closure and passes it here. Not inlined: its return address is the go
+// statement's pc, which runtime.Stack prints as "created by".
+//
+//go:noinline
 func newproc(fn func()) {
+	// wasm has no frame records (getcallerfp is 0 there): no creator.
+	var gopc uintptr
+	if fp := getcallerfp(); fp != 0 {
+		gopc = *(*uintptr)(unsafe.Pointer(fp + unsafe.Sizeof(uintptr(0))))
+	}
 	if fn == nil {
 		panic(errorString("invalid memory address or nil pointer dereference"))
 	}
@@ -99,10 +107,10 @@ func newproc(fn func()) {
 	if l := getg().labels; l != nil {
 		// A new goroutine inherits its creator's pprof labels, as in gc.
 		s := &labeledStart{fn: fn, labels: l}
-		rt_go(lazyPC(&gostartLabeledPC, gostartLabeledCode), unsafe.Pointer(s))
+		rt_go_at(lazyPC(&gostartLabeledPC, gostartLabeledCode), unsafe.Pointer(s), gopc)
 		return
 	}
-	rt_go(gostartPC, *(*unsafe.Pointer)(unsafe.Pointer(&fn)))
+	rt_go_at(gostartPC, *(*unsafe.Pointer)(unsafe.Pointer(&fn)), gopc)
 }
 
 type labeledStart struct {

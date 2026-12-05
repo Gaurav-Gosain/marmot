@@ -403,6 +403,8 @@ struct rt_g {
   bool preempt;           // yield at the next scheduling point
   bool async_parked;      // parked by asynchronous preemption (preempt.c), between calls
   int64_t id;
+  void *gopc;             // the go statement's return address in the creator (runtime.Stack's "created by")
+  int64_t parent_id;      // the creating goroutine's id (0: none)
   void (*fn)(void *);
   void *arg;              // GC root until the goroutine starts
   void *slot;             // rt_gslot, GC root

@@ -1597,7 +1597,7 @@ INLINE void group_wake(rt_g *g) {
 static _Thread_local void *race_gopc;
 #endif
 
-static rt_g *newproc(void (*fn)(void *), void *arg, bool system) {
+static rt_g *newproc(void (*fn)(void *), void *arg, bool system, void *gopc) {
   rt_m *m = getm();
   m->locks++;
   rt_p *p = m->p;
@@ -1619,6 +1619,8 @@ static rt_g *newproc(void (*fn)(void *), void *arg, bool system) {
   g->lock_ext = 0;
   g->preempt = false;
   g->id = new_goid(p);
+  g->gopc = gopc;
+  g->parent_id = parent ? parent->id : 0;
   g->sp = NULL;  // context built by execute
 #if RT_TRACE
   if (tv2_active() && p && atomic_load(&p->status) == P_RUNNING) {
@@ -1661,10 +1663,28 @@ RT_API void rt_go(void (*fn)(void *), void *arg) {
   race_gopc = __builtin_return_address(0);
 #endif
   sched_multi();
-  newproc(fn, arg, false);
+  newproc(fn, arg, false, NULL);
 }
 
-rt_g *new_system_g(void (*fn)(void *), void *arg) { return newproc(fn, arg, true); }
+// rt_go with the go statement's pc (gopc, a return address in the creating
+// function), which runtime.Stack prints as "created by".
+RT_API void rt_go_at(void (*fn)(void *), void *arg, void *gopc) {
+#if RT_RACE
+  race_gopc = gopc;
+#endif
+  sched_multi();
+  newproc(fn, arg, false, gopc);
+}
+
+// The running goroutine's creator: the go statement's pc (NULL if unknown)
+// and the creating goroutine's id.
+RT_API void *rt_gcreator(int64_t *parent) {
+  rt_g *g = getm()->curg;
+  *parent = g->parent_id;
+  return g->gopc;
+}
+
+rt_g *new_system_g(void (*fn)(void *), void *arg) { return newproc(fn, arg, true, NULL); }
 
 RT_API rt_g *rt_current(void) { return getm()->curg; }
 
@@ -1866,6 +1886,8 @@ typedef struct {
   int32_t n;       // return addresses in pc
   void *slot;      // the goroutine's rt_gslot (the Go runtime's *g), for pprof labels
   uintptr_t pc[64];
+  void *gopc;      // the go statement's pc in its creator, or NULL
+  int64_t parent;  // the creating goroutine's id
 } rt_gstack;
 
 // The return addresses from frame pointer fp up, while fp stays in g's
@@ -1987,6 +2009,8 @@ RT_API intptr_t rt_gstacks(rt_gstack *out, intptr_t n) {
       // handle, names the rt_g it belongs to.
       r->slot = (g->slot && *(void **)g->slot == (void *)g) ? g->slot : NULL;
       r->n = g_frames(g, st, r->pc, 64);
+      r->gopc = g->gopc;
+      r->parent = g->parent_id;
     }
     k++;
   }

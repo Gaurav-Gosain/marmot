@@ -214,6 +214,8 @@ typedef struct rt_g rt_g; // opaque goroutine handle, GC visible
 
 // Start a goroutine running fn(arg). arg must be a GC pointer or NULL.
 void rt_go(void (*fn)(void *), void *arg);
+// rt_go with the go statement's pc in the creator (runtime.Stack's "created by").
+void rt_go_at(void (*fn)(void *), void *arg, void *gopc);
 // The running goroutine.
 rt_g *rt_current(void);
 // Yield the processor; the goroutine stays runnable. rt_gosched queues the

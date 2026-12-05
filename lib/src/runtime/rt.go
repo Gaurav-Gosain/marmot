@@ -136,6 +136,18 @@ func rt_dit_set(on int32) int32
 //go:linkname rt_go rt_go
 func rt_go(fn unsafe.Pointer, arg unsafe.Pointer)
 
+// rt_go with the go statement's pc in the creator (runtime.Stack's
+// "created by").
+//
+//go:linkname rt_go_at rt_go_at
+func rt_go_at(fn unsafe.Pointer, arg unsafe.Pointer, gopc uintptr)
+
+// rt_gcreator returns the running goroutine's go statement pc (0: unknown)
+// and stores the creating goroutine's id in parent.
+//
+//go:linkname rt_gcreator rt_gcreator
+func rt_gcreator(parent *int64) uintptr
+
 //go:linkname rt_current rt_current
 func rt_current() unsafe.Pointer
 

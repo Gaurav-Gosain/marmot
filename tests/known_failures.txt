@@ -14,7 +14,7 @@ run/core/linkname_ugorji@wasm  # wasip1: FuncForPC of a linknamed runtime.growsl
 run/core/linkname_phuslu@wasm  # wasip1: findfunc finds nothing (no pc table on wasm), so file, line and name are empty; wasm owns the fix
 run/frames/frames_calls  # frame differential against gc: release/O2 FuncForPC of a Caller pc in inlined code names the wrong function, self-recursion loses frames; all modes name nested closures F.func1.1 (gc F.func1.func1) and differ on init frames; wasm has no pc table
 run/frames/frames_defer@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
-run/frames/frames_go  # frame differential against gc: debug.Stack has no "created by F file:line", Caller at a goroutine's bottom names runtime.gostart (gc runtime.goexit); wasm has no pc table
+run/frames/frames_go@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
 run/std/runtime/finalizer_gc@release  # 20 of 21: the object of the closure inlined into run stays in a dead slot of its frame, which the release stack scan still reads, until a later store overwrites it
 run/std/runtime/finalizer_gc@O2  # same as release
 run/std/runtime/finalizer_gc@cards  # same as release (conform -modes cards builds at O2)
