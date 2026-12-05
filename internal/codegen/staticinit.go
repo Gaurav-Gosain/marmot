@@ -168,7 +168,9 @@ func (m *moduleGen) analyzeStaticInit(pkg *ssa.Package) *staticInit {
 	for _, b := range blocks {
 		for _, instr := range b.Instrs {
 			order[instr] = len(order)
-			if a, ok := instr.(*ssa.Alloc); ok {
+			// Snapshot builds keep every literal object on the heap: a private
+			// global the init writes into would be outside the snapshot.
+			if a, ok := instr.(*ssa.Alloc); ok && !m.p.opts.InitSnapshot {
 				s.images[a] = s.image(a.Type().(*types.Pointer).Elem())
 			}
 		}

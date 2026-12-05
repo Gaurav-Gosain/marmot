@@ -18,6 +18,19 @@
 #define LIKELY(x) __builtin_expect(!!(x), 1)
 #define UNLIKELY(x) __builtin_expect(!!(x), 0)
 #define NORETURN __attribute__((noreturn))
+// Init snapshot runner (snap.c, the build/lib/snap variant only): an input
+// from outside the program while a package init runs.
+#if RT_SNAP
+void rt_snap_taint(const char *why);
+#define SNAP_TAINT(why) rt_snap_taint(why)
+// Set in the runner: noscan objects get their size-class slack cleared, so
+// the dump holds no stale words (false integer-address cuts, unstable bytes).
+extern bool rt_snap_clear_slack;
+#define SNAP_SLACK rt_snap_clear_slack
+#else
+#define SNAP_TAINT(why) ((void)0)
+#define SNAP_SLACK 0
+#endif
 // Conservative scanning reads arbitrary words (stack redzones, padding).
 #define NO_SANITIZE __attribute__((no_sanitize("address", "thread", "undefined")))
 

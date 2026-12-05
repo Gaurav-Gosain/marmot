@@ -93,6 +93,9 @@ type Options struct {
 	// ReactorMain: a reactor that runs main.main before it parks (the
 	// Workers target: main registers the handlers).
 	ReactorMain bool
+	// InitSnapshot emits the hooks and tables of the build-time init
+	// snapshot (snapshot.go, MARMOT_INIT_SNAPSHOT=1).
+	InitSnapshot bool
 }
 
 // Module is the MLIR text for one Go package (or the synthetic entry module).
@@ -130,6 +133,7 @@ type Program struct {
 	recMu      sync.Mutex
 	recursive  map[*ssa.Function]bool // functions on a static recursion cycle of their package (appendstack.go)
 	prog       *ssa.Program
+	snapMut    map[*ssa.Global]bool // InitSnapshot: start package variables that change (snapshot.go)
 	fset       *token.FileSet
 	runtime    *ssa.Package
 	pkgs       []*ssa.Package
@@ -304,6 +308,9 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 		for _, pkg := range p.pkgs {
 			p.genericPkg[pkg.Pkg.Path()] = genapi.Exposed(pkg.Pkg)
 		}
+	}
+	if opts.InitSnapshot {
+		p.snapScan()
 	}
 	return p, nil
 }

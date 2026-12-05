@@ -267,6 +267,7 @@ static void pool_cleanup(void) {
 }
 
 RT_API void rt_gc_set_finalizer(void *obj, void (*fn)(void *)) {
+  SNAP_TAINT("a finalizer");
   uintptr_t p = (uintptr_t)obj;
   if (p - rt_arena_start >= rt_arena_used - rt_arena_start) return;  // not a heap object
   if (fn && !fing) {
@@ -947,6 +948,7 @@ static void weak_grow(void) {
 }
 
 RT_API void rt_gc_weak_register(uintptr_t *slot) {
+  SNAP_TAINT("a weak pointer");
   spin_lock(&weak_lock);
   if ((weak_used + 1) * 2 > weak_cap) weak_grow();
   uintptr_t a = (uintptr_t)slot, i = weak_hash(a) & (weak_cap - 1);

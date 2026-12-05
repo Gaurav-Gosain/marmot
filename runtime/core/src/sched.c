@@ -1659,6 +1659,7 @@ void sched_multi(void) {
 }
 
 RT_API void rt_go(void (*fn)(void *), void *arg) {
+  SNAP_TAINT("a goroutine start");
 #if RT_RACE
   race_gopc = __builtin_return_address(0);
 #endif
@@ -2032,7 +2033,10 @@ RT_API void rt_set_waitreason(uint32_t r) {
   if (m && m->curg) m->curg->waitreason = (uint8_t)r;
 }
 
-RT_API int32_t rt_numcpu(void) { return os_ncpu(); }
+RT_API int32_t rt_numcpu(void) {
+  SNAP_TAINT("the CPU count");
+  return os_ncpu();
+}
 
 static rt_p *pnew(int32_t id) {
   rt_p *p = fixalloc_alloc(&p_alloc);

@@ -113,6 +113,7 @@ type build struct {
 	closers        []func() error   // files opened for this build (the allocation report)
 	vcsEarly       func() string    // the stamp's version control key, started at the top of run1 (vcsfast.go)
 	keepLocals     bool             // link without -x (the first link of a pc table build)
+	snapScript     string           // init snapshot builds: the linker script of the snapshot sections (snapshot.go)
 	asmFuncs       []loader.AsmFunc // functions only in Go assembly (named when the link fails on one)
 	lastOutput     string           // combined output of the last tool run (run)
 	godebugDefault string           // the program's default GODEBUG (godebug.go), set before the link
@@ -455,7 +456,7 @@ func (b *build) run1() (string, error) {
 		fileNames = trimNames(lp.GOROOT, lp.All)
 		trimDirNames = trimDirs(lp.GOROOT, lp.All)
 	}
-	cg, err := codegen.NewProgram(lp.SSA, ssaPkgs, files, codegen.Options{GOOS: goos, GOARCH: goarch, Sizes: lp.Sizes, FilePkgs: filePkgs, FileNames: fileNames, TrimDirs: trimDirNames, GoDialect: cfg.Dialect == "go", Release: cfg.Release, LineLocs: !b.tier0() && cfg.OptLevel != "0" && os.Getenv("MARMOT_LOC_COLS") != "1", NoptrSections: b.noptr(), GCVars: b.noptr() && !b.tier0() && os.Getenv("MARMOT_GCVARS") != "0", InitSections: initSections(goos), HomeInstances: b.homeInstances(), MergedGOROOT: lp.GOROOT, StdPkgs: stdPkgs(lp), XDefs: b.xdefs(),
+	cg, err := codegen.NewProgram(lp.SSA, ssaPkgs, files, codegen.Options{GOOS: goos, GOARCH: goarch, Sizes: lp.Sizes, FilePkgs: filePkgs, FileNames: fileNames, TrimDirs: trimDirNames, GoDialect: cfg.Dialect == "go", Release: cfg.Release, LineLocs: !b.tier0() && cfg.OptLevel != "0" && os.Getenv("MARMOT_LOC_COLS") != "1", NoptrSections: b.noptr(), GCVars: b.noptr() && !b.tier0() && os.Getenv("MARMOT_GCVARS") != "0", InitSections: initSections(goos), InitSnapshot: b.initSnapshot(), HomeInstances: b.homeInstances(), MergedGOROOT: lp.GOROOT, StdPkgs: stdPkgs(lp), XDefs: b.xdefs(),
 		Separate: b.incr, Facts: incrementalFacts(lp), KeepExported: keepExported, ReflectCall: reflectCall,
 		AllocReport: b.allocReport(), Race: cfg.Race, Reactor: reactorMode(cfg.BuildMode), ReactorMain: cfg.BuildMode == "workers"})
 	if err != nil {
@@ -871,6 +872,9 @@ func (b *build) link(objs []string, out string) error {
 			return err
 		}
 	}
+	if b.initSnapshot() && b.snapScript == "" {
+		return b.linkSnapshot(objs, out, b.link)
+	}
 	if b.wantPcln() {
 		return b.linkWithPcln(objs, func(extra []string, o string) error {
 			return b.link1(objs, rt, o, extra)
@@ -928,6 +932,7 @@ func (b *build) link1Args(objs []string, rt, out string, extra []string) []strin
 		args = append(args, "-Wl,--gc-sections", "-Wl,-z,start-stop-gc")
 		args = append(args, linuxLinker()...)
 		args = append(args, b.noptrLinkArgs()...)
+		args = append(args, b.snapLinkArgs()...)
 		if !b.wantPcln() && !keepSymbols() {
 			args = append(args, "-s")
 		}
@@ -1196,6 +1201,9 @@ func (b *build) rtLib(name string) string {
 	}
 	if b.cross() {
 		return filepath.Join(b.cfg.Root, "build", "lib", b.goos+"-"+b.goarch, name)
+	}
+	if b.initSnapshot() {
+		return filepath.Join(b.cfg.Root, "build", "lib", "snap", name) // make -C runtime/core snap
 	}
 	return filepath.Join(b.cfg.Root, "build", "lib", name)
 }

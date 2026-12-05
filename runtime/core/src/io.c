@@ -73,6 +73,7 @@ RT_API intptr_t rt_close(int32_t fd) {
 
 RT_API intptr_t rt_syscall(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3,
                            uintptr_t a4, uintptr_t a5, uintptr_t a6) {
+  SNAP_TAINT("a system call");
   rt_entersyscall();
   intptr_t r = os_syscall6(num, a1, a2, a3, a4, a5, a6);
   rt_exitsyscall();
@@ -81,8 +82,14 @@ RT_API intptr_t rt_syscall(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t 
 
 // ---- time ----
 
-RT_API int64_t rt_nanotime(void) { return os_nanotime(); }
+RT_API int64_t rt_nanotime(void) {
+  SNAP_TAINT("the clock");
+  return os_nanotime();
+}
 
-RT_API void rt_walltime(int64_t *sec, int32_t *nsec) { os_walltime(sec, nsec); }
+RT_API void rt_walltime(int64_t *sec, int32_t *nsec) {
+  SNAP_TAINT("the clock");
+  os_walltime(sec, nsec);
+}
 
 #endif  // !RT_OS_WASI

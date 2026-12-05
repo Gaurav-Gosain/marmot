@@ -135,6 +135,10 @@ C_SRCS  := $(wildcard src/*.c) $(if $(WASM),,$(wildcard gpu/*.c))
 ifneq ($(WASM_SWITCH),jspi)
 C_SRCS  := $(filter-out src/jspi_wasm32.c,$(C_SRCS))
 endif
+# src/snap.c is only for the snapshot library (make snap).
+ifeq ($(findstring -DRT_SNAP=1,$(CFLAGS)),)
+C_SRCS  := $(filter-out src/snap.c,$(C_SRCS))
+endif
 # Cold code (startup, signals, timers, I/O, OS glue) is built for size.
 COLD    := cpu entry io libcall netpoll os_darwin os_linux pcln gcpar poison signal timer util par gpu watchdog
 COLD_OBJS := $(patsubst %,$(OBJ)/%.o,$(COLD))
@@ -145,7 +149,7 @@ S_OBJS  := $(patsubst src/%.S,$(OBJ)/%.o,$(S_SRCS))
 BCS     := $(patsubst %.c,$(OBJ)/%.bc,$(notdir $(C_SRCS)))
 HDRS    := $(wildcard src/*.h) include/rt.h
 
-.PHONY: all test test-asan test-tsan bench clean check-targets check-syntax print-llvm race tracev2
+.PHONY: all test test-asan test-tsan bench clean check-targets check-syntax print-llvm race tracev2 snap
 
 all: $(OUT)/librtcore.a $(OUT)/rtcore.bc $(if $(WASM),$(OUT)/wasm-callers.o) $(OUT)/rtcore.src
 
@@ -310,3 +314,10 @@ race:
 TRACEV2_OUT := $(OUT)/tracev2
 tracev2:
 	$(MAKE) OUT=$(TRACEV2_OUT) OBJ=$(OBJ)-tracev2 CFLAGS="$(CFLAGS) -DRT_TRACE=1" all
+
+# build/lib/snap: librtcore.a and rtcore.bc built with RT_SNAP=1 (the init
+# snapshot runner and apply step, src/snap.c, and its taint hooks), for
+# MARMOT_INIT_SNAPSHOT=1 builds. The default build has none of it.
+SNAP_OUT := $(OUT)/snap
+snap:
+	$(MAKE) OUT=$(SNAP_OUT) OBJ=$(OBJ)-snap CFLAGS="$(CFLAGS) -DRT_SNAP=1" all

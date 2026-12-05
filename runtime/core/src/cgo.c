@@ -35,6 +35,7 @@
 #endif
 
 RT_API void rt_cgo_enter(void) {
+  SNAP_TAINT("a cgo call");
   rt_entersyscall();
   rt_m *m = getm();
   if (m) {
@@ -51,6 +52,7 @@ RT_API void rt_cgo_exit(void) {
 }
 
 RT_API void rt_cgo_enter_fast(void) {
+  SNAP_TAINT("a cgo call");
   rt_m *m = getm();
   if (m) {
     m->incgo++;
@@ -67,6 +69,7 @@ RT_API void rt_cgo_exit_fast(void) {
 // The quick bracket with one thread pointer read: the M cannot change
 // during a quick call (it never switches goroutines).
 RT_API void *rt_cgo_fast_enter(void) {
+  SNAP_TAINT("a cgo call");
   rt_m *m = getm();
   if (m) {
     m->incgo++;

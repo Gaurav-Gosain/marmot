@@ -76,6 +76,7 @@ static bool valid(int32_t nargs, int32_t nfixed) {
 
 RT_API intptr_t rt_libcall_raw(void *fn, const uintptr_t *args, int32_t nargs, int32_t nfixed,
                                int32_t *err) {
+  SNAP_TAINT("a system call");
   if (!valid(nargs, nfixed)) rt_throw("rt_libcall: bad argument count");
   // Not stoppable by signal while inside libc: a thread stopped holding a
   // libc lock (malloc) could deadlock whoever needs it during a GC.
@@ -91,6 +92,7 @@ RT_API intptr_t rt_libcall_raw(void *fn, const uintptr_t *args, int32_t nargs, i
 
 RT_API intptr_t rt_libcall(void *fn, const uintptr_t *args, int32_t nargs, int32_t nfixed,
                            int32_t *err) {
+  SNAP_TAINT("a system call");
   if (!valid(nargs, nfixed)) rt_throw("rt_libcall: bad argument count");
   // Copy the arguments: args may point into the goroutine's own frame, which
   // stays valid, but copying keeps the call independent of the caller.
@@ -110,6 +112,7 @@ RT_API intptr_t rt_libcall(void *fn, const uintptr_t *args, int32_t nargs, int32
 // arguments go in separate registers on arm64 and amd64 SysV, so a callee
 // taking fewer word arguments is fine.
 RT_API intptr_t rt_libcall_f64(void *fn, const uintptr_t *args, double f0, int32_t *err) {
+  SNAP_TAINT("a system call");
   W a[5];
   for (int i = 0; i < 5; i++) a[i] = args[i];
   rt_entersyscall();

@@ -90,13 +90,13 @@ model/timerq_test.go runtime/core/src/timer.c timer_add 2c6ee16ab5b4fe46
 model/timerq_test.go runtime/core/src/timer.c timerproc c9723fe026f2b030
 model/timerq_test.go runtime/core/src/timer.c timers_check 83a8d71c5a33f490
 model/timerq_test.go runtime/core/src/timer.c rt_timer_new_stopped 026e1104443bd54d
-model/timerq_test.go runtime/core/src/timer.c rt_timer_start 365712fbef311b41
-model/timerq_test.go runtime/core/src/timer.c rt_timer_reset 22de09fdb0f27585
+model/timerq_test.go runtime/core/src/timer.c rt_timer_start ba8c609bd4543c37
+model/timerq_test.go runtime/core/src/timer.c rt_timer_reset 1ab64799fedd4d40
 model/timerq_test.go runtime/core/src/timer.c rt_timer_stop 652ff1f2ac8fb2f7
 
 model/timer1p_test.go runtime/core/src/timer.c timers_check 83a8d71c5a33f490
 model/timer1p_test.go runtime/core/src/timer.c timerproc c9723fe026f2b030
-model/timer1p_test.go runtime/core/src/timer.c rt_timer_reset 22de09fdb0f27585
+model/timer1p_test.go runtime/core/src/timer.c rt_timer_reset 1ab64799fedd4d40
 model/timer1p_test.go lib/src/runtime/time.go timerFire 3eeac7d010421361
 model/timer1p_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526
 model/timer1p_test.go runtime/core/src/sched.c findrunnable e77175571c0da8a8

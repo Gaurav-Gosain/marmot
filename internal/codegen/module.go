@@ -251,7 +251,38 @@ func (p *Program) GenerateMain(mainPkg *ssa.Package) (Module, error) {
 		fmt.Fprintf(&b, "    llvm.call %s() {no_inline} : () -> ()\n", mlir.Symbol(sym))
 	}
 	call(p.runtime.Func("init"))
-	call(mainPkg.Func("init"))
+	if p.opts.InitSnapshot {
+		// snapshot.go: the package table and the snapshot (marmot_snapdata,
+		// from the driver's snap.o: nil in the runner link) go to the
+		// runtime, then the start packages' inits run.
+		order := snapInitOrder(p.prog, mainPkg)
+		n := m.snapTable(snapAllPackages(p.prog, mainPkg))
+		m.declareRaw("rt_snap_main", []string{mlir.Ptr, mlir.I64, mlir.Ptr, mlir.Ptr, mlir.Ptr}, "", "")
+		m.declareRaw("rt_snap_done", nil, "", "")
+		m.decls["marmot_snapdata"] = "  llvm.mlir.global external @marmot_snapdata() {addr_space = 0 : i32} : !llvm.ptr\n"
+		fmt.Fprintf(&b, "    %%snap_tab = llvm.mlir.addressof @marmot.snaptab : !llvm.ptr\n")
+		fmt.Fprintf(&b, "    %%snap_n = llvm.mlir.constant(%d : i64) : i64\n", n)
+		fmt.Fprintf(&b, "    %%snap_dp = llvm.mlir.addressof @marmot_snapdata : !llvm.ptr\n")
+		fmt.Fprintf(&b, "    %%snap_d = llvm.load %%snap_dp : !llvm.ptr -> !llvm.ptr\n")
+		fmt.Fprintf(&b, "    %%snap_z = llvm.mlir.addressof %s : !llvm.ptr\n", mlir.Symbol(m.zeroBase()))
+		// runtime.hashkey: string keys hash with seed^hashkey, and hashkey
+		// differs from run to run (snap.c apply).
+		hk, _ := p.runtime.Members["hashkey"].(*ssa.Global)
+		if hk == nil {
+			return Module{}, fmt.Errorf("init snapshot: runtime.hashkey not found")
+		}
+		fmt.Fprintf(&b, "    %%snap_hk = llvm.mlir.addressof %s : !llvm.ptr\n", mlir.Symbol(m.globalRef(hk)))
+		b.WriteString("    llvm.call @rt_snap_main(%snap_tab, %snap_n, %snap_d, %snap_z, %snap_hk) : (!llvm.ptr, i64, !llvm.ptr, !llvm.ptr, !llvm.ptr) -> ()\n")
+		for _, pkg := range order {
+			if pkg != p.runtime && pkg != mainPkg && isSnapStartPkg(pkg.Pkg.Path()) {
+				call(pkg.Func("init"))
+			}
+		}
+		call(mainPkg.Func("init"))
+		b.WriteString("    llvm.call @rt_snap_done() : () -> ()\n")
+	} else {
+		call(mainPkg.Func("init"))
+	}
 	main := mainPkg.Func("main")
 	if main == nil {
 		return Module{}, fmt.Errorf("%s: no function main (main package loaded without it)", mainPkg.Pkg.Path())

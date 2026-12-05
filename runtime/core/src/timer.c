@@ -253,6 +253,7 @@ static rt_timer *rt_timer_new_stopped(void) {
 }
 
 RT_API void *rt_timer_start(int64_t when, void (*fn)(void *), void *arg) {
+  SNAP_TAINT("a timer");
   if (!timer_g) {
     spin_lock(&timer_g_lock);
     if (!timer_g) {
@@ -286,6 +287,7 @@ RT_API void *rt_timer_start(int64_t when, void (*fn)(void *), void *arg) {
 // reset allocates nothing. seq is passed as it is when the timer fires, so
 // the caller can tell a late firing of an earlier arming.
 RT_API void *rt_timer_reset(void *h, int64_t when, void (*fn)(void *, uintptr_t), void *arg, uintptr_t seq) {
+  SNAP_TAINT("a timer");
   // One critical section from the check of the old arming to the new one.
   // A timer still in the fire queue is replaced by a new one, allocated
   // before the lock is taken (allocation can stop the world) and kept out of
@@ -384,6 +386,7 @@ bool itimer_stop(rt_timer *t) {
 }
 
 RT_API void rt_sleep(int64_t ns) {
+  SNAP_TAINT("a sleep");
   if (ns <= 0) return;
   rt_m *m = getm();
   rt_g *g = m->curg;

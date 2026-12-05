@@ -90,6 +90,7 @@ var programKeys = map[string][2]string{
 	"punned":          {"neutral: not computed in separate builds (punAll)", "key: usedMethodsHash"},
 	"punAll":          {"neutral: always true in separate builds", "key: usedMethodsHash"},
 	"localPun":        {"neutral: not computed in separate builds", "neutral: conversions in the function's own code"},
+	"snapMut":         {"neutral: init snapshot builds are not incremental (driver incremental)", "neutral: the code of the start packages, which a reader of their variables imports (source key)"},
 	"globalRead":      {"neutral: not computed in separate builds", "key: PackageKey"},
 
 	// Escape, region and slot analyses: summaries of code the module may

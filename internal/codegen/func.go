@@ -17,13 +17,17 @@ import (
 
 // funcGen translates one SSA function.
 type funcGen struct {
-	m    *moduleGen
-	fn   *ssa.Function
-	tm   *typeMapper
-	b    *bytes.Buffer // current output
-	body bytes.Buffer
-	pro  bytes.Buffer // allocas, emitted at the top of the entry block
-	cold bytes.Buffer // panic paths, emitted after all blocks
+	m  *moduleGen
+	fn *ssa.Function
+	// InitSnapshot: the package init's guard and the instruction after which
+	// it calls rt_snap_enter (snapshot.go).
+	snapGuard      *ssa.Global
+	snapEnterAfter ssa.Instruction
+	tm             *typeMapper
+	b              *bytes.Buffer // current output
+	body           bytes.Buffer
+	pro            bytes.Buffer // allocas, emitted at the top of the entry block
+	cold           bytes.Buffer // panic paths, emitted after all blocks
 
 	vals    map[ssa.Value]string
 	nval    int
@@ -328,6 +332,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 	f.findConstLits()
 	f.sinkAllocs()
 	f.findMapFusions()
+	f.snapInitSetup()
 	// Phis are block arguments; name them all first because branches
 	// may pass them before their block is emitted.
 	for _, b := range fn.Blocks {
@@ -365,6 +370,9 @@ func (f *funcGen) gen(sym string, shared bool) {
 		if b == fn.Recover && f.frame != "" {
 			f.rtcall("deferreturn", f.frame)
 		}
+		if i == 0 && f.m.p.opts.InitSnapshot {
+			f.snapEntry()
+		}
 		for _, instr := range instrs {
 			if f.m.static != nil && f.m.static.skip[instr] || f.skipInstr[instr] || f.sunk[instr] {
 				continue
@@ -379,12 +387,18 @@ func (f *funcGen) gen(sym string, shared bool) {
 					f.curPos = p
 				}
 			}
+			if f.m.p.opts.InitSnapshot {
+				f.snapBefore(instr)
+			}
 			if ssaStatsOn {
 				v0, b0 := f.nval, f.nblk
 				f.instr(instr)
 				f.noteSSA(ssaKind(instr), f.nval-v0, f.nblk-b0)
 			} else {
 				f.instr(instr)
+			}
+			if f.m.p.opts.InitSnapshot {
+				f.snapAfter(instr)
 			}
 			for _, pl := range f.regionFree[instr] {
 				f.emit("llvm.call @rt_region_free(%s) : (%s) -> ()", f.gcv(pl.r), tP)

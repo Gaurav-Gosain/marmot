@@ -53,7 +53,6 @@ static fixalloc bits_alloc[5];  // 1, 2, 4, 8, 16 words
 static mcache *all_mcaches[257];
 static int32_t nmcaches;
 static uint8_t zerobase[16];
-
 // Central lists per span class: spans with free objects and full spans.
 static mspan *central_partial[NUM_SPANCLASS];
 static mspan *central_full[NUM_SPANCLASS];
@@ -721,6 +720,7 @@ static void *alloc_large(uintptr_t size, uint32_t kind, const uint8_t *ptrmap,
   // hide from a concurrent mark, which does not scan objects allocated
   // during it).
   if (dirty && zero) __builtin_memset((void *)s->base, 0, kind == RT_ALLOC_NOSCAN ? size : s->elemsize);
+  if (SNAP_SLACK && dirty) __builtin_memset((void *)(s->base + size), 0, s->elemsize - size);
   if (dirty && !zero) s->needzero = 1;  // not cleared here: the next owner of these pages must
   atomic_fetch_add(&heap_live, s->elemsize);
   atomic_fetch_add(&stat_mallocs, 1);
@@ -800,6 +800,10 @@ void *rt_alloc_slow(uintptr_t size, uint32_t kind, const uint8_t *ptrmap, uintpt
 NOINLINE void *rt_alloc_nozero_slow(uintptr_t size) {
   void *p = alloc_slow(size, RT_ALLOC_NOSCAN, NULL, 0, false);
   if (UNLIKELY(rt_poison) && size) __builtin_memset(p, 0xFB, size);
+  if (SNAP_SLACK && size - 1 < MAX_SMALL) {
+    uintptr_t cs = rt_class_size[size_class(size)];
+    __builtin_memset((char *)p + size, 0, cs - size);
+  }
   return p;
 }
 
@@ -814,7 +818,7 @@ NOINLINE void *rt_alloc_nozero_slow(uintptr_t size) {
 // of it before reading (string and slice copies, conversion buffers).
 // Inlinable from rtcore.bc.
 RT_API void *rt_alloc_nozero(uintptr_t size) {
-  if (LIKELY(size - 1 < MAX_SMALL) && LIKELY(!rt_poison)) {
+  if (LIKELY(size - 1 < MAX_SMALL) && LIKELY(!rt_poison) && !SNAP_SLACK) {
     uint32_t cls = size <= 1024 ? rt_size_to_class8[(size + 7) >> 3]
                                 : rt_size_to_class128[(size - 1024 + 127) >> 7];
     rt_m *m = getm();

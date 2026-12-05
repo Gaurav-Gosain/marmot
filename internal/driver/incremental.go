@@ -46,6 +46,13 @@ func (b *build) incremental() bool {
 	if os.Getenv("MARMOT_INCREMENTAL") == "0" {
 		return false
 	}
+	// An init snapshot needs every package from source: its table lists
+	// each package's variables, unexported ones included, and its analysis
+	// reads the function bodies of the start packages. Export data has
+	// neither.
+	if b.initSnapshot() {
+		return false
+	}
 	if b.frontEnd() {
 		return true
 	}
