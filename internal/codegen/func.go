@@ -3,6 +3,7 @@ package codegen
 import (
 	"bytes"
 	"fmt"
+	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -361,6 +362,13 @@ func (f *funcGen) gen(sym string, shared bool) {
 			f.curBlock = b
 			f.emitSunk(instr)
 			f.curPos = instr.Pos()
+			if _, ok := instr.(*ssa.RunDefers); ok {
+				// As gc's exit code: deferred calls run at a return are at
+				// the function's closing brace (frames, tracebacks).
+				if p := f.bodyEnd(); p.IsValid() {
+					f.curPos = p
+				}
+			}
 			if ssaStatsOn {
 				v0, b0 := f.nval, f.nblk
 				f.instr(instr)
@@ -921,6 +929,9 @@ func (f *funcGen) ret(r *ssa.Return) {
 	if f.implicitRunDefers && r.Block() != f.fn.Recover {
 		// The function only hands its defer stack to range-over-func
 		// bodies; SSA has no RunDefers for it.
+		if p := f.bodyEnd(); p.IsValid() {
+			f.curPos = p
+		}
 		f.rtcall("deferreturn", f.frame)
 	}
 	switch len(r.Results) {
@@ -1204,4 +1215,18 @@ func retOrVoid(r string) string {
 		return "()"
 	}
 	return r
+}
+
+// bodyEnd is the position of the closing brace of f's body (gc's
+// Endlineno), or NoPos for a function without syntax.
+func (f *funcGen) bodyEnd() token.Pos {
+	switch s := f.fn.Syntax().(type) {
+	case *ast.FuncDecl:
+		if s.Body != nil {
+			return s.Body.Rbrace
+		}
+	case *ast.FuncLit:
+		return s.Body.Rbrace
+	}
+	return token.NoPos
 }
