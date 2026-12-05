@@ -375,8 +375,29 @@ struct GpuLoopsPass : llvm::PassInfoMixin<GpuLoopsPass> {
   }
 };
 
+// capO3FullUnroll sets LLVM's -O3 full unroll threshold
+// (-unroll-threshold-aggressive, 300 by default) to the -O2 one, 150, unless
+// the command line set it. With 300, the inner loops of a 4x4 float32 matrix
+// product (vec's Mat4.Mul) unroll fully before the loop vectorizer runs; SROA
+// then splits the by-value array arguments into scalars and the SLP
+// vectorizer packs them only partly (two lanes and scalars). With 150 the
+// loop vectorizer makes the 4-wide multiply-adds. perfcmp of -release over
+// the bench suite: wall time within 0.6% either way, every binary the same
+// size or smaller. MARMOT_BACKEND_FLAGS=-unroll-threshold-aggressive=300
+// gets the old threshold back.
+static void capO3FullUnroll() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    auto &opts = llvm::cl::getRegisteredOptions();
+    if (llvm::cl::Option *o = opts.lookup("unroll-threshold-aggressive"); o && o->getNumOccurrences() == 0)
+      (void)o->addOccurrence(0, "unroll-threshold-aggressive", "150");
+  });
+}
+
 void runLLVMPipeline(llvm::Module &m, llvm::TargetMachine &tm, char level,
                      const loops::Options &lopts, const CompileOptions &opts) {
+  if (level == '3')
+    capO3FullUnroll();
   llvm::LoopAnalysisManager lam;
   llvm::FunctionAnalysisManager fam;
   llvm::CGSCCAnalysisManager cgam;

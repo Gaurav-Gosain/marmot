@@ -12,6 +12,9 @@
     "matmul": {
       "class": "A"
     },
+    "mat4": {
+      "class": "A"
+    },
     "nbody": {
       "class": "A"
     },

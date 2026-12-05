@@ -109,7 +109,7 @@ var pinned cpuSet // -cpus, nil for all CPUs
 
 // benchSubset is the bench programs in the default set: compute, memory,
 // maps, interfaces, goroutines and strings.
-var benchSubset = []string{"nbody", "fannkuch", "bintrees", "mapstr", "iface", "pingpong", "strconcat", "quicksort", "spectralnorm", "matmul"}
+var benchSubset = []string{"nbody", "fannkuch", "bintrees", "mapstr", "iface", "pingpong", "strconcat", "quicksort", "spectralnorm", "matmul", "mat4"}
 
 type program struct {
 	name, dir, pkg string
