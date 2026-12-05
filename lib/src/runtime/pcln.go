@@ -296,10 +296,47 @@ func (t *pclnTable) inlineNode(k, off uint32) (node, nodes uint32) {
 	return 0, nodes
 }
 
+// A virtual pc names a frame inlined at a call site that has no code of its
+// own left (its callee's inlined code is all its code there, and the binary
+// has no out-of-line copy): gc gives such a frame the pc of an inline mark,
+// marmot gives runtime.Caller a value that is no code address. It holds the
+// call site (an offset in the text, the return address minus one) and the
+// number of inner frames to drop there; FuncForPC, Func.FileLine and
+// CallersFrames decode it. The low bits are mid-stride, so that pc-1 and
+// pc+1, which callers compute, decode the same.
+const vpcTag = 0xB
+
+// virtualPC returns the virtual pc of frame j (1 or more) of the logical
+// frames at at.
+func (t *pclnTable) virtualPC(at uintptr, j int) (uintptr, bool) {
+	if unsafe.Sizeof(at) < 8 || at < t.base || at-t.base >= 1<<32 || j <= 0 || j >= maxInlineDepth {
+		return 0, false
+	}
+	return uintptr(uint64(vpcTag)<<60 | uint64(at-t.base)<<8 | uint64(j)<<3 | 4), true
+}
+
+// realPC decodes a virtual pc: the code address and the frames to drop.
+func (t *pclnTable) realPC(pc uintptr) (uintptr, int, bool) {
+	v := uint64(pc)
+	if unsafe.Sizeof(pc) < 8 || v>>60 != vpcTag {
+		return pc, 0, false
+	}
+	return t.base + uintptr(uint32(v>>8)), int(v >> 3 & 31), true
+}
+
 // frames stores the logical frames at pc, innermost first, in out and
 // returns how many it stored: the frames of calls inlined at pc, then the
-// function holding pc. It allocates nothing.
+// function holding pc. For a virtual pc, the frames from the one it names
+// outward. It allocates nothing.
 func (t *pclnTable) frames(pc uintptr, out []pcInfo) int {
+	if real, j, ok := t.realPC(pc); ok {
+		var all [maxInlineDepth]pcInfo
+		n := t.frames(real, all[:])
+		if j >= n {
+			return 0
+		}
+		return copy(out, all[j:n])
+	}
 	info, ok := t.lookup(pc)
 	if !ok || len(out) == 0 {
 		return 0

@@ -197,10 +197,18 @@ func Caller(skip int) (pc uintptr, file string, line int, ok bool) {
 		// names this frame and not the innermost one.
 		if t := pclntab(); t != nil && c.n > 1 {
 			if h, ok := t.homePC(p-1, c.j-1); ok {
-				p = h
+				return h, f.filePrefix + f.file, f.line, true
+			}
+			// No code of its own: a virtual pc (pcln.go), as gc's inline mark.
+			if v, ok := t.virtualPC(p-1, c.j-1); ok {
+				return v, f.filePrefix + f.file, f.line, true
 			}
 		}
-		return p, f.filePrefix + f.file, f.line, true
+		// Otherwise p is a return address. As gc's Caller (Frame.PC), return
+		// the address before it, inside the call: the return address can be
+		// the first byte of the next inlined call's code (-release), where
+		// FuncForPC names that call's function.
+		return p - 1, f.filePrefix + f.file, f.line, true
 	}
 }
 
@@ -303,6 +311,15 @@ func (f *Func) Entry() uintptr {
 
 // FileLine returns the file name and line number of pc.
 func (f *Func) FileLine(pc uintptr) (file string, line int) {
+	if t := pclntab(); t != nil {
+		if _, _, virtual := t.realPC(pc); virtual {
+			var fr [maxInlineDepth]pcInfo
+			if pcFrames(pc, fr[:]) == 0 {
+				return "?", 0
+			}
+			return fr[0].filePrefix + fr[0].file, fr[0].line
+		}
+	}
 	info, ok := pcLookup(pc)
 	if !ok {
 		return "?", 0
@@ -354,8 +371,10 @@ func (ci *Frames) fill() bool {
 		if ci.trim > 0 && ci.cur.i == 1 && ci.cur.j <= ci.trim {
 			continue
 		}
+		// As gc, PC is the return address minus one: inside the call, so
+		// that FuncForPC(PC) names this frame's code and not the next.
 		f := Frame{
-			PC:       pc,
+			PC:       pc - 1,
 			Function: info.namePrefix + info.name,
 			File:     info.filePrefix + info.file,
 			Line:     info.line,
