@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -135,18 +136,23 @@ type Stat struct {
 
 // Result is one program on one toolchain.
 type Result struct {
-	Program      string `json:"program"`
-	Tier         string `json:"tier"`
-	Toolchain    string `json:"toolchain"`
-	Status       string `json:"status"` // ok, build_failed, run_failed, mismatch
-	Error        string `json:"error,omitempty"`
-	BuildCold    *Stat  `json:"build_cold_ms,omitempty"`
-	BuildWarm    *Stat  `json:"build_warm_ms,omitempty"`
-	Size         int64  `json:"size_bytes,omitempty"`
-	SizeStripped int64  `json:"size_stripped_bytes,omitempty"`
-	Run          *Stat  `json:"run_ms,omitempty"`
-	RSS          int64  `json:"peak_rss_bytes,omitempty"`
-	OutputMatch  *bool  `json:"output_match,omitempty"`
+	Program   string `json:"program"`
+	Tier      string `json:"tier"`
+	Toolchain string `json:"toolchain"`
+	Status    string `json:"status"` // ok, build_failed, run_failed, mismatch
+	Error     string `json:"error,omitempty"`
+	BuildCold *Stat  `json:"build_cold_ms,omitempty"`
+	BuildWarm *Stat  `json:"build_warm_ms,omitempty"`
+	// BuildPeakRSS is the largest peak RSS of one process of the build (the marmot driver or a
+	// backend; for go, compile or link), from the rusage of the build command: the cold builds
+	// when they ran, else the warm builds. Processes that run at the same time are not added. On
+	// Linux the value has a floor: the RSS of the bench process when it forks the build.
+	BuildPeakRSS int64 `json:"build_peak_rss_bytes,omitempty"`
+	Size         int64 `json:"size_bytes,omitempty"`
+	SizeStripped int64 `json:"size_stripped_bytes,omitempty"`
+	Run          *Stat `json:"run_ms,omitempty"`
+	RSS          int64 `json:"peak_rss_bytes,omitempty"`
+	OutputMatch  *bool `json:"output_match,omitempty"`
 	// Load is the one minute load average when this program was measured.
 	Load float64 `json:"load_avg_1m"`
 	// LoadEnd is the load average when the measurement ended. Noisy is set when either value was
@@ -222,6 +228,8 @@ var (
 	prune      = flag.Bool("prune", false, "skip marmot-release-spec for nostd programs (identical to release there) and marmot-release-loops for std programs that are not class A")
 	redoTools  = flag.String("redo-toolchains", "", "with -resume: comma separated toolchains whose old rows are discarded and measured again")
 	noSnapshot = flag.Bool("no-snapshot", false, "use the live tree for marmot instead of a snapshot (do not use for long runs)")
+	realProgs  = flag.Bool("real", false, "also measure the real programs (tier real: tests/world, and cmd/tuios of MARMOT_TUIOS_SRC): cold and warm builds, size and build memory, no run")
+	realCold   = flag.Int("real-cold-runs", 1, "cold build samples of a real program")
 )
 
 func main() {
@@ -237,6 +245,9 @@ func main() {
 	setupRSS(work)
 
 	progs := discover()
+	if *realProgs {
+		progs = append(progs, discoverReal()...)
+	}
 	if *programs != "" {
 		progs = filter(progs, strings.Split(*programs, ","), func(p Program) string { return p.Name })
 	}
@@ -341,7 +352,38 @@ type Program struct {
 	Name string
 	Tier string
 	Pkg  string
+	// Dir is the directory the build runs in ("" is the repository root). Env is added to
+	// the build environment. Both are set for the real programs only.
+	Dir string
+	Env []string
 }
+
+// discoverReal lists the real programs, as tests/size does: every tests/world directory with a
+// main.go (-mod=vendor where it has a vendor directory), and cmd/tuios of MARMOT_TUIOS_SRC when
+// it is set (without cgo). Their builds are measured (cold and warm, size, build memory); they
+// are not run, since they are not benchmarks. GOPROXY=off: the modules must be in the module cache.
+func discoverReal() []Program {
+	var out []Program
+	if src := os.Getenv("MARMOT_TUIOS_SRC"); src != "" {
+		out = append(out, Program{"tuios", "real", "./cmd/tuios", src, []string{"CGO_ENABLED=0", "GOFLAGS=-mod=readonly", "GOPROXY=off"}})
+	}
+	world := filepath.Join(root, "tests", "world")
+	entries, _ := os.ReadDir(world)
+	for _, e := range entries {
+		dir := filepath.Join(world, e.Name())
+		if !e.IsDir() || !exists(filepath.Join(dir, "main.go")) {
+			continue
+		}
+		env := []string{"GOPROXY=off"}
+		if exists(filepath.Join(dir, "vendor")) {
+			env = append(env, "GOFLAGS=-mod=vendor")
+		}
+		out = append(out, Program{e.Name(), "real", ".", dir, env})
+	}
+	return out
+}
+
+func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 var importRe = regexp.MustCompile(`(?m)^\s*import\b`)
 
@@ -361,7 +403,7 @@ func discover() []Program {
 		if importRe.Match(src) {
 			tier = "std"
 		}
-		out = append(out, Program{e.Name(), tier, "./bench/programs/" + e.Name()})
+		out = append(out, Program{Name: e.Name(), Tier: tier, Pkg: "./bench/programs/" + e.Name()})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Tier != out[j].Tier {
@@ -394,13 +436,18 @@ func measure(p Program, t Toolchain) Result {
 	os.Remove(out)
 	// marmot builds with its default job count (one per CPU), as go build uses every core.
 	env := append(append(os.Environ(), "GOCACHE="+gocacheDir(), "MARMOT_CACHE_MAX_MB=512"), append(tier1Off(), t.Env...)...)
+	env = append(env, p.Env...)
+	dirOf := root
+	if p.Dir != "" {
+		dirOf = p.Dir
+	}
 	if t.Tier1 {
 		return measureTier1(p, t, r, out, env)
 	}
 
 	if *sizeOnly || *rssOnly {
 		c := exec.Command(t.Build(root, p.Pkg, out, len(t.Env) > 0)[0], t.Build(root, p.Pkg, out, len(t.Env) > 0)[1:]...)
-		c.Dir, c.Env = root, env
+		c.Dir, c.Env = dirOf, env
 		if o, err := runGroup(c, 10*time.Minute); err != nil {
 			r.Status, r.Error = "build_failed", trunc(fmt.Sprintf("%v: %s", err, o))
 			return r
@@ -411,31 +458,38 @@ func measure(p Program, t Toolchain) Result {
 			return r
 		}
 		r.Size, r.SizeStripped = fi.Size(), strippedSize(out)
-		if *rssOnly {
+		if *rssOnly && p.Tier != "real" {
 			return rssOnlyRow(r, out)
 		}
 		r.Status = "ok"
 		return r
 	}
 	// Cold build. Each sample cleans first, so the stdlib is rebuilt too.
+	runs, limit := *coldRuns, 10*time.Minute
+	if p.Tier == "real" {
+		runs, limit = *realCold, 30*time.Minute
+	}
 	if !*skipCold {
 		clean := t.Clean(root, work)
 		argv := t.Build(root, p.Pkg, out, true)
-		if st, err := timeBuild(argv, clean, *coldRuns, 0, env); err != nil {
+		st, peak, err := timeBuild(argv, dirOf, clean, runs, 0, env, limit)
+		if err != nil {
 			r.Status, r.Error = "build_failed", trunc(err.Error())
 			return r
-		} else {
-			r.BuildCold = st
 		}
+		r.BuildCold, r.BuildPeakRSS = st, peak
 	}
 	// Warm build. One warmup populates the caches.
 	argv := t.Build(root, p.Pkg, out, len(t.Env) > 0)
-	st, err := timeBuild(argv, "", *warmRuns, 1, env)
+	st, peak, err := timeBuild(argv, dirOf, "", *warmRuns, 1, env, limit)
 	if err != nil {
 		r.Status, r.Error = "build_failed", trunc(err.Error())
 		return r
 	}
 	r.BuildWarm = st
+	if r.BuildPeakRSS == 0 {
+		r.BuildPeakRSS = peak
+	}
 	fi, err := os.Stat(out)
 	if err != nil {
 		r.Status, r.Error = "build_failed", "no output binary"
@@ -444,6 +498,10 @@ func measure(p Program, t Toolchain) Result {
 	r.Size = fi.Size()
 	r.BinSHA256 = fileSHA(out)
 	r.SizeStripped = strippedSize(out)
+	if p.Tier == "real" {
+		r.Status = "ok" // built, not run: a real program is not a benchmark
+		return r
+	}
 
 	// Output check against the stock Go reference.
 	got, err := runOnce(out)
@@ -518,7 +576,10 @@ func timeRuns(mk func() *exec.Cmd, prepare string, runs, warmup int, env []strin
 			runGroup(cc, 2*time.Minute)
 		}
 		c := mk()
-		c.Dir, c.Env = root, env
+		if c.Dir == "" {
+			c.Dir = root
+		}
+		c.Env = env
 		t0 := time.Now()
 		out, err := runGroup(c, timeout)
 		d := time.Since(t0)
@@ -590,9 +651,16 @@ func medianInt(v []int64) int64 {
 	return x[len(x)/2]
 }
 
-func timeBuild(argv []string, clean string, runs, warmup int, env []string) (*Stat, error) {
-	st, _, err := timeRuns(func() *exec.Cmd { return exec.Command(argv[0], argv[1:]...) }, clean, runs, warmup, env, 10*time.Minute, false)
-	return st, err
+// timeBuild times a build in dir and returns its timing and the largest peak RSS of its runs.
+// The rusage of a process that has ended holds the largest peak RSS of it and of the children
+// it waited for, so peak is that of the largest single process of the build.
+func timeBuild(argv []string, dir, clean string, runs, warmup int, env []string, timeout time.Duration) (*Stat, int64, error) {
+	st, rss, err := timeRuns(func() *exec.Cmd {
+		c := exec.Command(argv[0], argv[1:]...)
+		c.Dir = dir
+		return c
+	}, clean, runs, warmup, env, timeout, false)
+	return st, slices.Max(append(rss, 0)), err
 }
 
 func strippedSize(bin string) int64 {
@@ -1060,12 +1128,12 @@ func measureTier1(p Program, t Toolchain, r Result, out string, env []string) Re
 	prepSHA := fileSHA(prep)
 	os.Remove(prep)
 	argv := t.Build(root, p.Pkg, out, false)
-	st, err := timeBuild(argv, "", *warmRuns, 1, env)
+	st, peak, err := timeBuild(argv, root, "", *warmRuns, 1, env, 10*time.Minute)
 	if err != nil {
 		r.Status, r.Error = "build_failed", trunc(err.Error())
 		return r
 	}
-	r.BuildWarm = st
+	r.BuildWarm, r.BuildPeakRSS = st, peak
 	fi, err := os.Stat(out)
 	if err != nil {
 		r.Status, r.Error = "build_failed", "no output binary"
