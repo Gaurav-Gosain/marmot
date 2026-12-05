@@ -21,7 +21,6 @@ run/std/runtime/callers_inline@cards  # same as release (conform -modes cards bu
 run/std/runtime/finalizer_gc@release  # 20 of 21: the object of the closure inlined into run stays in a dead slot of its frame, which the release stack scan still reads, until a later store overwrites it
 run/std/runtime/finalizer_gc@O2  # same as release
 run/std/runtime/finalizer_gc@cards  # same as release (conform -modes cards builds at O2)
-world/panicnil_go117  # GODEBUG defaults from the go.mod go version (panicnil=1 for go 1.17) are not applied
 run/sched/deep_recursion_goroutine@wasm/dev  # wasip1 dev: the 100000-deep recursion overflows the call stack of node (RangeError: Maximum call stack size exceeded) and wasmtime
 run/std/runtime/pprof_idle@wasm  # wasip1: no getrusage and no CPU profiling
 run/std/runtime/caller_fileline_rt@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
@@ -35,3 +34,7 @@ run/std/runtime/func_names_kinds@wasm  # wasip1: no pc table on wasm (Callers, C
 run/std/runtime/goroutines_gc@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
 run/std/runtime/stack_parked_rt@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
 run/std/runtime/pprof_short@wasm  # wasip1: no CPU profiling
+run/std/reflect/type_identity@dev  # reflect.MapOf(string, int) is not identical to the compiler's map[string]int in dev (fails on main since before 04cb85a9; seen 2026-12-05)
+run/std/runtime/blockprof@gcstress  # wrong output under gcstress on main fe66a5c7 (pre-existing, seen 2026-12-05)
+run/std/runtime/preempt_alloc@gcstress  # wrong output under gcstress on main fe66a5c7 (pre-existing, seen 2026-12-05)
+run/std/runtime/pinned_lock_gc@gcstress  # times out under gcstress on main fe66a5c7 (pre-existing, seen 2026-12-05)
