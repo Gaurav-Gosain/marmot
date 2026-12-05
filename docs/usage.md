@@ -359,6 +359,44 @@ JSON object per line:
 `where` is `stack`, `heap`, `region` (in the caller's region, freed when the caller is done) or
 `static`. `final` is false when the back end may still change the decision.
 
+## Numeric directives
+
+Two directives change how marmot compiles one function. gc ignores them, so
+the same source builds with go.
+
+`//marmot:fastmath` takes a comma-separated list of flags:
+
+| Flag | Effect |
+| --- | --- |
+| `contract` | A multiply and an add can become one fused multiply-add (FMA) instruction, with one rounding instead of two. The Go specification allows this fusion. |
+| `reassoc` | Float additions and multiplications can be reordered, so a reduction such as `s += x[i] * y[i]` vectorizes. The result can differ from the source order in the last bits. |
+
+The flags apply to the float operations of the function and of the calls
+that are inlined into it. Callers and functions that are not inlined keep
+Go's order. marmot reports an unknown flag as an error.
+
+`//marmot:target x86-64-v3` (or `x86-64-v3 x86-64-v4`) compiles the function
+for each named x86-64 level in addition to the build's level. Each call
+runs the copy for the highest level that the CPU supports. A build for that
+level or a higher one (`GOAMD64=v3`) makes no copies. Other architectures
+ignore the directive. Tracebacks, `runtime.Callers` and profiles show the
+function's own name.
+
+```go
+//marmot:fastmath contract,reassoc
+//marmot:target x86-64-v3
+func dot(x, y []float32) float32 {
+	var s float32
+	for i := range x {
+		s += x[i] * y[i]
+	}
+	return s
+}
+```
+
+Packages `vec` and `linalg` of this repository use both directives in their
+kernels.
+
 ## cgo
 
 Packages that `import "C"` build unchanged: cmd/cgo itself reads the preamble and maps the C

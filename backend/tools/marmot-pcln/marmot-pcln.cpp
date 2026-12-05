@@ -120,8 +120,10 @@ size_t closing(const std::string &s, size_t i) {
 //   main.init#1                         main.init.0
 // and drops the @pkg suffix of wrappers of unexported methods and the
 // .g<8 hex> suffix the -release split gives the locals it makes hidden
-// externals (testing.tRunner.gdab67e9b is testing.tRunner). Other names, the
-// C runtime's among them, are unchanged.
+// externals (testing.tRunner.gdab67e9b is testing.tRunner), and the %level
+// suffix of //marmot:target copies (linalg.skern%v3 and linalg.skern%base are
+// linalg.skern; no Go symbol has a '%'). Other names, the C runtime's among
+// them, are unchanged.
 static bool splitSuffix(const std::string &s) {
   if (s.size() < 11 || s.compare(s.size() - 10, 2, ".g") != 0)
     return false;
@@ -131,7 +133,28 @@ static bool splitSuffix(const std::string &s) {
   return true;
 }
 
+// targetSuffix reports whether s ends in the %base or %v<digits> suffix of
+// a //marmot:target copy, and where the suffix starts. Only a trailing
+// suffix counts: a struct tag in a generic instance's type arguments can
+// hold a '%' too.
+static bool targetSuffix(const std::string &s, size_t &at) {
+  size_t p = s.rfind('%');
+  if (p == std::string::npos || p == 0)
+    return false;
+  std::string rest = s.substr(p + 1);
+  bool level = rest.size() > 1 && rest[0] == 'v' &&
+               std::all_of(rest.begin() + 1, rest.end(), [](char c) { return c >= '0' && c <= '9'; });
+  if (rest != "base" && !level)
+    return false;
+  at = p;
+  return true;
+}
+
 std::string gcName(const std::string &symIn) {
+  // A -release split may put its .g<hex> suffix after the copy suffix.
+  std::string unsplit = splitSuffix(symIn) ? symIn.substr(0, symIn.size() - 10) : symIn;
+  if (size_t at; targetSuffix(unsplit, at))
+    return gcName(unsplit.substr(0, at));
   if (splitSuffix(symIn))
     return gcName(symIn.substr(0, symIn.size() - 10));
   const std::string &sym = symIn;

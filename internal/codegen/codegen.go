@@ -147,7 +147,8 @@ type Program struct {
 	linkname     map[*ssa.Function]string // symbol overrides from //go:linkname
 	dynamic      map[string]string        // pkgpath.local -> C symbol from //go:cgo_import_dynamic
 	pragmas      map[*ssa.Function]pragma
-	wasmImports  map[*ssa.Function]wasmImport // //go:wasmimport, by function
+	marmotDirs   map[*ssa.Function]*marmotDirective // //marmot:fastmath and //marmot:target (marmotdirective.go)
+	wasmImports  map[*ssa.Function]wasmImport       // //go:wasmimport, by function
 	// //go:wasmexport by function, the first function exporting each name,
 	// and the functions with a //go:wasmimport line (with or without a body).
 	wasmExports     map[*ssa.Function]wasmExportDirective
@@ -248,6 +249,7 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 		globalLink:   map[*ssa.Global]string{},
 		dylibs:       map[string]bool{},
 		pragmas:      map[*ssa.Function]pragma{},
+		marmotDirs:   map[*ssa.Function]*marmotDirective{},
 		wasmImports:  map[*ssa.Function]wasmImport{},
 
 		wasmExports:     map[*ssa.Function]wasmExportDirective{},
@@ -399,6 +401,9 @@ func (p *Program) collect(pkg *ssa.Package) {
 }
 
 func (p *Program) parseDirective(fn *ssa.Function, text string) {
+	if strings.HasPrefix(text, "//marmot:") && p.parseMarmotDirective(fn, text) {
+		return
+	}
 	switch strings.Fields(text)[0] {
 	case "//go:noinline":
 		p.pragmas[fn] |= pragmaNoinline

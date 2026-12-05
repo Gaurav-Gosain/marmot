@@ -90,11 +90,16 @@ type funcGen struct {
 	constOperands     bool                           // the binary op being emitted has two constant operands
 	fuseLookup        map[*ssa.Lookup]*ssa.MapUpdate // map read-modify-write pairs (mapfuse.go)
 	fuseSlot          map[*ssa.MapUpdate]string
+	fmDone            bool   // fmText is computed (fastmathAttr)
+	fmText            string // the fast-math attribute of float operations, or ""
 }
 
 // function emits fn. shared functions get linkonce_odr linkage.
 func (m *moduleGen) function(fn *ssa.Function, shared bool) {
 	sym := m.p.symbol(fn)
+	if m.p.marmotDirs[fn] != nil && !m.checkMarmotDirectives(fn) {
+		return
+	}
 	if m.p.wasmImportLines[fn] || m.p.wasmExports[fn] != (wasmExportDirective{}) {
 		if !m.checkWasmDirectives(fn) {
 			return

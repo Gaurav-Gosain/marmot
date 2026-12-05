@@ -9,6 +9,7 @@
 #include "marmot/Driver/RuntimeBitcode.h"
 #include "marmot/Driver/Targets.h"
 #include "marmot/Driver/Gpu.h"
+#include "marmot/Driver/Directives.h"
 #include "marmot/Dialect/Go/Passes.h"
 
 #include "mlir/Bytecode/BytecodeWriter.h"
@@ -433,6 +434,12 @@ void runLLVMPipeline(llvm::Module &m, llvm::TargetMachine &tm, char level,
   if (ol == llvm::OptimizationLevel::O0) {
     mpm = pb.buildO0DefaultPipeline(ol);
   } else {
+    // //marmot:target copies first, so each copy is optimized for its CPU;
+    // //marmot:fastmath flags on inlined code before the vectorizers.
+    pb.registerPipelineStartEPCallback(
+        [](llvm::ModulePassManager &mpm, llvm::OptimizationLevel) { mpm.addPass(TargetCopiesPass()); });
+    pb.registerVectorizerStartEPCallback(
+        [](llvm::FunctionPassManager &fpm, llvm::OptimizationLevel) { fpm.addPass(FastMathPass()); });
     if (lopts.enable)
       loops::registerLLVMPasses(pb, lopts);
     // GPU kernels start from the scalar outlined bodies: extract them right
@@ -1440,11 +1447,12 @@ bool optimizeAndEmit(llvm::Module &lmod, llvm::TargetMachine &tm, const std::str
   // with a call still shows up in a traceback. Set after the optimizer, so
   // TailCallElim still turns self recursion into loops (bintrees check():
   // 10% more instructions without it). Runtime functions keep sibling calls
-  // (tracebacks hide them).
+  // (tracebacks hide them), and so do //marmot:target dispatchers, whose
+  // musttail calls replace their own frame (Directives.cpp).
   if (opts.debugLevel > 0 && !opts.keepTailCalls)
     for (llvm::Function &f : lmod)
       if (!f.isDeclaration() && f.getSubprogram() && !f.getName().starts_with("runtime.") &&
-          !f.getName().starts_with("internal/"))
+          !f.getName().starts_with("internal/") && !f.hasFnAttribute("marmot-dispatch"))
         f.addFnAttr("disable-tail-calls", "true");
   // At -O0 (no pipeline) marmot_gpu_for calls may still be there: CPU path.
   if (!lowerGpuLoops(lmod, "", err))

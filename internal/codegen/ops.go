@@ -76,13 +76,13 @@ func (f *funcGen) binop(op token.Token, X, Y ssa.Value, t types.Type) string {
 	case isFloat(t):
 		switch op {
 		case token.ADD:
-			return f.op("llvm.fadd %s, %s : %s", x, y, vt)
+			return f.op("llvm.fadd %s, %s%s : %s", x, y, f.fastmathAttr(), vt)
 		case token.SUB:
-			return f.op("llvm.fsub %s, %s : %s", x, y, vt)
+			return f.op("llvm.fsub %s, %s%s : %s", x, y, f.fastmathAttr(), vt)
 		case token.MUL:
-			return f.op("llvm.fmul %s, %s : %s", x, y, vt)
+			return f.op("llvm.fmul %s, %s%s : %s", x, y, f.fastmathAttr(), vt)
 		case token.QUO:
-			return f.op("llvm.fdiv %s, %s : %s", x, y, vt)
+			return f.op("llvm.fdiv %s, %s%s : %s", x, y, f.fastmathAttr(), vt)
 		case token.LSS, token.LEQ, token.GTR, token.GEQ:
 			return f.op("llvm.fcmp %q %s, %s : %s", floatPred(op), x, y, vt)
 		}

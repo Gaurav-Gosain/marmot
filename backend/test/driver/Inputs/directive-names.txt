@@ -1,0 +1,7 @@
+main.madd%v3
+main.madd%base
+(*p.T).Get$bound%v4
+main.Gen[int]%v3
+main.madd%v3.gdab67e9b
+pkg.F[struct { X int "fmt:\"%d\"" }]
+pkg.F[struct { X int "fmt:\"%d\"" }]%v3
