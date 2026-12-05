@@ -93,8 +93,10 @@ func main() {
 		switch {
 		case std:
 			to := filepath.Join(dst, "goroot", "src", filepath.FromSlash(path))
-			if _, err := os.Stat(to); err == nil {
-				continue // in the bundle
+			// in the bundle: its Go files are (a directory alone is the parent of another
+			// package, as image is of image/color)
+			if hasGoFiles(to) {
+				continue
 			}
 			n, err := playfs.CopyGoFiles(dir, to)
 			check(err)
@@ -155,6 +157,17 @@ func main() {
 	st, err := os.Stat(*out)
 	check(err)
 	fmt.Printf("%s: %d files, %.1f MB\n", *out, n, float64(st.Size())/(1<<20))
+}
+
+// hasGoFiles: dir holds a .go file.
+func hasGoFiles(dir string) bool {
+	es, _ := os.ReadDir(dir)
+	for _, e := range es {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") {
+			return true
+		}
+	}
+	return false
 }
 
 func rel(dir, p string) string {
