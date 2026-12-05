@@ -142,6 +142,13 @@ func build(_ context.Context, dir string, args, env []string) ([]byte, error) {
 		case "-o":
 			i++
 			cfg.Output = args[i]
+		case "-target":
+			// web only: a program for a web page (the wasip1 reactor of build mode web)
+			i++
+			if args[i] != "web" {
+				return nil, fmt.Errorf("marmot-play: -target %s is not supported here", args[i])
+			}
+			cfg.Target = args[i]
 		case ".":
 		default:
 			return nil, fmt.Errorf("marmot-play: build flag %s is not supported here", a)
