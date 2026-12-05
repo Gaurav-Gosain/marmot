@@ -21,6 +21,8 @@
 //   version: a string that changes with any asset (part of the cache key)
 //   web(mode) (optional): Uint8Array of web-<mode>.a, the standard library and the host packages
 //   built for -target web (target: 'web'), webModes: the modes it has
+//   pack(name, mode) (optional): Uint8Array of pack-<name>-<mode>.a, the standard library and
+//   the modules of a dependency pack (pack: name; its files must be in fs already)
 // cache (optional): {get(key) -> Uint8Array|undefined, put(key, bytes)}, see browserCache.
 import { runWasi } from './wasi.js';
 import { MemFS } from './memfs.js';
@@ -48,8 +50,8 @@ export class Builder {
 
   // load: an asset, loaded once; 'std:MODE' is std of that mode.
   load(name) {
-    const [base, arg] = name.split(':');
-    if (!this.memo.has(name)) this.memo.set(name, Promise.resolve().then(() => this.assets[base](arg)));
+    const [base, ...args] = name.split(':');
+    if (!this.memo.has(name)) this.memo.set(name, Promise.resolve().then(() => this.assets[base](...args)));
     return this.memo.get(name);
   }
 
@@ -62,24 +64,25 @@ export class Builder {
   // lang 'mgo': src is in marmot's Go superset; the front end lowers it (marmot-play -lang mgo)
   // target 'web': a program for a web page (marmot build -target web): a reactor linked with
   // web-<mode>.a, always with Asyncify (app.mjs runs it); the result is app.wasm.
-  async build(src, { onProgress = () => {}, switches = 'asyncify', mode = this.mode, lang, target } = {}) {
+  // gomod and pack: a program with modules, its go.mod and the dependency pack that has them
+  async build(src, { onProgress = () => {}, switches = 'asyncify', mode = this.mode, lang, target, gomod, pack } = {}) {
     const web = target === 'web';
     if (web) switches = 'asyncify';
     const jspi = switches === 'jspi';
     if (!this.modes(target).includes(mode)) return { ok: false, diagnostics: [], error: 'the page cannot build in mode ' + mode, times: {} };
-    const lib = (web ? 'web:' : 'std:') + mode;
+    const lib = pack ? `pack:${pack}:${mode}` : (web ? 'web:' : 'std:') + mode;
     const times = {};
     const step = async (stage, fn) => {
       onProgress({ stage });
       const t0 = performance.now();
       try { return await fn(); } finally { times[stage] = Math.round(performance.now() - t0); }
     };
-    const key = await sha256(this.assets.version + '\0' + mode + '\0' + switches + '\0' + (lang || 'go') + (web ? '\0web' : '') + '\0' + src);
+    const key = await sha256(this.assets.version + '\0' + mode + '\0' + switches + '\0' + (lang || 'go') + (web ? '\0web' : '') + (pack ? '\0' + pack + '\0' + gomod : '') + '\0' + src);
     if (this.cache) {
       const hit = await this.cache.get(key);
       if (hit) return { ok: true, wasm: hit, diagnostics: [], times, cached: true };
     }
-    const front = await step('compile', () => this.front(src, mode, lang, target));
+    const front = await step('compile', () => this.front(src, mode, lang, target, gomod));
     if (!front.ok || !front.runMlir) return { ok: false, diagnostics: front.diagnostics || [], error: front.error, times };
     // the link and switch steps' assets load while the backend runs (binaryen.js is 13 MB).
     // Not earlier: Firefox stalled with every asset loading at once beside the front end.
@@ -116,17 +119,18 @@ export class Builder {
   }
 
   // front: marmot-play -run on the source; the parsed reply.
-  async front(src, mode = this.mode, lang, target) {
+  async front(src, mode = this.mode, lang, target, gomod) {
     if (!this.fs) {
       const [bundle] = await Promise.all([this.load('bundle'), this.load('front')]);
       this.fs = new MemFS();
       this.fs.loadTar(bundle, '/');
     }
     this.fs.writeFile('/play/main.go', src);
+    if (gomod) this.fs.writeFile('/play/go.mod', gomod);
     let out = '', err = '';
     const code = await runWasi(await this.load('front'), {
       fs: this.fs, preopens: ['/'],
-      args: ['marmot-play', '-mode', mode, '-run', ...(lang === 'mgo' ? ['-lang', 'mgo'] : []), ...(target === 'web' ? ['-target', 'web'] : []), '/play/main.go'],
+      args: ['marmot-play', '-mode', mode, '-run', ...(lang === 'mgo' ? ['-lang', 'mgo'] : []), ...(target === 'web' ? ['-target', 'web'] : []), ...(gomod ? ['-mod', '/play/go.mod'] : []), '/play/main.go'],
       env: { HOME: '/tmp', PWD: '/play', TMPDIR: '/tmp', MARMOT_ROOT: '/root', MARMOT_MERGED_GOROOT: '/goroot' },
       onStdout: (t) => (out += t), onStderr: (t) => (err += t),
     });
