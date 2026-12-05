@@ -49,6 +49,9 @@ func (f *funcGen) intrinsic(fn *ssa.Function, args []string) (res string, ok boo
 	if r, ok := f.trimFold(fn, args); ok {
 		return r, true
 	}
+	if r, ok := f.mathBitCast(fn, args); ok {
+		return r, true
+	}
 	if pkg := originPkg(fn); pkg != nil && pkg.Pkg.Path() == "sync/atomic" && !f.m.p.opts.Release {
 		if op, ok := f.m.p.syncAtomicOp(fn); ok {
 			return f.atomicIntrinsic(op, args)
@@ -432,4 +435,29 @@ func (f *funcGen) bitsIntrinsic(fn *ssa.Function, args []string) (string, bool) 
 		return f.build(mlir.Struct(mlir.I64, mlir.I64), d, bo), true
 	}
 	return "", false
+}
+
+// mathBitCasts are the math functions that reinterpret a float's bits, as
+// the LLVM types of argument and result.
+var mathBitCasts = map[string][2]string{
+	"Float32bits":     {"f32", "i32"},
+	"Float32frombits": {"i32", "f32"},
+	"Float64bits":     {"f64", "i64"},
+	"Float64frombits": {"i64", "f64"},
+}
+
+// mathBitCast expands a call of math.Float32bits, Float32frombits,
+// Float64bits or Float64frombits into one bitcast, in every build mode, as
+// gc's compiler does. Outside -release nothing inlines across packages, so
+// each was a call, and one such call in a loop body kept the whole loop
+// scalar (linalg gaps G6). The bodies stay for function values.
+func (f *funcGen) mathBitCast(fn *ssa.Function, args []string) (string, bool) {
+	if fn.Pkg == nil || fn.Pkg.Pkg.Path() != "math" || fn.Signature.Recv() != nil || len(args) != 1 {
+		return "", false
+	}
+	t, ok := mathBitCasts[fn.Name()]
+	if !ok {
+		return "", false
+	}
+	return f.op("llvm.bitcast %s : %s to %s", args[0], t[0], t[1]), true
 }
