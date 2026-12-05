@@ -39,8 +39,9 @@ func run(args []string) int {
 	runMod := fs.Bool("run", false, "for Run in the page: the program's own module for wasip1/wasm (runMlir in the reply) instead of the stages")
 	complete := fs.String("complete", "", "LINE:COL: print the completions there instead of compiling")
 	lang := fs.String("lang", "", "mgo: FILE is in marmot's Go superset")
+	target := fs.String("target", "", "web: FILE is a program for a web page (-target web: a reactor with package web)")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "usage: marmot-play [-mode M] [-stages LIST | -run] FILE.go")
+		fmt.Fprintln(os.Stderr, "usage: marmot-play [-mode M] [-target web] [-stages LIST | -run] FILE.go")
 		return 2
 	}
 	src, err := os.ReadFile(fs.Arg(0))
@@ -78,7 +79,13 @@ func run(args []string) int {
 	if *stages != "" && !*runMod {
 		q.Stages = strings.Split(*stages, ",")
 	}
-	if *runMod {
+	switch {
+	case *target == "web":
+		q.Target = "web" // the reply has runMlir as with -run
+	case *target != "":
+		fmt.Fprintf(os.Stderr, "marmot-play: -target %s: only web\n", *target)
+		return 2
+	case *runMod:
 		q.Target = "wasm"
 	}
 	srv := play.New(play.Options{Root: root, Run: build, FrontEnd: true})

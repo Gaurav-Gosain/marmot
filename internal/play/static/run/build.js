@@ -19,6 +19,8 @@
 //   binaryen(): the binaryen.js module
 //   prefetch(name) (optional): download an asset without evaluating it (into the HTTP cache)
 //   version: a string that changes with any asset (part of the cache key)
+//   web(mode) (optional): Uint8Array of web-<mode>.a, the standard library and the host packages
+//   built for -target web (target: 'web'), webModes: the modes it has
 // cache (optional): {get(key) -> Uint8Array|undefined, put(key, bytes)}, see browserCache.
 import { runWasi } from './wasi.js';
 import { MemFS } from './memfs.js';
@@ -52,32 +54,38 @@ export class Builder {
   }
 
   // modes: the modes this builder's assets can build
-  modes() {
-    return (this.assets.modes ?? ['dev']).filter((m) => buildModes.includes(m));
+  modes(target) {
+    const have = target === 'web' ? this.assets.webModes ?? [] : this.assets.modes ?? ['dev'];
+    return have.filter((m) => buildModes.includes(m));
   }
 
   // lang 'mgo': src is in marmot's Go superset; the front end lowers it (marmot-play -lang mgo)
-  async build(src, { onProgress = () => {}, switches = 'asyncify', mode = this.mode, lang } = {}) {
+  // target 'web': a program for a web page (marmot build -target web): a reactor linked with
+  // web-<mode>.a, always with Asyncify (app.mjs runs it); the result is app.wasm.
+  async build(src, { onProgress = () => {}, switches = 'asyncify', mode = this.mode, lang, target } = {}) {
+    const web = target === 'web';
+    if (web) switches = 'asyncify';
     const jspi = switches === 'jspi';
-    if (!this.modes().includes(mode)) return { ok: false, diagnostics: [], error: 'the page cannot build in mode ' + mode, times: {} };
+    if (!this.modes(target).includes(mode)) return { ok: false, diagnostics: [], error: 'the page cannot build in mode ' + mode, times: {} };
+    const lib = (web ? 'web:' : 'std:') + mode;
     const times = {};
     const step = async (stage, fn) => {
       onProgress({ stage });
       const t0 = performance.now();
       try { return await fn(); } finally { times[stage] = Math.round(performance.now() - t0); }
     };
-    const key = await sha256(this.assets.version + '\0' + mode + '\0' + switches + '\0' + (lang || 'go') + '\0' + src);
+    const key = await sha256(this.assets.version + '\0' + mode + '\0' + switches + '\0' + (lang || 'go') + (web ? '\0web' : '') + '\0' + src);
     if (this.cache) {
       const hit = await this.cache.get(key);
       if (hit) return { ok: true, wasm: hit, diagnostics: [], times, cached: true };
     }
-    const front = await step('compile', () => this.front(src, mode, lang));
+    const front = await step('compile', () => this.front(src, mode, lang, target));
     if (!front.ok || !front.runMlir) return { ok: false, diagnostics: front.diagnostics || [], error: front.error, times };
     // the link and switch steps' assets load while the backend runs (binaryen.js is 13 MB).
     // Not earlier: Firefox stalled with every asset loading at once beside the front end.
     // binaryen.js is only downloaded here (assets.prefetch): evaluating it beside a start of
     // the play tools stalled the worker in Chrome and in Firefox.
-    for (const a of ['std:' + mode, jspi ? 'rtJSPI' : 'rt']) this.load(a).catch(() => {});
+    for (const a of [lib, jspi ? 'rtJSPI' : 'rt']) this.load(a).catch(() => {});
     this.assets.prefetch?.('binaryen')?.catch(() => {});
     const obj = await step('codegen', async () => {
       const r = await this.tool([...backendArgsFor(mode), '-o', '/u.o', '/u.mlir'],
@@ -85,26 +93,30 @@ export class Builder {
       return r;
     });
     if (!obj.out) return { ok: false, diagnostics: [], error: 'codegen failed (exit ' + obj.code + '):\n' + obj.err, times };
-    const linked = await step('link', async () => this.tool(['wasm-ld', '-o', '/p.wasm', ...(jspi ? ['--export=marmot_gorun'] : []), '/u.o', '/std.a', '/rt.a'],
-      { '/u.o': obj.out, '/std.a': await this.load('std:' + mode), '/rt.a': await this.load(jspi ? 'rtJSPI' : 'rt') }, '/p.wasm'));
+    // a reactor (internal/driver/wasm.go linkWasm): _initialize in place of _start
+    const entry = web ? ['--no-entry', '--export=_initialize'] : jspi ? ['--export=marmot_gorun'] : [];
+    const linked = await step('link', async () => this.tool(['wasm-ld', '-o', '/p.wasm', ...entry, '/u.o', '/std.a', '/rt.a'],
+      { '/u.o': obj.out, '/std.a': await this.load(lib), '/rt.a': await this.load(jspi ? 'rtJSPI' : 'rt') }, '/p.wasm'));
     if (!linked.out) return { ok: false, diagnostics: [], error: 'link failed (exit ' + linked.code + '):\n' + linked.err, times };
     const wasm = jspi
       ? await step('spill', async () => spillPointers(await this.load('binaryen'), linked.out))
-      : await step('asyncify', async () => asyncify(await this.load('binaryen'), linked.out));
+      : await step('asyncify', async () => asyncify(await this.load('binaryen'), linked.out, web));
     if (this.cache) await this.cache.put(key, wasm);
     return { ok: true, wasm, diagnostics: front.diagnostics || [], times };
   }
 
   // preload: start loading everything a build with these switches needs (the page calls it
   // when the user starts editing, so a Run waits for none of it). Errors show at the build.
-  preload(switches = 'asyncify', mode = this.mode) {
-    const jspi = switches === 'jspi';
-    for (const a of ['toolsModule', 'tools', 'std:' + (this.modes().includes(mode) ? mode : 'dev'), jspi ? 'rtJSPI' : 'rt', jspi ? 'rtBitcodeJSPI' : 'rtBitcode', 'binaryen'])
+  preload(switches = 'asyncify', mode = this.mode, target) {
+    const web = target === 'web';
+    const jspi = switches === 'jspi' && !web;
+    const lib = (web ? 'web:' : 'std:') + (this.modes(target).includes(mode) ? mode : 'dev');
+    for (const a of ['toolsModule', 'tools', lib, jspi ? 'rtJSPI' : 'rt', jspi ? 'rtBitcodeJSPI' : 'rtBitcode', 'binaryen'])
       this.load(a).catch(() => this.memo.delete(a));
   }
 
   // front: marmot-play -run on the source; the parsed reply.
-  async front(src, mode = this.mode, lang) {
+  async front(src, mode = this.mode, lang, target) {
     if (!this.fs) {
       const [bundle] = await Promise.all([this.load('bundle'), this.load('front')]);
       this.fs = new MemFS();
@@ -114,7 +126,7 @@ export class Builder {
     let out = '', err = '';
     const code = await runWasi(await this.load('front'), {
       fs: this.fs, preopens: ['/'],
-      args: ['marmot-play', '-mode', mode, '-run', ...(lang === 'mgo' ? ['-lang', 'mgo'] : []), '/play/main.go'],
+      args: ['marmot-play', '-mode', mode, '-run', ...(lang === 'mgo' ? ['-lang', 'mgo'] : []), ...(target === 'web' ? ['-target', 'web'] : []), '/play/main.go'],
       env: { HOME: '/tmp', PWD: '/play', TMPDIR: '/tmp', MARMOT_ROOT: '/root', MARMOT_MERGED_GOROOT: '/goroot' },
       onStdout: (t) => (out += t), onStderr: (t) => (err += t),
     });
@@ -157,11 +169,13 @@ export class Builder {
 }
 
 // asyncify: the runtime's Asyncify pass (internal/driver/wasm.go asyncifyFlags), no optimization.
-export function asyncify(binaryen, bytes) {
+// exports: the host enters the program through exports (a reactor): ctx_run_host stays out of
+// the rewrite too (asyncifyFlagsFor).
+export function asyncify(binaryen, bytes, exports = false) {
   const m = binaryen.readBinary(bytes);
   try {
     binaryen.setPassArgument('asyncify-imports', 'asyncify.start_unwind');
-    binaryen.setPassArgument('asyncify-removelist', 'ctx_run');
+    binaryen.setPassArgument('asyncify-removelist', exports ? 'ctx_run,ctx_run_host' : 'ctx_run');
     binaryen.setOptimizeLevel(0);
     // names stay (as wasm-opt -g in the driver): stack traces of traps name the functions
     binaryen.setDebugInfo(true);

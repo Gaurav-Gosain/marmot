@@ -419,9 +419,6 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 	if q.Target != "" && q.Target != "wasm" && q.Target != "web" {
 		return nil, fmt.Errorf("target %q: \"\", wasm or web", q.Target)
 	}
-	if q.Target == "web" && s.opt.FrontEnd {
-		return nil, fmt.Errorf("target web: the playground in the browser cannot build it")
-	}
 	switch q.Lang {
 	case "":
 	case "mgo":
@@ -463,7 +460,7 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 		// One request at a time in one process (the browser): the same directory
 		// every time, so the loader's package list and the flags cached for it are
 		// found again on the next edit.
-		dir, err = frontWorkspace(files)
+		dir, err = frontWorkspace(files, q.Target == "web", s.opt.Root)
 	} else {
 		dir, err = workspace(files)
 		defer func() { _ = os.RemoveAll(dir) }() // the request's temporary directory
@@ -478,6 +475,9 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 		// Run in the page: the program's own module, for the page's backend and linker
 		// (the front end runs on wasip1, so that is the target).
 		exeFlags = []string{"-emit", "mlir", "-o", "prog.mlir"}
+	} else if s.opt.FrontEnd && q.Target == "web" {
+		// The same as a reactor for the page's -target web link (build mode web).
+		exeFlags = []string{"-target", "web", "-emit", "mlir", "-o", "prog.mlir"}
 	} else if s.opt.FrontEnd {
 		// No backend: the front end's MLIR is the build that reports the diagnostics.
 		exeFlags = []string{"-dialect", "go", "-emit", "mlir", "-o", "out.mlir"}
@@ -496,7 +496,7 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 		res.Millis = time.Since(t0).Milliseconds()
 		return res, nil
 	}
-	if s.opt.FrontEnd && q.Target == "wasm" {
+	if s.opt.FrontEnd && (q.Target == "wasm" || q.Target == "web") {
 		data, err := os.ReadFile(filepath.Join(dir, "prog.mlir"))
 		if err != nil {
 			return nil, err
@@ -587,7 +587,7 @@ func workspace(files map[string][]byte) (string, error) {
 // frontWorkspace is workspace for the front-end mode: a fixed directory that keeps
 // its contents between requests. Files whose contents did not change are left as
 // they are (their times too), and Go files the request does not have are removed.
-func frontWorkspace(files map[string][]byte) (string, error) {
+func frontWorkspace(files map[string][]byte, web bool, root string) (string, error) {
 	dir := filepath.Join(os.TempDir(), "marmot-play-front")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
@@ -602,7 +602,13 @@ func frontWorkspace(files map[string][]byte) (string, error) {
 		}
 		return os.WriteFile(p, data, 0o644)
 	}
-	if err := put("go.mod", []byte("module play\n\ngo 1.24\n")); err != nil {
+	gomod := "module play\n\ngo 1.24\n"
+	if web {
+		// The host packages (web, web/wgpu, web/webgl) from the root: the bundle holds
+		// their source and export data there (deploy/play/bundle).
+		gomod += fmt.Sprintf("\nrequire %s v0.0.0\n\nreplace %s => %s\n", loader.MarmotModule, loader.MarmotModule, root)
+	}
+	if err := put("go.mod", []byte(gomod)); err != nil {
 		return dir, err
 	}
 	ents, err := os.ReadDir(dir)

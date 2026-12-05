@@ -14,6 +14,10 @@
 // the whole program at once and drops the methods that program does not use, and a program
 // that uses one of them then calls a wrong function. Give it a root (-root) with an empty
 // build/cache.
+//
+// With -web the program is built with -target web (a reactor, build mode web) and also imports
+// the host packages (web, web/wgpu, web/webgl): the archive web-MODE.a is the standard
+// library and those packages for a program for a web page.
 package main
 
 import (
@@ -41,6 +45,7 @@ func main() {
 	mode := flag.String("mode", "dev", "build mode: dev or O2")
 	out := flag.String("o", "play-std", "output directory")
 	llvmBin := flag.String("llvm", "", "directory with llvm-ar and llvm-nm (default: on PATH)")
+	web := flag.Bool("web", false, "build for -target web, with the host packages: web-MODE.a")
 	flag.Parse()
 	tool := func(n string) string {
 		if *llvmBin != "" {
@@ -53,7 +58,11 @@ func main() {
 	defer os.RemoveAll(dir)
 	var src bytes.Buffer
 	src.WriteString("package main\n\nimport (\n")
-	for _, p := range packages {
+	all := packages
+	if *web {
+		all = append(hostPackages, packages...)
+	}
+	for _, p := range all {
 		fmt.Fprintf(&src, "\t_ %q\n", p)
 	}
 	src.WriteString(")\n\nfunc main() {}\n")
@@ -61,6 +70,11 @@ func main() {
 	check(os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module play\n\ngo 1.24\n"), 0o644))
 	// -trimpath: the archive is published; no directory of this machine in it
 	args := []string{"build", "-target", "wasip1/wasm", "-trimpath", "-work", "-v", "-o", filepath.Join(dir, "prog.wasm")}
+	name := "std-" + *mode + ".a"
+	if *web {
+		args = []string{"build", "-target", "web", "-trimpath", "-work", "-v", "-o", filepath.Join(dir, "web")}
+		name = "web-" + *mode + ".a"
+	}
 	switch *mode {
 	case "dev":
 	case "O2":
@@ -104,7 +118,7 @@ func main() {
 		std = append(std, o)
 	}
 	check(os.MkdirAll(*out, 0o755))
-	ar := filepath.Join(*out, "std-"+*mode+".a")
+	ar := filepath.Join(*out, name)
 	os.Remove(ar)
 	cmd = exec.Command(tool("llvm-ar"), append([]string{"rcs", ar}, std...)...)
 	if b, err := cmd.CombinedOutput(); err != nil {
@@ -122,6 +136,13 @@ func main() {
 		}
 	}
 	fmt.Printf("%s: %d objects of %d (the program's own left out); %s\n", ar, len(std), len(objs), flags)
+}
+
+// hostPackages: the packages of a program for a web page (deploy/play/bundle.HostPackages).
+var hostPackages = []string{
+	"github.com/Gaurav-Gosain/marmot/web",
+	"github.com/Gaurav-Gosain/marmot/web/wgpu",
+	"github.com/Gaurav-Gosain/marmot/web/webgl",
 }
 
 func check(err error) {

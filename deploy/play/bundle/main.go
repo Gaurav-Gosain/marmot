@@ -4,7 +4,9 @@
 //	          the playground offers and their dependencies, for wasip1/wasm
 //	/root     a marmot root for MARMOT_ROOT: build/cache/types holds the export data of
 //	          those packages, made by the browser's own marmot-play.wasm (run here under node),
-//	          so the browser type-checks only the program and never the standard library
+//	          so the browser type-checks only the program and never the standard library.
+//	          It also holds the source of the host packages of -target web (HostPackages) and
+//	          a go.mod for them: a program for a web page replaces marmot's module with /root.
 //
 // Every GOROOT file gets one fixed modification time: the export data cache is keyed by
 // file sizes and times, and the browser's in-memory file system gives back the tar's.
@@ -39,6 +41,10 @@ var Packages = strings.Fields(`
 	errors fmt hash/crc32 hash/fnv io iter maps math math/big math/bits math/cmplx math/rand
 	math/rand/v2 os path reflect regexp runtime slices sort strconv strings sync sync/atomic
 	text/tabwriter text/template time unicode unicode/utf16 unicode/utf8 unique`)
+
+// HostPackages are the root's packages that a program for a web page may import, with
+// their export data for -target web.
+var HostPackages = []string{"web", "web/wgpu", "web/webgl", "internal/hostcall"}
 
 // fixedTime is every GOROOT file's modification time in the bundle.
 var fixedTime = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -105,6 +111,27 @@ func main() {
 	}))
 	fmt.Printf("goroot: %d packages, %.1f MB of Go source\n", npkg, float64(srcBytes)/(1<<20))
 
+	// The host packages, with a go.mod of marmot's module path.
+	hostDir := filepath.Join(dst, "root")
+	for _, p := range HostPackages {
+		from, to := filepath.Join(abs, filepath.FromSlash(p)), filepath.Join(hostDir, filepath.FromSlash(p))
+		check(os.MkdirAll(to, 0o755))
+		ents, err := os.ReadDir(from)
+		check(err)
+		for _, e := range ents {
+			n := e.Name()
+			if e.IsDir() || !strings.HasSuffix(n, ".go") || strings.HasSuffix(n, "_test.go") {
+				continue
+			}
+			check(os.WriteFile(filepath.Join(to, n), mustRead(filepath.Join(from, n)), 0o644))
+		}
+	}
+	check(os.WriteFile(filepath.Join(hostDir, "go.mod"), []byte("module "+loader.MarmotModule+"\n\ngo 1.22\n"), 0o644))
+	check(filepath.WalkDir(hostDir, func(p string, d fs.DirEntry, err error) error {
+		check(err)
+		return os.Chtimes(p, fixedTime, fixedTime)
+	}))
+
 	// Warm the export data cache with marmot.wasm itself, at the paths the browser uses.
 	for _, d := range []string{"root/build/cache", "tmp", "play"} {
 		check(os.MkdirAll(filepath.Join(dst, d), 0o755))
@@ -116,15 +143,34 @@ func main() {
 	}
 	b.WriteString(")\n\nfunc main() {}\n")
 	check(os.WriteFile(filepath.Join(dst, "play", "main.go"), []byte(b.String()), 0o644))
-	run := exec.Command("node", "--no-warnings", filepath.Join(abs, "tests", "wasm", "run.mjs"), "--dir", dst+":/",
-		*wasm, "-mode", "dev", "-stages", "ssa,mlir", "/play/main.go")
-	run.Env = []string{"HOME=/tmp", "PWD=/play", "TMPDIR=/tmp", "MARMOT_ROOT=/root", "MARMOT_MERGED_GOROOT=/goroot", "PATH=" + os.Getenv("PATH")}
-	t0 := time.Now()
-	res, err := run.CombinedOutput()
-	if err != nil || !strings.Contains(string(res), `"ok":true`) {
-		fail(fmt.Errorf("warming the cache with marmot-play.wasm: %v\n%s", err, lastLines(string(res), 30)))
+	warm := func(file string, flags ...string) {
+		args := append(append([]string{"--no-warnings", filepath.Join(abs, "tests", "wasm", "run.mjs"), "--dir", dst + ":/", *wasm}, flags...), file)
+		run := exec.Command("node", args...)
+		run.Env = []string{"HOME=/tmp", "PWD=/play", "TMPDIR=/tmp", "MARMOT_ROOT=/root", "MARMOT_MERGED_GOROOT=/goroot", "PATH=" + os.Getenv("PATH")}
+		t0 := time.Now()
+		res, err := run.CombinedOutput()
+		if err != nil || !strings.Contains(string(res), `"ok":true`) {
+			fail(fmt.Errorf("warming the cache with marmot-play.wasm %v: %v\n%s", flags, err, lastLines(string(res), 30)))
+		}
+		fmt.Printf("export data made by marmot-play.wasm %v in %.1f s\n", flags, time.Since(t0).Seconds())
 	}
-	fmt.Printf("export data made by marmot-play.wasm in %.1f s\n", time.Since(t0).Seconds())
+	warm("/play/main.go", "-mode", "dev", "-stages", "ssa,mlir")
+	// A program for a web page: the host packages and the standard library with the web
+	// build's tags (marmot_web).
+	b.Reset()
+	b.WriteString("package main\n\nimport (\n")
+	for _, p := range HostPackages {
+		if !strings.HasPrefix(p, "internal/") {
+			fmt.Fprintf(&b, "\t_ %q\n", loader.MarmotModule+"/"+p)
+		}
+	}
+	for _, p := range Packages {
+		fmt.Fprintf(&b, "\t_ %q\n", p)
+	}
+	b.WriteString(")\n\nfunc main() {}\n")
+	check(os.MkdirAll(filepath.Join(dst, "play", "web"), 0o755))
+	check(os.WriteFile(filepath.Join(dst, "play", "web", "main.go"), []byte(b.String()), 0o644))
+	warm("/play/web/main.go", "-mode", "dev", "-target", "web", "-stages", "ssa,mlir")
 	check(os.RemoveAll(filepath.Join(dst, "tmp")))
 	check(os.RemoveAll(filepath.Join(dst, "play")))
 

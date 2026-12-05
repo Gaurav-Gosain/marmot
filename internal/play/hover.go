@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -362,10 +363,12 @@ func loadImports(root string, paths []string, frontEnd bool) (map[string]*types.
 	}
 	b.WriteString("\nfunc main() {}\n")
 	files := map[string][]byte{"main.go": []byte(b.String())}
+	// a program for a web page: the host packages, as its build loads them
+	web := slices.ContainsFunc(paths, func(p string) bool { return p == hostWeb || strings.HasPrefix(p, hostWeb+"/") })
 	var dir string
 	var err error
 	if frontEnd {
-		dir, err = frontWorkspace(files)
+		dir, err = frontWorkspace(files, web, root)
 	} else {
 		dir, err = workspace(files)
 		defer func() { _ = os.RemoveAll(dir) }()
@@ -373,7 +376,7 @@ func loadImports(root string, paths []string, frontEnd bool) (map[string]*types.
 	if err != nil {
 		return nil, err
 	}
-	cfg := loaderConfig(root, dir, frontEnd, false)
+	cfg := loaderConfig(root, dir, frontEnd, web)
 	cfg.TypesOnly = true
 	lp, err := loader.Load(cfg)
 	if err != nil {
