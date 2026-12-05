@@ -11,8 +11,31 @@ test program's output against Go, but it is new and not ready for production use
 
 ## Quick start
 
-marmot is built from source for now. It needs Go 1.27, LLVM and MLIR 22, CMake and Ninja, on
-macOS on Apple Silicon or Linux on x86-64.
+```sh
+curl -fsSL https://marmot.gaurav.zip/install.sh | sh
+```
+
+The installer downloads the release for Linux (x86-64 or arm64) or macOS (Apple silicon), checks
+its SHA-256, and installs it in `~/.marmot`. marmot needs Go 1.27 or newer. On macOS it also
+needs the Xcode command line tools. `marmot doctor` checks both.
+
+```sh
+mkdir hello && cd hello
+printf 'package main\n\nimport "fmt"\n\nfunc main() { fmt.Println("hello, marmot") }\n' > main.go
+marmot run main.go
+```
+
+Inside any Go module:
+
+```sh
+marmot build ./cmd/app             # dev build: fast rebuilds
+marmot build -release ./cmd/app    # whole program optimization
+marmot test ./...
+```
+
+### Build from source
+
+A source build needs Go 1.27, CMake and Ninja.
 
 ```sh
 git clone https://github.com/Gaurav-Gosain/marmot && cd marmot
@@ -25,16 +48,8 @@ marmot doctor                                        # checks the installation
 Use it on Linux, where the system LLVM is often another version or has no MLIR. To use an
 LLVM 22 that you have with MLIR, run `make LLVM_PREFIX=/path/to/llvm` instead. Homebrew's
 `llvm@22` on macOS works with a plain `make`. If no usable LLVM is found, make stops before
-CMake and says what to do.
-
-Then, inside any Go module:
-
-```sh
-marmot run main.go
-marmot build ./cmd/app             # dev build: fast rebuilds
-marmot build -release ./cmd/app    # whole program optimization
-marmot test ./...
-```
+CMake and says what to do. `make dist VERSION=v0.1.0` packs a release tarball
+(`scripts/dist/build.sh`).
 
 ## Against go build
 
