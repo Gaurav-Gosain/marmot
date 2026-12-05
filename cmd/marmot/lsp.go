@@ -27,6 +27,14 @@ func cmdLSP(args []string) int {
 		}
 		return 0
 	}
+	if len(args) == 1 && args[0] == "-index" {
+		// The package index worker of internal/golsp.
+		if err := golsp.ServeIndex(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "marmot lsp -index:", err)
+			return 1
+		}
+		return 0
+	}
 	if len(args) == 2 && args[0] == "-daemon" {
 		// The shared daemon that forwarders start.
 		exe, err := os.Executable()
@@ -35,10 +43,11 @@ func cmdLSP(args []string) int {
 			return 1
 		}
 		err = golsp.ServeDaemon(golsp.DaemonConfig{
-			Socket: args[1],
-			Idle:   10 * time.Minute,
-			Worker: golsp.ExecWorker([]string{exe, "lsp", "-check"}),
-			Log:    log.Printf,
+			Socket:  args[1],
+			Idle:    10 * time.Minute,
+			Worker:  golsp.ExecWorker([]string{exe, "lsp", "-check"}),
+			Indexer: golsp.ExecIndexer([]string{exe, "lsp", "-index"}),
+			Log:     log.Printf,
 		})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "marmot lsp -daemon:", err)
@@ -106,7 +115,7 @@ func serveGoLSP() int {
 	} else {
 		fmt.Fprintln(os.Stderr, "marmot lsp: no shared daemon, serving in this process:", err)
 	}
-	cfg := golsp.Config{Env: os.Environ(), Worker: golsp.ExecWorker([]string{exe, "lsp", "-check"})}
+	cfg := golsp.Config{Env: os.Environ(), Worker: golsp.ExecWorker([]string{exe, "lsp", "-check"}), Indexer: golsp.ExecIndexer([]string{exe, "lsp", "-index"})}
 	toServer, serverIn := io.Pipe()
 	serverOut, fromServer := io.Pipe()
 	done := make(chan error, 1)
