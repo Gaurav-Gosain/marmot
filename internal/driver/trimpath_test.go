@@ -187,6 +187,10 @@ func TestTrimPathCgo(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command (cgo)")
 	}
+	// Tier 1 replaces dev objects with -O 2 ones in the background, so two dev builds a few
+	// seconds apart can link different objects (1233864 against 1039632 bytes with it on):
+	// the comparison is of where the program is, not of when it was built.
+	t.Setenv("MARMOT_TIER1", "0")
 	dir := t.TempDir()
 	if d, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = d
