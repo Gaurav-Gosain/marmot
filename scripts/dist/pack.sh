@@ -1,0 +1,100 @@
+#!/bin/sh
+# pack.sh: pack a built tree (scripts/dist/build.sh) into a release tarball.
+#
+#   scripts/dist/pack.sh VERSION DATE
+#
+# Writes OUT/marmot-VERSION-OS-ARCH.tar.xz (OUT defaults to dist/) and adds its line to
+# OUT/SHA256SUMS. The tarball has the layout of scripts/install.sh with the LLVM tools
+# marmot runs, stripped. Its files carry DATE as their time, so two packs of one build
+# give the same bytes.
+set -eu
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$ROOT"
+VERSION=$1 DATE=$2
+OUT=${OUT:-dist}
+LLVM_PREFIX=${LLVM_PREFIX:-$(scripts/llvm-release.sh)}
+
+os=$(uname -s | tr '[:upper:]' '[:lower:]')
+case $(uname -m) in
+x86_64 | amd64) arch=amd64 ;;
+aarch64 | arm64) arch=arm64 ;;
+*) echo "pack.sh: no release for $(uname -m)" >&2; exit 1 ;;
+esac
+name=marmot-$VERSION-$os-$arch
+
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+stage=$OUT/.stage-$$
+trap 'rm -rf "$stage"' EXIT
+d=$stage/$name
+mkdir -p "$d/build/bin" "$d/build/lib" "$d/llvm/bin" "$d/llvm/lib"
+
+cp -R lib runtime "$d/"
+for f in marmot marmot-check marmot-backend marmot-opt marmot-pcln; do
+	cp "build/bin/$f" "$d/build/bin/"
+	if [ -f "build/bin/$f.src" ]; then cp "build/bin/$f.src" "$d/build/bin/"; fi
+done
+cp build/lib/librtcore.a build/lib/rtcore.bc "$d/build/lib/"
+# The source stamps, which marmot doctor checks.
+for f in build/lib/*.src; do if [ -f "$f" ]; then cp "$f" "$d/build/lib/"; fi; done
+# The LLVM tools marmot runs (internal/driver): clang links and compiles C, lld links
+# cross and wasm targets, the others edit objects.
+for t in clang-22 lld llvm-ar llvm-link llvm-nm llvm-objcopy; do
+	cp "$LLVM_PREFIX/bin/$t" "$d/llvm/bin/"
+done
+ln -s clang-22 "$d/llvm/bin/clang"
+ln -s clang "$d/llvm/bin/clang++"
+for l in ld.lld wasm-ld; do ln -s lld "$d/llvm/bin/$l"; done
+ln -s llvm-ar "$d/llvm/bin/llvm-ranlib"
+ln -s llvm-objcopy "$d/llvm/bin/llvm-strip"
+cp -R "$LLVM_PREFIX/lib/clang" "$d/llvm/lib/"
+# The record is relative to the install, so the install can move.
+echo llvm/bin >"$d/build/llvm-bin"
+
+# Strip the native binaries. The Go binaries are linked with -s -w already.
+strip=$LLVM_PREFIX/bin/llvm-strip
+for f in "$d/build/bin/marmot-backend" "$d/build/bin/marmot-opt" "$d/build/bin/marmot-pcln" \
+	"$d/llvm/bin/clang-22" "$d/llvm/bin/lld" "$d/llvm/bin/llvm-ar" "$d/llvm/bin/llvm-link" \
+	"$d/llvm/bin/llvm-nm" "$d/llvm/bin/llvm-objcopy"; do
+	"$strip" --strip-all "$f"
+	# A stripped Mach-O binary loses its signature, and arm64 macOS does not run it unsigned.
+	if [ "$os" = darwin ]; then codesign -f -s - "$f"; fi
+done
+
+# No home directory or user name of the build machine may ship. The Go binaries use
+# -trimpath, the C and C++ code -ffile-prefix-map. Our own files have no home path at all.
+# The LLVM release files are checked for this machine's home and user only, since they
+# hold paths of the machines that built LLVM.
+leak=0
+scan() { # scan PATTERN DIR...
+	pat=$1
+	shift
+	if grep -rlaF -e "$pat" "$@" >"$stage/leak" 2>/dev/null; then
+		echo "pack.sh: $pat appears in:" >&2
+		sed "s|^$stage/||" "$stage/leak" >&2
+		leak=1
+	fi
+}
+for p in /home/ /Users/; do scan "$p" "$d/build" "$d/lib" "$d/runtime"; done
+case ${HOME:-} in /home/?* | /Users/?*) scan "$HOME" "$d" ;; esac
+user=${USER:-$(id -un 2>/dev/null || true)}
+case $user in "" | root | runner) ;; *) scan "$user" "$d" ;; esac
+[ $leak = 0 ] || exit 1
+
+# A reproducible tar: sorted names, no owner, one time.
+tar=tar
+if [ "$os" = darwin ] && command -v gtar >/dev/null 2>&1; then tar=gtar; fi
+if "$tar" --version 2>/dev/null | grep -q 'GNU tar'; then
+	topts="--sort=name --owner=0 --group=0 --numeric-owner --mtime=$DATE"
+else
+	echo "pack.sh: GNU tar not found; the tarball is not reproducible" >&2
+	topts=
+fi
+# shellcheck disable=SC2086 # topts is a list of options
+(cd "$stage" && "$tar" $topts -cf - "$name") | xz -9 -T"${XZ_THREADS:-2}" >"$OUT/$name.tar.xz.tmp"
+mv "$OUT/$name.tar.xz.tmp" "$OUT/$name.tar.xz"
+
+if command -v sha256sum >/dev/null 2>&1; then sum="sha256sum"; else sum="shasum -a 256"; fi
+(cd "$OUT" && touch SHA256SUMS && grep -v "  $name.tar.xz\$" SHA256SUMS >SHA256SUMS.tmp || true
+	$sum "$name.tar.xz" >>SHA256SUMS.tmp && sort -k2 SHA256SUMS.tmp >SHA256SUMS && rm -f SHA256SUMS.tmp)
+echo "$OUT/$name.tar.xz $(du -h "$OUT/$name.tar.xz" | cut -f1)"

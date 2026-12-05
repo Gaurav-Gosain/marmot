@@ -28,8 +28,6 @@ import (
 	"github.com/Gaurav-Gosain/marmot/internal/mgo"
 )
 
-const version = "marmot devel"
-
 func main() {
 	stop := startProfile()
 	if wd, err := os.Getwd(); err == nil {

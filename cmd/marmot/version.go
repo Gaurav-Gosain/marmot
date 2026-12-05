@@ -5,11 +5,85 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
 	"github.com/spf13/cobra"
 )
+
+// The release stamp, set at link time by scripts/dist/build.sh:
+//
+//	-X main.versionTag=v0.1.0 -X main.commit=<full hash> -X main.date=2026-12-05
+//
+// A build without them (go build in a checkout) is "devel", and takes the commit and its date
+// from the build info that go build stamps from git.
+var (
+	versionTag = "devel"
+	commit     = ""
+	date       = ""
+)
+
+// version is "marmot TAG": what doctor, the MCP server and the plain version line name.
+var version = "marmot " + versionTag
+
+// buildStamp is the commit (12 hex digits, "+dirty" for uncommitted changes) and the commit
+// date (YYYY-MM-DD) of this binary, "" when unknown.
+func buildStamp() (rev, day string) {
+	rev, day = commit, date
+	if rev == "" || day == "" {
+		if bi, ok := debug.ReadBuildInfo(); ok {
+			var brev, btime string
+			dirty := false
+			for _, s := range bi.Settings {
+				switch s.Key {
+				case "vcs.revision":
+					brev = s.Value
+				case "vcs.time":
+					btime = s.Value
+				case "vcs.modified":
+					dirty = s.Value == "true"
+				}
+			}
+			if rev == "" && brev != "" {
+				rev = brev
+				if dirty {
+					rev += "+dirty"
+				}
+			}
+			if day == "" && len(btime) >= 10 {
+				day = btime[:10]
+			}
+		}
+	}
+	if h, rest, _ := strings.Cut(rev, "+"); len(h) > 12 {
+		rev = h[:12]
+		if rest != "" {
+			rev += "+" + rest
+		}
+	}
+	return rev, day
+}
+
+// stampText is "3f2a9c1d0e4b, 2026-12-05": the parts of the build stamp that are known.
+func stampText() string {
+	rev, day := buildStamp()
+	var in []string
+	for _, s := range []string{rev, day} {
+		if s != "" {
+			in = append(in, s)
+		}
+	}
+	return strings.Join(in, ", ")
+}
+
+// versionLine is the version with its commit and date: "marmot v0.1.0 (3f2a9c1d0e4b, 2026-12-05)".
+func versionLine() string {
+	if s := stampText(); s != "" {
+		return version + " (" + s + ")"
+	}
+	return version
+}
 
 // Marlo the sentinel, on a 16 by 16 grid: '#' is the body, 'w' the whistle, 'g' the ground.
 // The body takes the terminal's own foreground colour, so it reads on light and dark themes;
@@ -41,21 +115,25 @@ const artWidth = 60
 func printVersion(w io.Writer, mode diag.Mode, tty, color bool, width int, term string) {
 	switch {
 	case mode == diag.ModeJSON:
+		rev, day := buildStamp()
 		b, _ := json.Marshal(struct {
 			Schema  int    `json:"schema"`
 			Kind    string `json:"kind"`
 			Version string `json:"version"`
-		}{diag.Schema, "version", version})
+			Commit  string `json:"commit,omitempty"`
+			Date    string `json:"date,omitempty"`
+		}{diag.Schema, "version", version, rev, day})
 		fmt.Fprintln(w, string(b))
 		return
 	case mode != diag.ModeHuman || !tty || term == "dumb" || width < artWidth:
-		fmt.Fprintln(w, version)
+		fmt.Fprintln(w, versionLine())
 		return
 	}
 	text := []string{
 		"",
 		"",
 		bold(version, color),
+		dim(stampText(), color),
 		dim("A Go compiler built on MLIR and LLVM", color),
 		"",
 		dim("marmot help shows the commands", color),

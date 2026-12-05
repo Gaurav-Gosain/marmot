@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -22,17 +23,48 @@ var recordedLLVM = sync.OnceValues(func() (dir, file string) {
 	if err != nil {
 		return "", ""
 	}
+	dir, file = readLLVMRecord(root)
+	if dir != "" {
+		setSDKRoot(dir)
+	}
+	return dir, file
+})
+
+// setSDKRoot sets SDKROOT for the tools marmot runs on macOS when the clang
+// in dir has no clang.cfg. The release clang has no default SDK:
+// scripts/llvm-release.sh writes clang.cfg for a source build, and a release
+// tarball cannot ship one, since the SDK path differs per machine. SDKROOT
+// is what clang reads when it has no -isysroot. A SDKROOT that is set stays.
+func setSDKRoot(dir string) {
+	if runtime.GOOS != "darwin" || os.Getenv("SDKROOT") != "" || fileExists(filepath.Join(dir, "clang.cfg")) {
+		return
+	}
+	out, err := exec.Command("xcrun", "--show-sdk-path").Output()
+	if sdk := strings.TrimSpace(string(out)); err == nil && sdk != "" {
+		_ = os.Setenv("SDKROOT", sdk) // best effort: without it the link names the missing SDK
+	}
+}
+
+// readLLVMRecord reads root's LLVMRecord. A relative path in it is relative
+// to root: a release tarball records llvm/bin, so the install can move.
+func readLLVMRecord(root string) (dir, file string) {
 	file = filepath.Join(root, LLVMRecord)
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return "", ""
 	}
 	dir = strings.TrimSpace(string(b))
-	if dir == "" || !fileExists(filepath.Join(dir, "clang")) {
+	if dir == "" {
+		return "", ""
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(root, dir)
+	}
+	if !fileExists(filepath.Join(dir, "clang")) {
 		return "", ""
 	}
 	return dir, file
-})
+}
 
 // LLVMBin is the directory marmot runs LLVM's tools from and where that
 // came from: $LLVM_BIN, the install record, or Homebrew's llvm@22. Without

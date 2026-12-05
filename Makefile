@@ -2,7 +2,7 @@
 ROOT := $(abspath .)
 export MARMOT_ROOT := $(ROOT)
 
-.PHONY: install diagrams all frontend check-tool backend rtcore test conform bench clean
+.PHONY: install diagrams all frontend check-tool backend rtcore test conform bench clean dist
 
 all: frontend check-tool backend rtcore
 
@@ -48,6 +48,11 @@ bench: all
 # Copy the built compiler to ~/.marmot and link it into ~/.local/bin (PREFIX, BINDIR override).
 install:
 	./scripts/install.sh
+
+# A release tarball, dist/marmot-VERSION-OS-ARCH.tar.xz, and dist/SHA256SUMS, built against the
+# official LLVM release: make dist VERSION=v0.1.0. See scripts/dist/build.sh.
+dist:
+	./scripts/dist/build.sh $(VERSION)
 
 clean:
 	rm -rf build

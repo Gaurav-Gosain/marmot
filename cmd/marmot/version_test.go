@@ -21,13 +21,14 @@ func TestVersionPlain(t *testing.T) {
 	} {
 		var b bytes.Buffer
 		printVersion(&b, diag.ModeHuman, c.tty, true, c.width, c.term)
-		if got := b.String(); got != version+"\n" {
+		if got := b.String(); got != versionLine()+"\n" {
 			t.Errorf("%s: got %q, want the version line alone", c.name, got)
 		}
 	}
 }
 
 func TestVersionArt(t *testing.T) {
+	setStamp(t, "0123456789abcdef0123+dirty", "2026-12-05")
 	var b bytes.Buffer
 	printVersion(&b, diag.ModeHuman, true, false, 80, "xterm-256color")
 	out := b.String()
@@ -54,15 +55,37 @@ func TestVersionArt(t *testing.T) {
 }
 
 func TestVersionModes(t *testing.T) {
+	setStamp(t, "0123456789abcdef0123", "2026-12-05")
 	var b bytes.Buffer
 	printVersion(&b, diag.ModePlain, true, true, 100, "xterm-256color")
-	if b.String() != version+"\n" {
+	if b.String() != versionLine()+"\n" {
 		t.Errorf("plain mode on a terminal: got %q, want the version line alone", b.String())
 	}
 	b.Reset()
 	printVersion(&b, diag.ModeJSON, true, true, 100, "xterm-256color")
-	want := `{"schema":1,"kind":"version","version":"` + version + `"}` + "\n"
+	want := `{"schema":1,"kind":"version","version":"` + version + `","commit":"0123456789ab","date":"2026-12-05"}` + "\n"
 	if b.String() != want {
 		t.Errorf("json mode: got %q, want %q", b.String(), want)
+	}
+}
+
+// setStamp sets the link time stamp for one test.
+func setStamp(t *testing.T, c, d string) {
+	oc, od := commit, date
+	commit, date = c, d
+	t.Cleanup(func() { commit, date = oc, od })
+}
+
+func TestVersionStamp(t *testing.T) {
+	setStamp(t, "0123456789abcdef0123", "2026-12-05")
+	if got, want := versionLine(), version+" (0123456789ab, 2026-12-05)"; got != want {
+		t.Errorf("versionLine() = %q, want %q", got, want)
+	}
+	setStamp(t, "0123456789abcdef0123+dirty", "2026-12-05")
+	if got, want := versionLine(), version+" (0123456789ab+dirty, 2026-12-05)"; got != want {
+		t.Errorf("versionLine() = %q, want %q", got, want)
+	}
+	if !strings.HasPrefix(version, "marmot ") {
+		t.Errorf("version = %q, want the marmot prefix", version)
 	}
 }

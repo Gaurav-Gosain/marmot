@@ -13,3 +13,4 @@ build/
 !/docs/support-matrix.md
 !/docs/img/
 !/docs/diagrams/
+/dist/
