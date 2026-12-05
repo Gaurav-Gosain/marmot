@@ -35,15 +35,17 @@ func expf(x float32) float32 {
 	p = p*r + 5.0000001201e-1
 	p = p*r*r + r + 1
 	// 2^n for n in [-125, 128] as 2^(n-1) times 2: n = 128 overflows to
-	// +Inf through the multiplication.
-	ni := int32(n)
+	// +Inf through the multiplication. t is magic + n and the unit in the
+	// last place of magic is 1, so the low bits of t hold n: no float to
+	// integer conversion, which keeps the loops over expf vectorizable.
+	ni := int32(f32bits(t)) - int32(f32bits(magic))
 	s := f32frombits(uint32(ni+126) << 23)
 	e := p * s * 2
 	if x < -86.6 {
 		e = 0
 	}
 	if x > 88.72 {
-		e = float32(math.Inf(1))
+		e = f32frombits(0x7f800000) // +Inf
 	}
 	if x != x {
 		e = x // NaN
@@ -72,18 +74,20 @@ func smax(x []float32) float32 {
 	return m
 }
 
-// sexpSub sets x_i = e^(x_i - m) and returns the sum of the new values.
-//
-//marmot:fastmath contract,reassoc
-//marmot:target x86-64-v3
+// sexpSub sets x_i = e^(x_i - m) and returns the sum of the new values. It
+// has contract only: reassoc would let the compiler fold expf's rounding
+// step (c*log2e + magic) - magic. The sum runs after, in ssum.
 func sexpSub(x []float32, m float32) float32 {
-	var s float32
+	sexpSubIn(x, m)
+	return ssum(x)
+}
+
+//marmot:fastmath contract
+//marmot:target x86-64-v3
+func sexpSubIn(x []float32, m float32) {
 	for i, v := range x {
-		e := expf(v - m)
-		x[i] = e
-		s += e
+		x[i] = expf(v - m)
 	}
-	return s
 }
 
 // RMSNorm sets out_i = x_i w_i / sqrt(mean(x^2) + eps), the normalization of

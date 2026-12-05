@@ -74,6 +74,34 @@ func TestExpf(t *testing.T) {
 	}
 }
 
+// TestExpfLoop checks expf inlined into the vectorized loop of sexpSubIn,
+// which marmot compiles with fastmath contract, against the scalar expf.
+func TestExpfLoop(t *testing.T) {
+	var x []float32
+	for v := float32(-100); v < 100; v += 0.0371 {
+		x = append(x, v)
+	}
+	inf := float32(math.Inf(1))
+	x = append(x, -86.6, 88.72, 88.8, -inf, inf, float32(math.NaN()))
+	want := make([]float32, len(x))
+	for i, v := range x {
+		want[i] = expf(v)
+	}
+	sexpSubIn(x, 0)
+	for i, got := range x {
+		w := want[i]
+		if w != w {
+			if got == got {
+				t.Errorf("element %d: got %v, want NaN", i, got)
+			}
+			continue
+		}
+		if math.Abs(float64(got-w)) > 2e-7*float64(w) {
+			t.Errorf("element %d: got %v, want %v", i, got, w)
+		}
+	}
+}
+
 func TestSoftmaxNorms(t *testing.T) {
 	r := rand.New(rand.NewPCG(11, 12))
 	x := randSlice(r, 1000)
