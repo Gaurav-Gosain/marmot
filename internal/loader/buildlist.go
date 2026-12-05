@@ -40,7 +40,7 @@ func buildList(light *packages.Config, patterns []string) ([]*packages.Package, 
 	ctx.GOPATH = ""
 	ctx.GOOS, ctx.GOARCH = env["GOOS"], env["GOARCH"]
 	ctx.CgoEnabled = false
-	ctx.ToolTags = toolTags(ctx.ToolTags, ctx.GOOS, ctx.GOARCH)
+	ctx.ToolTags = toolTags(ctx.ToolTags, ctx.GOOS, ctx.GOARCH, dwarf5Off(runtime.Version(), env["GOEXPERIMENT"]))
 	ctx.Compiler = "gc"
 	if tags, ok := strings.CutPrefix(env["GOFLAGS"], "-tags="); ok {
 		ctx.BuildTags = strings.Split(tags, ",")
@@ -250,8 +250,9 @@ func fileHead(name string, src []byte) (string, []string, error) {
 // toolTags turns the running toolchain's tool tags into the target's, as go list computes
 // them (internal/buildcfg's baseline): the register ABI experiments only where the target
 // has them, DWARF 5 except on darwin, ios and aix, the target's feature tags, and the
-// toolchain's other experiments as they are.
-func toolTags(host []string, goos, goarch string) []string {
+// toolchain's other experiments as they are. off is true when the toolchain or GOEXPERIMENT
+// turns DWARF 5 off (see dwarf5Off).
+func toolTags(host []string, goos, goarch string, off bool) []string {
 	var out []string
 	for _, t := range host {
 		switch {
@@ -265,7 +266,7 @@ func toolTags(host []string, goos, goarch string) []string {
 	case "amd64", "arm64", "loong64", "ppc64", "ppc64le", "riscv64", "s390x":
 		out = append(out, "goexperiment.regabiwrappers", "goexperiment.regabiargs")
 	}
-	if goos != "darwin" && goos != "ios" && goos != "aix" {
+	if goos != "darwin" && goos != "ios" && goos != "aix" && !off {
 		out = append(out, "goexperiment.dwarf5")
 	}
 	switch goarch {
@@ -277,4 +278,27 @@ func toolTags(host []string, goos, goarch string) []string {
 		out = append(out, "arm64.v8.0")
 	}
 	return out
+}
+
+// dwarf5Off reports whether DWARF 5 is off for the go command: a toolchain built with
+// GOEXPERIMENT=nodwarf5 (some Linux distributions ship go so, and its version then ends in
+// "X:nodwarf5") or GOEXPERIMENT=nodwarf5 in the environment. go list then drops the
+// goexperiment.dwarf5 tag, and internal/goexperiment takes exp_dwarf5_off.go. The toolchain's
+// setting comes first and the environment overrides it. version is runtime.Version(): the
+// toolchain that built marmot, which is the go command that lists packages when the two match.
+func dwarf5Off(version, goexperiment string) bool {
+	exp := goexperiment
+	if _, x, ok := strings.Cut(version, "X:"); ok {
+		exp = x + "," + goexperiment
+	}
+	off := false
+	for e := range strings.SplitSeq(exp, ",") {
+		switch strings.TrimSpace(e) {
+		case "dwarf5":
+			off = false
+		case "nodwarf5":
+			off = true
+		}
+	}
+	return off
 }

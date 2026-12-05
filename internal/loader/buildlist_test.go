@@ -69,3 +69,27 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+func TestDWARF5Off(t *testing.T) {
+	for _, c := range []struct {
+		version, env string
+		off          bool
+	}{
+		{"go1.27.4", "", false},
+		{"go1.27.4-X:nodwarf5", "", true},
+		{"go1.27.4-X:nodwarf5", "dwarf5", false},
+		{"go1.27.4", "nodwarf5", true},
+		{"go1.27.4-X:loopvar,nodwarf5", "", true},
+		{"go1.27.4", "loopvar", false},
+	} {
+		if got := dwarf5Off(c.version, c.env); got != c.off {
+			t.Errorf("dwarf5Off(%q, %q) = %v, want %v", c.version, c.env, got, c.off)
+		}
+	}
+	if slices.Contains(toolTags(nil, "linux", "amd64", true), "goexperiment.dwarf5") {
+		t.Error("toolTags with DWARF 5 off has goexperiment.dwarf5")
+	}
+	if !slices.Contains(toolTags(nil, "linux", "amd64", false), "goexperiment.dwarf5") {
+		t.Error("toolTags for linux has no goexperiment.dwarf5")
+	}
+}
