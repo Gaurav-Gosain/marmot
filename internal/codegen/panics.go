@@ -90,7 +90,22 @@ func nonNil(v ssa.Value, known map[ssa.Value]bool) bool {
 	case *ssa.ChangeType:
 		return nonNil(x.X, known)
 	}
-	return false
+	return nonNilConversion(v)
+}
+
+// nonNilConversion reports whether v is a slice to array pointer conversion
+// (*[N]T)(s) with N > 0. The conversion checks len(s) >= N first, and a
+// slice of length 1 or more has a non-nil data pointer, so wherever v is
+// used it is not nil (linalg G2: two nil checks per iteration of a kernel
+// loop over (*[6]float32)(a) and (*[16]float32)(b)). For N = 0 a nil slice
+// gives a nil pointer.
+func nonNilConversion(v ssa.Value) bool {
+	c, ok := v.(*ssa.SliceToArrayPointer)
+	if !ok {
+		return false
+	}
+	at, ok := c.Type().Underlying().(*types.Pointer).Elem().Underlying().(*types.Array)
+	return ok && at.Len() > 0
 }
 
 // instrMayPanic reports whether instr may panic or call Goexit.

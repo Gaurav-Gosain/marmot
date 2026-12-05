@@ -970,6 +970,9 @@ func needsNilCheck(addr ssa.Value) bool {
 // resume in this function). MARMOT_NILDOM=1 for now (the default once
 // measured).
 func (f *funcGen) nilCheckOf(v ssa.Value, p string) {
+	if nonNilConversion(v) {
+		return
+	}
 	cur := f.curBlock
 	if nilDomOn && cur != nil {
 		for _, b := range f.nilDone[v] {
