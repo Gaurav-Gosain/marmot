@@ -118,6 +118,12 @@ func TestTrimPathBuild(t *testing.T) {
 				case "release":
 					cfg.OptLevel, cfg.Dialect, cfg.Release = "3", "go", true
 				}
+				if target == "wasip1/wasm" {
+					// A wasm module has no pc table and, by default, no DWARF:
+					// keep the DWARF, the part that names files, so that the
+					// checks below see every file name the build records.
+					t.Setenv("MARMOT_WASM_DWARF", "1")
+				}
 				if _, err := Build(cfg); err != nil {
 					t.Fatal(err)
 				}

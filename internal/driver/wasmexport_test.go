@@ -100,25 +100,26 @@ func TestWranglerConfig(t *testing.T) {
 	}
 }
 
-// TestWasmStripDWARF: -release and -target workers drop DWARF from a wasm
-// module; MARMOT_WASM_DWARF=1 keeps it in -release (a Worker never has it).
+// TestWasmStripDWARF: every wasm module drops its DWARF, as gc writes none;
+// MARMOT_WASM_DWARF=1 keeps it, except in a Worker or a page.
 func TestWasmStripDWARF(t *testing.T) {
 	for _, c := range []struct {
-		mode    string
-		release bool
-		env     string
-		want    bool
+		mode string
+		env  string
+		want bool
 	}{
-		{"exe", false, "", false},
-		{"exe", true, "", true},
-		{"c-shared", true, "", true},
-		{"exe", true, "1", false},
-		{"workers", false, "", true},
-		{"workers", true, "1", true},
+		{"exe", "", true},
+		{"c-shared", "", true},
+		{"exe", "0", true},
+		{"exe", "1", false},
+		{"c-shared", "1", false},
+		{"workers", "", true},
+		{"workers", "1", true},
+		{"web", "1", true},
 	} {
 		t.Setenv("MARMOT_WASM_DWARF", c.env)
-		if got := wasmStripDWARF(c.mode, c.release); got != c.want {
-			t.Errorf("wasmStripDWARF(%q, %v) with MARMOT_WASM_DWARF=%q = %v, want %v", c.mode, c.release, c.env, got, c.want)
+		if got := wasmStripDWARF(c.mode); got != c.want {
+			t.Errorf("wasmStripDWARF(%q) with MARMOT_WASM_DWARF=%q = %v, want %v", c.mode, c.env, got, c.want)
 		}
 	}
 }

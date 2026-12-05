@@ -151,7 +151,7 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 			return err
 		}
 	}
-	if err := cleanWasm(out, b.cfg.Strip, wasmStripDWARF(b.cfg.BuildMode, b.cfg.Release), wasmKeep(reactor, exports)); err != nil {
+	if err := cleanWasm(out, b.cfg.Strip, wasmStripDWARF(b.cfg.BuildMode), wasmKeep(reactor, exports)); err != nil {
 		return err
 	}
 	if tbl == nil {
@@ -168,12 +168,13 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 }
 
 // wasmStripDWARF reports whether the final module drops its DWARF sections.
-// A Worker or a page has no use for them (2.9 MB of an 8 MB hello), and -release drops
-// them unless MARMOT_WASM_DWARF=1 (a third of a release hello). The names
-// stay for tracebacks (-s drops them too), and the pc table is made from the
-// source map before this step.
-func wasmStripDWARF(buildMode string, release bool) bool {
-	return buildMode == "workers" || buildMode == "web" || release && os.Getenv("MARMOT_WASM_DWARF") != "1"
+// Every mode drops them: gc writes none for wasm, and they were 1.9 MB of the
+// 6.7 MB -O 2 Bubble Tea module. MARMOT_WASM_DWARF=1 keeps them for a wasm
+// debugger, except in a Worker or a page, which have no use for them. The
+// names stay for tracebacks (-s drops them too), and the pc table is made from
+// the source map before this step.
+func wasmStripDWARF(buildMode string) bool {
+	return buildMode == "workers" || buildMode == "web" || os.Getenv("MARMOT_WASM_DWARF") != "1"
 }
 
 // wasmSmall reports whether a wasm build trades runtime output for size

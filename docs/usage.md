@@ -157,6 +157,7 @@ change the cap.
 | `MARMOT_TIER1=0` | Turn off background tier 1: after a dev build returns, the packages it compiled are compiled again with LLVM at -O2 on idle cores, and later builds link those objects. |
 | `MARMOT_STD_AUTO=1` | Opt-in. A dev build starts `marmot install-std` in the background once per toolchain, so first builds of other programs link the standard library at -O2. It does not run under CI, without a terminal, with a keyed `MARMOT_` switch set, or with under 1 GB of free cache space. |
 | `MARMOT_KEEP_SYMBOLS=1` | Keep the whole symbol table in the binary, local symbols included. Profilers and `nm` then show every function. The binary is larger. |
+| `MARMOT_WASM_DWARF=1` | wasip1/wasm: keep the DWARF sections in the module. A wasm module has no DWARF by default, as with gc. Use this switch to debug in a browser with a DWARF extension (Chrome: C/C++ DevTools Support) or in a wasm debugger. The module is 20 to 40 percent larger. `-target workers` and `-target web` never keep DWARF. |
 | `MARMOT_DWARF=1` | Linux: keep DWARF line tables and the function symbols in the binary. gdb and lldb can then stop at file:line, and `perf report` shows function names and lines. The binary is larger. `MARMOT_DWARF=raw` does not compress the sections. Delve does not work with marmot binaries. |
 
 ### marmot.env

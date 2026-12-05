@@ -158,7 +158,7 @@ var Table = []Var{
 	{Name: "MARMOT_TIER0_STABLENAMES", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "stable unit names from definitions; =0 key for every module"},
 	{Name: "MARMOT_TIER0_TIE", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "two-address results in the first operand register"},
 	{Name: "MARMOT_TIER0_TIEPARAM", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "tied loop counters in the allocator"},
-	{Name: "MARMOT_WASM_DWARF", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-18", Note: "=1 keeps DWARF in -release wasm"},
+	{Name: "MARMOT_WASM_DWARF", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-18", Note: "=1 keeps DWARF in wasm modules (not workers or web)"},
 	{Name: "MARMOT_WASM_HOSTCALLERS", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-18", Note: "=1 links the host-callers runtime build"},
 	{Name: "MARMOT_WASM_SMALL", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-18", Note: "=1 small runtime: no panic report, short traces"},
 	{Name: "MARMOT_WASM_EXNREF", Kind: Switch, Default: "on", Area: "wasm", Due: "2026-12-31", Note: "standard exnref exception handling; =0 off"},
