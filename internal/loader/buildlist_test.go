@@ -59,7 +59,8 @@ func TestBuildListMatchesGoList(t *testing.T) {
 }
 
 // A module that the main go.mod replaces with a directory, relative or absolute, is listed
-// from that directory as go list lists it; a replace to a missing directory is a clear error.
+// from that directory as go list lists it (files, module version, go version and replace); a
+// replace to a missing directory, or to one without a go.mod, is an error that names it.
 func TestBuildListReplace(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs go list")
@@ -102,17 +103,26 @@ func TestBuildListReplace(t *testing.T) {
 		if !slices.Equal(wp.CompiledGoFiles, gp.CompiledGoFiles) {
 			t.Errorf("%s files\n go list %v\n gobuild %v", path, wp.CompiledGoFiles, gp.CompiledGoFiles)
 		}
-		if gp.Module == nil || wp.Module == nil || gp.Module.Path != wp.Module.Path || gp.Module.GoVersion != wp.Module.GoVersion {
-			t.Errorf("%s module: go list %+v, gobuild %+v", path, wp.Module, gp.Module)
+		if gp.Module == nil || wp.Module == nil || gp.Module.Path != wp.Module.Path || gp.Module.GoVersion != wp.Module.GoVersion ||
+			gp.Module.Version != wp.Module.Version || gp.Module.Dir != wp.Module.Dir {
+			t.Fatalf("%s module: go list %+v, gobuild %+v", path, wp.Module, gp.Module)
+		}
+		if wr, gr := wp.Module.Replace, gp.Module.Replace; wr == nil || gr == nil || wr.Path != gr.Path || wr.Dir != gr.Dir {
+			t.Errorf("%s replace: go list %+v, gobuild %+v", path, wr, gr)
 		}
 	}
-	// a replace to a directory that is not there
-	must(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte(strings.Replace(gomod, abs, filepath.Join(base, "gone"), 1)), 0o644))
-	got, err = buildList(cfg, []string{"."})
-	must(t, err)
-	gp := flat(got)["example.com/abs"]
-	if gp == nil || len(gp.Errors) == 0 || !strings.Contains(gp.Errors[0].Msg, filepath.Join(base, "gone")) {
-		t.Errorf("a replace to a missing directory: want an error naming it, got %+v", gp)
+	// a replace to a directory that is not there, and to one without a go.mod
+	nomod := filepath.Join(base, "nomod")
+	must(t, os.MkdirAll(nomod, 0o755))
+	must(t, os.WriteFile(filepath.Join(nomod, "abs.go"), []byte("package abs\n\nvar Y = 1\n"), 0o644))
+	for _, to := range []string{filepath.Join(base, "gone"), nomod} {
+		must(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte(strings.Replace(gomod, abs, to, 1)), 0o644))
+		got, err = buildList(cfg, []string{"."})
+		must(t, err)
+		gp := flat(got)["example.com/abs"]
+		if gp == nil || len(gp.Errors) == 0 || !strings.Contains(gp.Errors[0].Msg, to) {
+			t.Errorf("a replace to %s: want an error naming it, got %+v", to, gp)
+		}
 	}
 }
 

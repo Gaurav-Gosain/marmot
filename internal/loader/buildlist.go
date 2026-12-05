@@ -1,6 +1,7 @@
 package loader
 
 import (
+	"errors"
 	"fmt"
 	"go/build"
 	"go/parser"
@@ -81,11 +82,21 @@ type lister struct {
 
 // replaced is a module whose packages come from a directory.
 type replaced struct {
-	path, dir, goVersion string
+	path    string // the module path
+	version string // its version in the main go.mod's require (or the replace's old version)
+	newPath string // the directory as the replace writes it
+	dir     string // the directory, absolute
+	// goVersion is the go version of dir/go.mod; err is set when dir has no go.mod (go list
+	// reports an error on the module's packages then)
+	goVersion string
+	err       string
 }
 
 // localReplaces reads the replace directives of the go.mod in modDir whose new path is a
-// directory (relative paths are from modDir), with the go version of the go.mod there.
+// directory (relative paths are from modDir), with the go version of the go.mod there. A
+// replace of one version (replace m v1.2.3 => ../m) applies here to every version of m, where
+// the go command applies it to v1.2.3 only: the playground writes the go.mod, with one
+// version of each module.
 func localReplaces(modDir string) []replaced {
 	if modDir == "" {
 		return nil
@@ -98,6 +109,10 @@ func localReplaces(modDir string) []replaced {
 	if err != nil {
 		return nil
 	}
+	required := map[string]string{}
+	for _, r := range f.Require {
+		required[r.Mod.Path] = r.Mod.Version
+	}
 	var out []replaced
 	for _, r := range f.Replace {
 		if r.New.Version != "" || !modfile.IsDirectoryPath(r.New.Path) {
@@ -107,8 +122,19 @@ func localReplaces(modDir string) []replaced {
 		if !filepath.IsAbs(dir) {
 			dir = filepath.Join(modDir, dir)
 		}
-		_, _, gv := findModule(dir)
-		out = append(out, replaced{path: r.Old.Path, dir: filepath.Clean(dir), goVersion: gv})
+		rp := replaced{path: r.Old.Path, version: r.Old.Version, newPath: r.New.Path, dir: filepath.Clean(dir)}
+		if rp.version == "" {
+			rp.version = required[r.Old.Path]
+		}
+		gm := filepath.Join(rp.dir, "go.mod")
+		if data, err := os.ReadFile(gm); err != nil {
+			rp.err = fmt.Sprintf("module %s: replacement directory %s has no go.mod", r.Old.Path, rp.dir)
+		} else if mf, err := modfile.ParseLax(gm, data, nil); err != nil {
+			rp.err = err.Error()
+		} else if mf.Go != nil {
+			rp.goVersion = mf.Go.Version
+		}
+		out = append(out, rp)
 	}
 	sort.Slice(out, func(i, j int) bool { return len(out[i].path) > len(out[j].path) })
 	return out
@@ -167,6 +193,9 @@ func (l *lister) load(path, srcDir string) *packages.Package {
 	if r, ok := l.replacedFor(path); ok {
 		if p := l.byPath[path]; p != nil {
 			return p
+		}
+		if r.err != "" {
+			return l.finish(path, nil, errors.New(r.err))
 		}
 		dir := filepath.Join(r.dir, filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(path, r.path), "/")))
 		bp, err := l.ctx.ImportDir(dir, 0)
@@ -281,7 +310,8 @@ func (l *lister) setModule(p *packages.Package) {
 	if l.modPath != "" && (p.PkgPath == l.modPath || strings.HasPrefix(p.PkgPath, l.modPath+"/") || p.PkgPath == "command-line-arguments") {
 		p.Module = &packages.Module{Path: l.modPath, Dir: l.modDir, GoVersion: l.goVersion, Main: true}
 	} else if r, ok := l.replacedFor(p.PkgPath); ok {
-		p.Module = &packages.Module{Path: r.path, Dir: r.dir, GoVersion: r.goVersion}
+		p.Module = &packages.Module{Path: r.path, Version: r.version, Dir: r.dir, GoVersion: r.goVersion,
+			Replace: &packages.Module{Path: r.newPath, Dir: r.dir, GoVersion: r.goVersion}}
 	}
 }
 
