@@ -55,6 +55,7 @@ var Table = []Var{
 	{Name: "MARMOT_LOOPTEMP", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "big-value copies in a loop go to a frame slot"},
 	{Name: "MARMOT_MAPFUSE", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "v := m[k]; ...; m[k] = w as one mapassign"},
 	{Name: "MARMOT_NILDOM", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "=1 drops nil checks dominated by an earlier check"},
+	{Name: "MARMOT_NOESCAPEFN", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "trust internal/abi.NoEscape as gc does"},
 	{Name: "MARMOT_NO_ESCAPE", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "turns off stack allocation (every Alloc on the heap)"},
 	{Name: "MARMOT_NO_EVALORDER", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "turns off evaluation-order sinking (evalorder.go)"},
 	{Name: "MARMOT_NO_HELPER_PART", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "=1 turns off the shared helper part of split packages"},

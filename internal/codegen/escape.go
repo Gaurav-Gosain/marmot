@@ -408,6 +408,14 @@ func (p *Program) callLeaksF(q *escQuery, c *ssa.CallCommon, v ssa.Value, res ss
 		}
 		return true
 	case *ssa.Function:
+		if optNoEscapeFn && isNoEscapeFunc(fn) {
+			// internal/abi.NoEscape (MARMOT_NOESCAPEFN): as for gc, its
+			// callers promise that the pointer it hides does not outlive
+			// them, and its result is not followed (its body, a uintptr
+			// round trip, would make every argument escape). marmot does
+			// not move goroutine stacks, so the promise holds as for gc.
+			return false
+		}
 		from := v.Parent()
 		if res != nil {
 			from = res.Parent()
@@ -787,4 +795,9 @@ func (p *Program) localLoadsEscape(q *escQuery, a ssa.Value, seen map[ssa.Value]
 		}
 	}
 	return false
+}
+
+// isNoEscapeFunc reports whether fn is internal/abi.NoEscape.
+func isNoEscapeFunc(fn *ssa.Function) bool {
+	return fn.Name() == "NoEscape" && fn.Signature.Recv() == nil && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "internal/abi"
 }

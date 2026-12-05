@@ -15,6 +15,10 @@ func (p *Program) verifyEnv() *ssacheck.Env {
 		if optByValue {
 			byValue = p.byValueFreeVars
 		}
+		var noEscapeFn func(*ssa.Function) bool
+		if optNoEscapeFn {
+			noEscapeFn = isNoEscapeFunc
+		}
 		p.verifyEnvV = &ssacheck.Env{
 			Summaries:  optEscSummary,
 			XPkg:       optXPkgEscape,
@@ -32,6 +36,7 @@ func (p *Program) verifyEnv() *ssacheck.Env {
 			NoEscapePragma: func(fn *ssa.Function) bool {
 				return p.pragmas[fn]&pragmaNoescape != 0
 			},
+			NoEscapeFunc: noEscapeFn,
 		}
 	})
 	return p.verifyEnvV
