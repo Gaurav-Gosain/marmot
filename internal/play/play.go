@@ -37,12 +37,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/txtar"
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
@@ -144,6 +146,9 @@ type Request struct {
 	// Lang "mgo": Source is in marmot's Go superset; the reply has the Go it lowers to as
 	// the stage "go", and its lines and diagnostics are the .mgo source's (mgo.go)
 	Lang string `json:"lang,omitempty"`
+	// GoMod (front-end mode only): the program's go.mod. Each module it requires comes from
+	// ROOT/packs/PATH@VERSION, a dependency pack the page loaded (deploy/play/pack).
+	GoMod string `json:"gomod,omitempty"`
 }
 
 // Stage is one stage's output: its text, and for each text line the line
@@ -375,7 +380,8 @@ var reFileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*\.go$`)
 // hostWeb is package web, the import path of programs for a web page.
 const hostWeb = loader.MarmotModule + "/web"
 
-func checkImports(files map[string][]byte, web bool) []Diagnostic {
+// required: the module paths the program's go.mod requires (front-end mode, GoMod)
+func checkImports(files map[string][]byte, web bool, required ...string) []Diagnostic {
 	var out []Diagnostic
 	fset := token.NewFileSet()
 	for name, data := range files {
@@ -391,6 +397,7 @@ func checkImports(files map[string][]byte, web bool) []Diagnostic {
 			case path == "C":
 				msg = "cgo is not available in the playground"
 			case web && (path == hostWeb || strings.HasPrefix(path, hostWeb+"/")):
+			case slices.ContainsFunc(required, func(m string) bool { return path == m || strings.HasPrefix(path, m+"/") }):
 			case strings.Contains(strings.Split(path, "/")[0], "."):
 				msg = fmt.Sprintf("the playground builds with the standard library only; %s is a module", path)
 			}
@@ -439,7 +446,20 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 	s.mu.Unlock()
 	t0 := time.Now()
 	res := &Response{Stages: map[string]Stage{}, Diagnostics: []Diagnostic{}}
-	if bad := checkImports(files, q.Target == "web"); len(bad) > 0 {
+	var required []string
+	if q.GoMod != "" {
+		if !s.opt.FrontEnd {
+			return nil, fmt.Errorf("gomod: only the playground in the browser takes a go.mod")
+		}
+		mf, err := modfile.Parse("go.mod", []byte(q.GoMod), nil)
+		if err != nil {
+			return nil, fmt.Errorf("gomod: %v", err)
+		}
+		for _, r := range mf.Require {
+			required = append(required, r.Mod.Path)
+		}
+	}
+	if bad := checkImports(files, q.Target == "web", required...); len(bad) > 0 {
 		res.Diagnostics = bad
 		var b strings.Builder
 		for _, d := range bad {
@@ -460,7 +480,11 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 		// One request at a time in one process (the browser): the same directory
 		// every time, so the loader's package list and the flags cached for it are
 		// found again on the next edit.
-		dir, err = frontWorkspace(files, q.Target == "web", s.opt.Root)
+		var gomod []byte
+		if gomod, err = frontGoMod(q.Target == "web", s.opt.Root, q.GoMod); err != nil {
+			return nil, err
+		}
+		dir, err = frontWorkspace(files, gomod)
 	} else {
 		dir, err = workspace(files)
 		defer func() { _ = os.RemoveAll(dir) }() // the request's temporary directory
@@ -549,7 +573,7 @@ func cacheKey(files map[string][]byte, q *Request) string {
 		fmt.Fprintf(h, "%s %d\n", n, len(files[n]))
 		h.Write(files[n])
 	}
-	fmt.Fprintf(h, "%s %s %q", q.Mode, q.Target, q.Stages)
+	fmt.Fprintf(h, "%s %s %q %d\n%s", q.Mode, q.Target, q.Stages, len(q.GoMod), q.GoMod)
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -584,10 +608,53 @@ func workspace(files map[string][]byte) (string, error) {
 	return dir, nil
 }
 
+// frontGoMod is the go.mod of the front end's workspace: module play, with the host
+// packages of a program for a web page (web) from the root, where the bundle holds their
+// source and export data (deploy/play/bundle), and with each module the program's go.mod
+// (user) requires from its dependency pack under root/packs.
+func frontGoMod(web bool, root, user string) ([]byte, error) {
+	mf := &modfile.File{}
+	if user != "" {
+		var err error
+		if mf, err = modfile.Parse("go.mod", []byte(user), nil); err != nil {
+			return nil, err
+		}
+		for _, r := range mf.Replace {
+			if err := mf.DropReplace(r.Old.Path, r.Old.Version); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := mf.AddModuleStmt("play"); err != nil {
+		return nil, err
+	}
+	if mf.Go == nil {
+		if err := mf.AddGoStmt("1.24"); err != nil {
+			return nil, err
+		}
+	}
+	for _, r := range slices.Clone(mf.Require) {
+		if err := mf.AddReplace(r.Mod.Path, "", filepath.Join(root, "packs", r.Mod.Path+"@"+r.Mod.Version), ""); err != nil {
+			return nil, err
+		}
+	}
+	if web {
+		if err := mf.AddRequire(loader.MarmotModule, "v0.0.0"); err != nil {
+			return nil, err
+		}
+		if err := mf.AddReplace(loader.MarmotModule, "", root, ""); err != nil {
+			return nil, err
+		}
+	}
+	mf.Cleanup()
+	return mf.Format()
+}
+
 // frontWorkspace is workspace for the front-end mode: a fixed directory that keeps
 // its contents between requests. Files whose contents did not change are left as
 // they are (their times too), and Go files the request does not have are removed.
-func frontWorkspace(files map[string][]byte, web bool, root string) (string, error) {
+// gomod nil keeps the go.mod there (or writes frontGoMod's plain one when there is none).
+func frontWorkspace(files map[string][]byte, gomod []byte) (string, error) {
 	dir := filepath.Join(os.TempDir(), "marmot-play-front")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
@@ -602,13 +669,14 @@ func frontWorkspace(files map[string][]byte, web bool, root string) (string, err
 		}
 		return os.WriteFile(p, data, 0o644)
 	}
-	gomod := "module play\n\ngo 1.24\n"
-	if web {
-		// The host packages (web, web/wgpu, web/webgl) from the root: the bundle holds
-		// their source and export data there (deploy/play/bundle).
-		gomod += fmt.Sprintf("\nrequire %s v0.0.0\n\nreplace %s => %s\n", loader.MarmotModule, loader.MarmotModule, root)
+	if gomod == nil {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			gomod, _ = os.ReadFile(filepath.Join(dir, "go.mod"))
+		} else if gomod, err = frontGoMod(false, "", ""); err != nil {
+			return dir, err
+		}
 	}
-	if err := put("go.mod", []byte(gomod)); err != nil {
+	if err := put("go.mod", gomod); err != nil {
 		return dir, err
 	}
 	ents, err := os.ReadDir(dir)

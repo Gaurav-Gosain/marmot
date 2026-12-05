@@ -363,12 +363,19 @@ func loadImports(root string, paths []string, frontEnd bool) (map[string]*types.
 	}
 	b.WriteString("\nfunc main() {}\n")
 	files := map[string][]byte{"main.go": []byte(b.String())}
-	// a program for a web page: the host packages, as its build loads them
+	// a program for a web page or with modules: the go.mod its compile wrote stays, so the
+	// host packages and the dependency packs load as its build loads them
 	web := slices.ContainsFunc(paths, func(p string) bool { return p == hostWeb || strings.HasPrefix(p, hostWeb+"/") })
-	var dir string
+	var gomod []byte
 	var err error
+	if !slices.ContainsFunc(paths, func(p string) bool { return strings.Contains(strings.Split(p, "/")[0], ".") }) {
+		if gomod, err = frontGoMod(false, "", ""); err != nil {
+			return nil, err
+		}
+	}
+	var dir string
 	if frontEnd {
-		dir, err = frontWorkspace(files, web, root)
+		dir, err = frontWorkspace(files, gomod)
 	} else {
 		dir, err = workspace(files)
 		defer func() { _ = os.RemoveAll(dir) }()
