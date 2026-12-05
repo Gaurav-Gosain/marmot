@@ -35,7 +35,8 @@ void marmot_main(void) {
   static uint64_t buf[1 << 16];
   int records = 0, deep = 0;
   for (;;) {
-    intptr_t k = rt_prof_read(buf, sizeof buf / sizeof buf[0]);
+    intptr_t ntags;
+    intptr_t k = rt_prof_read(buf, sizeof buf / sizeof buf[0], &ntags);
     if (k < 0) break;
     if (k == 0) continue;
     for (intptr_t i = 0; i < k;) {
