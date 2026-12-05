@@ -195,6 +195,11 @@ func (p *Program) computeUsedMethods() {
 	if p.reflectCall {
 		h.Write([]byte("reflectCall"))
 	}
+	if p.hasReflect {
+		// Modules list their type descriptors for reflect only then
+		// (emitTypelinks).
+		h.Write([]byte("hasReflect"))
+	}
 	pkeys := make([]string, 0, len(p.punned))
 	for k := range p.punned {
 		pkeys = append(pkeys, k)
