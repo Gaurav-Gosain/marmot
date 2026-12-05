@@ -1,6 +1,16 @@
 package linalg
 
-import "math"
+import (
+	"math"
+	"unsafe"
+)
+
+// f32frombits and f32bits are math.Float32frombits and math.Float32bits in
+// this package. marmot inlines across packages only in -release builds, and
+// an out-of-line call keeps the exp and SiLU loops from vectorizing.
+func f32frombits(b uint32) float32 { return *(*float32)(unsafe.Pointer(&b)) }
+
+func f32bits(f float32) uint32 { return *(*uint32)(unsafe.Pointer(&f)) }
 
 // expf returns e^x in float32 within 2 ulp for x in [-86.6, 88.7], 0 below
 // that range (e^-86.6 is near the smallest normal float32), and +Inf above. It has no branches on the value, so loops
@@ -27,7 +37,7 @@ func expf(x float32) float32 {
 	// 2^n for n in [-125, 128] as 2^(n-1) times 2: n = 128 overflows to
 	// +Inf through the multiplication.
 	ni := int32(n)
-	s := math.Float32frombits(uint32(ni+126) << 23)
+	s := f32frombits(uint32(ni+126) << 23)
 	e := p * s * 2
 	if x < -86.6 {
 		e = 0

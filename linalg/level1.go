@@ -21,20 +21,14 @@ func Sdot(x, y []float32) float32 {
 //marmot:fastmath contract,reassoc
 //marmot:target x86-64-v3
 func sdot(x, y []float32) float32 {
-	var s [8]float32
-	n := len(x) &^ 7
+	// The plain loop: with reassoc, marmot splits it into four vector FMA
+	// chains. Hand-split accumulators vectorize worse (half width, shuffles).
 	y = y[:len(x)]
-	for i := 0; i < n; i += 8 {
-		xs, ys := x[i:i+8], y[i:i+8]
-		for j := range 8 {
-			s[j] += xs[j] * ys[j]
-		}
+	var s float32
+	for i := range x {
+		s += x[i] * y[i]
 	}
-	t := ((s[0] + s[4]) + (s[1] + s[5])) + ((s[2] + s[6]) + (s[3] + s[7]))
-	for i := n; i < len(x); i++ {
-		t += x[i] * y[i]
-	}
-	return t
+	return s
 }
 
 // Saxpy sets y = a x + y. It panics when the lengths differ.

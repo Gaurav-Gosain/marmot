@@ -212,21 +212,27 @@ func DotQ4_0Q8_0(x []BlockQ4_0, y []BlockQ8_0) float32 {
 	return dotQ4Q8(x, y)
 }
 
+// dotQ4Q8 keeps 8 lanes: lane l sums the products of elements 2l, 2l+1 (low
+// nibbles) and 16+2l, 17+2l (high nibbles) of a block, scaled into a float32
+// accumulator. That shape vectorizes to one 8-lane multiply-add per block.
+//
+//marmot:fastmath contract,reassoc
 //marmot:target x86-64-v3
 func dotQ4Q8(x []BlockQ4_0, y []BlockQ8_0) float32 {
-	var s float32
 	tab := f16Table()
 	y = y[:len(x)]
+	var acc [8]float32
 	for i := range x {
-		var s0, s1 int32
-		xq, yq := &x[i].Qs, &y[i].Qs
-		for j := range QK / 2 {
-			s0 += (int32(xq[j]&0x0f) - 8) * int32(yq[j])
-			s1 += (int32(xq[j]>>4) - 8) * int32(yq[j+QK/2])
+		a, b := &x[i].Qs, &y[i].Qs
+		d := tab[x[i].D] * tab[y[i].D]
+		for l := range 8 {
+			lo0, lo1 := int32(a[2*l]&0x0f)-8, int32(a[2*l+1]&0x0f)-8
+			hi0, hi1 := int32(a[2*l]>>4)-8, int32(a[2*l+1]>>4)-8
+			p := lo0*int32(b[2*l]) + lo1*int32(b[2*l+1]) + hi0*int32(b[QK/2+2*l]) + hi1*int32(b[QK/2+2*l+1])
+			acc[l] += float32(p) * d
 		}
-		s += float32(s0+s1) * tab[x[i].D] * tab[y[i].D]
 	}
-	return s
+	return ((acc[0] + acc[4]) + (acc[1] + acc[5])) + ((acc[2] + acc[6]) + (acc[3] + acc[7]))
 }
 
 // MatMulQ4_0 sets out = x W^T for float32 activations x (m rows of k
@@ -282,7 +288,7 @@ func matMulQ(out, x []float32, m, n, k, nw int, dot func(j int, xq []BlockQ8_0) 
 	wg.Wait()
 }
 
-func abs32(v float32) float32 { return math.Float32frombits(math.Float32bits(v) &^ (1 << 31)) }
+func abs32(v float32) float32 { return f32frombits(f32bits(v) &^ (1 << 31)) }
 
 // roundAway rounds half away from zero, as C's roundf.
 func roundAway(v float32) float32 { return float32(math.Round(float64(v))) }
