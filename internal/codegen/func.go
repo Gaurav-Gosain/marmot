@@ -76,6 +76,7 @@ type funcGen struct {
 	forceUnsafe       bool                       // the access goes through a locally punned pointer
 	implicitRunDefers bool
 	curArgs           []ssa.Value                           // SSA arguments of a call being expanded as an intrinsic
+	unroll            map[*ssa.BasicBlock]int               // //marmot:unroll counts of the back-edge blocks (unroll.go)
 	volatile          map[ssa.Value]bool                    // stack slots that live across setjmp
 	sunk              map[ssa.Instruction]bool              // loads moved after calls (evalorder.go)
 	sinkBefore        map[ssa.Instruction][]ssa.Instruction // emit these sunk loads before the instruction
@@ -181,6 +182,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 	f.statSym = sym
 	f.shared = shared
 	fn := f.fn
+	f.unroll = f.m.p.unrollCounts(fn)
 	params, ret := f.m.signature(fn)
 	if f.region != "" || f.ctorSlot != "" {
 		params = append(params, tP)
@@ -754,10 +756,10 @@ func (f *funcGen) instr(instr ssa.Instruction) {
 	case *ssa.Phi:
 		// Block argument, bound in blockHeader.
 	case *ssa.Jump:
-		f.emit("llvm.br %s", f.succ(v.Block(), 0))
+		f.emit("llvm.br %s%s", f.succ(v.Block(), 0), f.loopAttr(v.Block()))
 	case *ssa.If:
 		c := f.value(v.Cond)
-		f.emit("llvm.cond_br %s, %s, %s", c, f.succ(v.Block(), 0), f.succ(v.Block(), 1))
+		f.emit("llvm.cond_br %s, %s, %s%s", c, f.succ(v.Block(), 0), f.succ(v.Block(), 1), f.loopAttr(v.Block()))
 	case *ssa.Return:
 		f.ret(v)
 	case *ssa.Panic:

@@ -362,8 +362,9 @@ JSON object per line:
 
 ## Numeric directives
 
-Two directives change how marmot compiles one function. gc ignores them, so
-the same source builds with go.
+Two directives change how marmot compiles one function, and one directive
+changes how it compiles one loop. gc ignores them, so the same source builds
+with go.
 
 `//marmot:fastmath` takes a comma-separated list of flags:
 
@@ -395,8 +396,44 @@ func dot(x, y []float32) float32 {
 }
 ```
 
-Packages `vec` and `linalg` of this repository use both directives in their
+`//marmot:unroll N` on the line before a `for` statement asks LLVM to
+unroll that loop N times (N from 1 to 64). The loop body then runs N
+iterations per pass, with one loop test and one counter update for all of
+them. `//marmot:unroll 1` stops LLVM from unrolling the loop. The directive
+applies to the next loop only, not to the loops inside it. marmot reports a
+directive that is not on the line before a `for` statement as an error.
+
+```go
+//marmot:unroll 4
+for p := range kc {
+	// one k step of a matrix kernel
+}
+```
+
+Packages `vec` and `linalg` of this repository use these directives in their
 kernels.
+
+### Prefetch
+
+`cpu.Prefetch(addr, rw, locality)` from package
+`github.com/Gaurav-Gosain/marmot/cpu` asks the processor to load the cache
+line at `addr` before the program uses it. On amd64 and arm64, marmot
+compiles the call to one prefetch instruction. With gc, and on other
+architectures, the call does nothing.
+
+| Argument | Values |
+| --- | --- |
+| `addr` | A `uintptr`. The address can be past the end of a slice or invalid: a prefetch never faults. |
+| `rw` | `cpu.Read` or `cpu.Write`. |
+| `locality` | 3 loads the line into all cache levels, 2 into L2 and L3, 1 into L3 only, and 0 marks it for one use. |
+
+`rw` and `locality` must be constants. marmot reports other values as an
+error.
+
+```go
+base := uintptr(unsafe.Pointer(unsafe.SliceData(b)))
+cpu.Prefetch(base+uintptr(i+64)*4, cpu.Read, 3)
+```
 
 ## cgo
 

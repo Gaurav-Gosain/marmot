@@ -148,6 +148,7 @@ type Program struct {
 	dynamic      map[string]string        // pkgpath.local -> C symbol from //go:cgo_import_dynamic
 	pragmas      map[*ssa.Function]pragma
 	marmotDirs   map[*ssa.Function]*marmotDirective // //marmot:fastmath and //marmot:target (marmotdirective.go)
+	loops        map[*token.File][]loopStmt         // loop statements of files with //marmot:unroll (unroll.go)
 	wasmImports  map[*ssa.Function]wasmImport       // //go:wasmimport, by function
 	// //go:wasmexport by function, the first function exporting each name,
 	// and the functions with a //go:wasmimport line (with or without a body).
@@ -352,6 +353,7 @@ func (p *Program) collect(pkg *ssa.Package) {
 			p.parseDirective(fn, c.Text)
 		}
 	}
+	p.scanUnroll(pkg)
 	if len(p.files[pkg.Pkg]) == 0 {
 		if facts := p.opts.Facts[pkg.Pkg.Path()]; facts != nil {
 			p.applyFacts(pkg, facts)

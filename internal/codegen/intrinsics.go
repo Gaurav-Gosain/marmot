@@ -2,6 +2,7 @@ package codegen
 
 import (
 	"go/constant"
+	"go/token"
 	"go/types"
 	"strings"
 	"unicode/utf8"
@@ -38,9 +39,16 @@ var atomicOps = map[string]atomicOp{
 	"And64": {"rmw", "_and", "i64", "old"}, "Or64": {"rmw", "_or", "i64", "old"},
 }
 
+// cpuPkg is package cpu: hints to the processor, which marmot compiles to
+// instructions and gc to nothing.
+const cpuPkg = "github.com/Gaurav-Gosain/marmot/cpu"
+
 // intrinsic expands a call to fn inline if it is an intrinsic. ok is false
 // when fn is an ordinary function.
 func (f *funcGen) intrinsic(fn *ssa.Function, args []string) (res string, ok bool) {
+	if fn.Pkg != nil && fn.Pkg.Pkg.Path() == cpuPkg && fn.Name() == "Prefetch" {
+		return f.prefetch(args), true
+	}
 	if fn.Pkg != nil && fn.Pkg.Pkg.Path() == "math/bits" && fn.Signature.Recv() == nil {
 		if r, ok := f.bitsIntrinsic(fn, args); ok {
 			return r, true
@@ -74,6 +82,35 @@ func (f *funcGen) intrinsic(fn *ssa.Function, args []string) (res string, ok boo
 		return "", false
 	}
 	return f.atomicIntrinsic(op, args)
+}
+
+// prefetch expands cpu.Prefetch(addr, rw, locality) to llvm.prefetch of
+// the data cache on amd64 and arm64, and to nothing on other targets. rw
+// and locality must be constants: they are immediates of the instruction.
+func (f *funcGen) prefetch(args []string) string {
+	rw, ok1 := constIntArg(f.curArgs[1])
+	loc, ok2 := constIntArg(f.curArgs[2])
+	if !ok1 || !ok2 {
+		f.fail(token.NoPos, "cpu.Prefetch: rw and locality must be constants")
+	}
+	if rw < 0 || rw > 1 || loc < 0 || loc > 3 {
+		f.fail(token.NoPos, "cpu.Prefetch: rw must be cpu.Read or cpu.Write, and locality 0 to 3")
+	}
+	if a := f.m.p.opts.GOARCH; a != "amd64" && a != "arm64" {
+		return ""
+	}
+	p := f.op("llvm.inttoptr %s : i64 to !llvm.ptr", args[0])
+	f.emit("\"llvm.intr.prefetch\"(%s) <{cache = 1 : i32, hint = %d : i32, rw = %d : i32}> : (!llvm.ptr) -> ()", p, loc, rw)
+	return ""
+}
+
+// constIntArg returns the value of v when it is an integer constant.
+func constIntArg(v ssa.Value) (int64, bool) {
+	c, ok := v.(*ssa.Const)
+	if !ok || c.Value == nil || c.Value.Kind() != constant.Int {
+		return 0, false
+	}
+	return constant.Int64Val(c.Value)
 }
 
 // atomicIntrinsic emits op on the address args[0], with the operands that
