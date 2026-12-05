@@ -371,8 +371,13 @@ var goEnvMemo sync.Map // go env results by variable and environment (MARMOT_FAS
 
 // goFlags is the GOFLAGS of marmot's go list: the build tags, and -mod
 // when the build sets one.
+//
+// -buildvcs=false: the loader reads package lists, not build info, and in a git checkout
+// go list otherwise stamps the main package's version control state for each call (seven
+// git processes for a -release build of hello in the marmot repository). marmot stamps
+// version control itself (buildinfo.go, vcsfast.go).
 func goFlags(tags []string, mod string) string {
-	s := "-tags=" + strings.Join(tags, ",")
+	s := "-buildvcs=false -tags=" + strings.Join(tags, ",")
 	if mod != "" {
 		s += " -mod=" + mod
 	}

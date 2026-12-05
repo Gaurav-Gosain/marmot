@@ -34,19 +34,8 @@ func (b *build) defaultGODEBUG(lp *loader.Program) string {
 	if !mayHaveGODEBUG(root, goVersion(lp.GOROOT)) {
 		return ""
 	}
-	args := []string{"list", "-e", "-f", "{{.DefaultGODEBUG}}"}
-	if b.cfg.Test {
-		args = []string{"list", "-e", "-test", "-f", "{{.ImportPath}}\t{{.DefaultGODEBUG}}"}
-	}
-	if t := b.loaderTags(); len(t) > 0 {
-		args = append(args, "-tags", strings.Join(t, ","))
-	}
-	if m := loader.HostModFlag(loader.Config{Dir: b.cfg.Dir, Root: b.cfg.Root, HostPackages: b.hostPackages()}); m != "" {
-		args = append(args, "-modfile="+m)
-	}
-	args = append(args, b.cfg.Patterns...)
-	cmd := exec.Command("go", args...)
-	cmd.Dir = b.cfg.Dir
+	modFile := loader.HostModFlag(loader.Config{Dir: b.cfg.Dir, Root: b.cfg.Root, HostPackages: b.hostPackages()})
+	cmd := godebugList(b.cfg.Dir, b.cfg.Test, b.loaderTags(), modFile, b.cfg.Patterns)
 	cmd.Env = append(os.Environ(), "GOOS="+b.goos, "GOARCH="+b.goarch, "GOFLAGS="+os.Getenv("GOFLAGS"))
 	out, err := cmd.Output()
 	if err != nil {
@@ -63,6 +52,27 @@ func (b *build) defaultGODEBUG(lp *loader.Program) string {
 	}
 	v, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
 	return v
+}
+
+// godebugList is the go list command that prints the default GODEBUG (with the import
+// path first for a test). -buildvcs=false: the default GODEBUG does not depend on version
+// control, and in a git checkout go list otherwise runs git for the main package's VCS
+// stamp (several git processes on every build that asks for the default), and fails where
+// git cannot read the repository.
+func godebugList(dir string, test bool, tags []string, modFile string, patterns []string) *exec.Cmd {
+	args := []string{"list", "-e", "-buildvcs=false", "-f", "{{.DefaultGODEBUG}}"}
+	if test {
+		args = []string{"list", "-e", "-buildvcs=false", "-test", "-f", "{{.ImportPath}}\t{{.DefaultGODEBUG}}"}
+	}
+	if len(tags) > 0 {
+		args = append(args, "-tags", strings.Join(tags, ","))
+	}
+	if modFile != "" {
+		args = append(args, "-modfile="+modFile)
+	}
+	cmd := exec.Command("go", append(args, patterns...)...)
+	cmd.Dir = dir
+	return cmd
 }
 
 // mayHaveGODEBUG reports whether the default GODEBUG of main package p can

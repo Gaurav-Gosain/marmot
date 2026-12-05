@@ -125,3 +125,61 @@ func TestDefaultGODEBUGTest(t *testing.T) {
 		t.Errorf("defaultGODEBUG of a library build = %q, want \"\"", got)
 	}
 }
+
+// The go list that prints the default GODEBUG must not run git: the value does not depend on
+// version control, and in a git checkout go list stamped the main package's VCS state, which
+// started several git processes on every build that asked for it. A git on PATH
+// that leaves a mark and fails stands in for the real one, in a module inside a hand-made .git
+// layout (no commit, no identity).
+func TestDefaultGODEBUGNoGit(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake git is a shell script")
+	}
+	bin, mark := t.TempDir(), filepath.Join(t.TempDir(), "git-ran")
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ntouch "+mark+"\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	goroot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(goroot, "src", "runtime"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(goroot, "src", "runtime", "extern.go"), []byte("package runtime\n\nvar buildVersion = \"go1.27.4\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repo := t.TempDir()
+	for _, d := range []string{".git/objects", ".git/refs/heads"} {
+		if err := os.MkdirAll(filepath.Join(repo, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := filepath.Join(repo, "gd")
+	gomod := filepath.Join(dir, "go.mod")
+	main := filepath.Join(dir, "main.go")
+	files := map[string]string{
+		filepath.Join(repo, ".git", "HEAD"): "ref: refs/heads/main\n",
+		gomod:                               "module example.com/gd\n\ngo 1.20\n",
+		main:                                "package main\n\nfunc main() {}\n",
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for f, s := range files {
+		if err := os.WriteFile(f, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := &packages.Package{Name: "main", PkgPath: "example.com/gd", GoFiles: []string{main},
+		Module: &packages.Module{Path: "example.com/gd", Main: true, Dir: dir, GoMod: gomod, GoVersion: "1.20"}}
+	b := &build{cfg: Config{Dir: dir, Patterns: []string{"."}, Emit: "exe"}, goos: runtime.GOOS, goarch: runtime.GOARCH}
+	got := b.defaultGODEBUG(&loader.Program{Packages: []*packages.Package{p}, GOROOT: goroot})
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the default GODEBUG lookup ran git")
+	}
+	if !strings.Contains(","+got+",", ",panicnil=1,") {
+		t.Errorf("defaultGODEBUG in a git checkout = %q, want panicnil=1 in it", got)
+	}
+}
