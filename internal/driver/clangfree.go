@@ -26,11 +26,15 @@ type clangCmd struct {
 	clang string   // the clang program's path
 }
 
-// linkClang is the clang command of link, assembly and query steps for the marmot root.
+// linkClang is the clang command of link, assembly and query steps for the marmot root. A
+// root without marmot-backend (a test's empty root) keeps the clang program.
 func linkClang(root string) clangCmd {
 	c := llvmTool("clang")
 	if clangFree() {
-		return clangCmd{prog: filepath.Join(root, "build", "bin", "marmot-backend"), pre: []string{"clang", c}, clang: c}
+		b := filepath.Join(root, "build", "bin", "marmot-backend")
+		if _, err := os.Stat(b); err == nil {
+			return clangCmd{prog: b, pre: []string{"clang", c}, clang: c}
+		}
 	}
 	return clangCmd{prog: c, clang: c}
 }

@@ -26,6 +26,7 @@ func TestNativeLinker(t *testing.T) {
 	}
 	t.Setenv("LLVM_BIN", dir)
 	t.Setenv("MARMOT_LD", "")
+	t.Setenv("MARMOT_CLANG_FREE", "") // the fake clang answers the query
 	if p, from := NativeLinker(); p != ld || from != "clang's default" {
 		t.Errorf("NativeLinker() = %q, %q; want %q, clang's default", p, from, ld)
 	}
