@@ -55,6 +55,11 @@ func frameKindOf(f *pcInfo) int {
 	if f.namePrefix == "runtime." && f.name == "runDefersForPanic" {
 		return frameMachinery
 	}
+	if f.namePrefix == "runtime." && (f.name == "gostart" || f.name == "gostartLabeled") {
+		// The Go entry of every goroutine but main's: gc's runtime.goexit,
+		// the bottom frame (Callers, and Caller with FuncForPC).
+		return frameGoexit
+	}
 	return frameNormal
 }
 
