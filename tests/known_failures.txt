@@ -31,7 +31,6 @@ run/std/runtime/func_names_kinds@wasm  # wasip1: no pc table on wasm (Callers, C
 run/std/runtime/goroutines_gc@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
 run/std/runtime/stack_parked_rt@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
 run/std/runtime/pprof_short@wasm  # wasip1: no CPU profiling
-run/std/reflect/type_identity@dev  # reflect.MapOf(string, int) is not identical to the compiler's map[string]int in dev (fails on main since before 04cb85a9; seen 2026-12-05)
 run/std/runtime/blockprof@gcstress  # wrong output under gcstress on main fe66a5c7 (pre-existing, seen 2026-12-05)
 run/std/runtime/preempt_alloc@gcstress  # wrong output under gcstress on main fe66a5c7 (pre-existing, seen 2026-12-05)
 run/std/runtime/pinned_lock_gc@gcstress  # times out under gcstress on main fe66a5c7 (pre-existing, seen 2026-12-05)
