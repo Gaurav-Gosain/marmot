@@ -48,7 +48,9 @@ CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w" -o build/bin/m
 # directory out of the binaries.
 if [ -n "${JOBS:-}" ]; then export CMAKE_BUILD_PARALLEL_LEVEL=$JOBS; fi
 map="-ffile-prefix-map=$ROOT=."
-backend/build.sh "-DCMAKE_C_FLAGS=$map" "-DCMAKE_CXX_FLAGS=$map"
+# MARMOT_LINK_TOOLS: marmot-backend also runs lld (ld.lld, wasm-ld) and clang's driver in
+# process; the tarball ships ld.lld and wasm-ld as links to it (pack.sh).
+backend/build.sh "-DCMAKE_C_FLAGS=$map" "-DCMAKE_CXX_FLAGS=$map" -DMARMOT_LINK_TOOLS=ON
 
 # The runtime core, compiled with the release clang (its bitcode must be readable by LLVM 22).
 make -C runtime/core LLVM="$LLVM_PREFIX" CFLAGS="-O2 $map"

@@ -48,14 +48,16 @@ for f in build/lib/*.src; do if [ -f "$f" ]; then cp "$f" "$d/build/lib/"; fi; d
 # The wasip1/wasm runtime: -target wasip1/wasm, web and workers link it.
 [ -f build/lib/wasip1-wasm/librtcore.a ] || { echo "pack.sh: no build/lib/wasip1-wasm runtime" >&2; exit 1; }
 cp -R build/lib/wasip1-wasm "$d/build/lib/"
-# The LLVM tools marmot runs (internal/driver): clang links and compiles C, lld links
-# cross and wasm targets, the others edit objects.
-for t in clang-22 lld llvm-ar llvm-link llvm-nm llvm-objcopy; do
+# The LLVM tools marmot runs (internal/driver): clang links and compiles C, the others edit
+# objects. lld (cross and wasm links) is marmot-backend, built with MARMOT_LINK_TOOLS: the
+# release's lld program needs libxml2, which many systems lack.
+for t in clang-22 llvm-ar llvm-link llvm-nm llvm-objcopy; do
 	cp "$LLVM_PREFIX/bin/$t" "$d/llvm/bin/"
 done
 ln -s clang-22 "$d/llvm/bin/clang"
 ln -s clang "$d/llvm/bin/clang++"
-for l in ld.lld wasm-ld; do ln -s lld "$d/llvm/bin/$l"; done
+"$d/build/bin/marmot-backend" ld.lld --version >/dev/null || { echo "pack.sh: marmot-backend has no lld (build it with -DMARMOT_LINK_TOOLS=ON)" >&2; exit 1; }
+for l in ld.lld wasm-ld; do ln -s ../../build/bin/marmot-backend "$d/llvm/bin/$l"; done
 ln -s llvm-ar "$d/llvm/bin/llvm-ranlib"
 ln -s llvm-objcopy "$d/llvm/bin/llvm-strip"
 cp -R "$LLVM_PREFIX/lib/clang" "$d/llvm/lib/"
@@ -69,7 +71,7 @@ echo llvm/bin >"$d/build/llvm-bin"
 # Strip the native binaries. The Go binaries are linked with -s -w already.
 strip=$LLVM_PREFIX/bin/llvm-strip
 for f in "$d/build/bin/marmot-backend" "$d/build/bin/marmot-opt" "$d/build/bin/marmot-pcln" \
-	"$d/llvm/bin/clang-22" "$d/llvm/bin/lld" "$d/llvm/bin/llvm-ar" "$d/llvm/bin/llvm-link" \
+	"$d/llvm/bin/clang-22" "$d/llvm/bin/llvm-ar" "$d/llvm/bin/llvm-link" \
 	"$d/llvm/bin/llvm-nm" "$d/llvm/bin/llvm-objcopy"; do
 	"$strip" --strip-all "$f"
 	# A stripped Mach-O binary loses its signature, and arm64 macOS does not run it unsigned.
