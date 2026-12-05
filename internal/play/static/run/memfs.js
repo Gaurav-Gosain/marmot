@@ -132,7 +132,7 @@ export class MemFS {
 // (paths in fs) as fds 3, 4, ...; std holds the calls for fds 0 to 2 (stdin, stdout,
 // stderr), which keep working as before. mem() returns the instance's memory.
 export function wasiFiles(fs, preopens, std, mem) {
-  const E = { OK: 0, BADF: 8, EXIST: 20, INVAL: 28, ISDIR: 31, NOENT: 44, NOTDIR: 54, NOTEMPTY: 55, SPIPE: 70, NOSYS: 52 };
+  const E = { OK: 0, BADF: 8, EXIST: 20, INVAL: 28, ISDIR: 31, NOENT: 44, NOTDIR: 54, NOTEMPTY: 55, PERM: 63, SPIPE: 70 };
   const view = () => new DataView(mem().buffer);
   const u8 = () => new Uint8Array(mem().buffer);
   const dec = new TextDecoder();
@@ -390,7 +390,16 @@ export function wasiFiles(fs, preopens, std, mem) {
       return E.OK;
     },
     path_readlink: () => E.INVAL, // nothing here is a symbolic link
-    path_symlink: () => E.NOSYS,
-    path_link: () => E.NOSYS,
+    // links cannot be made here (the answer of a file system without them)
+    path_symlink: () => E.PERM,
+    path_link: () => E.PERM,
+    fd_fdstat_set_rights: (fd) => (fd <= 2 || fds.has(fd) ? E.OK : E.BADF),
+    fd_renumber: (from, to) => {
+      const f = fds.get(from);
+      if (!f || to <= 2 || from <= 2) return E.BADF;
+      fds.set(to, f);
+      fds.delete(from);
+      return E.OK;
+    },
   };
 }

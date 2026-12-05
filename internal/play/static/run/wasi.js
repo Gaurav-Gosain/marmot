@@ -1,8 +1,12 @@
 // A WASI preview 1 host for one Go program in a browser (or Node): stdout and stderr go to
-// callbacks as they are written, no files (no preopened directories), no network; time,
-// sleep and random work. Enough for programs built for wasip1/wasm, by marmot or gc.
+// callbacks as they are written, files live in memory (memfs.js), no network; time, sleep and
+// random work. Enough for programs built for wasip1/wasm, by marmot or gc.
 // runWasi(bytes, { args, env, onStdout(text), onStderr(text), fs, preopens }) resolves to the
-// exit code; fs (a MemFS of memfs.js) gives the program files under the preopened paths.
+// exit code; fs (a MemFS of memfs.js) gives the program files under the preopened paths. With
+// no fs the program gets an empty one of its own, with / preopened and /tmp in it, so file
+// calls fail as on a real system (os.Open of a missing file: no such file or directory).
+// Every call of WASI preview 1 is here: one that cannot work answers with the errno a system
+// gives (EBADF for no such descriptor, ENOTSUP, EPERM), never ENOSYS.
 // The docs site's /play runs programs with this same file (and run-worker.js), and
 // tests/wasm/run.mjs uses it with MARMOT_WASM_HOST=browser, so the conformance programs
 // check it.
@@ -15,7 +19,7 @@
 // runWasi throws a StartError, before the program has run: the caller can run an
 // Asyncify build instead.
 
-const ESUCCESS = 0, EBADF = 8, EINVAL = 28, ENOSYS = 52;
+const ESUCCESS = 0, EBADF = 8, EINVAL = 28, ENOSYS = 52, ENOTDIR = 54, ENOTSUP = 58, ESPIPE = 70;
 
 class Exit extends Error {
   constructor(code) { super('exit ' + code); this.code = code; }
@@ -94,7 +98,7 @@ export async function runWasi(bytes, opt = {}) {
     fd_read: (fd, iovs, n, pr) => { if (fd !== 0) return EBADF; view().setUint32(pr, 0, true); return ESUCCESS; },
     fd_close: () => ESUCCESS,
     fd_sync: () => ESUCCESS,
-    fd_seek: () => ESUCCESS,
+    fd_seek: (fd) => (fd > 2 ? EBADF : ESPIPE),
     fd_fdstat_get: (fd, p) => {
       if (fd > 2) return EBADF;
       const v = view();
@@ -105,16 +109,35 @@ export async function runWasi(bytes, opt = {}) {
       return ESUCCESS;
     },
     fd_fdstat_set_flags: () => ESUCCESS,
-    fd_prestat_get: () => EBADF, // no preopened directories: no files
+    // the file calls without a file system (memfs.js replaces them): no descriptor but 0 to 2
+    fd_prestat_get: () => EBADF,
     fd_prestat_dir_name: () => EBADF,
-    fd_filestat_get: (fd) => (fd > 2 ? EBADF : ENOSYS),
-    path_open: () => ENOSYS,
-    path_filestat_get: () => ENOSYS,
+    fd_filestat_get: (fd, p) => {
+      if (fd > 2) return EBADF;
+      for (let i = 0; i < 64; i += 8) view().setBigUint64(p + i, 0n, true);
+      view().setUint8(p + 16, 2); // character device
+      return ESUCCESS;
+    },
+    fd_advise: (fd) => (fd > 2 ? EBADF : ESPIPE),
+    fd_allocate: (fd) => (fd > 2 ? EBADF : ENOTSUP),
+    fd_datasync: (fd) => (fd > 2 ? EBADF : EINVAL),
+    fd_fdstat_set_rights: (fd) => (fd > 2 ? EBADF : ESUCCESS),
+    fd_filestat_set_size: (fd) => (fd > 2 ? EBADF : EINVAL),
+    fd_filestat_set_times: (fd) => (fd > 2 ? EBADF : ESUCCESS),
+    fd_pread: (fd) => (fd > 2 ? EBADF : ESPIPE),
+    fd_pwrite: (fd) => (fd > 2 ? EBADF : ESPIPE),
+    fd_readdir: (fd) => (fd > 2 ? EBADF : ENOTDIR),
+    fd_renumber: (from, to) => (from > 2 || to > 2 ? EBADF : ENOTSUP),
+    fd_tell: (fd) => (fd > 2 ? EBADF : ESPIPE),
+    path_create_directory: () => EBADF, path_filestat_get: () => EBADF, path_filestat_set_times: () => EBADF,
+    path_link: () => EBADF, path_open: () => EBADF, path_readlink: () => EBADF, path_remove_directory: () => EBADF,
+    path_rename: () => EBADF, path_symlink: () => EBADF, path_unlink_file: () => EBADF,
     random_get: (p, n) => { crypto.getRandomValues(u8().subarray(p, p + n)); return ESUCCESS; },
     sched_yield: () => ESUCCESS,
     proc_exit: (code) => { throw new Exit(code); },
-    proc_raise: () => ENOSYS,
-    sock_accept: () => ENOSYS, sock_recv: () => ENOSYS, sock_send: () => ENOSYS, sock_shutdown: () => ENOSYS,
+    proc_raise: () => ENOTSUP,
+    // no sockets: no descriptor is one
+    sock_accept: () => EBADF, sock_recv: () => EBADF, sock_send: () => EBADF, sock_shutdown: () => EBADF,
     // poll_oneoff: clock subscriptions sleep; anything on fds is ready at once.
     poll_oneoff: (inp, outp, nsubs, pn) => {
       const v = view();
@@ -138,13 +161,19 @@ export async function runWasi(bytes, opt = {}) {
       return ESUCCESS;
     },
   };
-  // Files: an in-memory file system (memfs.js), its preopened directories as fds 3, 4, ...
-  if (opt.fs) {
-    const { wasiFiles } = await import('./memfs.js');
-    Object.assign(wasi, wasiFiles(opt.fs, opt.preopens || ['/'], { ...wasi }, () => memory));
+  // Files: an in-memory file system (memfs.js), its preopened directories as fds 3, 4, ...;
+  // a program given none gets an empty one (opt.fs === false: none at all)
+  if (opt.fs !== false) {
+    const { MemFS, wasiFiles } = await import('./memfs.js');
+    let fs = opt.fs;
+    if (!fs) {
+      fs = new MemFS();
+      fs.mkdirAll('/tmp');
+    }
+    Object.assign(wasi, wasiFiles(fs, opt.preopens || ['/'], { ...wasi }, () => memory));
   }
   const imports = { wasi_snapshot_preview1: new Proxy(wasi, {
-    get: (t, k) => t[k] || (() => ENOSYS), // a call not listed: not supported
+    get: (t, k) => t[k] || (() => ENOSYS), // not a call of WASI preview 1
   }) };
   // bytes: the module's bytes, or a compiled WebAssembly.Module (compile once, run often)
   const mod = bytes instanceof WebAssembly.Module ? bytes : await WebAssembly.compile(bytes);
