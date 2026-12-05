@@ -84,6 +84,7 @@ var Table = []Var{
 	{Name: "MARMOT_HOME_INSTANCES", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-18", Note: "-release: each large shared function once, in an instances module"},
 	{Name: "MARMOT_LINK_VIA_CLANG", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-18", Note: "links through clang instead of the cached ld command"},
 	{Name: "MARMOT_LOC_COLS", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-18", Note: "=1 keeps location columns in optimized builds"},
+	{Name: "MARMOT_GOLSP", Kind: Switch, Default: "off", Area: "cmd", Due: "2027-02-01", Note: "=1 serves .go files with marmot's own language server (internal/golsp) instead of gopls"},
 	{Name: "MARMOT_MGO", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-18", Note: "=1 builds .mgo files (go list overlay of lowered Go)"},
 	{Name: "MARMOT_NO_BACKEND", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-18", Note: "acts as if build/bin/marmot-backend is missing"},
 	{Name: "MARMOT_NO_STREAM", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-18", Note: "turns off streaming of jobs to the backend"},
