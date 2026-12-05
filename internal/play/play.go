@@ -141,6 +141,9 @@ type Request struct {
 	Mode   string   `json:"mode"`             // dev, O2 or release
 	Stages []string `json:"stages"`           // of StageNames; none: diagnostics only
 	Target string   `json:"target,omitempty"` // "" (this machine), "wasm": also return the .wasm, or "web" (stages only)
+	// Lang "mgo": Source is in marmot's Go superset; the reply has the Go it lowers to as
+	// the stage "go", and its lines and diagnostics are the .mgo source's (mgo.go)
+	Lang string `json:"lang,omitempty"`
 }
 
 // Stage is one stage's output: its text, and for each text line the line
@@ -418,6 +421,13 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 	}
 	if q.Target == "web" && s.opt.FrontEnd {
 		return nil, fmt.Errorf("target web: the playground in the browser cannot build it")
+	}
+	switch q.Lang {
+	case "":
+	case "mgo":
+		return s.compileMgo(ctx, q)
+	default:
+		return nil, fmt.Errorf("lang %q: \"\" or mgo", q.Lang)
 	}
 	files, err := s.files(q)
 	if err != nil {

@@ -4,7 +4,7 @@
 // make: diagnostics, Go SSA and MLIR. The standard library comes from the export data in
 // the bundle deploy/play/bundle makes, so only the program is type-checked.
 //
-//	marmot-play [-mode dev|O2|release] [-stages ssa,mlir] FILE.go
+//	marmot-play [-mode dev|O2|release] [-stages ssa,mlir] [-lang mgo] FILE.go
 //	marmot-play -complete LINE:COL FILE.go
 //
 // The ssa stage carries the hovers of FILE (play.Hovers). -complete prints the completions
@@ -38,6 +38,7 @@ func run(args []string) int {
 	stages := fs.String("stages", "ssa,mlir", "the stages, comma separated (ssa, mlir)")
 	runMod := fs.Bool("run", false, "for Run in the page: the program's own module for wasip1/wasm (runMlir in the reply) instead of the stages")
 	complete := fs.String("complete", "", "LINE:COL: print the completions there instead of compiling")
+	lang := fs.String("lang", "", "mgo: FILE is in marmot's Go superset")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "usage: marmot-play [-mode M] [-stages LIST | -run] FILE.go")
 		return 2
@@ -73,7 +74,7 @@ func run(args []string) int {
 		}
 		return 0
 	}
-	q := &play.Request{Mode: *mode, Source: string(src)}
+	q := &play.Request{Mode: *mode, Source: string(src), Lang: *lang}
 	if *stages != "" && !*runMod {
 		q.Stages = strings.Split(*stages, ",")
 	}
