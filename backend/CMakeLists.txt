@@ -87,6 +87,26 @@ if(MARMOT_STATIC)
 else()
   set(MARMOT_LLVM_LIBS MLIR LLVM)
 endif()
+# The targets the static link includes, for MARMOT_LINK_TOOLS.
+set(MARMOT_LINKED_TARGETS)
+foreach(t AArch64 X86 WebAssembly NVPTX)
+  if(t IN_LIST LLVM_TARGETS_TO_BUILD)
+    list(APPEND MARMOT_LINKED_TARGETS ${t})
+  endif()
+endforeach()
+
+# MARMOT_LINK_TOOLS=ON: marmot-backend also runs clang's driver and assembler and lld in
+# process (tools/marmot-backend/tools.cpp), for installs without the clang and lld programs.
+# Needs a static LLVM with the clang and lld libraries (the official release).
+option(MARMOT_LINK_TOOLS "marmot-backend runs clang's driver and assembler and lld in process" OFF)
+if(MARMOT_LINK_TOOLS)
+  if(NOT MARMOT_STATIC)
+    message(FATAL_ERROR "MARMOT_LINK_TOOLS needs MARMOT_STATIC (a static LLVM with clang and lld libraries)")
+  endif()
+  find_package(Clang REQUIRED CONFIG HINTS "${LLVM_DIR}/../clang")
+  find_package(LLD REQUIRED CONFIG HINTS "${LLVM_DIR}/../lld")
+endif()
+
 # The pc table builder runs on every link: it links the few LLVM libraries
 # it uses statically and loads no LLVM or MLIR dylib.
 set(MARMOT_PCLN_LIBS LLVMDebugInfoDWARF LLVMObject LLVMSupport)

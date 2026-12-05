@@ -300,8 +300,8 @@ static std::string optionKey(int argc, char **argv) {
   return key;
 }
 
-#if MARMOT_PLAY_TOOLS
-// play-tools.cpp has main and runs wasm-ld or this.
+#if MARMOT_PLAY_TOOLS || MARMOT_LINK_TOOLS
+// play-tools.cpp or tools.cpp has main and runs a tool or this.
 int marmot_backend_main(int argc, char **argv) {
 #else
 int main(int argc, char **argv) {
