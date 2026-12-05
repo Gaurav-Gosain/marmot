@@ -292,9 +292,10 @@ func (g *dgemmOp) store(t *[dmr][dnr]float64, i0, j0, mr, nr int, beta float64) 
 
 // dkern is the micro-kernel: t = A B for a packed mr x kc panel a (kc
 // columns of mr values) and a packed kc x nr panel b (kc rows of nr values).
-// The accumulators are six rows of nr lanes; the loop over j vectorizes to
-// two AVX2 registers per row, 12 in all, with room for one row of B and one
-// broadcast element of A in the 16 registers.
+// The accumulators are six rows of nr lanes, two AVX2 registers per row, 12
+// in all. The rows are updated one after another, so one broadcast element
+// of A and one row of B (two registers) are live at a time: 15 of the 16
+// registers, with no spills.
 //
 // marmot compiles it also for x86-64-v3 (AVX2 and FMA), picked at run time,
 // and fuses each multiply-add into one FMA, as the Go spec allows.
@@ -302,20 +303,36 @@ func (g *dgemmOp) store(t *[dmr][dnr]float64, i0, j0, mr, nr int, beta float64) 
 //marmot:fastmath contract
 //marmot:target x86-64-v3
 func dkern(a, b []float64, t *[dmr][dnr]float64) {
+	kc := min(len(a)/dmr, len(b)/dnr)
+	a, b = a[:kc*dmr], b[:kc*dnr]
 	var c0, c1, c2, c3, c4, c5 [dnr]float64
-	for len(a) >= dmr && len(b) >= dnr {
-		a0, a1, a2, a3, a4, a5 := a[0], a[1], a[2], a[3], a[4], a[5]
-		bp := b[:dnr]
+	for p := range kc {
+		ap := a[p*dmr : p*dmr+dmr]
+		bp := b[p*dnr : p*dnr+dnr]
+		x := ap[0]
 		for j := range dnr {
-			bj := bp[j]
-			c0[j] += a0 * bj
-			c1[j] += a1 * bj
-			c2[j] += a2 * bj
-			c3[j] += a3 * bj
-			c4[j] += a4 * bj
-			c5[j] += a5 * bj
+			c0[j] += x * bp[j]
 		}
-		a, b = a[dmr:], b[dnr:]
+		x = ap[1]
+		for j := range dnr {
+			c1[j] += x * bp[j]
+		}
+		x = ap[2]
+		for j := range dnr {
+			c2[j] += x * bp[j]
+		}
+		x = ap[3]
+		for j := range dnr {
+			c3[j] += x * bp[j]
+		}
+		x = ap[4]
+		for j := range dnr {
+			c4[j] += x * bp[j]
+		}
+		x = ap[5]
+		for j := range dnr {
+			c5[j] += x * bp[j]
+		}
 	}
 	t[0], t[1], t[2], t[3], t[4], t[5] = c0, c1, c2, c3, c4, c5
 }
