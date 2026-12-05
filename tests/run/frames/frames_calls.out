@@ -1,168 +1,178 @@
 == package variable initializer
-  F main.init.func1 frames_calls.go:53
-  F main.init frames_calls.go:55
+  F main.init.func1 frames_calls.go:69
+  F main.init frames_calls.go:71
   F runtime.main
   F runtime.goexit
-  C1 true main.init.func1 frames_calls.go:53
-  C2 true main.init frames_calls.go:55
-  S main.init.func1 frames_calls.go:53
-  S main.init frames_calls.go:55
+  C1 true main.init.func1 frames_calls.go:69
+  C2 true main.init frames_calls.go:71
+  S main.init.func1 frames_calls.go:69
+  S main.init frames_calls.go:71
 == init
-  F main.init.0 frames_calls.go:57
+  F main.init.0 frames_calls.go:73
   F runtime.main
   F runtime.goexit
-  C1 true main.init.0 frames_calls.go:57
+  C1 true main.init.0 frames_calls.go:73
   C2 true runtime.doInit1
-  S main.init.0 frames_calls.go:57
+  S main.init.0 frames_calls.go:73
 == plain
-  F main.b frames_calls.go:40
-  F main.a frames_calls.go:39
-  F main.main frames_calls.go:60
+  F main.b frames_calls.go:56
+  F main.a frames_calls.go:55
+  F main.main frames_calls.go:76
   F runtime.main
   F runtime.goexit
-  C1 true main.b frames_calls.go:40
-  C2 true main.a frames_calls.go:39
-  S main.b frames_calls.go:40
-  S main.a frames_calls.go:39
-  S main.main frames_calls.go:60
+  C1 true main.b frames_calls.go:56
+  C2 true main.a frames_calls.go:55
+  S main.b frames_calls.go:56
+  S main.a frames_calls.go:55
+  S main.main frames_calls.go:76
 == leaf
-  F main.leaf frames_calls.go:42
-  F main.main frames_calls.go:62
+  F main.leaf frames_calls.go:58
+  F main.main frames_calls.go:78
   F runtime.main
   F runtime.goexit
-  C1 true main.leaf frames_calls.go:42
-  C2 true main.main frames_calls.go:62
-  S main.leaf frames_calls.go:42
-  S main.main frames_calls.go:62
+  C1 true main.leaf frames_calls.go:58
+  C2 true main.main frames_calls.go:78
+  S main.leaf frames_calls.go:58
+  S main.main frames_calls.go:78
 == pointer receiver
   F main.(*T).Ptr frames_calls.go:19
-  F main.main frames_calls.go:65
-  F runtime.main
-  F runtime.goexit
-  C1 true main.(*T).Ptr frames_calls.go:19
-  C2 true main.main frames_calls.go:65
-  S main.(*T).Ptr frames_calls.go:19
-  S main.main frames_calls.go:65
-== value receiver
-  F main.T.Val frames_calls.go:20
-  F main.main frames_calls.go:66
-  F runtime.main
-  F runtime.goexit
-  C1 true main.T.Val frames_calls.go:20
-  C2 true main.main frames_calls.go:66
-  S main.T.Val frames_calls.go:20
-  S main.main frames_calls.go:66
-== pointer receiver leaf
-  F main.(*T).Leaf frames_calls.go:21
-  F main.main frames_calls.go:67
-  F runtime.main
-  F runtime.goexit
-  C1 true main.(*T).Leaf frames_calls.go:21
-  C2 true main.main frames_calls.go:67
-  S main.(*T).Leaf frames_calls.go:21
-  S main.main frames_calls.go:67
-== pointer receiver
-  F main.(*T).Ptr frames_calls.go:19
-  F main.main frames_calls.go:69
-  F runtime.main
-  F runtime.goexit
-  C1 true main.(*T).Ptr frames_calls.go:19
-  C2 true main.main frames_calls.go:69
-  S main.(*T).Ptr frames_calls.go:19
-  S main.main frames_calls.go:69
-== pointer receiver
-  F main.(*T).Ptr frames_calls.go:19
-  F main.main frames_calls.go:71
-  F runtime.main
-  F runtime.goexit
-  C1 true main.(*T).Ptr frames_calls.go:19
-  C2 true main.main frames_calls.go:71
-  S main.(*T).Ptr frames_calls.go:19
-  S main.main frames_calls.go:71
-== pointer receiver
-  F main.(*T).Ptr frames_calls.go:19
-  F main.main frames_calls.go:73
-  F runtime.main
-  F runtime.goexit
-  C1 true main.(*T).Ptr frames_calls.go:19
-  C2 true main.main frames_calls.go:73
-  S main.(*T).Ptr frames_calls.go:19
-  S main.main frames_calls.go:73
-== pointer receiver
-  F main.(*T).Ptr frames_calls.go:19
-  F main.main frames_calls.go:75
-  F runtime.main
-  F runtime.goexit
-  C1 true main.(*T).Ptr frames_calls.go:19
-  C2 true main.main frames_calls.go:75
-  S main.(*T).Ptr frames_calls.go:19
-  S main.main frames_calls.go:75
-== value receiver
-  F main.T.Val frames_calls.go:20
-  F main.main frames_calls.go:77
-  F runtime.main
-  F runtime.goexit
-  C1 true main.T.Val frames_calls.go:20
-  C2 true main.main frames_calls.go:77
-  S main.T.Val frames_calls.go:20
-  S main.main frames_calls.go:77
-== closure
-  F main.main.func1 frames_calls.go:79
   F main.main frames_calls.go:81
   F runtime.main
   F runtime.goexit
-  C1 true main.main.func1 frames_calls.go:79
+  C1 true main.(*T).Ptr frames_calls.go:19
   C2 true main.main frames_calls.go:81
-  S main.main.func1 frames_calls.go:79
+  S main.(*T).Ptr frames_calls.go:19
   S main.main frames_calls.go:81
-== nested closure
-  F main.main.func1.func1 frames_calls.go:80
-  F main.main.func1 frames_calls.go:80
-  F main.main frames_calls.go:81
-  F runtime.main
-  F runtime.goexit
-  C1 true main.main.func1.func1 frames_calls.go:80
-  C2 true main.main.func1 frames_calls.go:80
-  S main.main.func1.func1 frames_calls.go:80
-  S main.main.func1 frames_calls.go:80
-  S main.main frames_calls.go:81
-== generic function
-  F main.G[...] frames_calls.go:35
+== value receiver
+  F main.T.Val frames_calls.go:20
   F main.main frames_calls.go:82
   F runtime.main
   F runtime.goexit
-  C1 true main.G[...] frames_calls.go:35
+  C1 true main.T.Val frames_calls.go:20
   C2 true main.main frames_calls.go:82
-  S main.G[...] frames_calls.go:35
+  S main.T.Val frames_calls.go:20
   S main.main frames_calls.go:82
-== generic function
-  F main.G[...] frames_calls.go:35
+== pointer receiver leaf
+  F main.(*T).Leaf frames_calls.go:21
   F main.main frames_calls.go:83
   F runtime.main
   F runtime.goexit
-  C1 true main.G[...] frames_calls.go:35
+  C1 true main.(*T).Leaf frames_calls.go:21
   C2 true main.main frames_calls.go:83
-  S main.G[...] frames_calls.go:35
+  S main.(*T).Leaf frames_calls.go:21
   S main.main frames_calls.go:83
-== generic method
-  F main.(*Box[...]).Get frames_calls.go:30
-  F main.main frames_calls.go:84
-  F runtime.main
-  F runtime.goexit
-  C1 true main.(*Box[...]).Get frames_calls.go:30
-  C2 true main.main frames_calls.go:84
-  S main.(*Box[...]).Get frames_calls.go:30
-  S main.main frames_calls.go:84
-== recursion
-  F main.rec frames_calls.go:46
-  F main.rec frames_calls.go:49
-  F main.rec frames_calls.go:49
+== pointer receiver
+  F main.(*T).Ptr frames_calls.go:19
   F main.main frames_calls.go:85
   F runtime.main
   F runtime.goexit
-  C1 true main.rec frames_calls.go:46
-  C2 true main.rec frames_calls.go:49
-  S main.rec frames_calls.go:46
-  S main.rec frames_calls.go:49
-  S main.rec frames_calls.go:49
+  C1 true main.(*T).Ptr frames_calls.go:19
+  C2 true main.main frames_calls.go:85
+  S main.(*T).Ptr frames_calls.go:19
   S main.main frames_calls.go:85
+== pointer receiver
+  F main.(*T).Ptr frames_calls.go:19
+  F main.main frames_calls.go:87
+  F runtime.main
+  F runtime.goexit
+  C1 true main.(*T).Ptr frames_calls.go:19
+  C2 true main.main frames_calls.go:87
+  S main.(*T).Ptr frames_calls.go:19
+  S main.main frames_calls.go:87
+== pointer receiver
+  F main.(*T).Ptr frames_calls.go:19
+  F main.main frames_calls.go:89
+  F runtime.main
+  F runtime.goexit
+  C1 true main.(*T).Ptr frames_calls.go:19
+  C2 true main.main frames_calls.go:89
+  S main.(*T).Ptr frames_calls.go:19
+  S main.main frames_calls.go:89
+== pointer receiver
+  F main.(*T).Ptr frames_calls.go:19
+  F main.main frames_calls.go:91
+  F runtime.main
+  F runtime.goexit
+  C1 true main.(*T).Ptr frames_calls.go:19
+  C2 true main.main frames_calls.go:91
+  S main.(*T).Ptr frames_calls.go:19
+  S main.main frames_calls.go:91
+== value receiver
+  F main.T.Val frames_calls.go:20
+  F main.main frames_calls.go:93
+  F runtime.main
+  F runtime.goexit
+  C1 true main.T.Val frames_calls.go:20
+  C2 true main.main frames_calls.go:93
+  S main.T.Val frames_calls.go:20
+  S main.main frames_calls.go:93
+== closure
+  F main.nest.func1 frames_calls.go:47
+  F main.call frames_calls.go:53
+  F main.nest frames_calls.go:46
+  F main.main frames_calls.go:94
+  F runtime.main
+  F runtime.goexit
+  C1 true main.nest.func1 frames_calls.go:47
+  C2 true main.call frames_calls.go:53
+  S main.nest.func1 frames_calls.go:47
+  S main.call frames_calls.go:53
+  S main.nest frames_calls.go:46
+  S main.main frames_calls.go:94
+== nested closure
+  F main.nest.func1.1 frames_calls.go:48
+  F main.call frames_calls.go:53
+  F main.nest.func1 frames_calls.go:48
+  F main.call frames_calls.go:53
+  F main.nest frames_calls.go:46
+  F main.main frames_calls.go:94
+  F runtime.main
+  F runtime.goexit
+  C1 true main.nest.func1.1 frames_calls.go:48
+  C2 true main.call frames_calls.go:53
+  S main.nest.func1.1 frames_calls.go:48
+  S main.call frames_calls.go:53
+  S main.nest.func1 frames_calls.go:48
+  S main.call frames_calls.go:53
+  S main.nest frames_calls.go:46
+  S main.main frames_calls.go:94
+== generic function
+  F main.G[...] frames_calls.go:35
+  F main.main frames_calls.go:95
+  F runtime.main
+  F runtime.goexit
+  C1 true main.G[...] frames_calls.go:35
+  C2 true main.main frames_calls.go:95
+  S main.G[...] frames_calls.go:35
+  S main.main frames_calls.go:95
+== generic function
+  F main.G[...] frames_calls.go:35
+  F main.main frames_calls.go:96
+  F runtime.main
+  F runtime.goexit
+  C1 true main.G[...] frames_calls.go:35
+  C2 true main.main frames_calls.go:96
+  S main.G[...] frames_calls.go:35
+  S main.main frames_calls.go:96
+== generic method
+  F main.(*Box[...]).Get frames_calls.go:30
+  F main.main frames_calls.go:97
+  F runtime.main
+  F runtime.goexit
+  C1 true main.(*Box[...]).Get frames_calls.go:30
+  C2 true main.main frames_calls.go:97
+  S main.(*Box[...]).Get frames_calls.go:30
+  S main.main frames_calls.go:97
+== recursion
+  F main.rec frames_calls.go:62
+  F main.rec frames_calls.go:65
+  F main.rec frames_calls.go:65
+  F main.main frames_calls.go:98
+  F runtime.main
+  F runtime.goexit
+  C1 true main.rec frames_calls.go:62
+  C2 true main.rec frames_calls.go:65
+  S main.rec frames_calls.go:62
+  S main.rec frames_calls.go:65
+  S main.rec frames_calls.go:65
+  S main.main frames_calls.go:98

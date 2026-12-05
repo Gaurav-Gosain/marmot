@@ -36,6 +36,22 @@ func G[E any](e E) E {
 	return e
 }
 
+// nest's closures run through call, which gc does not inline, so gc names
+// them main.nest.func1 and main.nest.func1.1. A closure that gc inlines into
+// its caller is named for the caller (main.nest.func1.func1, Go issue
+// 60324): its name depends on gc's inliner, which no other compiler follows.
+//
+//go:noinline
+func nest() {
+	call(func() {
+		probe("closure")
+		call(func() { probe("nested closure") })
+	})
+}
+
+//go:noinline
+func call(f func()) { f() }
+
 func a() { b() }
 func b() { probe("plain") }
 
@@ -75,10 +91,7 @@ func main() {
 	g(t)
 	h := T.Val
 	h(*t)
-	func() {
-		probe("closure")
-		func() { probe("nested closure") }()
-	}()
+	nest()
 	_ = G(3)
 	_ = G("s")
 	_ = (&Box[int]{4}).Get()
