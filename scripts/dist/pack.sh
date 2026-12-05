@@ -63,8 +63,9 @@ done
 
 # No home directory or user name of the build machine may ship. The Go binaries use
 # -trimpath, the C and C++ code -ffile-prefix-map. Our own files have no home path at all.
-# The LLVM release files are checked for this machine's home and user only, since they
-# hold paths of the machines that built LLVM.
+# The LLVM release files are copied as they are and hold home paths of the machines that
+# built LLVM (/home/runner, /Users/runner: the same CI runners as ours), so they are checked
+# for this machine's user name only.
 leak=0
 scan() { # scan PATTERN DIR...
 	pat=$1
@@ -76,7 +77,6 @@ scan() { # scan PATTERN DIR...
 	fi
 }
 for p in /home/ /Users/; do scan "$p" "$d/build" "$d/lib" "$d/runtime"; done
-case ${HOME:-} in /home/?* | /Users/?*) scan "$HOME" "$d" ;; esac
 user=${USER:-$(id -un 2>/dev/null || true)}
 case $user in "" | root | runner) ;; *) scan "$user" "$d" ;; esac
 [ $leak = 0 ] || exit 1
