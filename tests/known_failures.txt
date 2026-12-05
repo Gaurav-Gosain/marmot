@@ -13,6 +13,9 @@ run/core/xsys_unix@wasm  # golang.org/x/sys/unix has no wasip1 port (gc cannot b
 run/core/linkname_ugorji@wasm  # wasip1: FuncForPC of a linknamed runtime.growslice gives an empty name (no pc table on wasm); wasm owns the fix
 run/core/linkname_phuslu@wasm  # wasip1: findfunc finds nothing (no pc table on wasm), so file, line and name are empty; wasm owns the fix
 run/std/runtime/callers_inline@release  # FuncForPC of runtime.Caller(1) in an inlined method names the inlined callee
+run/frames/frames_calls  # frame differential against gc: release/O2 FuncForPC of a Caller pc in inlined code names the wrong function, self-recursion loses frames; all modes name nested closures F.func1.1 (gc F.func1.func1) and differ on init frames; wasm has no pc table
+run/frames/frames_defer  # frame differential against gc: a deferred call run at a normal return is at the last statement's line (gc: the closing brace); wasm has no pc table
+run/frames/frames_go  # frame differential against gc: debug.Stack has no "created by F file:line", Caller at a goroutine's bottom names runtime.gostart (gc runtime.goexit); wasm has no pc table
 run/std/runtime/callers_inline@O2  # same as release: the inlined caller has no code of its own left (virtual pc follow-up)
 run/std/runtime/callers_inline@cards  # same as release (conform -modes cards builds at O2)
 run/std/runtime/finalizer_gc@release  # 20 of 21: the object of the closure inlined into run stays in a dead slot of its frame, which the release stack scan still reads, until a later store overwrites it

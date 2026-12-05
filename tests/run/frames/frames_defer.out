@@ -1,0 +1,51 @@
+body
+== defer at return
+  F main.atReturn.func1 frames_defer.go:20
+  F main.atReturn frames_defer.go:22
+  F main.main frames_defer.go:49
+  F runtime.main
+  F runtime.goexit
+  C1 true main.atReturn.func1 frames_defer.go:20
+  C2 true main.atReturn frames_defer.go:22
+  S main.atReturn.func1 frames_defer.go:20
+  S main.atReturn frames_defer.go:22
+  S main.main frames_defer.go:49
+== deferred method
+  F main.T.M frames_defer.go:17
+  F main.deferMethod frames_defer.go:27
+  F main.main frames_defer.go:50
+  F runtime.main
+  F runtime.goexit
+  C1 true main.T.M frames_defer.go:17
+  C2 true main.deferMethod frames_defer.go:27
+  S main.T.M frames_defer.go:17
+  S main.deferMethod frames_defer.go:27
+  S main.main frames_defer.go:50
+== recovering defer
+  F main.recovers.func1 frames_defer.go:34
+  F main.boom frames_defer.go:29
+  F main.recovers frames_defer.go:37
+  F main.main frames_defer.go:51
+  F runtime.main
+  F runtime.goexit
+  C1 true main.recovers.func1 frames_defer.go:34
+  C2 true runtime.gopanic
+  S main.recovers.func1 frames_defer.go:34
+  S main.boom frames_defer.go:29
+  S main.recovers frames_defer.go:37
+  S main.main frames_defer.go:51
+== defer while unwinding
+  F main.unwinding.func2.1 frames_defer.go:43
+  F main.boom frames_defer.go:29
+  F main.unwinding.func2 frames_defer.go:44
+  F main.unwinding frames_defer.go:45
+  F main.main frames_defer.go:52
+  F runtime.main
+  F runtime.goexit
+  C1 true main.unwinding.func2.1 frames_defer.go:43
+  C2 true runtime.gopanic
+  S main.unwinding.func2.1 frames_defer.go:43
+  S main.boom frames_defer.go:29
+  S main.unwinding.func2 frames_defer.go:44
+  S main.unwinding frames_defer.go:45
+  S main.main frames_defer.go:52

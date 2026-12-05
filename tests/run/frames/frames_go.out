@@ -1,0 +1,21 @@
+== go closure
+  F main.main.func1 frames_go.go:23
+  F runtime.goexit
+  C1 true main.main.func1 frames_go.go:23
+  C2 true runtime.goexit
+  S main.main.func1 frames_go.go:23
+  S created by main.main frames_go.go:22
+== go function 1
+  F main.worker frames_go.go:16
+  F runtime.goexit
+  C1 true main.worker frames_go.go:16
+  C2 true runtime.goexit
+  S main.worker frames_go.go:16
+  S created by main.main frames_go.go:27
+== go closure with defer 2
+  F main.main.func2 frames_go.go:32
+  F runtime.goexit
+  C1 true main.main.func2 frames_go.go:32
+  C2 true runtime.goexit
+  S main.main.func2 frames_go.go:32
+  S created by main.main frames_go.go:30
