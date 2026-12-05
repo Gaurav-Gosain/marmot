@@ -56,7 +56,8 @@ export class Builder {
     return (this.assets.modes ?? ['dev']).filter((m) => buildModes.includes(m));
   }
 
-  async build(src, { onProgress = () => {}, switches = 'asyncify', mode = this.mode } = {}) {
+  // lang 'mgo': src is in marmot's Go superset; the front end lowers it (marmot-play -lang mgo)
+  async build(src, { onProgress = () => {}, switches = 'asyncify', mode = this.mode, lang } = {}) {
     const jspi = switches === 'jspi';
     if (!this.modes().includes(mode)) return { ok: false, diagnostics: [], error: 'the page cannot build in mode ' + mode, times: {} };
     const times = {};
@@ -65,12 +66,12 @@ export class Builder {
       const t0 = performance.now();
       try { return await fn(); } finally { times[stage] = Math.round(performance.now() - t0); }
     };
-    const key = await sha256(this.assets.version + '\0' + mode + '\0' + switches + '\0' + src);
+    const key = await sha256(this.assets.version + '\0' + mode + '\0' + switches + '\0' + (lang || 'go') + '\0' + src);
     if (this.cache) {
       const hit = await this.cache.get(key);
       if (hit) return { ok: true, wasm: hit, diagnostics: [], times, cached: true };
     }
-    const front = await step('compile', () => this.front(src, mode));
+    const front = await step('compile', () => this.front(src, mode, lang));
     if (!front.ok || !front.runMlir) return { ok: false, diagnostics: front.diagnostics || [], error: front.error, times };
     // the link and switch steps' assets load while the backend runs (binaryen.js is 13 MB).
     // Not earlier: Firefox stalled with every asset loading at once beside the front end.
@@ -103,7 +104,7 @@ export class Builder {
   }
 
   // front: marmot-play -run on the source; the parsed reply.
-  async front(src, mode = this.mode) {
+  async front(src, mode = this.mode, lang) {
     if (!this.fs) {
       const [bundle] = await Promise.all([this.load('bundle'), this.load('front')]);
       this.fs = new MemFS();
@@ -113,7 +114,7 @@ export class Builder {
     let out = '', err = '';
     const code = await runWasi(await this.load('front'), {
       fs: this.fs, preopens: ['/'],
-      args: ['marmot-play', '-mode', mode, '-run', '/play/main.go'],
+      args: ['marmot-play', '-mode', mode, '-run', ...(lang === 'mgo' ? ['-lang', 'mgo'] : []), '/play/main.go'],
       env: { HOME: '/tmp', PWD: '/play', TMPDIR: '/tmp', MARMOT_ROOT: '/root', MARMOT_MERGED_GOROOT: '/goroot' },
       onStdout: (t) => (out += t), onStderr: (t) => (err += t),
     });
