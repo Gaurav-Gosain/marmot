@@ -33,6 +33,12 @@ func TestRuntimeSyntax(t *testing.T) {
 	if _, err := os.Stat(clang); err != nil {
 		t.Skipf("no clang: %v", err)
 	}
+	// A clang of another LLVM than the backend (from PATH) fails every wasm source on a flag;
+	// say so instead.
+	b := &build{cfg: Config{Root: root}}
+	if err := llvmMismatch(clang, clangVersionOf(clang), b.backendLLVMVersion()); err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.Command("make", "-s", "check-syntax", "CC="+clang)
 	cmd.Dir = filepath.Join(root, "runtime", "core")
 	out, err := cmd.CombinedOutput()

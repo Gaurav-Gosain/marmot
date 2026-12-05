@@ -355,6 +355,10 @@ func (b *build) run1() (string, error) {
 	if err := b.checkRuntime(); err != nil {
 		return "", err
 	}
+	// A clang from PATH of another LLVM than the backend fails on a flag, far from the cause.
+	if err := b.checkPathLLVM(); err != nil {
+		return "", err
+	}
 	// A backend or runtime older than its sources fails far from the cause.
 	if err := b.checkSources(); err != nil {
 		return "", err
