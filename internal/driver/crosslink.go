@@ -66,7 +66,8 @@ func NativeLinker() (path, from string) {
 			from = "MARMOT_LD=" + os.Getenv("MARMOT_LD")
 		}
 	}
-	return linkerPath(llvmTool("clang"), args), from
+	root, _ := FindRoot() // "" without a root: the clang program
+	return linkerPath(linkClang(root), args), from
 }
 
 // ldLLD finds ld.lld: beside marmot's clang (LLVMTool, which looks on
@@ -88,7 +89,8 @@ func (b *build) linkCross(objs []string, rt, out string) (ok bool, err error) {
 		return false, nil
 	}
 	link := func(extra []string, o string) error {
-		return b.run(llvmTool("clang"), b.crossArgs(target, objs, rt, o, extra)...)
+		c := linkClang(b.cfg.Root)
+		return b.run(c.prog, c.args(b.crossArgs(target, objs, rt, o, extra)...)...)
 	}
 	if b.wantPcln() {
 		return true, b.linkWithPcln(objs, link, out)

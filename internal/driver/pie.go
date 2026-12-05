@@ -95,10 +95,10 @@ func (b *build) relrOK(args []string) bool {
 	if v, ok := relrMemo.Load(mk); ok {
 		return v.(bool) // the clang and file lookups below run once per process
 	}
-	clang := llvmTool("clang")
+	clang := linkClang(b.cfg.Root)
 	libc := clangFile(clang, args, "libc.so.6")
 	h := sha256.New()
-	fileSig(h, clang)
+	clang.sign(h)
 	fmt.Fprintf(h, "%q\n", args)
 	fileSig(h, libc)
 	if p := linkerPath(clang, args); p != "" {
@@ -152,8 +152,8 @@ func writeRELRCache(path string, ok bool) {
 
 // clangFile is the file of that name the link would use (clang
 // -print-file-name), or "" when clang does not find it.
-func clangFile(clang string, args []string, name string) string {
-	out, err := exec.Command(clang, append(append([]string{}, args...), "-print-file-name="+name)...).Output()
+func clangFile(clang clangCmd, args []string, name string) string {
+	out, err := clang.command(append(append([]string{}, args...), "-print-file-name="+name)...).Output()
 	if err != nil {
 		return ""
 	}
@@ -166,7 +166,7 @@ func clangFile(clang string, args []string, name string) string {
 
 // linkerPath is the linker the arguments name (--ld-path=, -fuse-ld= with a
 // path), or clang's default ld, for the cache key.
-func linkerPath(clang string, args []string) string {
+func linkerPath(clang clangCmd, args []string) string {
 	for _, a := range args {
 		for _, p := range []string{"--ld-path=", "-fuse-ld="} {
 			if v, ok := strings.CutPrefix(a, p); ok && filepath.IsAbs(v) {
@@ -174,7 +174,7 @@ func linkerPath(clang string, args []string) string {
 			}
 		}
 	}
-	out, err := exec.Command(clang, append(append([]string{}, args...), "-print-prog-name=ld")...).Output()
+	out, err := clang.command(append(append([]string{}, args...), "-print-prog-name=ld")...).Output()
 	if err != nil {
 		return ""
 	}
@@ -217,18 +217,23 @@ const relrProbe = "static int x[4];\nint *p[4] = {&x[0], &x[1], &x[2], &x[3]};\n
 
 // probeRELR links a small program with -z pack-relative-relocs and checks
 // that the executable has DT_RELR and needs GLIBC_ABI_DT_RELR.
-func probeRELR(clang string, args []string) bool {
+func probeRELR(clang clangCmd, args []string) bool {
 	dir, err := os.MkdirTemp("", "marmot-relr-")
 	if err != nil {
 		return false
 	}
 	defer os.RemoveAll(dir)
 	src, exe := filepath.Join(dir, "p.c"), filepath.Join(dir, "p")
-	if err := os.WriteFile(src, []byte(relrProbe), 0o644); err != nil {
+	text := relrProbe
+	if clang.prog != clang.clang {
+		// The in-process driver has no C compiler: the same program as assembly.
+		src, text = filepath.Join(dir, "p.s"), relrProbeAsm()
+	}
+	if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
 		return false
 	}
 	cmd := append(append([]string{}, args...), "-pie", "-fPIE", "-Wl,-z,pack-relative-relocs", "-o", exe, src)
-	if err := exec.Command(clang, cmd...).Run(); err != nil {
+	if err := clang.command(cmd...).Run(); err != nil {
 		return false
 	}
 	return hasRELR(exe)

@@ -73,7 +73,7 @@ func TestPieArgsNativeRELR(t *testing.T) {
 	if _, err := os.Stat(clang); err != nil {
 		t.Skip("no clang")
 	}
-	if !libcHasRELR(clangFile(clang, nil, "libc.so.6")) {
+	if !libcHasRELR(clangFile(clangCmd{prog: clang, clang: clang}, nil, "libc.so.6")) {
 		t.Skip("the host C library has no GLIBC_ABI_DT_RELR (glibc older than 2.36)")
 	}
 	// A linker without -z pack-relative-relocs (gold, lld before 15, GNU ld

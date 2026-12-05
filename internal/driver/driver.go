@@ -947,7 +947,8 @@ func (b *build) link1Run(args, objs []string, out string) error {
 			b.dropLdCache()
 		}
 	}
-	return b.run(llvmTool("clang"), args...)
+	c := linkClang(b.cfg.Root)
+	return b.run(c.prog, c.args(args...)...)
 }
 
 // wpo reports whether the backend compiles all modules as one program

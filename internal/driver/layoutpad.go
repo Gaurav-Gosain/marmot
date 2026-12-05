@@ -76,7 +76,8 @@ func (b *build) layoutPadObject(n int) (string, error) {
 	if b.cross() || b.cfg.Static {
 		args = append([]string{"--target=" + b.cTriple()}, args...)
 	}
-	if err := b.run(llvmTool("clang"), args...); err != nil {
+	c := linkClang(b.cfg.Root)
+	if err := b.run(c.prog, c.args(args...)...); err != nil {
 		return "", fmt.Errorf("layout pad object: %w", err)
 	}
 	return obj, nil

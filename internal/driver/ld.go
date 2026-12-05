@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -55,9 +54,9 @@ func (b *build) ldCommand(args, objs []string, out string) ([]string, bool) {
 		tmplArgs = append(tmplArgs, a)
 		key = append(key, a)
 	}
-	clang := llvmTool("clang")
+	clang := linkClang(b.cfg.Root)
 	h := sha256.New()
-	fileSig(h, clang)
+	clang.sign(h)
 	fmt.Fprintf(h, "%q\n", key)
 	cacheFile := filepath.Join(dir, "ld-"+hex.EncodeToString(h.Sum(nil))[:24]+".json")
 	var tmpl []string
@@ -73,7 +72,7 @@ func (b *build) ldCommand(args, objs []string, out string) ([]string, bool) {
 			return nil, false
 		}
 	}
-	outb, err := exec.Command(clang, append([]string{"-###"}, tmplArgs...)...).CombinedOutput()
+	outb, err := clang.command(append([]string{"-###"}, tmplArgs...)...).CombinedOutput()
 	if err != nil {
 		return nil, false
 	}

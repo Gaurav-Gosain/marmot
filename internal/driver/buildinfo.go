@@ -461,7 +461,8 @@ func (b *build) buildInfoObject(goVer, text string) (string, error) {
 	if b.cross() || b.cfg.Static {
 		args = append([]string{"--target=" + b.cTriple()}, args...)
 	}
-	if err := b.run(llvmTool("clang"), args...); err != nil {
+	c := linkClang(b.cfg.Root)
+	if err := b.run(c.prog, c.args(args...)...); err != nil {
 		return "", fmt.Errorf("build info object: %w", err)
 	}
 	return obj, nil
