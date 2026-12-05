@@ -101,6 +101,7 @@ var Table = []Var{
 	{Name: "MARMOT_NOPTR", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "pointer-free package variables in noptr sections; =0 off"},
 	{Name: "MARMOT_PART_ORDER", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "links parts in package and part order; =0 module order"},
 	{Name: "MARMOT_SPLIT_ADAPT", Kind: Switch, Default: "on (-wpo)", Area: "driver", Due: "2026-12-18", Note: "split threshold follows program size; =0 off"},
+	{Name: "MARMOT_VCS_CACHE", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "the stamp reuses git status while the worktree is unchanged; =0 runs git status every build"},
 	{Name: "MARMOT_VCS_FAST", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "fast git reader for the up-to-date stamp; =0 old path"},
 	{Name: "MARMOT_LAYOUT_PAD", Kind: Switch, Default: "0", Area: "driver", Due: "2026-12-18", Note: "pad of N bytes linked before the program text (layout measurements)"},
 	{Name: "MARMOT_LD", Kind: Switch, Default: "system ld", Area: "driver", Due: "2026-12-18", Note: "native Linux linker: lld or mold"},

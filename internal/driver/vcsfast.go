@@ -170,14 +170,14 @@ func (b *build) stampVCSStart() func() string {
 	if !vcsFast() || b.buildVCS() == "false" || b.cfg.Test {
 		return b.stampVCSKey
 	}
-	rev, _, found, ok := gitHeadFast(b.cfg.Dir)
+	rev, top, found, ok := gitHeadFast(b.cfg.Dir)
 	if !ok {
 		return b.stampVCSKey
 	}
 	if !found {
 		return func() string { return "vcs none" }
 	}
-	wait := gitModified(b.cfg.Dir)
+	wait := b.gitModifiedCached(b.cfg.Dir, top, rev) // git status only when something changed (vcscache.go)
 	return func() string {
 		modified, ok := wait()
 		if !ok {
