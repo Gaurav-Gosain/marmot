@@ -317,6 +317,9 @@ func (b *build) run1() (string, error) {
 		return "", err
 	}
 	b.goos, b.goarch = goos, goarch
+	if goos == "darwin" && runtime.GOOS == "darwin" {
+		setMacOSTarget() // macostarget.go: objects and link agree
+	}
 	if os.Getenv("MARMOT_MGO") == "1" {
 		if err := b.mgoOverlay(); err != nil {
 			return "", err

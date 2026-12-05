@@ -86,6 +86,9 @@ func (b *build) buildStamp(goos, goarch string) string {
 		fmt.Fprintf(h, "%s=%s\n", k, os.Getenv(k))
 	}
 	// Only when set: stamps of builds that leave it alone stay as they were.
+	if v := os.Getenv("MACOSX_DEPLOYMENT_TARGET"); v != "" { // each object records it
+		fmt.Fprintf(h, "MACOSX_DEPLOYMENT_TARGET=%s\n", v)
+	}
 	if v := os.Getenv("MARMOT_BRANCH_ALIGN"); v != "" {
 		fmt.Fprintf(h, "MARMOT_BRANCH_ALIGN=%s\n", v)
 	}
