@@ -62,11 +62,13 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h .
 
-      - name: Cache the LLVM release download
+      - name: Cache the LLVM and binaryen release downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ env.MARMOT_LLVM_CACHE }}/${{ env.LLVM_VERSION }}/*.tar.xz
-          key: llvm-${{ env.LLVM_VERSION }}-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('scripts/llvm-release.sha256') }}
+          path: |
+            ${{ env.MARMOT_LLVM_CACHE }}/${{ env.LLVM_VERSION }}/*.tar.xz
+            ${{ env.MARMOT_LLVM_CACHE }}/binaryen/*.tar.gz
+          key: llvm-${{ env.LLVM_VERSION }}-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('scripts/llvm-release.sha256', 'scripts/binaryen-release.sha256') }}
 
       # Linux: build in ubuntu:22.04, so the tarball needs only glibc 2.34 or newer.
       - name: Build (Linux)
@@ -93,7 +95,15 @@ jobs:
 
       - name: Smoke test (Linux, a container with only Go)
         if: matrix.os == 'linux'
-        run: CONTAINER=docker scripts/dist/container-test.sh "dist/marmot-$VERSION-linux-${{ matrix.arch }}.tar.xz"
+        run: CONTAINER=docker SMOKE_OUT=smoke-out scripts/dist/container-test.sh "dist/marmot-$VERSION-linux-${{ matrix.arch }}.tar.xz"
+
+      # The container has no Node: the wasip1 hello world it built runs here.
+      - name: Run the wasip1 build (Linux)
+        if: matrix.os == 'linux'
+        run: |
+          got=$(node tests/wasm/run.mjs smoke-out/hello.wasm)
+          echo "$got"
+          [ "$got" = "hello, marmot" ]
 
       - name: Smoke test (macOS)
         if: matrix.os == 'darwin'

@@ -13,6 +13,7 @@ cd "$ROOT"
 VERSION=$1 DATE=$2
 OUT=${OUT:-dist}
 LLVM_PREFIX=${LLVM_PREFIX:-$(scripts/llvm-release.sh)}
+BINARYEN_PREFIX=${BINARYEN_PREFIX:-$(scripts/binaryen-release.sh)}
 
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
 case $(uname -m) in
@@ -30,6 +31,13 @@ d=$stage/$name
 mkdir -p "$d/build/bin" "$d/build/lib" "$d/llvm/bin" "$d/llvm/lib"
 
 cp -R lib runtime "$d/"
+# marmot's host packages (internal/loader hostPackages): programs built with -target web
+# or workers import them from the root.
+for p in web workers internal/hostcall; do
+	mkdir -p "$d/$(dirname "$p")"
+	cp -R "$p" "$d/$p"
+done
+find "$d/web" "$d/workers" "$d/internal" -name '*_test.go' -exec rm -f {} +
 for f in marmot marmot-check marmot-backend marmot-opt marmot-pcln; do
 	cp "build/bin/$f" "$d/build/bin/"
 	if [ -f "build/bin/$f.src" ]; then cp "build/bin/$f.src" "$d/build/bin/"; fi
@@ -37,6 +45,9 @@ done
 cp build/lib/librtcore.a build/lib/rtcore.bc "$d/build/lib/"
 # The source stamps, which marmot doctor checks.
 for f in build/lib/*.src; do if [ -f "$f" ]; then cp "$f" "$d/build/lib/"; fi; done
+# The wasip1/wasm runtime: -target wasip1/wasm, web and workers link it.
+[ -f build/lib/wasip1-wasm/librtcore.a ] || { echo "pack.sh: no build/lib/wasip1-wasm runtime" >&2; exit 1; }
+cp -R build/lib/wasip1-wasm "$d/build/lib/"
 # The LLVM tools marmot runs (internal/driver): clang links and compiles C, lld links
 # cross and wasm targets, the others edit objects.
 for t in clang-22 lld llvm-ar llvm-link llvm-nm llvm-objcopy; do
@@ -48,6 +59,10 @@ for l in ld.lld wasm-ld; do ln -s lld "$d/llvm/bin/$l"; done
 ln -s llvm-ar "$d/llvm/bin/llvm-ranlib"
 ln -s llvm-objcopy "$d/llvm/bin/llvm-strip"
 cp -R "$LLVM_PREFIX/lib/clang" "$d/llvm/lib/"
+# binaryen's wasm-opt (Asyncify and the wasm optimizer), beside clang, where the driver
+# looks first. On macOS it loads libbinaryen.dylib from ../lib.
+cp "$BINARYEN_PREFIX/bin/wasm-opt" "$d/llvm/bin/"
+if [ "$os" = darwin ]; then cp "$BINARYEN_PREFIX/lib/libbinaryen.dylib" "$d/llvm/lib/"; fi
 # The record is relative to the install, so the install can move.
 echo llvm/bin >"$d/build/llvm-bin"
 
@@ -76,7 +91,7 @@ scan() { # scan PATTERN DIR...
 		leak=1
 	fi
 }
-for p in /home/ /Users/; do scan "$p" "$d/build" "$d/lib" "$d/runtime"; done
+for p in /home/ /Users/; do scan "$p" "$d/build" "$d/lib" "$d/runtime" "$d/web" "$d/workers" "$d/internal"; done
 user=${USER:-$(id -un 2>/dev/null || true)}
 case $user in "" | root | runner) ;; *) scan "$user" "$d" ;; esac
 [ $leak = 0 ] || exit 1

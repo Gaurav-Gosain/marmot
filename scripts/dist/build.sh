@@ -8,6 +8,8 @@
 #
 # Environment:
 #   LLVM_PREFIX     the unpacked LLVM release (default: scripts/llvm-release.sh downloads it)
+#   BINARYEN_PREFIX the unpacked binaryen release, for wasm-opt (default:
+#                   scripts/binaryen-release.sh downloads it)
 #   MARMOT_COMMIT   the commit to stamp, for a tree without .git (git archive)
 #   MARMOT_DATE     its date, YYYY-MM-DD
 #   JOBS            parallel compile jobs for the backend (default: the CPU count)
@@ -34,6 +36,8 @@ DATE=${MARMOT_DATE:-$(git log -1 --format=%cs 2>/dev/null || true)}
 LLVM_PREFIX=${LLVM_PREFIX:-$(scripts/llvm-release.sh)}
 export LLVM_PREFIX
 [ -x "$LLVM_PREFIX/bin/clang" ] || { echo "build.sh: no clang in $LLVM_PREFIX/bin" >&2; exit 1; }
+BINARYEN_PREFIX=${BINARYEN_PREFIX:-$(scripts/binaryen-release.sh)}
+export BINARYEN_PREFIX
 
 # The Go parts: static, no build paths, stamped.
 ldflags="-s -w -X main.versionTag=$VERSION -X main.commit=$COMMIT -X main.date=$DATE"
@@ -48,5 +52,7 @@ backend/build.sh "-DCMAKE_C_FLAGS=$map" "-DCMAKE_CXX_FLAGS=$map"
 
 # The runtime core, compiled with the release clang (its bitcode must be readable by LLVM 22).
 make -C runtime/core LLVM="$LLVM_PREFIX" CFLAGS="-O2 $map"
+# The wasip1/wasm runtime, for -target wasip1/wasm, web and workers (build/lib/wasip1-wasm).
+make -C runtime/core LLVM="$LLVM_PREFIX" CFLAGS="-O2 $map" GOOS=wasip1 GOARCH=wasm
 
 scripts/dist/pack.sh "$VERSION" "$DATE"

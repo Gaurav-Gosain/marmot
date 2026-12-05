@@ -7,8 +7,11 @@
 # The second form reads the tar from stdin, for a machine without xz.
 # Unpacks the tarball into a new temporary directory and, with the marmot in it, runs
 # version and doctor, then builds and runs three programs: hello world, a net/http server
-# and client on the loopback, and a module with two packages. Every file it writes is in
-# that directory. Exits 0 when every program prints what it should.
+# and client on the loopback, and a module with two packages. Then it builds hello world
+# for wasip1/wasm and runs it under Node when there is one, and builds a page with
+# -target web. Every file it writes is in that directory, except that SMOKE_OUT, when set,
+# gets a copy of hello.wasm (for a run outside a container without Node). Exits 0 when
+# every program prints what it should.
 set -eu
 if [ "$1" = - ]; then tarball=-; else
 	tarball=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -140,5 +143,32 @@ func main() {
 EOF
 got=$(cd "$work/mod" && marmot build -release -o modprog . 2>&1 && ./modprog 2>&1) || true
 check module "9 the 8" "$got"
+
+# wasip1/wasm: hello world under Node's WASI, when there is a node.
+got=$(cd "$work/hello" && marmot build -target wasip1/wasm -o hello.wasm main.go 2>&1 && echo built) || true
+check "wasip1 build" built "$(printf %s "$got" | tail -n 1)"
+if [ -n "${SMOKE_OUT:-}" ] && [ -f "$work/hello/hello.wasm" ]; then cp "$work/hello/hello.wasm" "$SMOKE_OUT/"; fi
+if command -v node >/dev/null 2>&1; then
+	cat >"$work/wasi.mjs" <<'EOF'
+import { readFile } from "node:fs/promises";
+process.removeAllListeners("warning");
+const { WASI } = await import("node:wasi");
+const wasi = new WASI({ version: "preview1", args: ["hello"], returnOnExit: true });
+const inst = await WebAssembly.instantiate(await WebAssembly.compile(await readFile(process.argv[2])), wasi.getImportObject());
+process.exitCode = wasi.start(inst);
+EOF
+	got=$(node "$work/wasi.mjs" "$work/hello/hello.wasm" 2>&1) || true
+	check "wasip1 run" "hello, marmot" "$got"
+else
+	echo "skip  wasip1 run: no node"
+fi
+
+# -target web: a page with WebGPU, from the example in the install, in a module of its own.
+mkdir -p "$work/page"
+printf 'module example.com/page\n\ngo 1.27\n' >"$work/page/go.mod"
+cp "$root/web/examples/triangle/main.go" "$work/page/"
+got=$(cd "$work/page" && marmot build -target web -o site . 2>&1 &&
+	ls site/app.wasm site/app.mjs site/index.html >/dev/null && echo built) || true
+check "web build" built "$(printf %s "$got" | tail -n 1)"
 
 exit $fail
