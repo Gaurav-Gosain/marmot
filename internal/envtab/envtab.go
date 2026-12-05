@@ -164,6 +164,7 @@ var Table = []Var{
 	{Name: "MARMOT_TIER0_TIEPARAM", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "tied loop counters in the allocator"},
 	{Name: "MARMOT_PRUNE_METHODS", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-31", Note: "=1 records method pruning facts in each module of a separate build"},
 	{Name: "MARMOT_WASM_DWARF", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-18", Note: "=1 keeps DWARF in wasm modules (not workers or web)"},
+	{Name: "MARMOT_WASM_WHOLE", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-19", Note: "=1 builds wasm dev and -O 2 with the whole program front end (method pruning)"},
 	{Name: "MARMOT_WASM_HOSTCALLERS", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-18", Note: "=1 links the host-callers runtime build"},
 	{Name: "MARMOT_WASM_SMALL", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-18", Note: "=1 small runtime: no panic report, short traces"},
 	{Name: "MARMOT_WASM_SIMD", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-31", Note: "=1 uses simd128 (128-bit SIMD) in wasm code"},

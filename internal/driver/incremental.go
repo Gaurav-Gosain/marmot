@@ -56,11 +56,23 @@ func (b *build) incremental() bool {
 	if b.frontEnd() {
 		return true
 	}
+	if wasmWhole(b.goarch) {
+		return false
+	}
 	c := b.cfg
 	// -nocache keeps this mode, with a types cache of its own in the work
 	// directory (typesCache), so its output is that of a cold cached build.
 	return !c.Release && !b.wpo() && c.Dialect != "go" && !c.Test &&
 		(c.Emit == "exe" || c.Emit == "obj") && !specialize.Enabled(false)
+}
+
+// wasmWhole reports whether a wasm build loads every package from source
+// (MARMOT_WASM_WHOLE=1): the whole program front end prunes the methods no
+// interface call uses, drops dead globals and devirtualizes in dev and -O 2
+// too. A -O 2 Bubble Tea module goes from 4.6 MB to 3.1 MB; the build reuses
+// no cached package. Off by default (opt-in before a flip).
+func wasmWhole(goarch string) bool {
+	return goarch == "wasm" && os.Getenv("MARMOT_WASM_WHOLE") == "1"
 }
 
 // progFlagsPath holds the program flags of the last incremental build of

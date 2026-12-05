@@ -100,6 +100,32 @@ func TestWranglerConfig(t *testing.T) {
 	}
 }
 
+// TestWasmWhole: MARMOT_WASM_WHOLE=1 turns the incremental front end off
+// for wasm builds only.
+func TestWasmWhole(t *testing.T) {
+	for _, c := range []struct {
+		goarch, env string
+		want        bool
+	}{
+		{"wasm", "1", true},
+		{"wasm", "", false},
+		{"wasm", "0", false},
+		{"amd64", "1", false},
+		{"arm64", "1", false},
+	} {
+		t.Setenv("MARMOT_WASM_WHOLE", c.env)
+		if got := wasmWhole(c.goarch); got != c.want {
+			t.Errorf("wasmWhole(%q) with MARMOT_WASM_WHOLE=%q = %v, want %v", c.goarch, c.env, got, c.want)
+		}
+		if c.want {
+			b := &build{goos: "wasip1", goarch: c.goarch, cfg: Config{Emit: "exe", Dialect: "llvm"}}
+			if b.incremental() {
+				t.Errorf("incremental() for wasm with MARMOT_WASM_WHOLE=1 = true, want false")
+			}
+		}
+	}
+}
+
 // TestWasmStripDWARF: every wasm module drops its DWARF, as gc writes none;
 // MARMOT_WASM_DWARF=1 keeps it, except in a Worker or a page.
 func TestWasmStripDWARF(t *testing.T) {
