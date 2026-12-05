@@ -8,7 +8,8 @@
 #
 # The release has static LLVM and MLIR libraries only, so the backend links
 # them with MARMOT_STATIC=ON (one binary, no libLLVM to load per run).
-# Downloads go to MARMOT_LLVM_CACHE (default ~/.cache/marmot/llvm). A
+# Downloads go to MARMOT_LLVM_CACHE (default ~/.cache/marmot/llvm), and
+# are removed after the unpack unless MARMOT_LLVM_KEEP=1. A
 # tarball is used only when its sha256 is in scripts/llvm-release.sha256;
 # add a row only for a download verified against the release's own
 # attestation:
@@ -109,7 +110,8 @@ tar -xJf "$tar" -C "$dir.part" --strip-components=1 || { rm -rf "$dir.part"; die
 why=$(check "$dir.part" 2>&1) || { rm -rf "$dir.part"; die "$asset is not usable: $why"; }
 rm -rf "$dir"
 mv "$dir.part" "$dir"
-rm -f "$tar"
+# MARMOT_LLVM_KEEP=1 keeps the download (a CI cache saves it between runs).
+[ "${MARMOT_LLVM_KEEP:-}" = 1 ] || rm -f "$tar"
 cfg "$dir"
 touch "$dir/.checked"
 echo "$dir"

@@ -1,0 +1,141 @@
+# Release: build marmot for linux/amd64, linux/arm64 and darwin/arm64 and smoke test each
+# tarball.
+#
+# A manual run (workflow_dispatch) builds and tests, and keeps the tarballs as workflow
+# artifacts only. A tag push (v1.2.3) also attests the tarballs and makes a draft release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to stamp, like v0.1.0"
+        required: true
+        default: "v0.0.0-dev"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: go1.27.4
+  LLVM_VERSION: 22.1.8
+  VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+
+jobs:
+  build:
+    name: build ${{ matrix.os }}/${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, arch: amd64, runner: ubuntu-24.04 }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
+          - { os: darwin, arch: arm64, runner: macos-14 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    env:
+      MARMOT_LLVM_CACHE: ${{ github.workspace }}/../llvm-cache
+      MARMOT_LLVM_KEEP: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Stamp
+        run: |
+          case "$VERSION" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "bad version $VERSION" >&2; exit 1 ;; esac
+          echo "MARMOT_COMMIT=$(git rev-parse HEAD)" >>"$GITHUB_ENV"
+          echo "MARMOT_DATE=$(git log -1 --format=%cs)" >>"$GITHUB_ENV"
+
+      # The LLVM release unpacks to about 12 GB.
+      - name: Free disk (Linux)
+        if: matrix.os == 'linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h .
+
+      - name: Cache the LLVM release download
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.MARMOT_LLVM_CACHE }}/${{ env.LLVM_VERSION }}/*.tar.xz
+          key: llvm-${{ env.LLVM_VERSION }}-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('scripts/llvm-release.sha256') }}
+
+      # Linux: build in ubuntu:22.04, so the tarball needs only glibc 2.34 or newer.
+      - name: Build (Linux)
+        if: matrix.os == 'linux'
+        run: |
+          mkdir -p "$MARMOT_LLVM_CACHE"
+          docker run --rm -v "$PWD:/src" -v "$MARMOT_LLVM_CACHE:/llvm-cache" \
+            -e MARMOT_LLVM_CACHE=/llvm-cache -e MARMOT_LLVM_KEEP -e MARMOT_COMMIT -e MARMOT_DATE \
+            -e GO_VERSION -e JOBS=4 -e XZ_THREADS=4 \
+            ubuntu:22.04 sh /src/scripts/dist/ubuntu-build.sh "$VERSION"
+
+      - name: Set up Go (macOS)
+        if: matrix.os == 'darwin'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build (macOS)
+        if: matrix.os == 'darwin'
+        run: |
+          brew install ninja zstd xz gnu-tar
+          JOBS=4 XZ_THREADS=4 scripts/dist/build.sh "$VERSION"
+
+      - name: Smoke test (Linux, a container with only Go)
+        if: matrix.os == 'linux'
+        run: CONTAINER=docker scripts/dist/container-test.sh "dist/marmot-$VERSION-linux-${{ matrix.arch }}.tar.xz"
+
+      - name: Smoke test (macOS)
+        if: matrix.os == 'darwin'
+        run: scripts/dist/smoke.sh "dist/marmot-$VERSION-darwin-arm64.tar.xz"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: marmot-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/marmot-*.tar.xz
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: draft release
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum marmot-*.tar.xz | sort -k2 >SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/marmot-*.tar.xz
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$VERSION" --draft --verify-tag --title "marmot $VERSION" --generate-notes \
+            dist/marmot-*.tar.xz dist/SHA256SUMS
