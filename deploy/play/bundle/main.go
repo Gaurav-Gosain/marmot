@@ -18,18 +18,16 @@
 package main
 
 import (
-	"archive/tar"
 	"flag"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
+	"github.com/Gaurav-Gosain/marmot/deploy/play/playfs"
 	"github.com/Gaurav-Gosain/marmot/internal/loader"
 )
 
@@ -45,9 +43,6 @@ var Packages = strings.Fields(`
 // HostPackages are the root's packages that a program for a web page may import, with
 // their export data for -target web.
 var HostPackages = []string{"web", "web/wgpu", "web/webgl", "internal/hostcall"}
-
-// fixedTime is every GOROOT file's modification time in the bundle.
-var fixedTime = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func main() {
 	wasm := flag.String("wasm", "", "marmot-play.wasm (GOOS=wasip1 GOARCH=wasm go build ./cmd/marmot-play)")
@@ -87,49 +82,29 @@ func main() {
 			continue
 		}
 		npkg++
-		to := filepath.Join(dst, "goroot", "src", filepath.FromSlash(path))
-		check(os.MkdirAll(to, 0o755))
-		ents, err := os.ReadDir(dir)
+		n, err := playfs.CopyGoFiles(dir, filepath.Join(dst, "goroot", "src", filepath.FromSlash(path)))
 		check(err)
-		for _, e := range ents {
-			n := e.Name()
-			if e.IsDir() || !strings.HasSuffix(n, ".go") || strings.HasSuffix(n, "_test.go") {
-				continue // go/build reads every .go file of the directory; tests are not built
-			}
-			data, err := os.ReadFile(filepath.Join(dir, n)) // follows the merged tree's links
-			check(err)
-			check(os.WriteFile(filepath.Join(to, n), data, 0o644))
-			srcBytes += int64(len(data))
-		}
+		srcBytes += n
 	}
 	// unsafe has no files but must exist for go/build.
 	check(os.MkdirAll(filepath.Join(dst, "goroot", "src", "unsafe"), 0o755))
 	check(os.WriteFile(filepath.Join(dst, "goroot", "src", "unsafe", "unsafe.go"), mustRead(filepath.Join(merged, "src", "unsafe", "unsafe.go")), 0o644))
 	check(filepath.WalkDir(filepath.Join(dst, "goroot"), func(p string, d fs.DirEntry, err error) error {
 		check(err)
-		return os.Chtimes(p, fixedTime, fixedTime)
+		return os.Chtimes(p, playfs.FixedTime, playfs.FixedTime)
 	}))
 	fmt.Printf("goroot: %d packages, %.1f MB of Go source\n", npkg, float64(srcBytes)/(1<<20))
 
 	// The host packages, with a go.mod of marmot's module path.
 	hostDir := filepath.Join(dst, "root")
 	for _, p := range HostPackages {
-		from, to := filepath.Join(abs, filepath.FromSlash(p)), filepath.Join(hostDir, filepath.FromSlash(p))
-		check(os.MkdirAll(to, 0o755))
-		ents, err := os.ReadDir(from)
+		_, err := playfs.CopyGoFiles(filepath.Join(abs, filepath.FromSlash(p)), filepath.Join(hostDir, filepath.FromSlash(p)))
 		check(err)
-		for _, e := range ents {
-			n := e.Name()
-			if e.IsDir() || !strings.HasSuffix(n, ".go") || strings.HasSuffix(n, "_test.go") {
-				continue
-			}
-			check(os.WriteFile(filepath.Join(to, n), mustRead(filepath.Join(from, n)), 0o644))
-		}
 	}
 	check(os.WriteFile(filepath.Join(hostDir, "go.mod"), []byte("module "+loader.MarmotModule+"\n\ngo 1.22\n"), 0o644))
 	check(filepath.WalkDir(hostDir, func(p string, d fs.DirEntry, err error) error {
 		check(err)
-		return os.Chtimes(p, fixedTime, fixedTime)
+		return os.Chtimes(p, playfs.FixedTime, playfs.FixedTime)
 	}))
 
 	// Warm the export data cache with marmot.wasm itself, at the paths the browser uses.
@@ -175,42 +150,7 @@ func main() {
 	check(os.RemoveAll(filepath.Join(dst, "play")))
 
 	// The tar: directories and files, GOROOT with the fixed time, sorted for a stable file.
-	f, err := os.Create(*out)
-	check(err)
-	tw := tar.NewWriter(f)
-	var paths []string
-	check(filepath.WalkDir(dst, func(p string, d fs.DirEntry, err error) error {
-		check(err)
-		if p != dst {
-			paths = append(paths, p)
-		}
-		return nil
-	}))
-	sort.Strings(paths)
-	for _, p := range paths {
-		st, err := os.Lstat(p)
-		check(err)
-		rel := filepath.ToSlash(strings.TrimPrefix(p, dst+string(filepath.Separator)))
-		h := &tar.Header{Name: rel, ModTime: st.ModTime(), Mode: 0o644, Format: tar.FormatUSTAR}
-		if st.IsDir() {
-			h.Typeflag, h.Name, h.Mode = tar.TypeDir, rel+"/", 0o755
-		} else {
-			h.Typeflag, h.Size = tar.TypeReg, st.Size()
-		}
-		if len(h.Name) > 100 {
-			h.Format = tar.FormatGNU // long names: the browser reads GNU 'L' entries
-		}
-		check(tw.WriteHeader(h))
-		if !st.IsDir() {
-			r, err := os.Open(p)
-			check(err)
-			_, err = io.Copy(tw, r)
-			check(err)
-			_ = r.Close() // read only
-		}
-	}
-	check(tw.Close())
-	check(f.Close())
+	check(playfs.WriteTar(dst, *out, nil))
 	st, _ := os.Stat(*out)
 	fmt.Printf("%s: %.1f MB\n", *out, float64(st.Size())/(1<<20))
 }

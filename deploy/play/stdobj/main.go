@@ -17,17 +17,23 @@
 //
 // With -web the program is built with -target web (a reactor, build mode web) and also imports
 // the host packages (web, web/wgpu, web/webgl): the archive web-MODE.a is the standard
-// library and those packages for a program for a web page.
+// library and those packages for a program for a web page. With -pack NAME the program also
+// imports what -src imports outside the standard library, with -src's go.mod and go.sum: the
+// archive pack-NAME-MODE.a is the standard library and those modules' packages, built as one
+// program, which the page links in place of std-MODE.a (a dependency pack, deploy/play/pack).
 package main
 
 import (
 	"bytes"
 	"flag"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -46,6 +52,10 @@ func main() {
 	out := flag.String("o", "play-std", "output directory")
 	llvmBin := flag.String("llvm", "", "directory with llvm-ar and llvm-nm (default: on PATH)")
 	web := flag.Bool("web", false, "build for -target web, with the host packages: web-MODE.a")
+	pack := flag.String("pack", "", "NAME: also the modules a program imports (-src, -mod, -sum): pack-NAME-MODE.a")
+	prog := flag.String("src", "", "with -pack: the program, whose imports outside the standard library go in")
+	gomod := flag.String("mod", "", "with -pack: its go.mod")
+	gosum := flag.String("sum", "", "with -pack: its go.sum")
 	flag.Parse()
 	tool := func(n string) string {
 		if *llvmBin != "" {
@@ -62,18 +72,44 @@ func main() {
 	if *web {
 		all = append(hostPackages, packages...)
 	}
+	modFile, sumFile := []byte("module play\n\ngo 1.24\n"), []byte(nil)
+	if *pack != "" {
+		if *prog == "" || *gomod == "" {
+			fail(fmt.Errorf("-pack needs -src and -mod"))
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), *prog, nil, parser.ImportsOnly)
+		check(err)
+		for _, im := range f.Imports {
+			p, _ := strconv.Unquote(im.Path.Value)
+			if strings.Contains(strings.Split(p, "/")[0], ".") {
+				all = append(all, p)
+			}
+		}
+		modFile, err = os.ReadFile(*gomod)
+		check(err)
+		if *gosum != "" {
+			sumFile, err = os.ReadFile(*gosum)
+			check(err)
+		}
+	}
 	for _, p := range all {
 		fmt.Fprintf(&src, "\t_ %q\n", p)
 	}
 	src.WriteString(")\n\nfunc main() {}\n")
 	check(os.WriteFile(filepath.Join(dir, "main.go"), src.Bytes(), 0o644))
-	check(os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module play\n\ngo 1.24\n"), 0o644))
+	check(os.WriteFile(filepath.Join(dir, "go.mod"), modFile, 0o644))
+	if sumFile != nil {
+		check(os.WriteFile(filepath.Join(dir, "go.sum"), sumFile, 0o644))
+	}
 	// -trimpath: the archive is published; no directory of this machine in it
 	args := []string{"build", "-target", "wasip1/wasm", "-trimpath", "-work", "-v", "-o", filepath.Join(dir, "prog.wasm")}
 	name := "std-" + *mode + ".a"
 	if *web {
 		args = []string{"build", "-target", "web", "-trimpath", "-work", "-v", "-o", filepath.Join(dir, "web")}
 		name = "web-" + *mode + ".a"
+	}
+	if *pack != "" {
+		name = "pack-" + *pack + "-" + *mode + ".a"
 	}
 	switch *mode {
 	case "dev":
