@@ -134,8 +134,15 @@ func main() {
 	run := exec.Command("node", "--no-warnings", filepath.Join(abs, "tests", "wasm", "run.mjs"), "--dir", dst+":/",
 		*wasm, "-mode", "dev", "-mod", "/play/go.mod", "-stages", "ssa,mlir", "/play/main.go")
 	run.Env = []string{"HOME=/tmp", "PWD=/play", "TMPDIR=/tmp", "MARMOT_ROOT=/root", "MARMOT_MERGED_GOROOT=/goroot", "PATH=" + os.Getenv("PATH")}
+	// the reply (with the stages) to a file: node writes a large reply to a pipe with
+	// non-blocking writes, which fail with EAGAIN when the pipe is full
+	outf, err := os.CreateTemp(stage, "reply")
+	check(err)
+	run.Stdout, run.Stderr = outf, outf
 	t0 := time.Now()
-	res, err := run.CombinedOutput()
+	err = run.Run()
+	check(outf.Close())
+	res := mustRead(outf.Name())
 	if err != nil || !strings.Contains(string(res), `"ok":true`) {
 		fail(fmt.Errorf("compiling the program with marmot-play.wasm: %v\n%s", err, lastLines(string(res), 30)))
 	}
