@@ -115,7 +115,23 @@ int runClang(int argc, const char **argv) {
   return res;
 }
 
+// dropBackendOptions removes marmot-backend's own command line options (its category). They
+// include -mcpu and -mattr, which lld registers again for each link (CommonLinkerContext
+// registers LLVM's codegen flags); a second registration aborts.
+void dropBackendOptions() {
+  std::vector<cl::Option *> drop;
+  for (auto &e : cl::getRegisteredOptions())
+    for (cl::OptionCategory *c : e.second->Categories)
+      if (c->getName() == "marmot-backend options") {
+        drop.push_back(e.second);
+        break;
+      }
+  for (cl::Option *o : drop)
+    o->removeArgument();
+}
+
 int runLLD(int argc, const char **argv) {
+  dropBackendOptions();
   std::vector<const char *> args(argv, argv + argc);
   lld::Result r = lld::lldMain(args, outs(), errs(), {{lld::Gnu, &lld::elf::link}, {lld::Wasm, &lld::wasm::link}});
   return r.retCode;
