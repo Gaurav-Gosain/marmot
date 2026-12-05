@@ -73,15 +73,25 @@ func (b *build) lastProgFlags() string {
 	return string(data)
 }
 
-// progFlags computes the program flags from every package's facts.
+// progFlags computes the program flags from every package's facts. They
+// are part of every module key (moduleKey), so they name each whole-program
+// fact that changes a module's code or data: hr, the program has package
+// reflect, decides whether a module lists its type descriptors in the type
+// link table (codegen emitTypelinks); a module cached by a program without
+// reflect has none, and reflect.MapOf in a program that reused it built a
+// second map[string]int.
 func progFlags(lp *loader.Program) (s string, keepExported, reflectCall bool) {
-	for _, ip := range lp.Incremental {
+	hasReflect := false
+	for path, ip := range lp.Incremental {
+		if path == "reflect" {
+			hasReflect = true
+		}
 		if f := ip.Facts; f != nil {
 			keepExported = keepExported || f.MethodLookup
 			reflectCall = reflectCall || f.ReflectCall
 		}
 	}
-	return fmt.Sprintf("ke=%v rc=%v", keepExported, reflectCall), keepExported, reflectCall
+	return fmt.Sprintf("ke=%v rc=%v hr=%v", keepExported, reflectCall, hasReflect), keepExported, reflectCall
 }
 
 // checkProgFlags sets the program flags of the loaded program. When they
