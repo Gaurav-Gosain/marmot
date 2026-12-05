@@ -51,6 +51,7 @@ var Table = []Var{
 	{Name: "MARMOT_FRAME_REGIONS", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "frame regions (region-parametric callees)"},
 	{Name: "MARMOT_GCPTR", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "=1 emits GC pointers (addrspace) for the backend strategy"},
 	{Name: "MARMOT_GCVARS_LIVE", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "=1 restores live_support on Mach-O gcvars records"},
+	{Name: "MARMOT_KEEP_RECURSION", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "=1 keeps a frame per level of self recursion (no TailCallElim loop)"},
 	{Name: "MARMOT_LIFETIME", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "=all turns on every lifetime switch"},
 	{Name: "MARMOT_LOOPTEMP", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "big-value copies in a loop go to a frame slot"},
 	{Name: "MARMOT_MAPFUSE", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "v := m[k]; ...; m[k] = w as one mapassign"},
