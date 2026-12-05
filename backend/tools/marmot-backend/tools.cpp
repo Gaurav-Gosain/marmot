@@ -24,6 +24,7 @@
 #include "clang/Driver/ToolChain.h"
 #include "clang/Frontend/TextDiagnosticPrinter.h"
 #include "lld/Common/Driver.h"
+#include "llvm/Plugins/PassPlugin.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
@@ -48,6 +49,16 @@ LLD_HAS_DRIVER(wasm)
 using namespace llvm;
 
 int marmot_backend_main(int argc, char **argv);
+
+// LLVM's LTO, which lld links in, registers the pass plugins the release builds in (Polly).
+// marmot gives lld no bitcode, so here each plugin is empty, and its code, with the build
+// paths of LLVM's own CI in its assertion strings, stays out of the binary.
+#define HANDLE_EXTENSION(Ext)                                                                    \
+  llvm::PassPluginLibraryInfo get##Ext##PluginInfo() {                                           \
+    return {LLVM_PLUGIN_API_VERSION, #Ext, LLVM_VERSION_STRING, [](llvm::PassBuilder &) {}};      \
+  }
+#include "llvm/Support/Extension.def"
+#undef HANDLE_EXTENSION
 int cc1as_main(ArrayRef<const char *> Argv, const char *Argv0, void *MainAddr);
 
 // marmotInitAsmTargets initializes the targets marmot-backend links, for cc1as_main.
