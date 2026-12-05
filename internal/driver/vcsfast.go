@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // The version control part of the up-to-date stamp without git rev-parse
@@ -184,4 +185,23 @@ func (b *build) stampVCSStart() func() string {
 		}
 		return fmt.Sprintf("vcs fast %s %v", rev, modified)
 	}
+}
+
+// startVCSKey starts the version control part of the stamp at the top of run1, so git status
+// runs while the checks before the stamp (checkRuntime, checkSources) and the input listing
+// run: on a no-change build in a git checkout, git status was the critical path. The key is
+// computed once. A build that stops before its stamp waits for git in a closer, so no git
+// process outlives run1.
+func (b *build) startVCSKey() {
+	get := b.stampVCSStart()
+	var once sync.Once
+	var key string
+	b.vcsEarly = func() string {
+		once.Do(func() { key = get() })
+		return key
+	}
+	b.closers = append(b.closers, func() error {
+		b.vcsEarly()
+		return nil
+	})
 }

@@ -39,14 +39,17 @@ func (b *build) buildStamp(goos, goarch string) string {
 		ModFlag: b.cfg.ModFlag, Overlay: b.cfg.Overlay, HostPackages: b.hostPackages(), CC: llvmTool("clang"), CCFlags: b.cgoLoaderFlags(),
 	}
 	vcsKey := func() string { return "" }
-	if buildInfoOn() {
+	switch {
+	case b.vcsEarly != nil:
+		vcsKey = b.vcsEarly // started at the top of run1 (startVCSKey)
+	case buildInfoOn():
 		vcsKey = b.stampVCSStart() // git status runs while the inputs are hashed (vcsfast.go)
 	}
-	files, goroot, ok := []string(nil), "", false
-	if b.incremental() {
-		lcfg.CacheDir = b.typesCache()
-		files, goroot, ok = loader.CachedInputFiles(lcfg)
-	}
+	// Every mode reads the input files from the go list cache of incremental loads, which is
+	// out of date as soon as a go.mod, a build tag, the environment or a package's file set
+	// changes (listcache.go). A -release no-change build so runs no go list.
+	lcfg.CacheDir = b.typesCache()
+	files, goroot, ok := loader.CachedInputFiles(lcfg)
 	if !ok {
 		var err error
 		if files, goroot, err = loader.InputFiles(lcfg); err != nil {

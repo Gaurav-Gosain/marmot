@@ -111,6 +111,7 @@ type build struct {
 	coverTestmain  string        // the overlay file that -cover adds to the test main (cover.go)
 	cfg            Config
 	closers        []func() error   // files opened for this build (the allocation report)
+	vcsEarly       func() string    // the stamp's version control key, started at the top of run1 (vcsfast.go)
 	keepLocals     bool             // link without -x (the first link of a pc table build)
 	asmFuncs       []loader.AsmFunc // functions only in Go assembly (named when the link fails on one)
 	lastOutput     string           // combined output of the last tool run (run)
@@ -275,6 +276,9 @@ func (b *build) run1() (string, error) {
 		b.cfg.Stderr = os.Stderr
 	}
 	b.start = time.Now()
+	if cfg.Output != "" && cfg.Emit == "exe" && !cfg.Test && buildInfoOn() {
+		b.startVCSKey() // git status runs during the setup and checks below and the input listing
+	}
 	work, err := os.MkdirTemp("", "marmot-")
 	if err != nil {
 		return "", err
