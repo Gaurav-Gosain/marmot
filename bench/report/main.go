@@ -347,6 +347,8 @@ func generate(paths []string) {
 
 		svg := chart(f.Meta, m, progs, tier, get)
 		base := filepath.Join(root, "bench", "assets", m.Key+sfx)
+		// A fresh checkout has no bench/assets (the charts are not tracked).
+		check(os.MkdirAll(filepath.Dir(base), 0o755))
 		check(os.WriteFile(base+".svg", []byte(svg), 0o644))
 		if !*nopng {
 			if err := exec.Command("rsvg-convert", "-o", base+".png", "-b", "white", base+".svg").Run(); err != nil {
