@@ -27,19 +27,30 @@ func refDotI8(a, b *[32]int8) [8]int32 {
 	return r
 }
 
-// dotsV3 calls the expansions in a copy compiled for AVX2.
+type dotOut struct {
+	u, i   [8]int32
+	au, ai [8]float32
+}
+
+// dotsV3 calls the expansions in a copy compiled for AVX2. The results go
+// out through a pointer: a //marmot:target function that returns two
+// [8]int32 does not build at -O 2 (the dispatch's musttail call).
 //
 //marmot:target x86-64-v3
 //go:noinline
-func dotsV3(a *[32]uint8, s, b *[32]int8) ([8]int32, [8]int32) {
-	return DotU8I8(a, b), DotI8(s, b)
+func dotsV3(a *[32]uint8, s, b *[32]int8, scale float32, o *dotOut) {
+	o.u, o.i = DotU8I8(a, b), DotI8(s, b)
+	DotU8I8Acc(&o.au, a, b, scale)
+	DotI8Acc(&o.ai, s, b, scale)
 }
 
 // dotsBase calls them in baseline code.
 //
 //go:noinline
-func dotsBase(a *[32]uint8, s, b *[32]int8) ([8]int32, [8]int32) {
-	return DotU8I8(a, b), DotI8(s, b)
+func dotsBase(a *[32]uint8, s, b *[32]int8, scale float32, o *dotOut) {
+	o.u, o.i = DotU8I8(a, b), DotI8(s, b)
+	DotU8I8Acc(&o.au, a, b, scale)
+	DotI8Acc(&o.ai, s, b, scale)
 }
 
 func checkDots(t *testing.T, a *[32]uint8, b *[32]int8) {
@@ -48,17 +59,29 @@ func checkDots(t *testing.T, a *[32]uint8, b *[32]int8) {
 	for i, v := range a {
 		s[i] = int8(v)
 	}
-	wu, wi := refDotU8I8(a, b), refDotI8(&s, b)
+	const scale = 0.37
+	start := [8]float32{0, 1, -2, 3.5, 1e6, -1e-3, 7, 0.25}
+	var want dotOut
+	want.u, want.i = refDotU8I8(a, b), refDotI8(&s, b)
+	want.au, want.ai = start, start
+	for l := range 8 {
+		want.au[l] += float32(want.u[l]) * scale
+		want.ai[l] += float32(want.i[l]) * scale
+	}
 	for _, c := range []struct {
 		name string
-		f    func(*[32]uint8, *[32]int8, *[32]int8) ([8]int32, [8]int32)
+		f    func(*[32]uint8, *[32]int8, *[32]int8, float32, *dotOut)
 	}{{"x86-64-v3", dotsV3}, {"baseline", dotsBase}} {
-		u, i := c.f(a, &s, b)
-		if u != wu {
-			t.Fatalf("%s: DotU8I8(%v, %v) = %v, want %v", c.name, *a, *b, u, wu)
+		got := dotOut{au: start, ai: start}
+		c.f(a, &s, b, scale, &got)
+		if got.u != want.u {
+			t.Fatalf("%s: DotU8I8(%v, %v) = %v, want %v", c.name, *a, *b, got.u, want.u)
 		}
-		if i != wi {
-			t.Fatalf("%s: DotI8(%v, %v) = %v, want %v", c.name, s, *b, i, wi)
+		if got.i != want.i {
+			t.Fatalf("%s: DotI8(%v, %v) = %v, want %v", c.name, s, *b, got.i, want.i)
+		}
+		if got.au != want.au || got.ai != want.ai {
+			t.Fatalf("%s: DotU8I8Acc, DotI8Acc = %v, %v, want %v, %v", c.name, got.au, got.ai, want.au, want.ai)
 		}
 	}
 }

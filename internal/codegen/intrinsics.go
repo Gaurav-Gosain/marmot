@@ -53,6 +53,9 @@ func (f *funcGen) intrinsic(fn *ssa.Function, args []string) (res string, ok boo
 			return f.prefetch(args), true
 		case "DotU8I8", "DotI8":
 			return f.cpuDot(fn.Name(), args, fn.Signature.Results().At(0).Type()), true
+		case "DotU8I8Acc", "DotI8Acc":
+			f.cpuDotAcc(strings.TrimSuffix(fn.Name(), "Acc"), args)
+			return "", true
 		}
 	}
 	if fn.Pkg != nil && fn.Pkg.Pkg.Path() == "math/bits" && fn.Signature.Recv() == nil {
@@ -119,6 +122,35 @@ func (f *funcGen) prefetch(args []string) string {
 func (f *funcGen) cpuDot(name string, args []string, res types.Type) string {
 	f.nilCheckOf(f.curArgs[0], args[0])
 	f.nilCheckOf(f.curArgs[1], args[1])
+	r := f.dotLanes(name, args[0], args[1])
+	slot := f.alloca("vector<8xi32>", 32)
+	f.emit("llvm.store %s, %s {alignment = 4 : i64} : vector<8xi32>, %s", r, slot, f.pty(slot))
+	return f.load(slot, res)
+}
+
+// cpuDotAcc expands cpu.DotU8I8Acc and cpu.DotI8Acc(acc, a, b, scale): the
+// lanes of the dot, converted and scaled, are added to *acc as one vector,
+// so a loop of calls keeps acc in a register.
+func (f *funcGen) cpuDotAcc(name string, args []string) {
+	for i := range 3 {
+		f.nilCheckOf(f.curArgs[i], args[i])
+	}
+	const v8f32 = "vector<8xf32>"
+	r := f.dotLanes(name, args[1], args[2])
+	acc := f.op("llvm.load %s {alignment = 4 : i64} : %s -> %s", args[0], f.pty(args[0]), v8f32)
+	fl := f.op("llvm.sitofp %s : vector<8xi32> to %s", r, v8f32)
+	u := f.op("llvm.mlir.undef : %s", v8f32)
+	zero := f.op("llvm.mlir.constant(0 : i32) : i32")
+	d := f.op("llvm.insertelement %s, %s[%s : i32] : %s", args[3], u, zero, v8f32)
+	d = f.op("llvm.shufflevector %s, %s [0, 0, 0, 0, 0, 0, 0, 0] : %s", d, d, v8f32)
+	m := f.op("llvm.fmul %s, %s%s : %s", fl, d, f.fastmathAttr(), v8f32)
+	n := f.op("llvm.fadd %s, %s%s : %s", acc, m, f.fastmathAttr(), v8f32)
+	f.emit("llvm.store %s, %s {alignment = 4 : i64} : %s, %s", n, args[0], v8f32, f.pty(args[0]))
+}
+
+// dotLanes returns the eight int32 lane sums of the dot of the 32 bytes at
+// pa and pb, as a vector<8xi32>.
+func (f *funcGen) dotLanes(name, pa, pb string) string {
 	const v32i8, v16i32, v8i32 = "vector<32xi8>", "vector<16xi32>", "vector<8xi32>"
 	mask := func(n, start, step int) string {
 		s := make([]string, n)
@@ -128,8 +160,8 @@ func (f *funcGen) cpuDot(name string, args []string, res types.Type) string {
 		return "[" + strings.Join(s, ", ") + "]"
 	}
 	even, odd := mask(16, 0, 2), mask(16, 1, 2)
-	a := f.op("llvm.load %s {alignment = 1 : i64} : %s -> %s", args[0], f.pty(args[0]), v32i8)
-	b := f.op("llvm.load %s {alignment = 1 : i64} : %s -> %s", args[1], f.pty(args[1]), v32i8)
+	a := f.op("llvm.load %s {alignment = 1 : i64} : %s -> %s", pa, f.pty(pa), v32i8)
+	b := f.op("llvm.load %s {alignment = 1 : i64} : %s -> %s", pb, f.pty(pb), v32i8)
 	// Lane l is pair sum l plus pair sum l+8.
 	lanes, highs := mask(8, 0, 1), mask(8, 8, 1)
 	var l, h string
@@ -165,10 +197,7 @@ func (f *funcGen) cpuDot(name string, args []string, res types.Type) string {
 		l = f.op("llvm.shufflevector %s, %s %s : %s", s, s, lanes, v16i32)
 		h = f.op("llvm.shufflevector %s, %s %s : %s", s, s, highs, v16i32)
 	}
-	r := f.op("llvm.add %s, %s : %s", l, h, v8i32)
-	slot := f.alloca(v8i32, 32)
-	f.emit("llvm.store %s, %s {alignment = 4 : i64} : %s, %s", r, slot, v8i32, f.pty(slot))
-	return f.load(slot, res)
+	return f.op("llvm.add %s, %s : %s", l, h, v8i32)
 }
 
 // constIntArg returns the value of v when it is an integer constant.

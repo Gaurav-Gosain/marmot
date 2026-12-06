@@ -34,6 +34,25 @@ func DotI8(a, b *[32]int8) [8]int32 {
 	return r
 }
 
+// DotU8I8Acc adds DotU8I8(a, b), converted to float32 and multiplied by
+// scale, to acc. The lanes stay in vector registers between calls, where
+// a loop over the [8]int32 result of DotU8I8 may not.
+func DotU8I8Acc(acc *[8]float32, a *[32]uint8, b *[32]int8, scale float32) {
+	p := DotU8I8(a, b)
+	for l := range acc {
+		acc[l] += float32(p[l]) * scale
+	}
+}
+
+// DotI8Acc adds DotI8(a, b), converted to float32 and multiplied by scale,
+// to acc.
+func DotI8Acc(acc *[8]float32, a, b *[32]int8, scale float32) {
+	p := DotI8(a, b)
+	for l := range acc {
+		acc[l] += float32(p[l]) * scale
+	}
+}
+
 // sat16 clamps v to the int16 range.
 func sat16(v int32) int32 {
 	return min(max(v, -1<<15), 1<<15-1)

@@ -446,11 +446,14 @@ products of elements `2l`, `2l+1`, `16+2l` and `17+2l`.
 | --- | --- | --- |
 | `DotI8(a, b *[32]int8) [8]int32` | Signed by signed. | The exact sums. |
 | `DotU8I8(a *[32]uint8, b *[32]int8) [8]int32` | Unsigned by signed. | Each sum of two adjacent products is limited to the `int16` range first. No sum is limited when each element of `a` is at most 127. |
+| `DotI8Acc(acc *[8]float32, a, b *[32]int8, scale float32)` | Signed by signed. | Adds the lanes of `DotI8`, times `scale`, to `acc`. |
+| `DotU8I8Acc(acc *[8]float32, a *[32]uint8, b *[32]int8, scale float32)` | Unsigned by signed. | Adds the lanes of `DotU8I8`, times `scale`, to `acc`. |
 
 The Go bodies define the results, and gc compiles them as they are. marmot
 expands each call to a few vector instructions. In a function compiled for
 x86-64-v3 (see `//marmot:target`), `DotU8I8` becomes `pmaddubsw` and
-`DotI8` becomes two `pmaddwd`.
+`DotI8` becomes two `pmaddwd`. Use the `Acc` forms in loops: they keep
+`acc` in one vector register.
 
 ```go
 //marmot:fastmath contract
@@ -458,10 +461,7 @@ x86-64-v3 (see `//marmot:target`), `DotU8I8` becomes `pmaddubsw` and
 func dot(x, y []BlockQ8_0, scale []float32) float32 {
 	var acc [8]float32
 	for i := range x {
-		p := cpu.DotI8(&x[i].Qs, &y[i].Qs)
-		for l := range 8 {
-			acc[l] += float32(p[l]) * scale[i]
-		}
+		cpu.DotI8Acc(&acc, &x[i].Qs, &y[i].Qs, scale[i])
 	}
 	return acc[0] + acc[1] + acc[2] + acc[3] + acc[4] + acc[5] + acc[6] + acc[7]
 }
