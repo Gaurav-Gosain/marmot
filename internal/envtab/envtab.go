@@ -54,6 +54,7 @@ var Table = []Var{
 	{Name: "MARMOT_KEEP_RECURSION", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "=1 keeps a frame per level of self recursion (no TailCallElim loop)"},
 	{Name: "MARMOT_LIFETIME", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "=all turns on every lifetime switch"},
 	{Name: "MARMOT_LOOPTEMP", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "big-value copies in a loop go to a frame slot"},
+	{Name: "MARMOT_MAPLIT_ALL", Kind: Switch, Default: "off", Area: "codegen", Due: "2027-01-15", Note: "map literals with constant keys fold every constant entry, and init loads of static package variables are static values"},
 	{Name: "MARMOT_MAPFUSE", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "v := m[k]; ...; m[k] = w as one mapassign"},
 	{Name: "MARMOT_NILDOM", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "=1 drops nil checks dominated by an earlier check"},
 	{Name: "MARMOT_NOESCAPEFN", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "trust internal/abi.NoEscape as gc does"},

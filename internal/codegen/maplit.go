@@ -17,6 +17,14 @@ import (
 // to the first other use of the map; the constant ones before the first
 // that is not constant (a run-time key may equal a constant one, and the
 // later update wins) run as the loop, at the place of the last of them. Off with MARMOT_LITCOPY=0 (litcopy.go).
+//
+// MARMOT_MAPLIT_ALL=1: when every entry of the literal has a Go constant
+// key and no two keys are equal, all the constant entries fold, also those
+// after a run-time value (ultraviolet's buildKeysTable starts with one, so
+// nothing folded). No entry overwrites another, so the order of the
+// updates does not matter: the loop runs at the last folded update, the
+// others stay where they are. The keys are checked because updates right
+// after the literal (m := map...{...}; m["a"] = x) look the same in SSA.
 
 // minMapLitEntries is the fewest constant entries worth a loop.
 const minMapLitEntries = 8
@@ -47,6 +55,11 @@ func (f *funcGen) constMap(s *staticInit, mm *ssa.MakeMap, done map[ssa.Instruct
 	mt := mapTypeOf(mm.Type())
 	var ups []*ssa.MapUpdate
 	var keys, vals []cv
+	// all: the updates of the literal; constKeys: all have constant keys,
+	// no two equal.
+	var all []*ssa.MapUpdate
+	constKeys := true
+	seen := map[string]bool{}
 	var ops []*ssa.Value
 	for _, instr := range b.Instrs {
 		u, ok := instr.(*ssa.MapUpdate)
@@ -64,12 +77,24 @@ func (f *funcGen) constMap(s *staticInit, mm *ssa.MakeMap, done map[ssa.Instruct
 		if f.skipInstr[u] || f.fuseSlot[u] != "" {
 			break
 		}
-		k, ok := s.staticValue(u.Key)
-		if !ok {
-			break
+		all = append(all, u)
+		if c, ok := u.Key.(*ssa.Const); !ok || seen[constKey(c)] {
+			constKeys = false
+		} else {
+			seen[constKey(c)] = true
 		}
-		v, ok := s.staticValue(u.Value)
+	}
+	whole := optMapLitAll && constKeys // MARMOT_MAPLIT_ALL=1 (lifetime.go)
+	for _, u := range all {
+		k, ok := s.staticValue(u.Key)
+		var v cv
+		if ok {
+			v, ok = s.staticValue(u.Value)
+		}
 		if !ok {
+			if whole {
+				continue // stays a mapassign of its own, in its place
+			}
 			break
 		}
 		ups = append(ups, u)
@@ -114,6 +139,14 @@ func usesValue(instr ssa.Instruction, v ssa.Value, ops *[]*ssa.Value) bool {
 	return false
 }
 
+// constKey is a key of a Go constant that equal constants share.
+func constKey(c *ssa.Const) string {
+	if c.Value == nil {
+		return "nil"
+	}
+	return c.Value.ExactString()
+}
+
 // mapLitLoop emits the loop of a folded map literal into map m.
 func (f *funcGen) mapLitLoop(m string, mapType types.Type, ml *mapLit) {
 	kt, vt := f.tm.memType(ml.mt.Key()), f.tm.memType(ml.mt.Elem())
@@ -135,6 +168,12 @@ func (f *funcGen) mapLitLoop(m string, mapType types.Type, ml *mapLit) {
 	}
 	next := f.op("llvm.add %s, %s : i64", i, one)
 	more := f.op("llvm.icmp \"ult\" %s, %s : i64", next, n)
-	f.emit("llvm.cond_br %s, %s(%s : i64), %s", more, loop, next, done)
+	// MARMOT_MAPLIT_ALL=1: not unrolled. The loop is there for size, and
+	// LLVM unrolls a short one back into a mapassign call per entry.
+	if optMapLitAll {
+		f.emit("llvm.cond_br %s, %s(%s : i64), %s {loop_annotation = #llvm.loop_annotation<unroll = #llvm.loop_unroll<disable = true>>}", more, loop, next, done)
+	} else {
+		f.emit("llvm.cond_br %s, %s(%s : i64), %s", more, loop, next, done)
+	}
 	f.b.WriteString("  " + done + ":\n")
 }

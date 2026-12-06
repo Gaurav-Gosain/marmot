@@ -37,6 +37,14 @@ type staticInit struct {
 	// by code that stays in init (a map literal's values): the allocation
 	// becomes the address of the private global.
 	runtime map[*ssa.Alloc]bool
+	// loadOnly caches onlyLoaded; globalUses holds the package's uses of
+	// its variables (staticglobal.go).
+	loadOnly   map[*ssa.Global]bool
+	globalUses map[*ssa.Global][]ssa.Instruction
+	// analysis is set while analyzeStaticInit collects the stores of the
+	// package init; candVal holds the static value of each candidate store.
+	analysis bool
+	candVal  map[*ssa.Store]cv
 }
 
 // memImage is the static content of a memory object of Go type t.
@@ -144,6 +152,7 @@ func (m *moduleGen) analyzeStaticInit(pkg *ssa.Package) *staticInit {
 		dynamic: map[ssa.Value]bool{},
 		cand:    map[*ssa.Store]ssa.Value{},
 		runtime: map[*ssa.Alloc]bool{},
+		candVal: map[*ssa.Store]cv{},
 	}
 	init := pkg.Func("init")
 	if init == nil {
@@ -182,6 +191,7 @@ func (m *moduleGen) analyzeStaticInit(pkg *ssa.Package) *staticInit {
 	}
 	stores := make([]store, 0, nstores)
 	written := map[ssa.Value]map[string]bool{}
+	s.analysis = true
 	for _, b := range init.Blocks {
 		for _, instr := range b.Instrs {
 			st, ok := instr.(*ssa.Store)
@@ -221,8 +231,10 @@ func (m *moduleGen) analyzeStaticInit(pkg *ssa.Package) *staticInit {
 			}
 			stores = append(stores, store{st, root, path, v})
 			s.cand[st] = root
+			s.candVal[st] = v
 		}
 	}
+	s.analysis = false
 	// A literal object stays static only if all its uses are static stores
 	// into it, address computations, and the value it is stored or sliced as.
 	changed := true
@@ -425,6 +437,9 @@ func (s *staticInit) refersDynamic(v ssa.Value) bool {
 		if a, ok := x.X.(*ssa.Alloc); ok {
 			return s.dynamic[a] || s.images[a] == nil
 		}
+		if g, ok := x.X.(*ssa.Global); ok && optMapLitAll { // a static load (staticglobal.go; MARMOT_MAPLIT_ALL=1)
+			return s.dynamic[g]
+		}
 	}
 	return false
 }
@@ -487,6 +502,9 @@ func (s *staticInit) staticValue(v ssa.Value) (cv, bool) {
 		}
 		return cAddr(s.objSym(x)), true
 	case *ssa.UnOp:
+		if g, ok := x.X.(*ssa.Global); ok && optMapLitAll {
+			return s.staticGlobalLoad(g, x) // staticglobal.go; MARMOT_MAPLIT_ALL=1
+		}
 		// *t of a local composite literal: its image, once complete.
 		a, ok := x.X.(*ssa.Alloc)
 		if !ok || a.Heap || x.Op != token.MUL || s.images[a] == nil {
