@@ -1,0 +1,10 @@
+rows 5: ok
+t: 15 2 17 11 26 27 7 15 2 17 11 26 27 7 15 2
+rows 0: ok
+rows 6: panic: runtime error: slice bounds out of range [:96] with capacity 83
+rows -1: panic: runtime error: slice bounds out of range [:-16]
+rows wrap: panic: runtime error: slice bounds out of range [:96] with capacity 83
+t: 15 2 17 11 26 27 7 15 2 17 11 26 27 7 15 2
+uneven: ok
+t: 12 1 11 7 17 20 2 12 1 11 7 17 20 2 12 1
+uneven short: ok

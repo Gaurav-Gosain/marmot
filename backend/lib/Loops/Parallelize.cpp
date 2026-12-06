@@ -80,6 +80,9 @@ static cl::opt<bool> VersionShort(
              "most -loops-version-short-conds compares and needs no check loop"));
 static cl::opt<unsigned> VersionShortConds("loops-version-short-conds", cl::Hidden, cl::init(4),
                                            cl::desc("Limit for -loops-version-short"));
+static cl::opt<unsigned> VersionMaxSize(
+    "loops-version-max-size", cl::Hidden, cl::init(200),
+    cl::desc("Versioning-only mode: the largest loop (instructions, inner loops included) to version"));
 static cl::opt<bool> ForcePar("loops-force-par", cl::Hidden,
                               cl::desc("Loop optimizer: parallelize accepted loops of any size"));
 namespace {
@@ -2410,7 +2413,11 @@ private:
 
 // Rule V without parallelization (MARMOT_LOOPS_VERSION=1, opts.versionOnly): version the
 // innermost loops whose only extra exits are bounds checks, in builds without -par. Uses
-// the loaded-bound, pin and stride forms of rule V (VersionOnlyRules); a loaded bound's
+// the loaded-bound, pin and stride forms of rule V (VersionOnlyRules). With
+// -loops-bcv-nest (on here) a loop that holds other loops is versioned too,
+// outermost first: the sgemm micro-kernel's k loop checks its row cuts
+// a[p*6:p*6+6] and holds the j loops. When it is versioned, its loops
+// (the slow copy) are not tried again. A loaded bound's
 // check loop runs once per run of an enclosing loop (cached), or the loop is not
 // versioned. At most 8 loops per function, loops of at most 200 instructions.
 class VersionOnlyPass : public PassInfoMixin<VersionOnlyPass> {
@@ -2444,7 +2451,8 @@ public:
         bool did = false;
         for (Loop *top : LI) {
           for (Loop *L : top->getLoopsInPreorder()) {
-            if (!L->getSubLoops().empty() || isDecided(L) || !L->isLoopSimplifyForm())
+            bool nest = !L->getSubLoops().empty();
+            if ((nest && !ruleOn(Rule::BcvNest)) || isDecided(L) || !L->isLoopSimplifyForm())
               continue;
             if (L->getExitingBlock() == L->getLoopLatch())
               continue; // no check exits
@@ -2452,8 +2460,13 @@ public:
             for (BasicBlock *bb : L->blocks())
               size += bb->size();
             markDecided(L); // before versioning: the copies inherit the mark
-            if (size > 200)
+            if (size > VersionMaxSize) {
+              if (opts.remarks)
+                errs() << "loops: " << F->getName() << ": loop " << L->getHeader()->getName()
+                       << ": not versioned: " << size << " instructions (-loops-version-max-size "
+                       << unsigned(VersionMaxSize) << ")\n";
               continue;
+            }
             // Cost policy: the precondition runs on every entry, so a short loop
             // entered often loses (fannkuch's flip loop: +33% instructions).
             // Version a loop whose maximum trip count is a known constant of at
@@ -2486,6 +2499,10 @@ public:
             formLCSSARecursively(*L, DT, &LI, &SE);
             std::string why;
             if (versionBoundsChecks(*F, L, LI, SE, DT, AA, why, /*cacheLoads=*/true, maxConds)) {
+              // L is the slow copy now: its inner loops keep their checks
+              // and run only when the precondition fails.
+              for (Loop *sub : L->getLoopsInPreorder())
+                markDecided(sub);
               if (opts.remarks)
                 errs() << "loops: " << F->getName() << ": loop " << L->getHeader()->getName()
                        << ": versioned (version-only mode)\n";
@@ -2538,6 +2555,7 @@ void addVersionOnly(ModulePassManager &mpm, const Options &opts) {
 
 bool forceParOption() { return ForcePar; }
 unsigned versionShortOption() { return VersionShort ? VersionShortConds : 0; }
+unsigned versionMaxSizeOption() { return VersionMaxSize; }
 
 } // namespace loops
 } // namespace marmot

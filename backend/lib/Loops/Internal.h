@@ -56,6 +56,7 @@ bool versionBoundsChecks(llvm::Function &F, llvm::Loop *L, llvm::LoopInfo &LI,
                          int maxConds = -1);
 // -loops-version-short (Parallelize.cpp), for cacheKey.
 unsigned versionShortOption(); // 0 when off, else the condition limit
+unsigned versionMaxSizeOption(); // -loops-version-max-size (200)
 
 // Loop idioms replaced by runtime kernels (Idioms.cpp, Rule D).
 void addIdioms(llvm::ModulePassManager &mpm, const Options &opts);
@@ -71,7 +72,7 @@ void addMaskedJam(llvm::FunctionPassManager &fpm, const Options &opts);
 void addTile(llvm::FunctionPassManager &fpm, const Options &opts);
 // Rules that -par uses only when their switch is on (Rules.cpp): the ones
 // verify has not signed off yet.
-enum class Rule { RtChecks, Privatize, BcvGrowth, BcvLoaded, BcvPin, BcvStride, ByteCount, Scan, Interchange, Jam, MaskedJam, RtSign };
+enum class Rule { RtChecks, Privatize, BcvGrowth, BcvLoaded, BcvPin, BcvStride, BcvNest, ByteCount, Scan, Interchange, Jam, MaskedJam, RtSign };
 bool ruleOn(Rule r);
 // While one is alive on this thread, ruleOn turns on the rule V forms the
 // versioning-only pass uses (BcvLoaded, BcvPin, BcvStride), unless the

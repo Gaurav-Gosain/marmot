@@ -30,6 +30,8 @@ static cl::opt<bool> BcvPin("loops-bcv-pin", cl::Hidden,
                             cl::desc("Rule V: use values computed after other loops in the precondition"));
 static cl::opt<bool> BcvStride("loops-bcv-stride", cl::Hidden,
                                cl::desc("Rule V: compare two sides with equal steps per iteration"));
+static cl::opt<bool> BcvNest("loops-bcv-nest", cl::Hidden,
+                             cl::desc("Rule V: version a loop that holds other loops (versioning-only pass)"));
 static cl::opt<bool> ByteCount("loops-bytecount", cl::Hidden,
                                cl::desc("Rule D: byte count loops to rt_count_byte"));
 static cl::opt<bool> Scan("loops-scan", cl::Hidden, cl::desc("Rule D: parallel prefix scans"));
@@ -74,6 +76,8 @@ bool ruleOn(Rule r) {
     return versionOnlyDefault(BcvPin);
   case Rule::BcvStride:
     return versionOnlyDefault(BcvStride);
+  case Rule::BcvNest:
+    return versionOnlyDefault(BcvNest);
   case Rule::ByteCount:
     return ByteCount;
   case Rule::Scan:
@@ -104,6 +108,8 @@ const char *ruleFlag(Rule r) {
     return "-loops-bcv-pin";
   case Rule::BcvStride:
     return "-loops-bcv-stride";
+  case Rule::BcvNest:
+    return "-loops-bcv-nest";
   case Rule::ByteCount:
     return "-loops-bytecount";
   case Rule::Scan:
@@ -133,11 +139,15 @@ std::string cacheKey() {
     k += "pin";
   if (ruleOn(Rule::BcvStride))
     k += "stride";
+  if (ruleOn(Rule::BcvNest))
+    k += "nest";
   if (ruleOn(Rule::RtSign))
     k += "rtsign";
   // Later options: only when on, so default keys stay the same.
   if (unsigned vs = versionShortOption())
     k += "vs" + std::to_string(vs);
+  if (unsigned vm = versionMaxSizeOption(); vm != 200)
+    k += "vm" + std::to_string(vm);
   k += forceParOption() ? "F" : "-";
   k += tileOption() ? "T" : "-";
   k += "mv" + std::to_string(mvLevelOption());
