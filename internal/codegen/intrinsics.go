@@ -4,6 +4,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -46,8 +47,13 @@ const cpuPkg = "github.com/Gaurav-Gosain/marmot/cpu"
 // intrinsic expands a call to fn inline if it is an intrinsic. ok is false
 // when fn is an ordinary function.
 func (f *funcGen) intrinsic(fn *ssa.Function, args []string) (res string, ok bool) {
-	if fn.Pkg != nil && fn.Pkg.Pkg.Path() == cpuPkg && fn.Name() == "Prefetch" {
-		return f.prefetch(args), true
+	if fn.Pkg != nil && fn.Pkg.Pkg.Path() == cpuPkg {
+		switch fn.Name() {
+		case "Prefetch":
+			return f.prefetch(args), true
+		case "DotU8I8", "DotI8":
+			return f.cpuDot(fn.Name(), args, fn.Signature.Results().At(0).Type()), true
+		}
 	}
 	if fn.Pkg != nil && fn.Pkg.Pkg.Path() == "math/bits" && fn.Signature.Recv() == nil {
 		if r, ok := f.bitsIntrinsic(fn, args); ok {
@@ -102,6 +108,67 @@ func (f *funcGen) prefetch(args []string) string {
 	p := f.op("llvm.inttoptr %s : i64 to !llvm.ptr", args[0])
 	f.emit("\"llvm.intr.prefetch\"(%s) <{cache = 1 : i32, hint = %d : i32, rw = %d : i32}> : (!llvm.ptr) -> ()", p, loc, rw)
 	return ""
+}
+
+// cpuDot expands cpu.DotU8I8 and cpu.DotI8 (cpu/dot.go) to vector IR that
+// LLVM selects as pmaddubsw (unsigned by signed, each pair sum saturated to
+// int16) or pmaddwd (signed by signed, exact) when the function is compiled
+// for AVX2, and as SSE2 or scalar code otherwise. The shuffles come before
+// the extensions for pmaddubsw and after the multiply for pmaddwd: those
+// are the forms the x86 instruction selection matches.
+func (f *funcGen) cpuDot(name string, args []string, res types.Type) string {
+	f.nilCheckOf(f.curArgs[0], args[0])
+	f.nilCheckOf(f.curArgs[1], args[1])
+	const v32i8, v16i32, v8i32 = "vector<32xi8>", "vector<16xi32>", "vector<8xi32>"
+	mask := func(n, start, step int) string {
+		s := make([]string, n)
+		for i := range s {
+			s[i] = strconv.Itoa(start + i*step)
+		}
+		return "[" + strings.Join(s, ", ") + "]"
+	}
+	even, odd := mask(16, 0, 2), mask(16, 1, 2)
+	a := f.op("llvm.load %s {alignment = 1 : i64} : %s -> %s", args[0], f.pty(args[0]), v32i8)
+	b := f.op("llvm.load %s {alignment = 1 : i64} : %s -> %s", args[1], f.pty(args[1]), v32i8)
+	// Lane l is pair sum l plus pair sum l+8.
+	lanes, highs := mask(8, 0, 1), mask(8, 8, 1)
+	var l, h string
+	switch name {
+	case "DotU8I8":
+		ext := func(v, kind, m string) string {
+			h := f.op("llvm.shufflevector %s, %s %s : %s", v, v, m, v32i8)
+			return f.op("llvm.%s %s : vector<16xi8> to %s", kind, h, v16i32)
+		}
+		pe := f.op("llvm.mul %s, %s : %s", ext(a, "zext", even), ext(b, "sext", even), v16i32)
+		po := f.op("llvm.mul %s, %s : %s", ext(a, "zext", odd), ext(b, "sext", odd), v16i32)
+		sum := f.op("llvm.add %s, %s : %s", pe, po, v16i32)
+		lo := f.op("llvm.mlir.constant(dense<-32768> : %s) : %s", v16i32, v16i32)
+		hi := f.op("llvm.mlir.constant(dense<32767> : %s) : %s", v16i32, v16i32)
+		c := f.op("llvm.intr.smax(%s, %s) : (%s, %s) -> %s", sum, lo, v16i32, v16i32, v16i32)
+		c = f.op("llvm.intr.smin(%s, %s) : (%s, %s) -> %s", c, hi, v16i32, v16i32, v16i32)
+		// Through int16, as pmaddubsw, with the halves taken before the
+		// extension: extending first lets LLVM fold the truncation away
+		// before the instruction selection sees it.
+		t := f.op("llvm.trunc %s : %s to vector<16xi16>", c, v16i32)
+		th := func(m string) string {
+			v := f.op("llvm.shufflevector %s, %s %s : vector<16xi16>", t, t, m)
+			return f.op("llvm.sext %s : vector<8xi16> to %s", v, v8i32)
+		}
+		l, h = th(lanes), th(highs)
+	case "DotI8":
+		a32 := f.op("llvm.sext %s : %s to vector<32xi32>", a, v32i8)
+		b32 := f.op("llvm.sext %s : %s to vector<32xi32>", b, v32i8)
+		p := f.op("llvm.mul %s, %s : vector<32xi32>", a32, b32)
+		pe := f.op("llvm.shufflevector %s, %s %s : vector<32xi32>", p, p, even)
+		po := f.op("llvm.shufflevector %s, %s %s : vector<32xi32>", p, p, odd)
+		s := f.op("llvm.add %s, %s : %s", pe, po, v16i32)
+		l = f.op("llvm.shufflevector %s, %s %s : %s", s, s, lanes, v16i32)
+		h = f.op("llvm.shufflevector %s, %s %s : %s", s, s, highs, v16i32)
+	}
+	r := f.op("llvm.add %s, %s : %s", l, h, v8i32)
+	slot := f.alloca(v8i32, 32)
+	f.emit("llvm.store %s, %s {alignment = 4 : i64} : %s, %s", r, slot, v8i32, f.pty(slot))
+	return f.load(slot, res)
 }
 
 // constIntArg returns the value of v when it is an integer constant.

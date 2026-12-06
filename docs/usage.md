@@ -435,6 +435,38 @@ base := uintptr(unsafe.Pointer(unsafe.SliceData(b)))
 cpu.Prefetch(base+uintptr(i+64)*4, cpu.Read, 3)
 ```
 
+### Byte dot products
+
+`cpu.DotI8(a, b)` and `cpu.DotU8I8(a, b)` multiply 32 bytes of `a` by 32
+bytes of `b` and sum the products into eight `int32` lanes. They are the
+inner step of quantized matrix products. Lane `l` holds the sum of the
+products of elements `2l`, `2l+1`, `16+2l` and `17+2l`.
+
+| Function | Operands | Result |
+| --- | --- | --- |
+| `DotI8(a, b *[32]int8) [8]int32` | Signed by signed. | The exact sums. |
+| `DotU8I8(a *[32]uint8, b *[32]int8) [8]int32` | Unsigned by signed. | Each sum of two adjacent products is limited to the `int16` range first. No sum is limited when each element of `a` is at most 127. |
+
+The Go bodies define the results, and gc compiles them as they are. marmot
+expands each call to a few vector instructions. In a function compiled for
+x86-64-v3 (see `//marmot:target`), `DotU8I8` becomes `pmaddubsw` and
+`DotI8` becomes two `pmaddwd`.
+
+```go
+//marmot:fastmath contract
+//marmot:target x86-64-v3
+func dot(x, y []BlockQ8_0, scale []float32) float32 {
+	var acc [8]float32
+	for i := range x {
+		p := cpu.DotI8(&x[i].Qs, &y[i].Qs)
+		for l := range 8 {
+			acc[l] += float32(p[l]) * scale[i]
+		}
+	}
+	return acc[0] + acc[1] + acc[2] + acc[3] + acc[4] + acc[5] + acc[6] + acc[7]
+}
+```
+
 ## cgo
 
 Packages that `import "C"` build unchanged: cmd/cgo itself reads the preamble and maps the C
