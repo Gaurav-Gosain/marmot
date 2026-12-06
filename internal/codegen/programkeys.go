@@ -81,6 +81,7 @@ var programKeys = map[string][2]string{
 	"reflectCall":     {"key: rc", "key: usedMethodsHash"},
 	"usedMethods":     {"neutral: not computed in separate builds (keepExported instead)", "key: usedMethodsHash"},
 	"usedMethodsHash": {"neutral: not computed in separate builds", "key: PackageKey"},
+	"pruneFacts":      {"neutral: MARMOT_PRUNE_METHODS (key base)", "neutral: false in whole-program builds"},
 	"droppedPushes":   {"neutral: separate builds keep every push", "key: PackageKey"},
 	"ifaceTypes":      {"neutral: not computed in separate builds", "key: usedMethodsHash"},
 	"ifaceTypeList":   {"neutral: not computed in separate builds", "neutral: the types of ifaceTypes"},

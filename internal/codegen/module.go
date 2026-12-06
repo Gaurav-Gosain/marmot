@@ -57,6 +57,10 @@ type moduleGen struct {
 	slotQueue    []*ssa.Function // slot clones to emit (ctorslot.go)
 	static       *staticInit
 	errs         []error
+
+	// method pruning facts of the module's code (prunefacts.go)
+	pruneInvokes     map[string]bool
+	pruneKE, pruneRC bool
 }
 
 func (p *Program) newModule(pkg *ssa.Package) *moduleGen {
@@ -294,6 +298,7 @@ func (m *moduleGen) finish(name string) (Module, error) {
 		return Module{}, fmt.Errorf("%s", strings.Join(sb, "\n"))
 	}
 	m.emitTypelinks()
+	m.emitPruneFacts()
 	m.emitGCVars()
 	m.emitUsed()
 	keys := make([]string, 0, len(m.decls))

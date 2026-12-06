@@ -119,6 +119,9 @@ func (m *moduleGen) function(fn *ssa.Function, shared bool) {
 		return
 	}
 	m.defined[sym] = true
+	if m.p.pruneFacts {
+		m.scanPruneFacts(fn)
+	}
 	f := &funcGen{
 		m:       m,
 		fn:      fn,

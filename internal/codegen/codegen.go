@@ -177,6 +177,7 @@ type Program struct {
 
 	usedMethods     map[string]bool // method keys called through interfaces
 	usedMethodsHash string
+	pruneFacts      bool // separate build with MARMOT_PRUNE_METHODS=1: modules record prunefacts.go facts
 	// droppedPushes: per package, the symbols of the compatibility pushes
 	// dropUnusedPushes removed. They differ between programs with the same
 	// package source, so they enter PackageKey.
@@ -292,6 +293,7 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 		p.computeUsedMethods()
 	} else {
 		p.keepExported = p.opts.KeepExported
+		p.pruneFacts = pruneFactsOn()
 		p.reflectCall = p.opts.ReflectCall
 		p.punAll = true // no whole-program pun analysis: every access may alias
 	}
