@@ -39,6 +39,25 @@ export const backendArgs = backendArgsFor('dev');
 // links the program's own package with a prebuilt standard library
 export const buildModes = ['dev', 'O2'];
 
+// FEATURES: the lines of the custom section marmot.features (internal/wasmfile FeaturesSection),
+// as internal/driver/wasm.go cleanWasm writes them: "netpoll", runtime/core/src/netpoll.c.
+export const FEATURES = ['netpoll'];
+
+// withFeatures: bytes with a custom section marmot.features of these lines appended (wasm-ld
+// and binaryen write none: the driver adds it after its link too)
+export function withFeatures(bytes, features) {
+  const name = 'marmot.features';
+  const enc = new TextEncoder();
+  const leb = (n) => { const o = []; do { let b = n & 0x7f; n >>>= 7; if (n) b |= 0x80; o.push(b); } while (n); return o; };
+  const nm = enc.encode(name), body = enc.encode(features.map((f) => f + '\n').join(''));
+  const payload = [...leb(nm.length), ...nm, ...body];
+  const sec = new Uint8Array([0, ...leb(payload.length), ...payload]);
+  const out = new Uint8Array(bytes.length + sec.length);
+  out.set(bytes, 0);
+  out.set(sec, bytes.length);
+  return out;
+}
+
 export class Builder {
   constructor(assets, { cache, mode = 'dev', fs } = {}) {
     this.assets = assets;
@@ -77,7 +96,7 @@ export class Builder {
       const t0 = performance.now();
       try { return await fn(); } finally { times[stage] = Math.round(performance.now() - t0); }
     };
-    const key = await sha256(this.assets.version + '\0' + mode + '\0' + switches + '\0' + (lang || 'go') + (web ? '\0web' : '') + (pack ? '\0' + pack + '\0' + gomod : '') + '\0' + src);
+    const key = await sha256(this.assets.version + '\0' + mode + '\0' + switches + '\0' + (lang || 'go') + (web ? '\0web' : '') + (pack ? '\0' + pack + '\0' + gomod : '') + '\0' + FEATURES.join(',') + '\0' + src);
     if (this.cache) {
       const hit = await this.cache.get(key);
       if (hit) return { ok: true, wasm: hit, diagnostics: [], times, cached: true };
@@ -101,9 +120,13 @@ export class Builder {
     const linked = await step('link', async () => this.tool(['wasm-ld', '-o', '/p.wasm', ...entry, '/u.o', '/std.a', '/rt.a'],
       { '/u.o': obj.out, '/std.a': await this.load(lib), '/rt.a': await this.load(jspi ? 'rtJSPI' : 'rt') }, '/p.wasm'));
     if (!linked.out) return { ok: false, diagnostics: [], error: 'link failed (exit ' + linked.code + '):\n' + linked.err, times };
-    const wasm = jspi
+    const switched = jspi
       ? await step('spill', async () => spillPointers(await this.load('binaryen'), linked.out))
       : await step('asyncify', async () => asyncify(await this.load('binaryen'), linked.out, web));
+    // the section the driver writes after its link (cleanWasm): hosts read it to know that stdin
+    // can be nonblocking (the page's terminal: without it a read of stdin waits for a key and
+    // stops every goroutine, so a program that reads keys beside its output never draws)
+    const wasm = withFeatures(switched, FEATURES);
     if (this.cache) await this.cache.put(key, wasm);
     return { ok: true, wasm, diagnostics: front.diagnostics || [], times };
   }

@@ -140,6 +140,11 @@ type Options struct {
 // scheduler waits in poll_oneoff, so a host may return EAGAIN for stdin.
 const FeaturesSection = "marmot.features"
 
+// RuntimeFeatures are the lines the driver writes in FeaturesSection for every
+// module it links: "netpoll", runtime/core/src/netpoll.c. The docs page's
+// in-browser build (internal/play/static/run/build.js FEATURES) writes the same.
+var RuntimeFeatures = []string{"netpoll"}
+
 // Clean rewrites a module as Options say.
 func Clean(b []byte, o Options) ([]byte, error) {
 	ss, err := Parse(b)
