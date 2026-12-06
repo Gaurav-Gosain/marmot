@@ -79,6 +79,10 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 		// initializers) in place of _start.
 		args = append(args, "--no-entry", "--export=_initialize")
 	}
+	objs, err := b.pruneMethods(objs)
+	if err != nil {
+		return err
+	}
 	args = append(args, objs...)
 	args = append(args, rt)
 	hostCallers := os.Getenv("MARMOT_WASM_HOSTCALLERS") == "1"
@@ -284,6 +288,56 @@ func buildWat(cfg Config) (string, error) {
 		return "", fmt.Errorf("wasm-dis: %v: %s", err, b)
 	}
 	return out, nil
+}
+
+// pruneMethods cuts, with MARMOT_PRUNE_METHODS=1, the method table and
+// itab entries of methods that no object calls through an interface
+// (wasmfile.PruneMethods), so wasm-ld drops their code as in a
+// whole-program build. It returns the objects to link: rewritten copies
+// under the build's work directory, or objs unchanged when the switch is
+// off, an object is not a plain object file, or the pass cannot decide
+// (verbose builds say why).
+func (b *build) pruneMethods(objs []string) ([]string, error) {
+	if os.Getenv("MARMOT_PRUNE_METHODS") != "1" {
+		return objs, nil
+	}
+	data := make([][]byte, len(objs))
+	for i, o := range objs {
+		if filepath.Ext(o) != ".o" {
+			b.logf("prune methods: skipped: %s is not an object file", filepath.Base(o))
+			return objs, nil
+		}
+		d, err := os.ReadFile(o)
+		if err != nil {
+			return nil, err
+		}
+		data[i] = d
+	}
+	out, st, err := wasmfile.PruneMethods(data)
+	if err != nil {
+		return nil, err
+	}
+	if st.Skip != "" {
+		b.logf("prune methods: skipped: %s", st.Skip)
+		return objs, nil
+	}
+	b.logf("prune methods: %d entries cut, %d methods without a table entry", st.Entries, st.DeadFuncs)
+	dir := filepath.Join(b.work, "prune")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	res := slices.Clone(objs)
+	for i := range out {
+		if len(out[i]) > 0 && len(data[i]) > 0 && &out[i][0] == &data[i][0] {
+			continue // unchanged
+		}
+		p := filepath.Join(dir, fmt.Sprintf("%d.o", i))
+		if err := os.WriteFile(p, out[i], 0o644); err != nil {
+			return nil, err
+		}
+		res[i] = p
+	}
+	return res, nil
 }
 
 // linkTypeLinks gives reflect its type link table on wasm. ELF and Mach-O
