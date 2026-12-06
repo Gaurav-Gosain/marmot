@@ -7,6 +7,7 @@ import (
 	"go/printer"
 	"go/token"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -74,6 +75,19 @@ func TestProgramKeys(t *testing.T) {
 		t.Fatal("no program flags format in ../driver/incremental.go (progFlags)")
 	}
 	progFlags := string(m[1])
+	// The key base hashes every MARMOT_ variable outside noCodeEffect
+	// (driver writeNoFlags), so a "(key base)" claim that names one is
+	// true only when the variable is not in noCodeEffect, not one of the
+	// backend's backendNoKey switches and not a MARMOT_DEBUG_ variable.
+	stamp, err := os.ReadFile("../driver/stamp.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(stamp), `strings.HasPrefix(k, "MARMOT_") && !noCodeEffect[k]`) {
+		t.Fatal("../driver/stamp.go: writeNoFlags no longer hashes every MARMOT_ variable outside noCodeEffect; update this test")
+	}
+	notKeyed := keyBaseExcluded(t, string(stamp))
+	envVar := regexp.MustCompile(`\bMARMOT_[A-Z0-9_]+\b`)
 	seen := map[string]bool{}
 	for _, f := range fields {
 		seen[f] = true
@@ -86,6 +100,13 @@ func TestProgramKeys(t *testing.T) {
 			cache := [2]string{"separate", "whole"}[i]
 			switch {
 			case strings.HasPrefix(v, "neutral: ") && len(v) > len("neutral: "):
+				if strings.Contains(v, "(key base)") {
+					for _, name := range envVar.FindAllString(v, -1) {
+						if notKeyed[name] || strings.HasPrefix(name, "MARMOT_DEBUG_") {
+							t.Errorf("Program.%s: %s entry says %s is in the key base, but writeNoFlags leaves it out (noCodeEffect, backendNoKey or MARMOT_DEBUG_)", f, cache, name)
+						}
+					}
+				}
 			case strings.HasPrefix(v, "key: "):
 				where := strings.TrimPrefix(v, "key: ")
 				var code, word string
@@ -116,4 +137,42 @@ func TestProgramKeys(t *testing.T) {
 			t.Errorf("programKeys names %s, which is not a field of Program", f)
 		}
 	}
+}
+
+// keyBaseExcluded returns the MARMOT_ variables that writeNoFlags leaves
+// out of the key base: the names in noCodeEffect (stamp.go, with
+// StdFactsEnv) and in backendNoKey (envswitches_gen.go).
+func keyBaseExcluded(t *testing.T, stamp string) map[string]bool {
+	t.Helper()
+	_, body, ok := strings.Cut(stamp, "var noCodeEffect = map[string]bool{")
+	if !ok {
+		t.Fatal("../driver/stamp.go has no noCodeEffect map")
+	}
+	body, _, _ = strings.Cut(body, "\n}\n")
+	gen, err := os.ReadFile("../driver/envswitches_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, nokey, ok := strings.Cut(string(gen), "var backendNoKey = []string{")
+	if !ok {
+		t.Fatal("../driver/envswitches_gen.go has no backendNoKey list")
+	}
+	nokey, _, _ = strings.Cut(nokey, "\n}\n")
+	out := map[string]bool{}
+	for _, s := range regexp.MustCompile(`"(MARMOT_[A-Z0-9_]+)"`).FindAllStringSubmatch(body+nokey, -1) {
+		out[s[1]] = true
+	}
+	if strings.Contains(body, "StdFactsEnv") {
+		files, _ := filepath.Glob("../driver/*.go")
+		for _, f := range files {
+			b, _ := os.ReadFile(f)
+			if m := regexp.MustCompile(`StdFactsEnv\s*=\s*"(MARMOT_[A-Z0-9_]+)"`).FindSubmatch(b); m != nil {
+				out[string(m[1])] = true
+			}
+		}
+	}
+	if !out["MARMOT_ROOT"] {
+		t.Fatal("noCodeEffect parse found no MARMOT_ROOT")
+	}
+	return out
 }

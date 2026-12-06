@@ -36,7 +36,7 @@ var programKeys = map[string][2]string{
 	// MARMOT_* variables are in the key base (driver initKeyBase).
 	"opts":         {"neutral: build options from flags and the target (key base); KeepExported and ReflectCall are ke and rc", "neutral: build options from flags and the target (key base)"},
 	"verifyEnvV":   {"neutral: the switches in force (key base) and functions of this program's code", "neutral: the switches in force (key base) and functions of this program's code"},
-	"passcheck":    {"neutral: MARMOT_PASSCHECK (key base)", "neutral: MARMOT_PASSCHECK (key base)"},
+	"passcheck":    {"neutral: the checkers only read decisions (noCodeEffect); a reject fails the build", "neutral: the checkers only read decisions (noCodeEffect); a reject fails the build"},
 	"realRootOnce": {"neutral: guards realRoot", "neutral: guards realRoot"},
 	"realRoot":     {"neutral: the GOROOT of the toolchain and root (key base)", "neutral: the GOROOT of the toolchain and root (key base)"},
 
