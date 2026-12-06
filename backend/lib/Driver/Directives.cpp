@@ -41,6 +41,13 @@ static unsigned cpuLevel(StringRef cpu) {
 // call cannot forward that ("failed to perform tail call elimination on a
 // call site marked musttail"). The limits were measured with llc; unknown
 // types count as not fitting.
+//
+// Vector results and arguments would differ between the copies (xmm0:xmm1
+// at the baseline, ymm0 from v3), but Go signatures never carry LLVM vector
+// types: Go arrays lower to LLVM arrays, and the vector values of package
+// cpu's intrinsics (codegen intrinsics.go) stay inside function bodies. A
+// frontend that passes vectors across calls must keep them out of
+// //marmot:target functions or give them one ABI.
 static bool returnsInRegs(Type *t, unsigned level) {
   unsigned ints = 0, vecs = 0;
   unsigned vbits = level >= 3 ? 256 : 128;
