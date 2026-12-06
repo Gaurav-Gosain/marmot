@@ -20,8 +20,10 @@ func TestClangFreeJobs(t *testing.T) {
 	}
 	backend := filepath.Join(root, "build", "bin", "marmot-backend")
 	clang := llvmTool("clang")
-	if exec.Command(backend, "clang", clang, "--version").Run() != nil {
-		t.Skip("marmot-backend has no in-process clang driver (MARMOT_LINK_TOOLS)")
+	// A backend without the link tools also exits 0 here: it takes --version as its own flag
+	// and prints LLVM's version, without "clang version".
+	if v, err := exec.Command(backend, "clang", clang, "--version").CombinedOutput(); err != nil || !strings.Contains(string(v), "clang version") {
+		t.Skip("marmot-backend has no in-process clang driver: build it with -DMARMOT_LINK_TOOLS=ON")
 	}
 	dir := t.TempDir()
 	obj := filepath.Join(dir, "m.o")

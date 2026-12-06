@@ -81,6 +81,7 @@ var Table = []Var{
 	{Name: "MARMOT_SPEC", Kind: Switch, Default: "release: default set; dev: none", Area: "codegen", Due: "2026-12-18", Note: "source specializations: 0, 1/all or a comma list (internal/specialize)"},
 	{Name: "MARMOT_GOLIST", Kind: Switch, Default: "off (go list)", Area: "loader", Due: "2026-12-18", Note: "=gobuild lists packages with go/build instead of go list"},
 	{Name: "MARMOT_FASTSTART", Kind: Switch, Default: "on", Area: "loader", Due: "2026-12-31", Note: "memoizes go env results; =0 turns it off"},
+	{Name: "MARMOT_CLANG_FREE", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-31", Note: "=1 links, assembles and asks clang's driver through marmot-backend (MARMOT_LINK_TOOLS build) instead of the clang program"},
 	{Name: "MARMOT_HOME_INSTANCES", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-18", Note: "-release: each large shared function once, in an instances module"},
 	{Name: "MARMOT_LINK_VIA_CLANG", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-18", Note: "links through clang instead of the cached ld command"},
 	{Name: "MARMOT_LOC_COLS", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-18", Note: "=1 keeps location columns in optimized builds"},
