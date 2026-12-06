@@ -39,6 +39,7 @@ type Result struct {
 	SizeStripped int64   `json:"size_stripped_bytes"`
 	Run          *Stat   `json:"run_ms"`
 	RSS          int64   `json:"peak_rss_bytes"`
+	BuildPeakRSS int64   `json:"build_peak_rss_bytes"`
 	OutputMatch  *bool   `json:"output_match"`
 	Load         float64 `json:"load_avg_1m"`
 	LoadEnd      float64 `json:"load_avg_1m_end"`
@@ -813,6 +814,8 @@ func writeTargets(f File, idx map[string]Result, progs []string) {
 	w("- Programs at 10x or more: %d of %d (target: half)\n", ten, len(lines))
 	w("- Programs meeting their class floor: %d of %d\n", met, len(lines))
 	w("- Programs slower than Go: %d (target: none)\n", slower)
+	ls := losses(f.Results)
+	w("- Losses against Go (marmot run time or peak RSS more than %d%% above Go, any toolchain): %d (target: none, see Losses)\n", lossSlackPct, len(ls))
 	failed := 0
 	for _, l := range lines {
 		if !l.have {
@@ -903,6 +906,7 @@ func writeTargets(f File, idx map[string]Result, progs []string) {
 		}
 		w("\n")
 	}
+	w("\n## Losses\n\n%s", lossTable(ls))
 	w("\n## Scoreboard\n\n| Program | Class | Floor | Wall speedup | CPU speedup | Cycles ratio | Status | Build go / dev / release | Owner | Reason |\n|---|---|---|---|---|---|---|---|---|---|\n")
 	sort.SliceStable(lines, func(i, j int) bool {
 		if lines[i].class != lines[j].class {

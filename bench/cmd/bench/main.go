@@ -339,6 +339,9 @@ func main() {
 		}
 	}
 	fmt.Fprintln(os.Stderr, "wrote", path)
+	// The loss list: marmot run time or peak RSS (run and build) more than 2 percent above go.
+	// It goes last, so the tail of a night run log shows it.
+	defer writeLosses(os.Stderr, file.Results)
 	// Keep scratch small: drop the snapshot, binaries and caches of this run.
 	for _, d := range []string{snapDir, filepath.Join(work, "out"), filepath.Join(work, "gocache")} {
 		if d != "" {
