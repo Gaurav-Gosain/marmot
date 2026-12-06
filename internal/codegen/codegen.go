@@ -298,7 +298,7 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 		p.computeUsedMethods()
 	} else {
 		p.keepExported = p.opts.KeepExported
-		p.pruneFacts = pruneFactsOn()
+		p.pruneFacts = pruneFactsOn() && opts.GOARCH == "wasm" // only the wasm link reads them
 		p.reflectCall = p.opts.ReflectCall
 		p.punAll = true // no whole-program pun analysis: every access may alias
 	}

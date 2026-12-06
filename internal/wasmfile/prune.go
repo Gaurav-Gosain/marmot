@@ -40,7 +40,8 @@ const (
 // PruneStats says what PruneMethods did.
 type PruneStats struct {
 	Skip      string // why the objects are unchanged ("" when pruned)
-	Entries   int    // method table entries and itab slots made nil
+	Obj       int    // the object the skip is about, or -1
+	Entries   int    // relocations cut: method table, tfns, mexprs and itab entries
 	DeadFuncs int    // methods that lost every table reference
 }
 
@@ -67,23 +68,34 @@ type pObj struct {
 	segs    [][2]int
 	syms    []pSym
 	relocs  []pReloc
-	at      map[int]int // relocation offset -> index in relocs
+	at      map[int]int     // relocation offset -> index in relocs
+	byName  map[string]pSym // defined data symbols
 }
 
 // symStart is where data symbol s starts in the data section.
 func (o *pObj) symStart(s pSym) int { return o.segs[s.seg][0] + s.off }
 
-// PruneMethods returns the objects with the method table and itab entries
-// of uncalled methods cut, or the objects unchanged with stats.Skip set
-// when it cannot decide safely: a Go object without facts, an rc fact, or a
-// layout it does not know.
+func skip(i int, format string, args ...any) PruneStats {
+	return PruneStats{Skip: fmt.Sprintf(format, args...), Obj: i}
+}
+
+// PruneMethods returns the objects with the entries of uncalled methods
+// cut, or the objects unchanged with stats.Skip set when it cannot decide
+// safely: a Go object without facts, or a layout it does not know.
+//
+// A method table entry i of type T is live when an object calls its name
+// and signature through an interface, or with ke when the name is
+// exported (methodLive of a whole-program build). A dead entry loses its
+// function (T.methods), its method value wrapper (T.tfns, with rc) and
+// its method expression (T.mexprs, with ke or rc). An itab slot loses its
+// function when no live entry names that function.
 func PruneMethods(objs [][]byte) ([][]byte, PruneStats, error) {
-	var st PruneStats
+	st := PruneStats{Obj: -1}
 	ps := make([]*pObj, len(objs))
 	for i, b := range objs {
 		o, err := parsePruneObj(b)
 		if err != nil {
-			return objs, PruneStats{Skip: fmt.Sprintf("object %d: %v", i, err)}, nil
+			return objs, skip(i, "%v", err), nil
 		}
 		ps[i] = o
 	}
@@ -99,7 +111,7 @@ func PruneMethods(objs [][]byte) ([][]byte, PruneStats, error) {
 			continue
 		}
 		for _, s := range o.syms {
-			if s.kind == symData && s.defined && o.dataSec >= 0 {
+			if s.kind == symData && s.defined {
 				if _, ok := data[s.name]; !ok {
 					data[s.name] = ref{o, o.symStart(s), s.size}
 				}
@@ -112,44 +124,41 @@ func PruneMethods(objs [][]byte) ([][]byte, PruneStats, error) {
 		if o == nil {
 			continue
 		}
-		var facts *pSym
-		goObj := false
-		for j, s := range o.syms {
+		facts, goObj := 0, false
+		for _, s := range o.syms {
 			if s.kind != symData || !s.defined {
 				continue
 			}
 			switch {
-			case s.name == PruneFactsSymbol:
-				facts = &o.syms[j]
+			case s.name == PruneFactsSymbol || strings.HasPrefix(s.name, PruneFactsSymbol+"."):
+				// Modules merged into one object keep one facts symbol each.
+				facts++
+				start := o.symStart(s)
+				text := string(o.ss[o.dataSec].Data[start : start+s.size])
+				lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+				if lines[0] != pruneFactsHeader {
+					return objs, skip(i, "facts %q", lines[0]), nil
+				}
+				for _, l := range lines[1:] {
+					switch l {
+					case "ke":
+						ke = true
+					case "rc": // the tfns entries follow their methods
+					default:
+						keys[l] = true
+					}
+				}
 			case isMethodTable(s.name), strings.HasPrefix(s.name, "itab:"):
 				goObj = true
 			}
 		}
-		if facts == nil {
-			if goObj {
-				return objs, PruneStats{Skip: fmt.Sprintf("object %d has method tables and no facts", i)}, nil
-			}
-			continue
-		}
-		start := o.symStart(*facts)
-		text := string(o.ss[o.dataSec].Data[start : start+facts.size])
-		lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-		if lines[0] != pruneFactsHeader {
-			return objs, PruneStats{Skip: fmt.Sprintf("object %d: facts %q", i, lines[0])}, nil
-		}
-		for _, l := range lines[1:] {
-			switch l {
-			case "ke":
-				ke = true
-			case "rc":
-				return objs, PruneStats{Skip: "reflect.Value.Call (rc)"}, nil
-			default:
-				keys[l] = true
-			}
+		if facts == 0 && goObj {
+			return objs, skip(i, "method tables and no facts"), nil
 		}
 	}
-	// Each method table entry decides its function; a function stays when
-	// any entry that names it is live.
+	// The live entries of each method table, and the functions that some
+	// live entry names.
+	deadAt := make([]map[string][]bool, len(ps)) // per object: table -> dead entries
 	seen := map[string]bool{}
 	live := map[string]bool{}
 	for i, o := range ps {
@@ -162,9 +171,19 @@ func PruneMethods(objs [][]byte) ([][]byte, PruneStats, error) {
 				continue
 			}
 			if s.size%methodEntrySize != 0 {
-				return objs, PruneStats{Skip: fmt.Sprintf("object %d: %s has %d bytes", i, s.name, s.size)}, nil
+				return objs, skip(i, "%s has %d bytes", s.name, s.size), nil
 			}
-			for e := o.symStart(s); e < o.symStart(s)+s.size; e += methodEntrySize {
+			n := s.size / methodEntrySize
+			base := strings.TrimSuffix(s.name, ".methods")
+			if t, ok := o.byName[base+".tfns"]; ok && t.size != 4*n {
+				return objs, skip(i, "%s.tfns has %d bytes for %d methods", base, t.size, n), nil
+			}
+			if t, ok := o.byName[base+".mexprs"]; ok && t.size != 8*n {
+				return objs, skip(i, "%s.mexprs has %d bytes for %d methods", base, t.size, n), nil
+			}
+			dead := make([]bool, n)
+			for k := range n {
+				e := o.symStart(s) + k*methodEntrySize
 				fn, ok := o.relocAt(e + methodFnOff)
 				if !ok {
 					continue // nil already
@@ -172,56 +191,73 @@ func PruneMethods(objs [][]byte) ([][]byte, PruneStats, error) {
 				nm, ok1 := o.relocAt(e + methodNameOff)
 				mt, ok2 := o.relocAt(e + methodTypOff)
 				if !ok1 || !ok2 || fn.typ != relocTableIndexI32 {
-					return objs, PruneStats{Skip: fmt.Sprintf("object %d: entry of %s", i, s.name)}, nil
+					return objs, skip(i, "entry %d of %s", k, s.name), nil
 				}
-				n := int(binary.LittleEndian.Uint64(d[e+methodLenOff:]))
+				ln := int(binary.LittleEndian.Uint64(d[e+methodLenOff:]))
 				r, ok := data[o.syms[nm.sym].name]
-				if !ok || nm.addend < 0 || int(nm.addend)+n > r.size {
-					return objs, PruneStats{Skip: fmt.Sprintf("object %d: method name of %s", i, s.name)}, nil
+				if !ok || nm.addend < 0 || int(nm.addend)+ln > r.size {
+					return objs, skip(i, "method name of entry %d of %s", k, s.name), nil
 				}
-				name := string(r.o.ss[r.o.dataSec].Data[r.start+int(nm.addend) : r.start+int(nm.addend)+n])
+				name := string(r.o.ss[r.o.dataSec].Data[r.start+int(nm.addend) : r.start+int(nm.addend)+ln])
 				f := o.syms[fn.sym].name
 				if f == "" {
-					return objs, PruneStats{Skip: fmt.Sprintf("object %d: unnamed method in %s", i, s.name)}, nil
+					return objs, skip(i, "unnamed method in %s", s.name), nil
 				}
 				seen[f] = true
 				if keys[name+"\t"+o.syms[mt.sym].name] || ke && exported(name) {
 					live[f] = true
+				} else {
+					dead[k] = true
 				}
 			}
+			if deadAt[i] == nil {
+				deadAt[i] = map[string][]bool{}
+			}
+			deadAt[i][base] = dead
 		}
 	}
-	dead := map[string]bool{}
 	for f := range seen {
 		if !live[f] {
-			dead[f] = true
+			st.DeadFuncs++
 		}
 	}
-	st.DeadFuncs = len(dead)
 	out := make([][]byte, len(objs))
 	for i, o := range ps {
 		out[i] = objs[i]
-		if o == nil || len(dead) == 0 {
+		if o == nil {
 			continue
 		}
 		cut := map[int]bool{}
+		at := func(off int) {
+			if _, ok := o.relocAt(off); ok {
+				cut[off] = true
+			}
+		}
+		for base, dead := range deadAt[i] {
+			for k, x := range dead {
+				if !x {
+					continue
+				}
+				at(o.symStart(o.byName[base+".methods"]) + k*methodEntrySize + methodFnOff)
+				if t, ok := o.byName[base+".tfns"]; ok {
+					at(o.symStart(t) + 4*k)
+				}
+				if t, ok := o.byName[base+".mexprs"]; ok {
+					at(o.symStart(t) + 8*k)
+					at(o.symStart(t) + 8*k + 4)
+				}
+			}
+		}
 		for _, s := range o.syms {
-			if s.kind != symData || !s.defined {
+			if s.kind != symData || !s.defined || !strings.HasPrefix(s.name, "itab:") {
 				continue
 			}
-			start, end := o.symStart(s), o.symStart(s)+s.size
-			var slot func(off int) bool
-			switch {
-			case isMethodTable(s.name):
-				slot = func(off int) bool { return (off-start)%methodEntrySize == methodFnOff }
-			case strings.HasPrefix(s.name, "itab:"):
-				slot = func(off int) bool { return off-start >= itabFunsOff && (off-start-itabFunsOff)%4 == 0 }
-			default:
-				continue
-			}
-			for off := start; off < end; off++ {
-				if r, ok := o.relocAt(off); ok && r.typ == relocTableIndexI32 && slot(off) && dead[o.syms[r.sym].name] {
-					cut[off] = true
+			start := o.symStart(s)
+			for off := start + itabFunsOff; off+4 <= start+s.size; off += 4 {
+				if r, ok := o.relocAt(off); ok && r.typ == relocTableIndexI32 {
+					if f := o.syms[r.sym].name; seen[f] && !live[f] {
+						cut[off] = true
+					}
 				}
 			}
 		}
@@ -297,7 +333,7 @@ func parsePruneObj(b []byte) (*pObj, error) {
 	if err != nil {
 		return nil, err
 	}
-	o := &pObj{ss: ss, dataSec: -1, relSec: -1, at: map[int]int{}}
+	o := &pObj{ss: ss, dataSec: -1, relSec: -1, at: map[int]int{}, byName: map[string]pSym{}}
 	var funcImports []string
 	link := -1
 	for i, s := range ss {
@@ -348,8 +384,11 @@ func parsePruneObj(b []byte) (*pObj, error) {
 		return nil, r.err
 	}
 	for _, s := range o.syms {
-		if s.kind == symData && s.defined && (s.seg >= len(o.segs) || o.segs[s.seg][0]+s.off+s.size > o.segs[s.seg][1]) {
-			return nil, fmt.Errorf("data symbol %s out of its segment", s.name)
+		if s.kind == symData && s.defined {
+			if s.seg >= len(o.segs) || o.segs[s.seg][0]+s.off+s.size > o.segs[s.seg][1] {
+				return nil, fmt.Errorf("data symbol %s out of its segment", s.name)
+			}
+			o.byName[s.name] = s
 		}
 	}
 	return o, nil

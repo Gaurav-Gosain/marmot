@@ -3,14 +3,17 @@ package wasmfile
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// pruneTestObj builds a relocatable object with a method table of two
-// entries (Area, called through an interface per the facts; perim, not),
-// an itab with both, and the facts text (nil: no facts symbol).
-func pruneTestObj(facts *string) []byte {
+// pruneTestObj builds a relocatable object for type pkg.T with two
+// methods, Area (index 0) and perim (index 1): their method table, method
+// value wrappers (tfns), method expressions (mexprs), an itab with both,
+// and the facts text under factsName (none when facts is nil).
+func pruneTestObj(factsName string, facts *string) []byte {
 	var imp []byte
 	imp = appendUleb(imp, 3)
 	imp = appendName(imp, "env")
@@ -24,10 +27,10 @@ func pruneTestObj(facts *string) []byte {
 	tab := make([]byte, 2*methodEntrySize)
 	binary.LittleEndian.PutUint64(tab[methodLenOff:], 4)
 	binary.LittleEndian.PutUint64(tab[methodEntrySize+methodLenOff:], 9)
-	for i := range tab[methodFnOff : methodFnOff+4] {
-		tab[methodFnOff+i] = 0xaa // the compiler's placeholder, cleared when cut
+	for i := range 4 {
+		tab[methodEntrySize+methodFnOff+i] = 0xaa // a placeholder the cut clears
 	}
-	segs := [][]byte{[]byte("Area"), []byte("pkg.perim"), tab, make([]byte, itabFunsOff+8)}
+	segs := [][]byte{[]byte("Area"), []byte("pkg.perim"), tab, make([]byte, itabFunsOff+8), make([]byte, 8), make([]byte, 16)}
 	if facts != nil {
 		segs = append(segs, []byte(*facts))
 	}
@@ -41,28 +44,30 @@ func pruneTestObj(facts *string) []byte {
 		data = append(data, s...)
 	}
 	var st []byte
-	nsym := 7
+	nsym := 9
 	if facts != nil {
 		nsym++
 	}
 	st = appendUleb(st, uint64(nsym))
 	st = append(st, 0, symUndefined, 0) // 0: pkg.T.Area
 	st = append(st, 0, symUndefined, 1) // 1: pkg.T.perim
-	dsym := func(name string, seg, size int) {
+	dsym := func(name string, seg int) {
 		st = append(st, symData, 0)
 		st = appendName(st, name)
 		st = appendUleb(st, uint64(seg))
 		st = appendUleb(st, 0)
-		st = appendUleb(st, uint64(size))
+		st = appendUleb(st, uint64(len(segs[seg])))
 	}
-	dsym("go:str.a", 0, 4)                  // 2
-	dsym("go:str.p", 1, 9)                  // 3
-	dsym("type:pkg.T.methods", 2, len(tab)) // 4
-	dsym("itab:pkg.T,pkg.I", 3, itabFunsOff+8)
+	dsym("go:str.a", 0)                    // 2
+	dsym("go:str.p", 1)                    // 3
+	dsym("type:pkg.T.methods", 2)          // 4
+	dsym("itab:pkg.T,pkg.I", 3)            // 5
 	st = append(st, symData, symUndefined) // 6: the signature descriptor
 	st = appendName(st, "type:func() int")
+	dsym("type:pkg.T.tfns", 4)   // 7
+	dsym("type:pkg.T.mexprs", 5) // 8
 	if facts != nil {
-		dsym(PruneFactsSymbol, 4, len(*facts)) // 7
+		dsym(factsName, 6) // 9
 	}
 	var link []byte
 	link = appendName(link, "linking")
@@ -74,11 +79,13 @@ func pruneTestObj(facts *string) []byte {
 		typ      byte
 		off, sym int
 	}
-	t0, i0 := starts[2], starts[3]
-	rs := []rl{
-		{relocMemoryAddrI32, t0 + methodNameOff, 2}, {relocMemoryAddrI32, t0 + methodTypOff, 6}, {relocTableIndexI32, t0 + methodFnOff, 0},
-		{relocMemoryAddrI32, t0 + methodEntrySize + methodNameOff, 3}, {relocMemoryAddrI32, t0 + methodEntrySize + methodTypOff, 6}, {relocTableIndexI32, t0 + methodEntrySize + methodFnOff, 1},
-		{relocTableIndexI32, i0 + itabFunsOff, 0}, {relocTableIndexI32, i0 + itabFunsOff + 4, 1},
+	m, it, tf, mx := starts[2], starts[3], starts[4], starts[5]
+	var rs []rl
+	for k, nameSym := range []int{2, 3} {
+		e := m + k*methodEntrySize
+		rs = append(rs, rl{relocMemoryAddrI32, e + methodNameOff, nameSym}, rl{relocMemoryAddrI32, e + methodTypOff, 6}, rl{relocTableIndexI32, e + methodFnOff, k})
+		rs = append(rs, rl{relocTableIndexI32, it + itabFunsOff + 4*k, k}, rl{relocTableIndexI32, tf + 4*k, k})
+		rs = append(rs, rl{relocMemoryAddrI32, mx + 8*k, 6}, rl{relocMemoryAddrI32, mx + 8*k + 4, nameSym})
 	}
 	var rel []byte
 	rel = appendName(rel, "reloc.DATA")
@@ -95,9 +102,8 @@ func pruneTestObj(facts *string) []byte {
 	return Encode([]Section{{secImport, imp}, {secData, data}, {SecCustom, link}, {SecCustom, rel}})
 }
 
-// relocTargets lists the function symbols that the object's TABLE_INDEX
-// relocations name, in order.
-func relocTargets(t *testing.T, b []byte) []string {
+// relocsOf lists the relocations of the object as "symbol@table+offset".
+func relocsOf(t *testing.T, b []byte) []string {
 	t.Helper()
 	o, err := parsePruneObj(b)
 	if err != nil || o == nil {
@@ -105,54 +111,63 @@ func relocTargets(t *testing.T, b []byte) []string {
 	}
 	var out []string
 	for _, r := range o.relocs {
-		if r.typ == relocTableIndexI32 {
-			out = append(out, o.syms[r.sym].name)
-		}
-	}
-	return out
-}
-
-// TestPruneMethods: the entries of a method no object calls through an
-// interface lose their function relocation (table and itab) and read 0;
-// a called method keeps both. Without facts, or with an rc fact, nothing
-// changes.
-func TestPruneMethods(t *testing.T) {
-	facts := pruneFactsHeader + "\nArea\ttype:func() int\n"
-	obj := pruneTestObj(&facts)
-	out, st, err := PruneMethods([][]byte{obj})
-	if err != nil || st.Skip != "" {
-		t.Fatalf("PruneMethods: %v, skip %q", err, st.Skip)
-	}
-	if st.Entries != 2 || st.DeadFuncs != 1 {
-		t.Errorf("stats %+v, want 2 entries and 1 dead function", st)
-	}
-	if got := strings.Join(relocTargets(t, out[0]), ","); got != "pkg.T.Area,pkg.T.Area" {
-		t.Errorf("table relocations after the cut: %s, want pkg.T.Area twice", got)
-	}
-	o, _ := parsePruneObj(out[0])
-	d := o.ss[o.dataSec].Data
-	for _, s := range o.syms {
-		if s.name == "type:pkg.T.methods" {
-			e := o.symStart(s) + methodEntrySize + methodFnOff
-			if !bytes.Equal(d[e:e+4], []byte{0, 0, 0, 0}) {
-				t.Errorf("the cut entry reads % x, want 0", d[e:e+4])
+		for _, s := range o.syms {
+			if s.kind == symData && s.defined && r.off >= o.symStart(s) && r.off < o.symStart(s)+s.size {
+				name := strings.TrimPrefix(s.name, "type:pkg.T.")
+				out = append(out, o.syms[r.sym].name+"@"+name+"+"+itoa(r.off-o.symStart(s)))
 			}
 		}
 	}
-	if len(out[0]) != len(obj)-2*3 {
-		t.Errorf("object is %d bytes, want %d (two 3-byte relocations fewer)", len(out[0]), len(obj)-6)
+	slices.Sort(out)
+	return out
+}
+
+func itoa(n int) string { return fmt.Sprintf("%02d", n) }
+
+// TestPruneMethods: the entries of a method no object calls through an
+// interface lose their relocations in the method table, tfns, mexprs and
+// the itab, and read 0; a called method keeps all of them. A facts symbol
+// renamed by a module merge still counts. Without facts, or with a bad
+// header, nothing changes.
+func TestPruneMethods(t *testing.T) {
+	facts := pruneFactsHeader + "\nArea\ttype:func() int\nrc\n"
+	for _, name := range []string{PruneFactsSymbol, PruneFactsSymbol + ".1"} {
+		obj := pruneTestObj(name, &facts)
+		out, st, err := PruneMethods([][]byte{obj})
+		if err != nil || st.Skip != "" {
+			t.Fatalf("%s: PruneMethods: %v, skip %q", name, err, st.Skip)
+		}
+		if st.Entries != 5 || st.DeadFuncs != 1 {
+			t.Errorf("%s: stats %+v, want 5 entries and 1 dead function", name, st)
+		}
+		before, after := relocsOf(t, obj), relocsOf(t, out[0])
+		var gone []string
+		for _, r := range before {
+			if !slices.Contains(after, r) {
+				gone = append(gone, r)
+			}
+		}
+		want := []string{"go:str.p@mexprs+12", "pkg.T.perim@itab:pkg.T,pkg.I+20", "pkg.T.perim@methods+44", "pkg.T.perim@tfns+04", "type:func() int@mexprs+08"}
+		if !slices.Equal(gone, want) {
+			t.Errorf("%s: relocations cut:\n%v\nwant\n%v", name, gone, want)
+		}
+		o, _ := parsePruneObj(out[0])
+		e := o.symStart(o.byName["type:pkg.T.methods"]) + methodEntrySize + methodFnOff
+		if d := o.ss[o.dataSec].Data[e : e+4]; !bytes.Equal(d, []byte{0, 0, 0, 0}) {
+			t.Errorf("%s: the cut entry reads % x, want 0", name, d)
+		}
 	}
 
 	// ke keeps exported methods only: perim stays cut.
 	ke := pruneFactsHeader + "\nke\n"
-	if _, st, _ := PruneMethods([][]byte{pruneTestObj(&ke)}); st.DeadFuncs != 1 {
+	if _, st, _ := PruneMethods([][]byte{pruneTestObj(PruneFactsSymbol, &ke)}); st.DeadFuncs != 1 {
 		t.Errorf("ke: %d dead functions, want 1 (perim)", st.DeadFuncs)
 	}
-	for name, f := range map[string]*string{"no facts": nil, "rc": ptr(pruneFactsHeader + "\nrc\n"), "bad header": ptr("x\n")} {
-		obj := pruneTestObj(f)
+	for name, f := range map[string]*string{"no facts": nil, "bad header": ptr("x\n")} {
+		obj := pruneTestObj(PruneFactsSymbol, f)
 		out, st, err := PruneMethods([][]byte{obj})
-		if err != nil || st.Skip == "" || !bytes.Equal(out[0], obj) {
-			t.Errorf("%s: err %v, skip %q, changed %v; want the object unchanged with a reason", name, err, st.Skip, !bytes.Equal(out[0], obj))
+		if err != nil || st.Skip == "" || st.Obj != 0 || !bytes.Equal(out[0], obj) {
+			t.Errorf("%s: err %v, skip %q (object %d), changed %v; want object 0 unchanged with a reason", name, err, st.Skip, st.Obj, !bytes.Equal(out[0], obj))
 		}
 	}
 }

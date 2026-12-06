@@ -318,6 +318,9 @@ func (b *build) pruneMethods(objs []string) ([]string, error) {
 		return nil, err
 	}
 	if st.Skip != "" {
+		if st.Obj >= 0 {
+			st.Skip = filepath.Base(objs[st.Obj]) + ": " + st.Skip
+		}
 		b.logf("prune methods: skipped: %s", st.Skip)
 		return objs, nil
 	}

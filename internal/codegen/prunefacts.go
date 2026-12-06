@@ -16,15 +16,12 @@ import (
 // each package without the whole program, so every method table entry
 // points at its method (methodLive is true for all) and the linker keeps
 // every method of every type with a descriptor. With this switch each
-// module records, in the section marmot_prune, the facts the whole program
+// wasm module records, in the data symbol marmot.prune.facts, the facts the whole program
 // analysis (computeUsedMethods) takes from its code: the interface methods
 // it calls, by name and signature descriptor, and whether it looks methods
 // up through reflect. The link step reads the facts of all objects and cuts
 // the method table entries no object calls, as a whole program build
 // leaves them nil.
-
-// PruneSection is the section of a module's method pruning facts.
-const PruneSection = "marmot_prune"
 
 // pruneFactsHeader starts the facts of a module; the lines after it are
 // "ke" (a reflect method lookup: keep every exported method), "rc"
@@ -102,15 +99,17 @@ func (m *moduleGen) pruneFactsText() string {
 	return b.String()
 }
 
-// emitPruneFacts writes the module's facts into the section PruneSection,
-// kept in the object by llvm.compiler.used; the linker drops it, since no
-// code reads it.
+// emitPruneFacts writes the module's facts into the data symbol
+// marmot.prune.facts, kept in the object by llvm.compiler.used; the link
+// pass finds it by name (a module merged with others may rename it with a
+// suffix), and wasm-ld drops it, since no code reads it. It has no section
+// of its own: the dev back end (tier0) places only plain globals.
 func (m *moduleGen) emitPruneFacts() {
 	if !m.p.pruneFacts {
 		return
 	}
 	s := m.pruneFactsText()
-	fmt.Fprintf(&m.defs, "  llvm.mlir.global internal constant @marmot.prune.facts(%s) {addr_space = 0 : i32, alignment = 1 : i64, section = %q} : !llvm.array<%d x i8>\n",
-		mlir.Quote(s), PruneSection, len(s))
+	fmt.Fprintf(&m.defs, "  llvm.mlir.global internal constant @marmot.prune.facts(%s) {addr_space = 0 : i32, alignment = 1 : i64} : !llvm.array<%d x i8>\n",
+		mlir.Quote(s), len(s))
 	m.compilerUsed = append(m.compilerUsed, cAddr("marmot.prune.facts"))
 }
