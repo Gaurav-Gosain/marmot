@@ -72,13 +72,19 @@ void rewrite(Plan &p) {
   // Bytes needed; a negative or huge length goes to the allocator unchanged,
   // so it panics exactly as before.
   auto bytes = [&](Value n) -> Value {
-    Value packed = LLVM::LShrOp::create(b, loc, LLVM::AddOp::create(b, loc, n, c(7)), c(3));
+    // One builder call per statement: the order of a call's arguments is
+    // the compiler's choice (arg_order.py).
+    Value c7 = c(7);
+    Value rounded = LLVM::AddOp::create(b, loc, n, c7);
+    Value c3 = c(3);
+    Value packed = LLVM::LShrOp::create(b, loc, rounded, c3);
     Value huge = LLVM::ICmpOp::create(b, loc, LLVM::ICmpPredicate::ugt, n, c(int64_t(1) << 44));
     return LLVM::SelectOp::create(b, loc, huge, n, packed);
   };
   Value len = mk.getLen(), cap = mk.getCap();
-  auto packed = MakeSliceOp::create(b, loc, mk.getDescAttr(), TypeAttr::get(i8),
-                                    bytes(len), bytes(cap));
+  Value lenBytes = bytes(len);
+  Value capBytes = bytes(cap);
+  auto packed = MakeSliceOp::create(b, loc, mk.getDescAttr(), TypeAttr::get(i8), lenBytes, capBytes);
   Value data = LLVM::ExtractValueOp::create(b, loc, packed, ArrayRef<int64_t>{0});
   for (LLVM::ExtractValueOp ev : p.lens) {
     ev.replaceAllUsesWith(ev.getPosition()[0] == 1 ? len : cap);
@@ -98,8 +104,9 @@ void rewrite(Plan &p) {
       OpBuilder ub(u);
       if (auto ld = dyn_cast<LLVM::LoadOp>(u)) {
         Value byte = LLVM::LoadOp::create(ub, l, i8, byteAddr);
-        Value v = LLVM::AndOp::create(ub, l, LLVM::LShrOp::create(ub, l, byte, bit),
-                                      LLVM::ConstantOp::create(ub, l, i8, 1));
+        Value shifted = LLVM::LShrOp::create(ub, l, byte, bit);
+        Value lowBit = LLVM::ConstantOp::create(ub, l, i8, 1);
+        Value v = LLVM::AndOp::create(ub, l, shifted, lowBit);
         ld.replaceAllUsesWith(v);
         ld.erase();
       } else {

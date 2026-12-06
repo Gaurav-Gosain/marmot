@@ -1996,8 +1996,12 @@ Value *Parallelizer::emitRowCheck(Plan &P, SCEVExpander &exp, Instruction *at) {
     row->setAAMetadata(f.rowLoad->getAAMetadata());
     Value *ri = lb.CreatePtrToInt(row, i64);
     Value *at2 = lb.CreateAdd(idx, j);
-    lb.CreateStore(lb.CreateAdd(ri, elo), lb.CreateGEP(i64, los, at2));
-    lb.CreateStore(lb.CreateAdd(ri, ehi), lb.CreateGEP(i64, his, at2));
+    // One builder call per argument list: the order of a call's arguments
+    // is the compiler's choice (arg_order.py).
+    Value *rowLo = lb.CreateAdd(ri, elo);
+    lb.CreateStore(rowLo, lb.CreateGEP(i64, los, at2));
+    Value *rowHi = lb.CreateAdd(ri, ehi);
+    lb.CreateStore(rowHi, lb.CreateGEP(i64, his, at2));
     Value *j2 = lb.CreateAdd(j, ConstantInt::get(i64, 1));
     j->addIncoming(j2, body);
     BranchInst *back = lb.CreateCondBr(lb.CreateICmpULE(j2, count), body, after);
@@ -2080,7 +2084,9 @@ void Parallelizer::transform(Plan &P) {
     Value *s2 = exp.expandCodeFor(o.s2, s1->getType(), at);
     Value *e2 = exp.expandCodeFor(o.e2, s1->getType(), at);
     b.SetInsertPoint(at);
-    Value *disjoint = b.CreateOr(b.CreateICmpULE(e1, s2), b.CreateICmpULE(e2, s1));
+    Value *firstBefore = b.CreateICmpULE(e1, s2);
+    Value *secondBefore = b.CreateICmpULE(e2, s1);
+    Value *disjoint = b.CreateOr(firstBefore, secondBefore);
     cond = b.CreateAnd(cond, disjoint, "par.noalias");
   }
   // GPU ranges, expanded with the other conditions (before any block split).
@@ -2156,8 +2162,10 @@ void Parallelizer::transform(Plan &P) {
     for (size_t i = 0; i < gpuVals.size(); i++) {
       GpuVals &v = gpuVals[i];
       Value *slot = pb.CreateConstInBoundsGEP2_32(aty, ranges, 0, i);
-      pb.CreateStore(pb.CreateIntToPtr(v.s, ptr), pb.CreateStructGEP(rty, slot, 0));
-      pb.CreateStore(pb.CreateSub(v.e, v.s), pb.CreateStructGEP(rty, slot, 1));
+      Value *rangeStart = pb.CreateIntToPtr(v.s, ptr);
+      pb.CreateStore(rangeStart, pb.CreateStructGEP(rty, slot, 0));
+      Value *rangeSize = pb.CreateSub(v.e, v.s);
+      pb.CreateStore(rangeSize, pb.CreateStructGEP(rty, slot, 1));
       pb.CreateStore(ConstantInt::get(i64, P.gpuRanges[i].flags), pb.CreateStructGEP(rty, slot, 2));
       Value *woff = v.ws ? pb.CreateSub(v.ws, v.s) : ConstantInt::get(i64, 0);
       Value *wbytes = v.ws ? pb.CreateSub(v.we, v.ws) : ConstantInt::get(i64, 0);
@@ -2196,8 +2204,9 @@ void Parallelizer::transform(Plan &P) {
     if (P.gpu2) {
       inner = pb.CreateZExtOrTrunc(P.innerEnd, i64, "par.n1");
       Value *mul = pb.CreateBinaryIntrinsic(Intrinsic::umul_with_overflow, tc, inner);
-      gn = pb.CreateSelect(pb.CreateExtractValue(mul, 1), ConstantInt::get(i64, 0),
-                           pb.CreateExtractValue(mul, 0), "par.n2");
+      Value *mulOverflow = pb.CreateExtractValue(mul, 1);
+      Value *mulProduct = pb.CreateExtractValue(mul, 0);
+      gn = pb.CreateSelect(mulOverflow, ConstantInt::get(i64, 0), mulProduct, "par.n2");
       gcost = P.innerCost;
     }
     FunctionCallee gf = M.getOrInsertFunction(
