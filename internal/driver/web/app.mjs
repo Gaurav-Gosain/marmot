@@ -152,6 +152,7 @@ function enter(f, ...args) {
     ns = f(...args);
   } catch (e) {
     exited = true;
+    endInput();
     if (timer !== null) clearTimeout(timer);
     if (e instanceof Exit) {
       exitResolve(e.code);
@@ -209,6 +210,126 @@ function findCanvas(sel) {
   return globalThis.document ? document.querySelector(sel) : null;
 }
 
+// ---- input (web.Events) ----
+
+// The events of the program's canvas wait here until Go takes them
+// (poll_events). The listeners attach at Go's first poll, so a page whose
+// program never asks for input keeps the browser's own behavior.
+const events = [];
+let input = null; // { canvas, off }: the canvas listened to and how to stop
+const MAX_EVENTS = 4096;
+const KINDS = { pointerdown: 1, pointermove: 2, pointerup: 3, pointercancel: 4, wheel: 5, keydown: 6, keyup: 7 };
+const PTYPES = { mouse: 0, touch: 1, pen: 2 };
+let lastX = 0, lastY = 0;
+
+// endInput removes the listeners and forgets the events, so that the next run starts clean
+function endInput() {
+  if (input) input.off();
+  input = null;
+  events.length = 0;
+}
+
+function listen(c) {
+  const dpr = () => globalThis.devicePixelRatio || 1;
+  const at = (e) => {
+    // the content box, as web.CanvasSize measures it: inside the border
+    const r = c.getBoundingClientRect();
+    lastX = (e.clientX - r.left - c.clientLeft) * dpr();
+    lastY = (e.clientY - r.top - c.clientTop) * dpr();
+  };
+  const mods = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0) | (e.repeat ? 16 : 0);
+  const push = (ev) => {
+    if (ev.kind === 2) {
+      // a move replaces the move of the same pointer that Go has not taken yet, unless a
+      // down, up or cancel of that pointer came after it
+      for (let i = events.length - 1; i >= 0; i--) {
+        const q = events[i];
+        if (q.id !== ev.id || q.kind > 4) continue;
+        if (q.kind === 2) {
+          events.splice(i, 1);
+          events.push(ev);
+          return;
+        }
+        break;
+      }
+    }
+    if (events.length >= MAX_EVENTS) {
+      // full: a move or wheel is dropped; a down or key down takes the place of the oldest
+      // move or wheel, or is dropped when there is none. An up, cancel or key up always goes
+      // in, so Go sees every button and key that went down go up.
+      if (ev.kind === 2 || ev.kind === 5) return;
+      const up = ev.kind === 3 || ev.kind === 4 || ev.kind === 7;
+      const i = events.findIndex((q) => q.kind === 2 || q.kind === 5);
+      if (i >= 0) events.splice(i, 1);
+      else if (!up) return;
+    }
+    events.push(ev);
+  };
+  const pointer = (e) => {
+    at(e);
+    if (e.type === "pointerdown") {
+      c.focus({ preventScroll: true });
+      try { c.setPointerCapture(e.pointerId); } catch {}
+    }
+    push({ kind: KINDS[e.type], button: e.type === "pointerdown" || e.type === "pointerup" ? e.button : -1, buttons: e.buttons,
+      mods: mods(e), ptype: PTYPES[e.pointerType] ?? 0, id: e.pointerId, x: lastX, y: lastY, dx: 0, dy: 0, key: "", code: "" });
+  };
+  const wheel = (e) => {
+    e.preventDefault();
+    at(e);
+    // lines and pages in pixels, as browsers scroll them
+    const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? c.clientHeight || 400 : 1;
+    push({ kind: 5, button: -1, buttons: e.buttons, mods: mods(e), ptype: 0, id: 1, x: lastX, y: lastY, dx: e.deltaX * k, dy: e.deltaY * k, key: "", code: "" });
+  };
+  const key = (e) => {
+    // Tab moves the focus on, and the browser's shortcuts stay the browser's
+    if (e.key !== "Tab" && !e.ctrlKey && !e.metaKey) e.preventDefault();
+    push({ kind: KINDS[e.type], button: -1, buttons: 0, mods: mods(e), ptype: 0, id: 0, x: lastX, y: lastY, dx: 0, dy: 0, key: e.key, code: e.code });
+  };
+  const menu = (e) => e.preventDefault(); // the right button is the program's
+  const on = [["pointerdown", pointer], ["pointermove", pointer], ["pointerup", pointer], ["pointercancel", pointer],
+    ["wheel", wheel, { passive: false }], ["keydown", key], ["keyup", key], ["contextmenu", menu]];
+  for (const [t, f, o] of on) c.addEventListener(t, f, o);
+  const tabIndex = c.getAttribute("tabindex"), touchAction = c.style.touchAction;
+  if (tabIndex === null) c.tabIndex = 0;
+  c.style.touchAction = "none";
+  return () => {
+    for (const [t, f, o] of on) c.removeEventListener(t, f, o);
+    if (tabIndex === null) c.removeAttribute("tabindex");
+    c.style.touchAction = touchAction;
+  };
+}
+
+// utf8Prefix encodes s and cuts it to at most n bytes at a code point boundary
+function utf8Prefix(s, n) {
+  const b = enc.encode(s);
+  if (b.length <= n) return b;
+  let k = n;
+  while (k > 0 && (b[k] & 0xc0) === 0x80) k--;
+  return b.subarray(0, k);
+}
+
+// putEvent writes ev at p in the layout of web/web_wasip1.go rawEvent (96
+// bytes)
+function putEvent(p, ev) {
+  const v = view();
+  v.setUint8(p, ev.kind);
+  v.setInt8(p + 1, ev.button);
+  v.setUint8(p + 2, ev.buttons);
+  v.setUint8(p + 3, ev.mods);
+  v.setUint8(p + 4, ev.ptype);
+  const key = utf8Prefix(ev.key, 24), code = utf8Prefix(ev.code, 24);
+  v.setUint8(p + 5, key.length);
+  v.setUint8(p + 6, code.length);
+  v.setInt32(p + 8, ev.id, true);
+  v.setFloat64(p + 16, ev.x, true);
+  v.setFloat64(p + 24, ev.y, true);
+  v.setFloat64(p + 32, ev.dx, true);
+  v.setFloat64(p + 40, ev.dy, true);
+  u8().set(key, p + 48);
+  u8().set(code, p + 72);
+}
+
 let framePending = false;
 let afterFrame = null; // run's afterFrame option
 const web = {
@@ -224,6 +345,17 @@ const web = {
       if (afterFrame) afterFrame(t);
       if (stats.frameMs.length < 100000) stats.frameMs.push(performance.now() - t0);
     });
+  },
+  poll_events(p, n) {
+    if (!input) {
+      const c = findCanvas("canvas");
+      if (!c) return 0;
+      input = { canvas: c, off: listen(c) };
+    }
+    const k = Math.min(n, events.length);
+    for (let i = 0; i < k; i++) putEvent(p + 96 * i, events[i]);
+    events.splice(0, k);
+    return k;
   },
   canvas_size(sp, sn, wh, fit) {
     const c = findCanvas(str(sp, sn));
@@ -611,6 +743,7 @@ export const exit = exitCode;
 export function stop(code = 130) {
   if (exited) return;
   exited = true;
+  endInput();
   if (timer !== null) clearTimeout(timer);
   exitResolve(code);
 }

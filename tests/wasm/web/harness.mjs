@@ -5,7 +5,9 @@
 //
 //   node tests/wasm/web/harness.mjs MODE DIR
 //
-// MODE: run (print the program's output and exit code), frames (run for 600
+// MODE: run (print the program's output and exit code), events (dispatch
+// pointer, wheel and key events on the canvas of tests/wasm/web/events and
+// print what Go saw, at a device pixel ratio of 2), frames (run for 600
 // frames and print Go's time per frame), pixels (after 30 frames, copy the
 // canvas to a 2D canvas in the frame that drew it and read the center and
 // corner pixels: a program that draws a shape in the middle must make them
@@ -180,6 +182,37 @@ try {
   requestAnimationFrame(frame);
 } catch (e) { post({ error: String(e && e.stack || e) }); }
 </script>`,
+  events: `<!doctype html><style>html,body{margin:0}canvas{display:block;margin:30px 0 0 40px;width:200px;height:100px;border:3px solid #333}</style><canvas></canvas><script type="module">
+${adapterInfo}
+import { run, exit } from "./app.mjs";
+const lines = [];
+const c = document.querySelector("canvas");
+const seen = (s) => new Promise((r) => { const t = setInterval(() => { if (lines.includes(s)) { clearInterval(t); r(); } }, 10); });
+const attached = () => new Promise((r) => { const t = setInterval(() => { if (c.getAttribute("tabindex") !== null) { clearInterval(t); r(); } }, 10); });
+try {
+  await run({ output: (fd, l) => lines.push(l) });
+  await seen("ready");
+  // positions are from the bounding box, which includes the 3 px border: Go gets them from
+  // inside the border, as web.CanvasSize measures the canvas
+  // before the program asks for input, the canvas is as the page made it
+  const before = { tabindex: c.getAttribute("tabindex"), touchAction: c.style.touchAction };
+  await attached();
+  const after = { tabindex: c.getAttribute("tabindex"), touchAction: c.style.touchAction };
+  const r = c.getBoundingClientRect();
+  const P = (type, x, y, o = {}) => c.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: r.left + x, clientY: r.top + y, pointerId: 7, pointerType: "touch", ...o }));
+  P("pointerdown", 10, 20, { button: 0, buttons: 1 });
+  P("pointermove", 11, 21, { button: -1, buttons: 1 });
+  P("pointermove", 50, 50, { button: -1, buttons: 0, pointerId: 8 }); // another pointer
+  P("pointermove", 12, 22, { button: -1, buttons: 1 }); // replaces the first move of pointer 7
+  P("pointerup", 12, 22, { button: 0, buttons: 0 });
+  c.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: r.left + 30, clientY: r.top + 40, deltaY: 3, deltaMode: 1 }));
+  c.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "ArrowLeft", code: "ArrowLeft", shiftKey: true }));
+  c.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "ArrowLeft", code: "ArrowLeft", repeat: true }));
+  c.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "q", code: "KeyQ" }));
+  const code = await exit;
+  post({ lines, code, before, after, dpr: devicePixelRatio, restored: { tabindex: c.getAttribute("tabindex"), touchAction: c.style.touchAction } });
+} catch (e) { post({ lines, error: String(e && e.stack || e) }); }
+</script>`,
   stop: `<!doctype html><style>canvas{width:200px;height:100px}</style><canvas id="decoy"></canvas><canvas id="mine"></canvas><script type="module">
 ${adapterInfo}
 import { run, stats, exit } from "./app.mjs";
@@ -278,6 +311,8 @@ const profile = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "chromium-"));
 server.listen(0, "127.0.0.1", () => {
   const port = server.address().port;
   const flags = ["--headless=new", "--no-sandbox", "--no-first-run", "--user-data-dir=" + profile, "--enable-unsafe-webgpu", "--ignore-gpu-blocklist"];
+  // events: positions in device pixels, at a device pixel ratio that is not 1
+  if (mode === "events") flags.push("--force-device-scale-factor=2");
   switch (process.env.WEBGPU_ADAPTER || "gpu") {
     case "gpu":
       flags.push("--enable-features=Vulkan", "--use-angle=vulkan");

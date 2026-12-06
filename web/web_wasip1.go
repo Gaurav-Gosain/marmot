@@ -4,7 +4,7 @@ package web
 
 import (
 	"os"
-	_ "unsafe" // go:linkname
+	"unsafe"
 
 	"github.com/Gaurav-Gosain/marmot/internal/hostcall"
 )
@@ -16,6 +16,76 @@ func requestFrame()
 
 //go:wasmimport web canvas_size
 func canvasSize(selector string, wh *[2]uint32, fit bool) bool
+
+// pollEvents moves up to n events of the canvas into buf and returns how
+// many it moved. The first call attaches the listeners to the canvas.
+//
+//go:wasmimport web poll_events
+func pollEvents(buf unsafe.Pointer, n int32) int32
+
+// rawEvent is the layout app.mjs writes (96 bytes, little-endian).
+type rawEvent struct {
+	kind    uint8
+	button  int8
+	buttons uint8
+	mods    uint8 // 1 shift, 2 ctrl, 4 alt, 8 meta, 16 repeat
+	ptype   uint8 // 0 mouse, 1 touch, 2 pen
+	keyLen  uint8
+	codeLen uint8
+	_       uint8
+	id      int32
+	_       int32
+	x, y    float64
+	dx, dy  float64
+	key     [24]byte
+	code    [24]byte
+}
+
+var (
+	rawEvents [64]rawEvent
+	ptypes    = [...]string{"mouse", "touch", "pen"}
+)
+
+// Events returns the input events of the program's canvas since the last
+// call, oldest first, or nil when there are none. A frame function calls
+// it once a frame.
+//
+// The first call makes the canvas take input: it attaches the listeners,
+// makes the canvas focusable (a click gives it the keyboard), and turns off
+// the browser's touch gestures on it (a drag does not scroll the page).
+// Until then the page behaves as if the program had no input.
+func Events() []Event {
+	var evs []Event
+	for {
+		n := int(pollEvents(unsafe.Pointer(&rawEvents[0]), int32(len(rawEvents))))
+		for _, r := range rawEvents[:n] {
+			e := Event{
+				Kind:      EventKind(r.kind),
+				X:         r.x,
+				Y:         r.y,
+				Button:    int(r.button),
+				Buttons:   int(r.buttons),
+				PointerID: int(r.id),
+				DX:        r.dx,
+				DY:        r.dy,
+				Key:       string(r.key[:min(int(r.keyLen), len(r.key))]),
+				Code:      string(r.code[:min(int(r.codeLen), len(r.code))]),
+				Shift:     r.mods&1 != 0,
+				Ctrl:      r.mods&2 != 0,
+				Alt:       r.mods&4 != 0,
+				Meta:      r.mods&8 != 0,
+				Repeat:    r.mods&16 != 0,
+			}
+			if int(r.ptype) < len(ptypes) {
+				e.PointerType = ptypes[r.ptype]
+			}
+			evs = append(evs, e)
+		}
+		if n < len(rawEvents) {
+			return evs
+		}
+	}
+}
 
 // mainMain is the program's main.main. -target web links a reactor that
 // does not run it (codegen's Reactor without ReactorMain); marmot_web_start

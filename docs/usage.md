@@ -652,6 +652,45 @@ place of the console.
 calls `web.OnFrame` (package `github.com/Gaurav-Gosain/marmot/web`) and returns from `main`;
 the function then runs once for each animation frame.
 
+### Input
+
+`web.Events()` returns the input events of the program's canvas since the last call, oldest
+first. A frame function calls it once a frame:
+
+```go
+web.OnFrame(func(t float64) {
+	for _, e := range web.Events() {
+		switch e.Kind {
+		case web.PointerDown:
+			drop(e.X, e.Y)
+		case web.KeyDown:
+			if e.Key == " " {
+				paused = !paused
+			}
+		}
+	}
+	draw()
+})
+```
+
+| Field | Contents |
+| --- | --- |
+| `Kind` | `PointerDown`, `PointerMove`, `PointerUp`, `PointerCancel`, `Wheel`, `KeyDown` or `KeyUp`. |
+| `X`, `Y` | The position in the canvas in device pixels, the units of `web.CanvasSize`. `0, 0` is the top left corner. |
+| `Button` | The button that went down or up: `0` main (left, a finger, a pen), `1` middle, `2` secondary (right). `-1` for other kinds. |
+| `Buttons` | The buttons that are down: `1` main, `2` secondary, `4` middle. |
+| `PointerID`, `PointerType` | Which pointer: each finger has its own ID. The type is `mouse`, `touch` or `pen`. |
+| `DX`, `DY` | The scroll of a `Wheel` event in pixels. `DY > 0` scrolls down. |
+| `Key`, `Code` | The key as the browser names it (`"a"`, `"ArrowLeft"`, `" "`) and its place on the keyboard (`"KeyA"`, `"Space"`). |
+| `Shift`, `Ctrl`, `Alt`, `Meta`, `Repeat` | The modifier keys, and a key that repeats while it is held. |
+
+The first call of `web.Events` makes the canvas take input. A click gives it the keyboard, a drag
+on a touch screen does not scroll the page, and the right button does not open a menu. A drag
+that starts on the canvas goes on when the pointer leaves it. Pointer moves that the program has
+not taken yet are merged, so a slow frame gets one move per pointer. A program that never calls
+`web.Events` leaves the canvas as the page made it. In a build for another target, `web.Events`
+returns nil.
+
 ### WebGPU
 
 Package `web/wgpu` follows the API of `github.com/cogentcore/webgpu/wgpu`. A program written

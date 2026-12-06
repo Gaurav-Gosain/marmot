@@ -73,6 +73,19 @@ for mode in $modes; do
 			fail=1
 		fi
 	fi
+	if build events ./tests/wasm/web/events "$mode"; then
+		"$NODE" $H events "$work/events-$mode" > "$work/events.out" 2>&1
+		# what Go must see of the events that the page dispatches (harness.mjs events), at a
+		# device pixel ratio of 2, and the canvas as the page made it before the first
+		# web.Events and after the program ends
+		if "$NODE" tests/wasm/web/events/check.cjs "$work/events.out" > "$work/events.check" 2>&1; then
+			echo "ok   events $mode: pointer, wheel and keys reach web.Events (device pixel ratio 2)"
+		else
+			echo "FAIL events $mode"
+			cat "$work/events.check" "$work/events.out"
+			fail=1
+		fi
+	fi
 	if build webgl-example ./web/examples/webgl "$mode"; then
 		"$NODE" $H frames "$work/webgl-example-$mode" > "$work/webgl-example.out" 2>&1 || fail=1
 		echo "frames webgl-example $mode:"
