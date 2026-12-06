@@ -99,7 +99,8 @@ ln -sfn "$version" "$HOME_DIR/current"
 mkdir -p "$HOME_DIR/bin"
 ln -sf ../current/build/bin/marmot "$HOME_DIR/bin/marmot"
 
-say "Installed $("$HOME_DIR/bin/marmot" version 2>/dev/null || echo "marmot $version") in $HOME_DIR/$version"
+# MARMOT_OUTPUT=plain: under a coding agent marmot version writes JSON.
+say "Installed $(MARMOT_OUTPUT=plain "$HOME_DIR/bin/marmot" version 2>/dev/null || echo "marmot $version") in $HOME_DIR/$version"
 say ""
 case ":$PATH:" in
 *":$HOME_DIR/bin:"*) ;;
