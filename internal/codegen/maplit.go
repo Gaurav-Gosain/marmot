@@ -13,10 +13,10 @@ import (
 // keys and values, and one loop of mapassign and a value copy, instead of
 // a mapassign call per entry (tuios fa.init, icons.init, html.init).
 //
-// The entries are the MapUpdates of a MakeMap in its block, in order; the
-// constant ones before the first that is not constant (a run-time key may
-// equal a constant one, and the later update wins) run as the loop, at
-// the place of the last of them. Off with MARMOT_LITCOPY=0 (litcopy.go).
+// The entries are the MapUpdates of a MakeMap in its block, in order, up
+// to the first other use of the map; the constant ones before the first
+// that is not constant (a run-time key may equal a constant one, and the
+// later update wins) run as the loop, at the place of the last of them. Off with MARMOT_LITCOPY=0 (litcopy.go).
 
 // minMapLitEntries is the fewest constant entries worth a loop.
 const minMapLitEntries = 8
@@ -47,9 +47,18 @@ func (f *funcGen) constMap(s *staticInit, mm *ssa.MakeMap, done map[ssa.Instruct
 	mt := mapTypeOf(mm.Type())
 	var ups []*ssa.MapUpdate
 	var keys, vals []cv
+	var ops []*ssa.Value
 	for _, instr := range b.Instrs {
 		u, ok := instr.(*ssa.MapUpdate)
 		if !ok || u.Map != ssa.Value(mm) {
+			// The literal ends at the first other use of the map: a lookup,
+			// len, delete, range, a call, a store or a capture of it. The
+			// loop runs at the place of the last folded update, so a read
+			// before that place would see the map without the folded
+			// entries (maplit_uses.go).
+			if _, debug := instr.(*ssa.DebugRef); !debug && usesValue(instr, mm, &ops) {
+				break
+			}
 			continue
 		}
 		if f.skipInstr[u] || f.fuseSlot[u] != "" {
@@ -92,6 +101,17 @@ func (f *funcGen) constMap(s *staticInit, mm *ssa.MakeMap, done map[ssa.Instruct
 		f.mapLits = map[*ssa.MapUpdate]*mapLit{}
 	}
 	f.mapLits[ups[len(ups)-1]] = ml
+}
+
+// usesValue reports whether instr has v as an operand.
+func usesValue(instr ssa.Instruction, v ssa.Value, ops *[]*ssa.Value) bool {
+	*ops = instr.Operands((*ops)[:0])
+	for _, op := range *ops {
+		if op != nil && *op == v {
+			return true
+		}
+	}
+	return false
 }
 
 // mapLitLoop emits the loop of a folded map literal into map m.
