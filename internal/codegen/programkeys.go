@@ -57,6 +57,7 @@ var programKeys = map[string][2]string{
 	"home":         {"neutral: unused in separate builds", "neutral: modules are not cached with home instances (driver cacheable)"},
 	"recursive":    {"neutral: recursion cycles inside a package, from its source", "neutral: recursion cycles inside a package, from its source"},
 	"recWrap":      {"neutral: from the function's own code", "neutral: from the function's own code"},
+	"loops":        {"neutral: the loop statements and //marmot:unroll lines of a file, from its source", "neutral: the loop statements and //marmot:unroll lines of a file, from its source"},
 	"genericPkg":   {"neutral: packages whose API exposes generic code (genapi), from their API (ModBase)", "neutral: unused in whole-program builds"},
 	"importTags":   {"neutral: escape tags of dependencies, from their facts (ModBase)", "neutral: escape tags of dependencies, from their source (source key)"},
 
