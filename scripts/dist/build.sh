@@ -50,7 +50,13 @@ if [ -n "${JOBS:-}" ]; then export CMAKE_BUILD_PARALLEL_LEVEL=$JOBS; fi
 map="-ffile-prefix-map=$ROOT=."
 # MARMOT_LINK_TOOLS: marmot-backend also runs lld (ld.lld, wasm-ld) and clang's driver in
 # process; the tarball ships ld.lld and wasm-ld as links to it (pack.sh).
-backend/build.sh "-DCMAKE_C_FLAGS=$map" "-DCMAKE_CXX_FLAGS=$map" -DMARMOT_LINK_TOOLS=ON
+# Linux: the release's clang compiles the backend, as in our tests. GCC builds can emit IR in
+# another order (C++ leaves the order of argument evaluation open).
+set -- "-DCMAKE_C_FLAGS=$map" "-DCMAKE_CXX_FLAGS=$map" -DMARMOT_LINK_TOOLS=ON
+if [ "$(uname -s)" = Linux ]; then
+	set -- "$@" "-DCMAKE_C_COMPILER=$LLVM_PREFIX/bin/clang" "-DCMAKE_CXX_COMPILER=$LLVM_PREFIX/bin/clang++"
+fi
+backend/build.sh "$@"
 
 # The runtime core, compiled with the release clang (its bitcode must be readable by LLVM 22).
 make -C runtime/core LLVM="$LLVM_PREFIX" CFLAGS="-O2 $map"
