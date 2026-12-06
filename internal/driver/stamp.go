@@ -403,7 +403,7 @@ var noCodeEffect = map[string]bool{
 	"MARMOT_TIER1": true,
 	// Profiles of the compiler itself, how it reports, and how it shares
 	// the machine.
-	"MARMOT_CPUPROFILE": true, "MARMOT_MEMPROFILE": true,
+	"MARMOT_CPUPROFILE": true, "MARMOT_MEMPROFILE": true, "MARMOT_MEMPROFILE_PEAK": true,
 	"MARMOT_CHECK_CPUPROFILE": true, "MARMOT_CHECK_MEMPROFILE": true,
 	"MARMOT_OUTPUT": true, "MARMOT_SLOTS": true, "MARMOT_SLOTS_DIR": true,
 	// How the up-to-date stamp reads the commit (vcsfast.go): the stamp

@@ -202,6 +202,7 @@ var Table = []Var{
 	{Name: "MARMOT_TEST_INCREMENTAL_MISS", Kind: Debug, Default: "0", Area: "driver", Note: "test hook: first N tries fail as a cache miss"},
 	{Name: "MARMOT_CPUPROFILE", Kind: Debug, Default: "off", Area: "cmd", Note: "=FILE CPU profile of marmot"},
 	{Name: "MARMOT_MEMPROFILE", Kind: Debug, Default: "off", Area: "cmd", Note: "=FILE allocation profile of marmot"},
+	{Name: "MARMOT_MEMPROFILE_PEAK", Kind: Debug, Default: "off", Area: "cmd", Note: "=FILE heap profile of marmot at its largest live heap"},
 	{Name: "MARMOT_CHECK_CPUPROFILE", Kind: Debug, Default: "off", Area: "verify", Note: "=FILE CPU profile of marmot check"},
 	{Name: "MARMOT_CHECK_MEMPROFILE", Kind: Debug, Default: "off", Area: "verify", Note: "=FILE memory profile of marmot check"},
 	{Name: "MARMOT_PASSCHECK", Kind: Debug, Default: "-release: escape,noptr,bigval; dev: none", Area: "verify", Note: "per-compile checkers (verify/ssacheck); reject fails the build"},
