@@ -27,9 +27,14 @@ void rt_snap_taint(const char *why);
 // the dump holds no stale words (false integer-address cuts, unstable bytes).
 extern bool rt_snap_clear_slack;
 #define SNAP_SLACK rt_snap_clear_slack
+// Graph mode: a span starts serving the package whose init runs.
+void rt_snap_span(uintptr_t base, uintptr_t npages);
+void rt_snap_flush_mcache(void);
+#define SNAP_SPAN(s) rt_snap_span((s)->base, (s)->npages)
 #else
 #define SNAP_TAINT(why) ((void)0)
 #define SNAP_SLACK 0
+#define SNAP_SPAN(s) ((void)0)
 #endif
 // Conservative scanning reads arbitrary words (stack redzones, padding).
 #define NO_SANITIZE __attribute__((no_sanitize("address", "thread", "undefined")))

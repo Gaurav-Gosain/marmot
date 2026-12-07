@@ -37,7 +37,7 @@ var sharedRuntimeEnv = []string{
 	// do not change generated code.
 	"MARMOT_GPU", "MARMOT_GPUTRACE", "MARMOT_GPU_CACHE", "MARMOT_GPU_WAIT", "MARMOT_GPU_FORCE", "MARMOT_GPU_FAULT",
 	// Init snapshot debug hooks: the driver passes them on to the runner, which reads them.
-	"MARMOT_SNAPSHOT_CUTPKG", "MARMOT_SNAPSHOT_SURVEY",
+	"MARMOT_SNAPSHOT_CUTPKG", "MARMOT_SNAPSHOT_SURVEY", "MARMOT_SNAPSHOT_GRAPH",
 }
 
 func TestEnvNoClash(t *testing.T) {

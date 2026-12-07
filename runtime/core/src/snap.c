@@ -468,15 +468,213 @@ RT_API void rt_snap_taint_name(const char *p, int64_t n) {
 
 static void dump(void);
 
-static void argv0_fault(int sig, siginfo_t *info, void *ctx) {
+// ---- graph mode (MARMOT_SNAPSHOT_GRAPH=path, linux/amd64) ----
+//
+// A survey run (no cuts) that also records which package's init reads or
+// writes the state of which other package (design note, per-package rerun).
+// When a non-start package's init ends, the pages of its state are mapped
+// PROT_NONE: the heap spans it allocated from (each init starts on fresh
+// spans, and the runner runs without a GC) and the pages of its variables.
+// A fault records "Q reads R" or "Q writes R" for the running init Q and the
+// owner R of the address, then opens the page: PROT_READ after a read, RW
+// after a write, until Q ends. A page that holds the variables of several
+// packages is opened for one instruction only (the trap flag), and the
+// owner comes from the exact address. Pages that hold variables of a start
+// package stay open (the runtime uses them all the time).
+enum { GP_NONE = 0, GP_READ = 1, GP_RW = 2, GP_MULTI = -2 };
+typedef struct {
+  uintptr_t page;  // 0: empty
+  int32_t pkg;     // owner, GP_MULTI for shared variable pages
+  int8_t prot;     // GP_*
+  bool start;      // holds variables of a start package: never protected
+} gpage;
+static int graph_fd = -1;
+static bool graph_on;
+static gpage *gpages;
+static uint64_t gpcap, gpn;
+static uintptr_t *gopened;  // pages opened during the running init
+static uint64_t ngopened, capgopened;
+static uint64_t *gedges;    // (q << 33) | (r << 1) | write, +1 so 0 is empty
+static uint64_t gecap, gen;
+static __thread uintptr_t gstep;  // the page opened for one instruction
+static struct sigaction old_trap;
+static size_t gps;  // page size
+
+static gpage *gp_find(uintptr_t page, bool add) {
+  if (!gpcap) {
+    if (!add) return NULL;
+    gpcap = 1 << 16;
+    gpages = calloc(gpcap, sizeof(gpage));
+    if (!gpages) snap_fail("out of memory");
+  }
+  if (add && gpn * 2 >= gpcap) {
+    gpage *old = gpages;
+    uint64_t oc = gpcap;
+    gpcap *= 2;
+    gpages = calloc(gpcap, sizeof(gpage));
+    if (!gpages) snap_fail("out of memory");
+    gpn = 0;
+    for (uint64_t i = 0; i < oc; i++)
+      if (old[i].page) {
+        gpage *n = gp_find(old[i].page, true);
+        *n = old[i];
+      }
+    free(old);
+  }
+  uint64_t h = ((page / gps) * 0x9e3779b97f4a7c15ull) & (gpcap - 1);
+  while (gpages[h].page) {
+    if (gpages[h].page == page) return &gpages[h];
+    h = (h + 1) & (gpcap - 1);
+  }
+  if (!add) return NULL;
+  gpages[h].page = page;
+  gpages[h].pkg = -1;
+  gpn++;
+  return &gpages[h];
+}
+
+static void gp_own(uintptr_t page, int32_t pkg, bool start) {
+  gpage *g = gp_find(page, true);
+  g->prot = GP_RW;
+  if (g->pkg == -1) g->pkg = pkg;
+  else if (g->pkg != pkg) g->pkg = GP_MULTI;
+  if (start) g->start = true;
+}
+
+// A span starts serving the running init (malloc.c SNAP_SPAN).
+// Span pages are page-aligned and hold one span, so the new owner takes
+// them (a span freed by its old owner, as a map's old table, can be reused).
+void rt_snap_span(uintptr_t base, uintptr_t npages) {
+  if (!graph_on || sp == 0) return;
+  int32_t q = stack[sp - 1];
+  bool st = tab[q].flags & SNAP_START;
+  uintptr_t lo = base & ~(gps - 1), hi = base + npages * PAGE_SIZE;
+  for (uintptr_t p = lo; p < hi; p += gps) {
+    gpage *g = gp_find(p, true);
+    g->pkg = q;
+    g->start = st;
+    if (g->prot != GP_RW) mprotect((void *)p, gps, PROT_READ | PROT_WRITE);
+    g->prot = GP_RW;
+  }
+}
+
+static void gedge(int32_t q, int32_t r, bool write) {
+  uint64_t k = (((uint64_t)q << 33) | ((uint64_t)r << 1) | (write ? 1 : 0)) + 1;
+  if (gen * 2 >= gecap) {
+    uint64_t *old = gedges, oc = gecap;
+    gecap = gecap ? gecap * 2 : 1 << 14;
+    gedges = calloc(gecap, sizeof(uint64_t));
+    if (!gedges) snap_fail("out of memory");
+    gen = 0;
+    for (uint64_t i = 0; i < oc; i++)
+      if (old[i]) gedge((int32_t)((old[i] - 1) >> 33), (int32_t)(((old[i] - 1) >> 1) & 0xffffffff), (old[i] - 1) & 1);
+    free(old);
+  }
+  uint64_t h = (k * 0x9e3779b97f4a7c15ull) & (gecap - 1);
+  while (gedges[h]) {
+    if (gedges[h] == k) return;
+    h = (h + 1) & (gecap - 1);
+  }
+  gedges[h] = k;
+  gen++;
+}
+
+static int64_t var_owner(uintptr_t v);
+
+// Protects the pages of package p's state (its init has ended).
+static void graph_close_pkg(int32_t p) {
+  for (uint64_t i = 0; i < gpcap; i++) {
+    gpage *g = &gpages[i];
+    if (!g->page || g->start) continue;
+    bool mine = g->pkg == p;
+    if (!mine && g->pkg == GP_MULTI) {
+      const snap_pkg *t = &tab[p];
+      for (int64_t k = 0; k < t->nglobs && !mine; k++) {
+        uintptr_t a = (uintptr_t)t->globs[k].addr, z = a + t->globs[k].size;
+        mine = a < g->page + gps && z > g->page;
+      }
+    }
+    if (mine && g->prot != GP_NONE) {
+      mprotect((void *)g->page, gps, PROT_NONE);
+      g->prot = GP_NONE;
+    }
+  }
+}
+
+// Called at each snapshot package's entry: the pages the previous init
+// opened close again.
+static void graph_enter(void) {
+  rt_snap_flush_mcache();
+  for (uint64_t i = 0; i < ngopened; i++) {
+    gpage *g = gp_find(gopened[i], false);
+    if (g && g->prot != GP_NONE) {
+      mprotect((void *)g->page, gps, PROT_NONE);
+      g->prot = GP_NONE;
+    }
+  }
+  ngopened = 0;
+}
+
+#if defined(__linux__) && defined(__x86_64__)
+#include <ucontext.h>
+static bool graph_fault(void *addr, void *ctx) {
+  uintptr_t a = (uintptr_t)addr, page = a & ~(gps - 1);
+  gpage *g = gp_find(page, false);
+  if (!g || g->prot == GP_RW) return false;
+  ucontext_t *uc = ctx;
+  bool write = (uc->uc_mcontext.gregs[REG_ERR] & 2) != 0;
+  int32_t q = sp > 0 ? stack[sp - 1] : -1;
+  int32_t r = g->pkg == GP_MULTI ? (int32_t)var_owner(a) : g->pkg;
+  if (q >= 0 && r >= 0 && r != q && !(tab[q].flags & SNAP_START) && !(tab[r].flags & SNAP_START)) gedge(q, r, write);
+  if (g->pkg == GP_MULTI) {
+    mprotect((void *)page, gps, PROT_READ | PROT_WRITE);
+    gstep = page;
+    uc->uc_mcontext.gregs[REG_EFL] |= 0x100;  // trap after one instruction
+    return true;
+  }
+  int8_t np = write ? GP_RW : GP_READ;
+  mprotect((void *)page, gps, np == GP_RW ? PROT_READ | PROT_WRITE : PROT_READ);
+  if (g->prot == GP_NONE) {
+    if (ngopened == capgopened) {
+      capgopened = capgopened ? capgopened * 2 : 1024;
+      gopened = realloc(gopened, capgopened * sizeof(uintptr_t));
+      if (!gopened) snap_fail("out of memory");
+    }
+    gopened[ngopened++] = page;
+  }
+  g->prot = np;
+  return true;
+}
+
+static void graph_trap(int sig, siginfo_t *info, void *ctx) {
+  ucontext_t *uc = ctx;
+  if (gstep) {
+    mprotect((void *)gstep, gps, PROT_NONE);
+    gstep = 0;
+    uc->uc_mcontext.gregs[REG_EFL] &= ~0x100;
+    return;
+  }
+  if ((old_trap.sa_flags & SA_SIGINFO) && old_trap.sa_sigaction) old_trap.sa_sigaction(sig, info, ctx);
+}
+#define GRAPH_SUPPORTED 1
+#else
+static bool graph_fault(void *addr, void *ctx) { return false; }
+#define GRAPH_SUPPORTED 0
+#endif
+
+static void snap_fault(int sig, siginfo_t *info, void *ctx) {
   uintptr_t a = (uintptr_t)info->si_addr, p = (uintptr_t)argv0_page;
   if (argv0_page && a - p < argv0_pagesz) {
     int32_t i = sp > 0 ? stack[sp - 1] : -1;
-    if (i >= 0 && !(tab[i].flags & SNAP_START)) write_cut(i, "a read of the bytes of os.Args[0]", 3);
+    if (i >= 0 && !(tab[i].flags & SNAP_START)) {
+      if (survey_fd < 0) write_cut(i, "a read of the bytes of os.Args[0]", 3);
+      survey_note(i, 1, "taint", "a read of the bytes of os.Args[0]");
+    }
     mprotect(argv0_page, argv0_pagesz, PROT_READ);
     argv0_open = true;
     return;
   }
+  if (graph_on && graph_fault(info->si_addr, ctx)) return;
   struct sigaction *old = sig == SIGBUS ? &old_bus : &old_segv;
   if ((old->sa_flags & SA_SIGINFO) && old->sa_sigaction) {
     old->sa_sigaction(sig, info, ctx);
@@ -484,6 +682,67 @@ static void argv0_fault(int sig, siginfo_t *info, void *ctx) {
     sigaction(sig, old, NULL);  // the fault repeats under the old handler
   } else {
     old->sa_handler(sig);
+  }
+}
+
+static bool fault_installed;
+static void install_fault(void) {
+  if (fault_installed) return;
+  fault_installed = true;
+  struct sigaction sa;
+  memset(&sa, 0, sizeof sa);
+  sa.sa_sigaction = snap_fault;
+  sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+  sigemptyset(&sa.sa_mask);
+  sigaction(SIGSEGV, &sa, &old_segv);
+  sigaction(SIGBUS, &sa, &old_bus);
+}
+
+// Starts graph mode (runner): owners of the variable pages, the handlers.
+static void graph_start(const char *path) {
+#if GRAPH_SUPPORTED
+  graph_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+  if (graph_fd < 0) return;
+  gps = (size_t)sysconf(_SC_PAGESIZE);
+  for (int64_t i = 0; i < ntab; i++)
+    for (int64_t k = 0; k < tab[i].nglobs; k++) {
+      uintptr_t a = (uintptr_t)tab[i].globs[k].addr, z = a + tab[i].globs[k].size;
+      if (z <= a) continue;
+      for (uintptr_t p = a & ~(gps - 1); p < z; p += gps) gp_own(p, (int32_t)i, tab[i].flags & SNAP_START);
+    }
+  install_fault();
+  struct sigaction sa;
+  memset(&sa, 0, sizeof sa);
+  sa.sa_sigaction = graph_trap;
+  sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+  sigemptyset(&sa.sa_mask);
+  sigaction(SIGTRAP, &sa, &old_trap);
+  graph_on = true;
+#else
+  (void)path;
+#endif
+}
+
+// Ends graph mode before the dump reads every page; writes the edges.
+static void graph_finish(void) {
+  if (!graph_on) return;
+  graph_on = false;
+  for (uint64_t i = 0; i < gpcap; i++)
+    if (gpages[i].page && gpages[i].prot != GP_RW) mprotect((void *)gpages[i].page, gps, PROT_READ | PROT_WRITE);
+  char buf[512];
+  for (int64_t i = 0; i < ntab; i++) {
+    int n = snprintf(buf, sizeof buf, "pkg %.*s %d %s\n", (int)tab[i].namelen, tab[i].name, order[i],
+                     (tab[i].flags & SNAP_START) ? "start" : "init");
+    (void)!write(graph_fd, buf, (size_t)n);
+  }
+  for (uint64_t i = 0; i < gecap; i++) {
+    if (!gedges[i]) continue;
+    uint64_t k = gedges[i] - 1;
+    int32_t q = (int32_t)(k >> 33), r = (int32_t)((k >> 1) & 0xffffffff);
+    int n = snprintf(buf, sizeof buf, "edge %s %.*s %.*s\n", (k & 1) ? "write" : "read", (int)tab[q].namelen,
+                     tab[q].name, (int)tab[r].namelen, tab[r].name);
+    if (n > (int)sizeof buf - 1) n = (int)sizeof buf - 1;
+    (void)!write(graph_fd, buf, (size_t)n);
   }
 }
 
@@ -503,13 +762,7 @@ static void argv0_arm(void) {
   void *pg = mmap(NULL, argv0_pagesz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   if (pg == MAP_FAILED) snap_fail("cannot map the argv[0] page");
   memcpy(pg, SNAP_ARGV0, SNAP_ARGV0_LEN);
-  struct sigaction sa;
-  memset(&sa, 0, sizeof sa);
-  sa.sa_sigaction = argv0_fault;
-  sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-  sigemptyset(&sa.sa_mask);
-  sigaction(SIGSEGV, &sa, &old_segv);
-  sigaction(SIGBUS, &sa, &old_bus);
+  install_fault();
   s0[0] = (uintptr_t)pg;
   argv0_page = pg;
   mprotect(pg, argv0_pagesz, PROT_NONE);
@@ -526,6 +779,7 @@ RT_API void rt_snap_enter(void *guard) {
   }
   if (i == cut) dump();
   if (!(tab[i].flags & SNAP_START)) argv0_arm();
+  if (graph_on) graph_enter();
   // Debugging: MARMOT_SNAPSHOT_CUTPKG=path cuts before that package.
   static const char *cutpkg;
   static bool cutpkg_read;
@@ -548,6 +802,7 @@ RT_API void rt_snap_leave(void *guard) {
   if (tab[i].guard != guard) return;  // the guard was set: the init did not run
   sp--;
   done[i] = 1;
+  if (graph_on && !(tab[i].flags & SNAP_START)) graph_close_pkg(i);
 }
 
 RT_API void rt_snap_done(void) {
@@ -576,6 +831,13 @@ RT_API void rt_snap_main(const snap_pkg *t, int64_t n, const snap_data *d, void 
     survey_fd = open(sv, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
     survey_seen = calloc((size_t)(n > 0 ? n : 1), 1);
     if (!survey_seen) survey_fd = -1;
+  }
+  // Graph mode needs survey mode (no cuts) and no GC (the GC reads every
+  // object, and a collection would free and reuse pages).
+  const char *gpath = rt_getenv("MARMOT_SNAPSHOT_GRAPH");
+  if (gpath && *gpath && survey_fd >= 0) {
+    rt_gc_set_percent(-1);
+    graph_start(gpath);
   }
   // The runner's random numbers come from a fixed state, so the snapshot
   // (map seeds and layouts) is the same from build to build. The Go g of
@@ -930,6 +1192,7 @@ static void dump_bytes(const uint8_t *p, uintptr_t size) {
 }
 
 static void dump(void) {
+  graph_finish();
   find_segments();
   vranges_init();
   const char *tr = rt_getenv("MARMOT_SNAPSHOT_TRACEFILE");

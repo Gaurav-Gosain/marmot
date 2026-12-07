@@ -628,6 +628,7 @@ static void mcache_refill(mcache *c, uint32_t spc) {
   spin_unlock(&heap_lock);
   atomic_fetch_add(&heap_live, (uint64_t)nfree * s->elemsize);
   c->e[spc].span = s;
+  SNAP_SPAN(s);
   TV2_HEAP_ALLOC();
 }
 
@@ -712,6 +713,7 @@ static void *alloc_large(uintptr_t size, uint32_t kind, const uint8_t *ptrmap,
     s->ptrcount = size / elemsize;
   }
   __atomic_store_n(&s->state, SPAN_INUSE, __ATOMIC_RELEASE);
+  SNAP_SPAN(s);
   bool dirty = s->needzero;
   s->needzero = 0;
   spin_unlock(&heap_lock);
@@ -1127,5 +1129,28 @@ RT_API void *rt_alloc_nozero(uintptr_t size) {
   void *p = rt_alloc_nozero_norace(size);
   if (size) race_malloc(p, size, __builtin_return_address(0));
   return p;
+}
+#endif
+
+#if RT_SNAP
+// Graph mode (snap.c): return the current thread's cached spans, so the
+// next package's objects start on spans (and pages) of their own. Without a
+// GC, nothing puts a released span back on a central list.
+void rt_snap_flush_mcache(void) {
+  rt_m *m = getm();
+  if (!m || !m->mcache) return;
+  spin_lock(&heap_lock);
+  mcache *c = m->mcache;
+  for (int k = 0; k < NUM_SPANCLASS; k++) {
+    mspan *s = c->e[k].span;
+    if (s != &empty_span) {
+      mcache_release(s);
+      s->next = central_full[k];
+      central_full[k] = s;
+      c->e[k].span = &empty_span;
+    }
+    c->e[k].freed = NULL;
+  }
+  spin_unlock(&heap_lock);
 }
 #endif

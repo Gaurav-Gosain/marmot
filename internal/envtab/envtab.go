@@ -273,4 +273,5 @@ var Table = []Var{
 	{Name: "MARMOT_SNAPSHOT_KEEP", Kind: Debug, Area: "driver", Note: "=1 keeps the first and second link (OUT.b0, OUT.b1)"},
 	{Name: "MARMOT_SNAPSHOT_CUTPKG", Kind: Debug, Area: "runtime", Note: "PKG: the runner cuts the snapshot before this package (test hook)"},
 	{Name: "MARMOT_SNAPSHOT_SURVEY", Kind: Debug, Area: "runtime", Note: "FILE: the runner lists every snapshot blocker per package and keeps no snapshot"},
+	{Name: "MARMOT_SNAPSHOT_GRAPH", Kind: Debug, Area: "runtime", Note: "FILE: with MARMOT_SNAPSHOT_SURVEY, the runner writes which package inits read or write the state of which others (linux/amd64)"},
 }

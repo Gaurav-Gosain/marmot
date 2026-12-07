@@ -134,7 +134,7 @@ func (b *build) runSnapshot(b0, dir string) (*snapDump, int, error) {
 		// it is unset at start (snap.c recorded inputs). No value of the
 		// build machine reaches the executable.
 		cmd.Env = []string{"MARMOT_SNAPSHOT_RUN=" + dumpPath, "MARMOT_SNAPSHOT_CUT=" + cut}
-		for _, k := range []string{"MARMOT_SNAPSHOT_CUTPKG", "MARMOT_SNAPSHOT_SURVEY"} {
+		for _, k := range []string{"MARMOT_SNAPSHOT_CUTPKG", "MARMOT_SNAPSHOT_SURVEY", "MARMOT_SNAPSHOT_GRAPH"} {
 			if v := os.Getenv(k); v != "" {
 				cmd.Env = append(cmd.Env, k+"="+v)
 			}
