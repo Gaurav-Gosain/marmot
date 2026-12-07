@@ -1056,6 +1056,9 @@ func (b *build) backendArgs(emitKind, batch string) []string {
 		// memory with a GEP's i64 index as it is, which wasm32 rejects
 		// (i32.load8_u of an i64): selection DAG instead.
 		args = append(args, "-fast-isel=false")
+		if b.wasmSIMD() {
+			args = append(args, "-mattr=+simd128")
+		}
 	}
 	if cpu := b.amd64CPU(); cpu != "" && !strings.Contains(os.Getenv("MARMOT_BACKEND_FLAGS"), "-mcpu") {
 		args = append(args, "-mcpu="+cpu)
@@ -1081,6 +1084,19 @@ func (b *build) backendArgs(emitKind, batch string) []string {
 		args = append(args, "-time")
 	}
 	return args
+}
+
+// wasmSIMD reports whether a wasip1/wasm build uses the 128-bit SIMD
+// instructions (simd128): MARMOT_WASM_SIMD=1 turns them on. LLVM then
+// vectorizes loops and lowers vector intrinsics to v128 code, and wasm-ld
+// names simd128 in the target_features section, which wasm-opt reads. Every
+// current browser, node, workerd and wasmtime runs such modules. An engine
+// without SIMD (Safari before 16.4) rejects the whole module when it
+// compiles it: no run-time check is possible inside one module. A -mattr in
+// MARMOT_BACKEND_FLAGS wins (the backend takes the option once).
+func (b *build) wasmSIMD() bool {
+	return b.goarch == "wasm" && os.Getenv("MARMOT_WASM_SIMD") == "1" &&
+		!strings.Contains(os.Getenv("MARMOT_BACKEND_FLAGS"), "-mattr")
 }
 
 // amd64CPU is the x86-64 level GOAMD64 asks for beyond v1 (the backend's

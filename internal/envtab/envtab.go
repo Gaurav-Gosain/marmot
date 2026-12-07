@@ -166,6 +166,7 @@ var Table = []Var{
 	{Name: "MARMOT_WASM_DWARF", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-18", Note: "=1 keeps DWARF in wasm modules (not workers or web)"},
 	{Name: "MARMOT_WASM_HOSTCALLERS", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-18", Note: "=1 links the host-callers runtime build"},
 	{Name: "MARMOT_WASM_SMALL", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-18", Note: "=1 small runtime: no panic report, short traces"},
+	{Name: "MARMOT_WASM_SIMD", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-31", Note: "=1 uses simd128 (128-bit SIMD) in wasm code"},
 	{Name: "MARMOT_WASM_EXNREF", Kind: Switch, Default: "on", Area: "wasm", Due: "2026-12-31", Note: "standard exnref exception handling; =0 off"},
 	{Name: "MARMOT_FRONTEND", Kind: Switch, Default: "off", Area: "play", Due: "2026-12-18", Note: "=1 with -emit mlir: browser playground front-end-only build"},
 	{Name: "MARMOT_ALLOC_REPORT", Kind: Config, Area: "driver", Note: "FILE for allocation decisions (JSON lines)"},
