@@ -44,7 +44,12 @@ var readOnlyRuntime = map[string][]int{
 }
 
 var (
-	reBVOp    = regexp.MustCompile(`^\s*(?:((?:%[\w.$-]+)(?:\s*,\s*%[\w.$-]+)*)\s*=\s*)?"?([a-z_][\w.]*)"?(.*)$`)
+	// reBVOp matches the start of an op line: its results and its name. The
+	// rest of the line is the op's text (bvParse slices it): a trailing (.*)$
+	// made the matcher walk every whole line, 32 of 127 s of driver CPU in a
+	// tuios -release build. A line has no newline, so (.*)$ always matched
+	// the rest and the two forms find the same groups (TestBVOpPrefix).
+	reBVOp    = regexp.MustCompile(`^\s*(?:((?:%[\w.$-]+)(?:\s*,\s*%[\w.$-]+)*)\s*=\s*)?"?([a-z_][\w.]*)"?`)
 	reBVValue = regexp.MustCompile(`%[\w.$-]+`)
 	reBVLabel = regexp.MustCompile(`^\s*\^([\w.$-]+)(?:\((.*)\))?:`)
 	reBVArg   = regexp.MustCompile(`(%[\w.$-]+)\s*:`)
@@ -357,7 +362,7 @@ func bvParse(text string) ([]*bvOp, map[string][]string, error) {
 			}
 			continue
 		}
-		m := reBVOp.FindStringSubmatch(t)
+		m := bvOpMatch(t)
 		if m == nil {
 			return nil, nil, fmt.Errorf("cannot read %q", t)
 		}
@@ -383,6 +388,20 @@ func bvParse(text string) ([]*bvOp, map[string][]string, error) {
 		}
 	}
 	return ops, blockArgs, nil
+}
+
+// bvOpMatch matches op line t: the results (m[1], "" when there are none),
+// the op name (m[2]) and the rest of the line (m[3]). nil: not an op.
+func bvOpMatch(t string) []string {
+	loc := reBVOp.FindStringSubmatchIndex(t)
+	if loc == nil {
+		return nil
+	}
+	m := []string{t[:loc[1]], "", t[loc[4]:loc[5]], t[loc[1]:]}
+	if loc[2] >= 0 {
+		m[1] = t[loc[2]:loc[3]]
+	}
+	return m
 }
 
 // typeColonAt finds the " : " that starts an op's type list, outside brackets and quotes.
