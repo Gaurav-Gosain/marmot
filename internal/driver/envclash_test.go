@@ -36,6 +36,8 @@ var sharedRuntimeEnv = []string{
 	// The runtime's GPU switches. The driver names them only in noCodeEffect (stamp.go): they
 	// do not change generated code.
 	"MARMOT_GPU", "MARMOT_GPUTRACE", "MARMOT_GPU_CACHE", "MARMOT_GPU_WAIT", "MARMOT_GPU_FORCE", "MARMOT_GPU_FAULT",
+	// Init snapshot debug hooks: the driver passes them on to the runner, which reads them.
+	"MARMOT_SNAPSHOT_CUTPKG", "MARMOT_SNAPSHOT_SURVEY",
 }
 
 func TestEnvNoClash(t *testing.T) {

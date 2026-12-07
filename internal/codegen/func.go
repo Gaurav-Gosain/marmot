@@ -22,6 +22,7 @@ type funcGen struct {
 	// InitSnapshot: the package init's guard and the instruction after which
 	// it calls rt_snap_enter (snapshot.go).
 	snapGuard      *ssa.Global
+	snapInput      bool // an input function: rt_snap_input_end before each return
 	snapEnterAfter ssa.Instruction
 	tm             *typeMapper
 	b              *bytes.Buffer // current output

@@ -77,7 +77,18 @@ typedef struct {
   uintptr_t lo, hi;  // the snapshot objects
   uint64_t feat[SNAP_NFEAT];  // CPU features of the build machine
   uint64_t hashkey;           // runtime.hashkey of the runner
+  uint64_t ninputs;
+  const struct snap_input *inputs;  // the environment the inits read
 } snap_data;
+
+// An environment variable that a snapshot init read (syscall.Getenv, and
+// GODEBUG for internal/godebug lookups): the snapshot holds only when its
+// value at start hashes the same (env_hash; 0: not set).
+typedef struct snap_input {
+  uint64_t keylen;
+  const char *key;
+  uint64_t hash;
+} snap_input;
 
 // The CPU features an init may have read (internal/cpu): state derived
 // from them is in the snapshot, so a CPU without one of them runs every
@@ -114,6 +125,25 @@ static bool runner;
 static int survey_fd = -1;
 static uint8_t *survey_seen;  // bit 0: taint written, bit 1: violation written
 static void survey_note(int64_t i, int bit, const char *kind, const char *why);
+
+// Recorded inputs (runner): the environment keys that snapshot inits read,
+// and the depth of input functions on the stack (a touch inside one is the
+// read being recorded, not a cut).
+enum { SNAP_MAXINPUTS = 256, SNAP_MAXKEY = 128 };
+static struct {
+  char key[SNAP_MAXKEY];
+  uint64_t keylen;
+  uint64_t hash;
+} rinputs[SNAP_MAXINPUTS];
+static int nrinputs;
+static int input_depth;
+
+static uint64_t env_hash(const char *v) {
+  if (!v) return 0;
+  uint64_t h = 0xcbf29ce484222325ull;  // FNV-1a
+  for (; *v; v++) h = (h ^ (uint8_t)*v) * 0x100000001b3ull;
+  return h ? h : 1;
+}
 bool rt_snap_clear_slack;
 static int64_t cut = -1;  // runner: dump at rt_snap_enter of this package
 static const char *outpath;
@@ -183,6 +213,14 @@ static void apply(const snap_data *d) {
   cpu_features(f);
   for (int i = 0; i < SNAP_NFEAT; i++)
     if ((f[i] & d->feat[i]) != d->feat[i]) return;  // every init runs, as without a snapshot
+  for (uint64_t i = 0; i < d->ninputs; i++) {
+    char k[SNAP_MAXKEY];
+    const snap_input *in = &d->inputs[i];
+    if (in->keylen >= SNAP_MAXKEY) return;
+    memcpy(k, in->key, in->keylen);
+    k[in->keylen] = 0;
+    if (env_hash(rt_getenv(k)) != in->hash) return;  // the environment differs: every init runs
+  }
   uintptr_t base = get_image_base();
   for (uint64_t i = 0; i < d->nglobs; i++) {
     const snap_gent *e = &d->globs[i];
@@ -309,7 +347,40 @@ RT_API void rt_snap_taint(const char *why) {
   write_cut(i, why, 3);
 }
 
-RT_API void rt_snap_touch(void) { rt_snap_taint("a mutable variable of a start package"); }
+RT_API void rt_snap_touch(void) {
+  if (input_depth > 0) return;  // the read an input function records
+  rt_snap_taint("a mutable variable of a start package");
+}
+
+// Called at the entry of an input function (codegen snapEntry): records
+// that the running snapshot init reads environment variable key.
+RT_API void rt_snap_input_env(const char *k, int64_t n) {
+  if (!runner) return;
+  input_depth++;
+  if (sp == 0 || (tab[stack[sp - 1]].flags & SNAP_START)) return;
+  if (n < 0 || n >= SNAP_MAXKEY) {
+    rt_snap_taint("an environment key too long to record");
+    return;
+  }
+  for (int i = 0; i < nrinputs; i++)
+    if (rinputs[i].keylen == (uint64_t)n && !memcmp(rinputs[i].key, k, (size_t)n)) return;
+  if (nrinputs == SNAP_MAXINPUTS) {
+    rt_snap_taint("too many environment inputs");
+    return;
+  }
+  memcpy(rinputs[nrinputs].key, k, (size_t)n);
+  rinputs[nrinputs].key[n] = 0;
+  rinputs[nrinputs].keylen = (uint64_t)n;
+  rinputs[nrinputs].hash = env_hash(rt_getenv(rinputs[nrinputs].key));
+  nrinputs++;
+}
+
+RT_API void rt_snap_input_godebug(void) { rt_snap_input_env("GODEBUG", 7); }
+
+// Called before each return of an input function.
+RT_API void rt_snap_input_end(void) {
+  if (runner && input_depth > 0) input_depth--;
+}
 
 // A runtime function that hands out an input (codegen snapEntry).
 RT_API void rt_snap_taint_name(const char *p, int64_t n) {
@@ -835,6 +906,12 @@ static void dump(void) {
     }
     put8('M');
     put32(id);
+  }
+  for (int i = 0; i < nrinputs; i++) {
+    put8('I');
+    put32((uint32_t)rinputs[i].keylen);
+    for (uint64_t j = 0; j < rinputs[i].keylen; j++) put8((uint8_t)rinputs[i].key[j]);
+    put64(rinputs[i].hash);
   }
   put8('E');
   if (survey_fd >= 0) write_cut(0, "survey mode", 4);

@@ -128,7 +128,16 @@ func (b *build) runSnapshot(b0, dir string) (*snapDump, int, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		cmd := exec.CommandContext(ctx, b0)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "MARMOT_SNAPSHOT_RUN="+dumpPath, "MARMOT_SNAPSHOT_CUT="+cut)
+		// The runner sees no environment of the build: an init that reads a
+		// variable records it as unset, and the snapshot holds only where
+		// it is unset at start (snap.c recorded inputs). No value of the
+		// build machine reaches the executable.
+		cmd.Env = []string{"MARMOT_SNAPSHOT_RUN=" + dumpPath, "MARMOT_SNAPSHOT_CUT=" + cut}
+		for _, k := range []string{"MARMOT_SNAPSHOT_CUTPKG", "MARMOT_SNAPSHOT_SURVEY"} {
+			if v := os.Getenv(k); v != "" {
+				cmd.Env = append(cmd.Env, k+"="+v)
+			}
+		}
 		tracePath := dumpPath + ".trace"
 		if os.Getenv("MARMOT_SNAPSHOT_TRACE") != "" {
 			cmd.Env = append(cmd.Env, "MARMOT_SNAPSHOT_TRACEFILE="+tracePath)
@@ -205,10 +214,18 @@ type snapObj struct {
 	rels   []snapRel
 }
 
+// snapInput is an environment variable that a snapshot init read, with
+// the hash of its value in the runner (snap.c env_hash; 0: not set).
+type snapInput struct {
+	key  string
+	hash uint64
+}
+
 type snapDump struct {
 	imageBase uint64
 	feat      [6]uint64 // CPU features of the build machine (snap.c cpu_features)
 	hashkey   uint64    // runtime.hashkey of the runner
+	inputs    []snapInput
 	globs     []snapGlob
 	objs      []snapObj
 	maps      []uint32
@@ -290,6 +307,12 @@ func readSnapDump(path string) (*snapDump, error) {
 			d.objs = append(d.objs, o)
 		case 'M':
 			d.maps = append(d.maps, u32())
+		case 'I':
+			k := make([]byte, u32())
+			for i := range k {
+				k[i] = u8()
+			}
+			d.inputs = append(d.inputs, snapInput{key: string(k), hash: u64()})
 		case 'E':
 			return d, nil
 		default:
@@ -336,6 +359,17 @@ func (b *build) assembleSnap(d *snapDump, sPath, oPath string, empty bool) error
 			fmt.Fprintf(w, "\t.quad %d\n", x)
 		}
 		fmt.Fprintf(w, "\t.quad %d\n", d.hashkey)
+		fmt.Fprintf(w, "\t.quad %d, .Lsnap_inputs\n", len(d.inputs))
+		// The header (snap.c snap_data) ends here: the tables follow it
+		// (TestSnapHeaderLayout).
+		fmt.Fprintf(w, ".Lsnap_inputs:\n")
+		for i, in := range d.inputs {
+			fmt.Fprintf(w, "\t.quad %d, .Lsnap_k%d, %d\n", len(in.key), i, in.hash)
+		}
+		for i, in := range d.inputs {
+			fmt.Fprintf(w, ".Lsnap_k%d:\n\t.ascii %q\n", i, in.key)
+		}
+		fmt.Fprintf(w, "\t.p2align 3\n")
 		fmt.Fprintf(w, ".Lsnap_globs:\n")
 		for i, g := range d.globs {
 			fmt.Fprintf(w, "\t.quad %d, %d, .Lsnap_g%d\n", g.imageOff, g.size, i)

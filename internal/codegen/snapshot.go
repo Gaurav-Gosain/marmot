@@ -215,6 +215,12 @@ func (f *funcGen) snapCall(name string, arg string) {
 
 // snapBefore runs before instr is emitted.
 func (f *funcGen) snapBefore(instr ssa.Instruction) {
+	if f.snapInput {
+		if _, ok := instr.(*ssa.Return); ok {
+			f.m.declareRaw("rt_snap_input_end", nil, "", "")
+			f.emit("llvm.call @rt_snap_input_end() : () -> ()")
+		}
+	}
 	if f.snapGuard != nil {
 		if _, ok := instr.(*ssa.Return); ok {
 			f.snapCall("rt_snap_leave", f.value(f.snapGuard))
@@ -247,7 +253,13 @@ func (f *funcGen) snapAfter(instr ssa.Instruction) {
 // map hooks.
 func (f *funcGen) snapEntry() {
 	fn := f.fn
-	if !f.m.p.opts.InitSnapshot || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "runtime" {
+	if !f.m.p.opts.InitSnapshot || fn.Pkg == nil {
+		return
+	}
+	if f.snapInputEntry() {
+		return
+	}
+	if fn.Pkg.Pkg.Path() != "runtime" {
 		return
 	}
 	// Map inserts: the hook runs before the key is hashed (snap.c
@@ -421,4 +433,32 @@ func (p *Program) snapHmapResize() *ssa.Function {
 		return nil
 	}
 	return p.prog.LookupMethod(types.NewPointer(obj.Type()), p.runtime.Pkg, "resize")
+}
+
+// snapInputEntry starts an input function: one whose result depends on the
+// environment only through the keys it names. The runner records the key
+// (snap.c rt_snap_input_env) and does not cut on the reads inside; the
+// snapshot then holds only where the key has the same value at start.
+//
+//   - syscall.Getenv(key) reads key (os.Getenv and os.LookupEnv call it);
+//   - internal/godebug's (*Setting).Value reads GODEBUG (the //go:debug
+//     defaults are fixed in the executable).
+func (f *funcGen) snapInputEntry() bool {
+	fn := f.fn
+	path := fn.Pkg.Pkg.Path()
+	switch {
+	case path == "syscall" && fn.Name() == "Getenv" && fn.Signature.Recv() == nil && len(fn.Params) == 1:
+		s := f.value(fn.Params[0])
+		p, n := f.extractRaw(s, tString, 0), f.extractRaw(s, tString, 1)
+		f.m.declareRaw("rt_snap_input_env", []string{mlir.Ptr, mlir.I64}, "", "")
+		f.emit("llvm.call @rt_snap_input_env(%s, %s) : (%s, i64) -> ()", p, n, mlir.Ptr)
+	case path == "internal/godebug" && fn.Name() == "Value" && fn.Signature.Recv() != nil &&
+		types.TypeString(fn.Signature.Recv().Type(), nil) == "*internal/godebug.Setting":
+		f.m.declareRaw("rt_snap_input_godebug", nil, "", "")
+		f.emit("llvm.call @rt_snap_input_godebug() : () -> ()")
+	default:
+		return false
+	}
+	f.snapInput = true
+	return true
 }
