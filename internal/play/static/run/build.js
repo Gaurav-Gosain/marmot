@@ -148,6 +148,8 @@ export class Builder {
   preload(switches = 'asyncify', mode = this.mode, target, simd = false) {
     const web = target === 'web';
     const jspi = switches === 'jspi' && !web;
+    // a mode without simd archives preloads the plain ones; build() with simd fails for it
+    // instead, so a page asks modes(target, true) before it sets simd
     simd = simd && this.modes(target, true).includes(mode);
     const lib = (web ? 'web:' : 'std:') + (this.modes(target, simd).includes(mode) ? mode : 'dev') + (simd ? ':simd' : '');
     for (const a of ['toolsModule', 'tools', lib, jspi ? 'rtJSPI' : 'rt', jspi ? 'rtBitcodeJSPI' : 'rtBitcode', 'binaryen'])
