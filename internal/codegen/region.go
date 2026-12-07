@@ -354,6 +354,7 @@ func (f *funcGen) callRegionClone(c *ssa.CallCommon, fn *ssa.Function, r string)
 	for _, a := range c.Args {
 		args = append(args, f.value(a))
 	}
+	args = f.refArgs(sigParamTypes(fn.Signature), args, 0)
 	args = append(args, r)
 	args = f.gcArgs(args)
 	if ret == "" {

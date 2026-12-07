@@ -73,6 +73,7 @@ func (m *moduleGen) callAdapter(sig *types.Signature) string {
 		t := sig.Params().At(i).Type()
 		args = append(args, f.load(f.gep("%args", pmt, 0, i), t))
 	}
+	args = f.refArgs(sigParamTypes(sig), args, 0)
 	args = append(args, "%fv")
 	code := f.markAddr(f.op("llvm.load %%fv {alignment = 8 : i64} : %s -> !llvm.ptr", tP))
 	r := f.indirectCall(code, args, params, ret)

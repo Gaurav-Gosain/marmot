@@ -67,6 +67,7 @@ func (f *funcGen) call(c *ssa.CallCommon, instr ssa.Instruction) string {
 	for _, a := range c.Args {
 		args = append(args, f.value(a))
 	}
+	args = f.refArgs(sigParamTypes(sig), args, 0)
 	args = append(args, fv)
 	return f.indirectCall(code, args, params, ret)
 }
@@ -123,6 +124,7 @@ func (f *funcGen) invoke(c *ssa.CallCommon) string {
 	for _, a := range c.Args {
 		args = append(args, f.value(a))
 	}
+	args = f.refArgs(sigParamTypes(stripRecv(sig)), args, 1)
 	return f.indirectCall(code, args, params, ret)
 }
 
@@ -519,6 +521,7 @@ func (f *funcGen) devirtualize(c *ssa.CallCommon) (string, bool) {
 	for _, a := range c.Args {
 		args = append(args, f.value(a))
 	}
+	args = f.refArgs(sigParamTypes(stripRecv(sig)), args, 1)
 	args = f.gcArgs(args)
 	done := f.newBlock()
 	for _, t := range cands {

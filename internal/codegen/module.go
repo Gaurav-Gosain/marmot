@@ -477,11 +477,15 @@ func extAttr(t string, fn *ssa.Function, i int) string {
 func (m *moduleGen) signature(fn *ssa.Function) ([]string, string) {
 	var params []string
 	sig := fn.Signature
+	pt := m.paramType
+	if isCSymbol(m.p.symbol(fn)) {
+		pt = m.tm.valType // the C ABI (floatref.go)
+	}
 	if r := sig.Recv(); r != nil {
-		params = append(params, m.tm.valType(r.Type()))
+		params = append(params, pt(r.Type()))
 	}
 	for v := range sig.Params().Variables() {
-		params = append(params, m.tm.valType(v.Type()))
+		params = append(params, pt(v.Type()))
 	}
 	if len(fn.FreeVars) > 0 {
 		params = append(params, tP)
@@ -494,10 +498,10 @@ func (m *moduleGen) signature(fn *ssa.Function) ([]string, string) {
 func (m *moduleGen) sigTypes(sig *types.Signature, closure bool) ([]string, string) {
 	var params []string
 	if r := sig.Recv(); r != nil {
-		params = append(params, m.tm.valType(r.Type()))
+		params = append(params, m.paramType(r.Type()))
 	}
 	for v := range sig.Params().Variables() {
-		params = append(params, m.tm.valType(v.Type()))
+		params = append(params, m.paramType(v.Type()))
 	}
 	if closure {
 		params = append(params, tP)

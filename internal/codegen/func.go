@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
@@ -206,6 +207,9 @@ func (f *funcGen) gen(sym string, shared bool) {
 			head.WriteString(", ")
 		}
 		fmt.Fprintf(&head, "%s: %s", argNames[i], t)
+		if i < len(fn.Params) && !isCSymbol(sym) {
+			head.WriteString(f.m.refParamAttrs(fn.Params[i].Type()))
+		}
 	}
 	head.WriteString(")")
 	if ret != "" {
@@ -259,6 +263,10 @@ func (f *funcGen) gen(sym string, shared bool) {
 			p := f.gep(f.ctx, st, 0, i+1)
 			f.vals[fv] = f.load(p, fvt[i])
 		}
+	}
+
+	if !isCSymbol(sym) {
+		f.loadRefParams(fn, argNames)
 	}
 
 	if f.m.p.opts.GOARCH == "wasm" && callsRecover(fn) {
@@ -1223,6 +1231,9 @@ func (f *funcGen) directCall(fn *ssa.Function, args []string) string {
 	params, ret := f.m.signature(fn)
 	if len(params) != len(args) {
 		f.fail(token.NoPos, "internal error: call to %s with %d args, want %d", sym, len(args), len(params))
+	}
+	if !isCSymbol(sym) {
+		args = f.refArgs(sigParamTypes(fn.Signature), slices.Clone(args), 0)
 	}
 	sig := fmt.Sprintf("(%s) -> %s", strings.Join(params, ", "), retOrVoid(ret))
 	args = f.gcArgs(args)

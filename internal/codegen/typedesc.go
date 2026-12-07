@@ -649,8 +649,9 @@ func (m *moduleGen) ifaceFunc(t types.Type, sel *types.Selection) string {
 		fmt.Fprintf(&b, "    llvm.store %%a0, %%slot : %s, !llvm.ptr\n", tP)
 		src, srcT = "%slot", mlir.Ptr
 	}
-	if m.tm.isBig(t) {
-		// Big receivers are passed by pointer to the immutable boxed copy.
+	if m.tm.isBig(t) || m.byRef(t) {
+		// Big receivers, and receivers passed by reference (floatref.go),
+		// are passed by pointer to the immutable boxed copy.
 		fmt.Fprintf(&b, "    %%recv = llvm.bitcast %s : %s to %s\n", src, srcT, srcT)
 	} else if isBool(t) {
 		fmt.Fprintf(&b, "    %%r8 = llvm.load %s : %s -> i8\n    %%recv = llvm.trunc %%r8 : i8 to i1\n", src, srcT)
