@@ -23,6 +23,9 @@
 //   built for -target web (target: 'web'), webModes: the modes it has
 //   pack(name, mode) (optional): Uint8Array of pack-<name>-<mode>.a, the standard library and
 //   the modules of a dependency pack (pack: name; its files must be in fs already)
+//   std(mode, 'simd'), web(mode, 'simd'), pack(name, mode, 'simd') (optional): the same
+//   archives built with MARMOT_WASM_SIMD=1 (stdobj -simd: std-<mode>-simd.a and so on), for
+//   build(src, { simd: true }); simdModes and webSimdModes: the modes they exist for
 // cache (optional): {get(key) -> Uint8Array|undefined, put(key, bytes)}, see browserCache.
 import { runWasi } from './wasi.js';
 import { MemFS } from './memfs.js';
@@ -33,7 +36,12 @@ import { MemFS } from './memfs.js';
 // (driver: build.tier0).
 const commonArgs = ['-O', '2', '--emit=obj', '--rt-bitcode=/rtcore.bc', '--target=wasip1/wasm',
   '-fast-isel=false', '-split-large=20000'];
-export const backendArgsFor = (mode) => [...commonArgs, ...(mode === 'dev' ? ['-tier0'] : []), '-keep-call-sites'];
+// SIMD_ARG: the backend argument of MARMOT_WASM_SIMD=1 (internal/wasmfile SIMDBackendArg). A
+// simd build's own object and its archives both have it: the program then uses v128
+// instructions, and an engine without SIMD rejects the whole module (simdSupported).
+export const SIMD_ARG = '-mattr=+simd128';
+export const backendArgsFor = (mode, simd = false) =>
+  [...commonArgs, ...(simd ? [SIMD_ARG] : []), ...(mode === 'dev' ? ['-tier0'] : []), '-keep-call-sites'];
 export const backendArgs = backendArgsFor('dev');
 // the modes the page can build: -release optimizes the whole program at once, and the page
 // links the program's own package with a prebuilt standard library
@@ -74,9 +82,11 @@ export class Builder {
     return this.memo.get(name);
   }
 
-  // modes: the modes this builder's assets can build
-  modes(target) {
-    const have = target === 'web' ? this.assets.webModes ?? [] : this.assets.modes ?? ['dev'];
+  // modes: the modes this builder's assets can build (with simd: those with simd archives)
+  modes(target, simd = false) {
+    const a = this.assets;
+    const have = simd ? (target === 'web' ? a.webSimdModes : a.simdModes) ?? []
+      : target === 'web' ? a.webModes ?? [] : a.modes ?? ['dev'];
     return have.filter((m) => buildModes.includes(m));
   }
 
@@ -84,19 +94,21 @@ export class Builder {
   // target 'web': a program for a web page (marmot build -target web): a reactor linked with
   // web-<mode>.a, always with Asyncify (app.mjs runs it); the result is app.wasm.
   // gomod and pack: a program with modules, its go.mod and the dependency pack that has them
-  async build(src, { onProgress = () => {}, switches = 'asyncify', mode = this.mode, lang, target, gomod, pack } = {}) {
+  // simd: the program's object and the archives use v128 instructions (MARMOT_WASM_SIMD=1);
+  // check simdSupported() first
+  async build(src, { onProgress = () => {}, switches = 'asyncify', mode = this.mode, lang, target, gomod, pack, simd = false } = {}) {
     const web = target === 'web';
     if (web) switches = 'asyncify';
     const jspi = switches === 'jspi';
-    if (!this.modes(target).includes(mode)) return { ok: false, diagnostics: [], error: 'the page cannot build in mode ' + mode, times: {} };
-    const lib = pack ? `pack:${pack}:${mode}` : (web ? 'web:' : 'std:') + mode;
+    if (!this.modes(target, simd).includes(mode)) return { ok: false, diagnostics: [], error: 'the page cannot build in mode ' + mode + (simd ? ' with simd' : ''), times: {} };
+    const lib = (pack ? `pack:${pack}:${mode}` : (web ? 'web:' : 'std:') + mode) + (simd ? ':simd' : '');
     const times = {};
     const step = async (stage, fn) => {
       onProgress({ stage });
       const t0 = performance.now();
       try { return await fn(); } finally { times[stage] = Math.round(performance.now() - t0); }
     };
-    const key = await sha256(this.assets.version + '\0' + mode + '\0' + switches + '\0' + (lang || 'go') + (web ? '\0web' : '') + (pack ? '\0' + pack + '\0' + gomod : '') + '\0' + FEATURES.join(',') + '\0' + src);
+    const key = await sha256(this.assets.version + '\0' + mode + '\0' + switches + '\0' + (lang || 'go') + (web ? '\0web' : '') + (pack ? '\0' + pack + '\0' + gomod : '') + (simd ? '\0simd' : '') + '\0' + FEATURES.join(',') + '\0' + src);
     if (this.cache) {
       const hit = await this.cache.get(key);
       if (hit) return { ok: true, wasm: hit, diagnostics: [], times, cached: true };
@@ -110,7 +122,7 @@ export class Builder {
     for (const a of [lib, jspi ? 'rtJSPI' : 'rt']) this.load(a).catch(() => {});
     this.assets.prefetch?.('binaryen')?.catch(() => {});
     const obj = await step('codegen', async () => {
-      const r = await this.tool([...backendArgsFor(mode), '-o', '/u.o', '/u.mlir'],
+      const r = await this.tool([...backendArgsFor(mode, simd), '-o', '/u.o', '/u.mlir'],
         { '/u.mlir': front.runMlir, '/rtcore.bc': await this.load(jspi ? 'rtBitcodeJSPI' : 'rtBitcode') }, '/u.o');
       return r;
     });
@@ -133,10 +145,11 @@ export class Builder {
 
   // preload: start loading everything a build with these switches needs (the page calls it
   // when the user starts editing, so a Run waits for none of it). Errors show at the build.
-  preload(switches = 'asyncify', mode = this.mode, target) {
+  preload(switches = 'asyncify', mode = this.mode, target, simd = false) {
     const web = target === 'web';
     const jspi = switches === 'jspi' && !web;
-    const lib = (web ? 'web:' : 'std:') + (this.modes(target).includes(mode) ? mode : 'dev');
+    simd = simd && this.modes(target, true).includes(mode);
+    const lib = (web ? 'web:' : 'std:') + (this.modes(target, simd).includes(mode) ? mode : 'dev') + (simd ? ':simd' : '');
     for (const a of ['toolsModule', 'tools', lib, jspi ? 'rtJSPI' : 'rt', jspi ? 'rtBitcodeJSPI' : 'rtBitcode', 'binaryen'])
       this.load(a).catch(() => this.memo.delete(a));
   }
@@ -194,6 +207,11 @@ export class Builder {
     return { code, err: err.slice(-4000), out };
   }
 }
+
+// simdSupported: whether this engine runs v128 code (a build with simd: true). A module with
+// one v128.const function validates only where WebAssembly SIMD is on.
+export const simdSupported = () => WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0,
+  1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 22, 1, 20, 0, 253, 12, ...new Array(16).fill(0), 11]));
 
 // asyncify: the runtime's Asyncify pass (internal/driver/wasm.go asyncifyFlags), no optimization.
 // exports: the host enters the program through exports (a reactor): ctx_run_host stays out of

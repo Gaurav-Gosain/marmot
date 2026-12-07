@@ -43,3 +43,32 @@ func TestBuildJSFeatures(t *testing.T) {
 		t.Error("build.js does not add FEATURES to the module it returns")
 	}
 }
+
+// A build with simd (MARMOT_WASM_SIMD=1 in the driver) must give the page's backend the
+// driver's argument, link the simd archives and key the cache by it: a simd object linked
+// with a plain cached module, or the reverse, runs code the engine may reject.
+func TestBuildJSSIMD(t *testing.T) {
+	b, err := os.ReadFile("static/run/build.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	m := regexp.MustCompile(`(?m)^export const SIMD_ARG = '([^']*)';$`).FindStringSubmatch(src)
+	if m == nil {
+		t.Fatal("build.js has no line export const SIMD_ARG = '...';")
+	}
+	if m[1] != wasmfile.SIMDBackendArg {
+		t.Errorf("build.js SIMD_ARG = %q, the driver passes %q", m[1], wasmfile.SIMDBackendArg)
+	}
+	for _, want := range []string{
+		"(simd ? [SIMD_ARG] : [])",   // backendArgsFor
+		"backendArgsFor(mode, simd)", // the program's object
+		"+ (simd ? ':simd' : '')",    // the archive
+		"(simd ? '\\0simd' : '')",    // the cache key
+		"this.modes(target, simd)",   // the modes that have simd archives
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("build.js lacks %s", want)
+		}
+	}
+}

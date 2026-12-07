@@ -21,6 +21,9 @@
 // imports what -src imports outside the standard library, with -src's go.mod and go.sum: the
 // archive pack-NAME-MODE.a is the standard library and those modules' packages, built as one
 // program, which the page links in place of std-MODE.a (a dependency pack, deploy/play/pack).
+//
+// With -simd the build has MARMOT_WASM_SIMD=1 (v128 instructions), and the archive name gets
+// -simd before .a (std-MODE-simd.a): the page links it for a build with simd (build.js).
 package main
 
 import (
@@ -56,6 +59,7 @@ func main() {
 	prog := flag.String("src", "", "with -pack: the program, whose imports outside the standard library go in")
 	gomod := flag.String("mod", "", "with -pack: its go.mod")
 	gosum := flag.String("sum", "", "with -pack: its go.sum")
+	simd := flag.Bool("simd", false, "build with MARMOT_WASM_SIMD=1: std-MODE-simd.a")
 	flag.Parse()
 	tool := func(n string) string {
 		if *llvmBin != "" {
@@ -111,6 +115,9 @@ func main() {
 	if *pack != "" {
 		name = "pack-" + *pack + "-" + *mode + ".a"
 	}
+	if *simd {
+		name = strings.TrimSuffix(name, ".a") + "-simd.a"
+	}
 	switch *mode {
 	case "dev":
 	case "O2":
@@ -120,7 +127,10 @@ func main() {
 	}
 	cmd := exec.Command(*marmot, append(args, ".")...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "MARMOT_TIER1=0", "MARMOT_OUTPUT=plain", "CGO_ENABLED=0")
+	cmd.Env = append(os.Environ(), "MARMOT_TIER1=0", "MARMOT_OUTPUT=plain", "CGO_ENABLED=0", "MARMOT_WASM_SIMD=0")
+	if *simd {
+		cmd.Env = append(cmd.Env, "MARMOT_WASM_SIMD=1")
+	}
 	if *root != "" {
 		cmd.Env = append(cmd.Env, "MARMOT_ROOT="+*root)
 	}

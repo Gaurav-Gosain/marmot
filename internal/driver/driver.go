@@ -25,6 +25,7 @@ import (
 	"github.com/Gaurav-Gosain/marmot/internal/loader"
 	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 	"github.com/Gaurav-Gosain/marmot/internal/specialize"
+	"github.com/Gaurav-Gosain/marmot/internal/wasmfile"
 	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
@@ -1057,7 +1058,7 @@ func (b *build) backendArgs(emitKind, batch string) []string {
 		// (i32.load8_u of an i64): selection DAG instead.
 		args = append(args, "-fast-isel=false")
 		if b.wasmSIMD() {
-			args = append(args, "-mattr=+simd128")
+			args = append(args, wasmfile.SIMDBackendArg)
 		}
 	}
 	if cpu := b.amd64CPU(); cpu != "" && !strings.Contains(os.Getenv("MARMOT_BACKEND_FLAGS"), "-mcpu") {

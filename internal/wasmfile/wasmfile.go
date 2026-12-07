@@ -140,6 +140,11 @@ type Options struct {
 // scheduler waits in poll_oneoff, so a host may return EAGAIN for stdin.
 const FeaturesSection = "marmot.features"
 
+// SIMDBackendArg is the backend argument of MARMOT_WASM_SIMD=1: wasm32 code
+// with the 128-bit SIMD instructions. The page's build (internal/play
+// static/run/build.js SIMD_ARG) passes the same.
+const SIMDBackendArg = "-mattr=+simd128"
+
 // RuntimeFeatures are the lines the driver writes in FeaturesSection for every
 // module it links: "netpoll", runtime/core/src/netpoll.c. The docs page's
 // in-browser build (internal/play/static/run/build.js FEATURES) writes the same.
