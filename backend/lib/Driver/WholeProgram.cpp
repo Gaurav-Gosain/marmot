@@ -94,7 +94,7 @@ bool splitAssocOn();
 namespace {
 
 // Bump when the meaning of a cache entry changes.
-constexpr const char *kCacheVersion = "marmot-backend-cache-24";
+constexpr const char *kCacheVersion = "marmot-backend-cache-25";
 
 // Largest function, in LLVM instructions, imported into other modules.
 constexpr unsigned kImportLimit = 40;
@@ -258,6 +258,9 @@ struct Def {
   // Type descriptors this definition uses for more than allocation (see
   // descriptorEscapes); their reflection tables must stay.
   std::vector<std::string> typeUses;
+  // Functions: the LLVM types of their indirect calls (phase 3 promotes
+  // such calls by the program's candidates of that type).
+  std::vector<std::string> callTypes;
 };
 
 struct ModuleInfo {
@@ -480,6 +483,15 @@ std::string summarize(Module &m, StringRef pkg, double *hashMs = nullptr, bool n
     descriptorEscapes(gv, uses);
     for (const std::string &u : uses)
       os << "E\t" << u << "\n";
+    if (auto *f = dyn_cast<Function>(&gv)) {
+      std::set<std::string> types;
+      for (BasicBlock &bb : *f)
+        for (Instruction &inst : bb)
+          if (auto *cb = dyn_cast<CallBase>(&inst); cb && cb->isIndirectCall() && !cb->isInlineAsm())
+            types.insert(typeString(cb->getFunctionType()));
+      for (const std::string &ty : types)
+        os << "C\t" << ty << "\n";
+    }
   };
   for (Function &f : m)
     add(f);
@@ -523,6 +535,8 @@ void loadSummary(StringRef text, unsigned idx, ModuleInfo &info) {
       info.defs.back().refs.push_back(localize(rest, idx));
     } else if (tag == "E" && !info.defs.empty()) {
       info.defs.back().typeUses.push_back(rest.str());
+    } else if (tag == "C" && !info.defs.empty()) {
+      info.defs.back().callTypes.push_back(rest.str());
     } else if (tag == "X") {
       info.extraRoots.push_back(localize(rest, idx));
     } else if (tag == "A") {
@@ -2780,7 +2794,6 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
   // Phase 2: definitions by name, roots, reachability. Names are interned
   // to ids first, so the sets below are bit vectors and the maps vectors
   // (string sets and maps took most of the 0.37 s plan of cmd/marmot).
-  std::string prunableKey;
   auto t2 = std::chrono::steady_clock::now();
   StringMap<unsigned> nameId;
   std::vector<StringRef> nameOf; // keys of nameId, which stay put
@@ -3001,14 +3014,6 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
           if (!d.isFunc && live.test(n) && !keep.test(n) && isDescriptor(d.qname))
             prunable.insert(d.qname);
         }
-    std::vector<std::string> sorted;
-    for (auto &e : prunable)
-      sorted.push_back(e.getKey().str());
-    llvm::sort(sorted);
-    std::string k;
-    for (const std::string &n : sorted)
-      k += n + "\n";
-    prunableKey = hashHex(k);
     stats.prunedTypes = prunable.size();
   }
 
@@ -3032,20 +3037,75 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
       }
       byType[type].insert(name);
     }
-  std::string byTypeKey;
-  for (auto &[type, names] : byType) {
-    byTypeKey += type + ":";
-    for (const std::string &n : names)
-      byTypeKey += n + ",";
-    byTypeKey += "\n";
-  }
-  byTypeKey = hashHex(byTypeKey);
   // An address-taken function is called directly from other modules after
   // promotion, so it must stay global.
   for (auto &[type, names] : byType)
     if (names.size() <= 2)
       for (const std::string &n : names)
         shared.set(nameId.find(n)->second);
+
+  // The whole-program facts phase 3 reads for module i, restricted to what
+  // it reads, for its object key (a hash of all of them made every module
+  // miss whenever any address-taken function or prunable type changed):
+  // - devirtualization reads byType and copyableCand for each LLVM type
+  //   called indirectly in i, in the bodies it imports, or in the linkonce
+  //   and weak definitions an import may bring along: per type, no
+  //   candidate, more than two, or the candidates with their copyable bit
+  //   (a local candidate of another module by that module's keyB);
+  // - the reflection table drop reads prunable for i's own descriptors.
+  // Whether i defines a candidate follows from keyB, the live definitions
+  // and the imports, which the key holds too. backend/test/driver/
+  // wpo-objkey.mlir checks both directions: a hit when an unrelated
+  // address-taken function appears, a miss when a candidate of a type i
+  // calls appears.
+  auto objKeyFacts = [&](unsigned i) {
+    std::set<std::string> types;
+    for (const Def &d : mods[i].defs)
+      types.insert(d.callTypes.begin(), d.callTypes.end());
+    for (auto &[si, names] : imports[i])
+      for (const Def &d : mods[si].defs)
+        if (d.copyable || names.count(d.qname))
+          types.insert(d.callTypes.begin(), d.callTypes.end());
+    std::string k = "dv:";
+    const std::string self = std::to_string(i);
+    for (const std::string &ty : types) {
+      k += ty + "=";
+      auto it = byType.find(ty);
+      if (it == byType.end()) {
+        k += "-";
+      } else if (it->second.size() > 2) {
+        k += ">2";
+      } else {
+        for (const std::string &q : it->second) {
+          StringRef name = q;
+          if (name.contains(':')) {
+            auto [mod, local] = name.split(':');
+            unsigned mi = 0;
+            if (mod == self)
+              k += "@:";
+            else if (!mod.getAsInteger(10, mi) && mi < mods.size())
+              k += mods[mi].keyB + ":";
+            else
+              k += mod.str() + ":";
+            k += local.str();
+          } else {
+            k += q;
+          }
+          k += copyableCand.contains(q) ? "+o," : ",";
+        }
+      }
+      k += "\n";
+    }
+    k += "|pr:";
+    if (!prunable.empty())
+      for (const Def &d : mods[i].defs) {
+        StringRef n = d.qname;
+        StringRef desc = n.ends_with(".uncommon") ? n.drop_back(strlen(".uncommon")) : n;
+        if (!d.isFunc && prunable.contains(desc))
+          k += n.str() + "\n";
+      }
+    return hashHex(k);
+  };
 
   // Functions each module internalizes: live, external, defined only there,
   // used by no other module, not referenced by copyable definitions, not
@@ -3130,7 +3190,10 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     // it internalizes, and the bitcode of every module it imports from.
     std::string key;
     if (cacheObjects) {
-      std::string k = info.keyB + "|wpo|" + byTypeKey + "|" + prunableKey + "|";
+      // Whole-program data enters only as far as this module reads it
+      // (objKeyFacts): one hash of the whole program here made every module
+      // miss when any address-taken function or prunable type changed.
+      std::string k = info.keyB + "|wpo|" + objKeyFacts(i) + "|";
       if (adaptBytes)
         k += "adapt-calls8" + std::to_string(adaptBytes) + "|";
       std::vector<std::string> liveDefs;
