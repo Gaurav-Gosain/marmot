@@ -1,6 +1,7 @@
 package wasmfile
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -95,6 +96,9 @@ func skip(i int, format string, args ...any) PruneStats {
 // function (T.methods), its method value wrapper (T.tfns, with rc) and
 // its method expression (T.mexprs, with ke or rc). An itab slot loses its
 // function when no live entry names that function.
+// factsStart starts the facts in any symbol (pruneFactsHeader).
+var factsStart = []byte(pruneFactsHeader + "\n")
+
 func PruneMethods(objs [][]byte, module []int) ([][]byte, PruneStats, error) {
 	if module != nil && len(module) != len(objs) {
 		return nil, PruneStats{}, fmt.Errorf("prune methods: %d objects and %d module numbers", len(objs), len(module))
@@ -146,12 +150,16 @@ func PruneMethods(objs [][]byte, module []int) ([][]byte, PruneStats, error) {
 			if s.kind != symData || !s.defined {
 				continue
 			}
+			start := o.symStart(s)
+			d := o.ss[o.dataSec].Data[start : start+s.size]
 			switch {
-			case s.name == PruneFactsSymbol || strings.HasPrefix(s.name, PruneFactsSymbol+"."):
+			case s.name == PruneFactsSymbol || strings.HasPrefix(s.name, PruneFactsSymbol+".") || bytes.HasPrefix(d, factsStart):
 				// Modules merged into one object keep one facts symbol each.
+				// The backend's split names local constants by their
+				// contents (.k<hash>), so the facts of a split module are
+				// found by their header, not by name.
 				facts++
-				start := o.symStart(s)
-				text := string(o.ss[o.dataSec].Data[start : start+s.size])
+				text := string(d)
 				lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 				if lines[0] != pruneFactsHeader {
 					return objs, skip(i, "facts %q", lines[0]), nil

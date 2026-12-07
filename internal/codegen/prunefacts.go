@@ -101,8 +101,10 @@ func (m *moduleGen) pruneFactsText() string {
 
 // emitPruneFacts writes the module's facts into the data symbol
 // marmot.prune.facts, kept in the object by llvm.compiler.used; the link
-// pass finds it by name (a module merged with others may rename it with a
-// suffix), and wasm-ld drops it, since no code reads it. It has no section
+// pass finds it by its header (pruneFactsHeader): a module merged with
+// others renames it with a suffix, and the backend's split of a large
+// module names local constants by their contents. wasm-ld drops it, since
+// no code reads it. It has no section
 // of its own: the dev back end (tier0) places only plain globals.
 func (m *moduleGen) emitPruneFacts() {
 	if !m.p.pruneFacts {

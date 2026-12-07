@@ -176,7 +176,11 @@ func ptr(s string) *string { return &s }
 
 // factsObj builds an object that holds only the facts text, as a group
 // the backend split off a module keeps it.
-func factsObj(facts string) []byte {
+func factsObj(facts string) []byte { return namedFactsObj(PruneFactsSymbol+".3", facts) }
+
+// namedFactsObj: facts in a data symbol of the given name, without data
+// relocations.
+func namedFactsObj(name, facts string) []byte {
 	var data []byte
 	data = appendUleb(data, 1)
 	data = append(data, 0, 0x41, 0, 0x0b)
@@ -185,7 +189,7 @@ func factsObj(facts string) []byte {
 	var st []byte
 	st = appendUleb(st, 1)
 	st = append(st, symData, 0)
-	st = appendName(st, PruneFactsSymbol+".3")
+	st = appendName(st, name)
 	st = appendUleb(st, 0)
 	st = appendUleb(st, 0)
 	st = appendUleb(st, uint64(len(facts)))
@@ -224,6 +228,12 @@ func TestPruneMethodsSplit(t *testing.T) {
 		if err != nil || st.Skip == "" || st.Obj != 0 || !bytes.Equal(out[0], tables) {
 			t.Errorf("%s: err %v, stats %+v; want object 0 unchanged with a reason", c.name, err, st)
 		}
+	}
+	// The split names local constants by their contents: the facts are
+	// found by their header.
+	renamed := [][]byte{tables, namedFactsObj(".k0123456789abcdef.0.g01234567", facts)}
+	if out, st, err := PruneMethods(renamed, []int{0, 0}); err != nil || st.Skip != "" || st.DeadFuncs != 1 || bytes.Equal(out[0], tables) {
+		t.Errorf("renamed facts: err %v, stats %+v; want perim cut", err, st)
 	}
 	if _, _, err := PruneMethods(objs, []int{0}); err == nil {
 		t.Errorf("1 module number for 2 objects: no error")
