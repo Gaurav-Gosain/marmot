@@ -28,8 +28,9 @@ type funcGen struct {
 	tm             *typeMapper
 	b              *bytes.Buffer // current output
 	body           bytes.Buffer
-	pro            bytes.Buffer // allocas, emitted at the top of the entry block
-	cold           bytes.Buffer // panic paths, emitted after all blocks
+	pro            bytes.Buffer      // allocas, emitted at the top of the entry block
+	refPtr         map[string]string // loaded by-reference parameter -> its pointer (floatref.go)
+	cold           bytes.Buffer      // panic paths, emitted after all blocks
 
 	vals    map[ssa.Value]string
 	nval    int

@@ -135,7 +135,15 @@ func (f *funcGen) refArgs(ts []types.Type, args []string, off int) []string {
 			continue
 		}
 		slot := f.alloca(f.tm.memType(t), f.m.p.opts.Sizes.Alignof(t))
-		f.emit("llvm.store %s, %s {alignment = %d : i64} : %s, %s", args[off+i], slot, f.m.p.opts.Sizes.Alignof(t), f.tm.memType(t), mlir.Ptr)
+		if src, ok := f.refPtr[args[off+i]]; ok {
+			// A parameter of this function passed on (the $fv and $tfn
+			// wrappers): a memcpy from the incoming pointer, which
+			// memcpyopt forwards, so the slot and the copy go away.
+			size := f.constInt(f.m.p.opts.Sizes.Sizeof(t), mlir.I64)
+			f.emit("\"llvm.intr.memcpy\"(%s, %s, %s) <{isVolatile = false}> : (%s, %s, i64) -> ()", slot, src, size, mlir.Ptr, mlir.Ptr)
+		} else {
+			f.emit("llvm.store %s, %s {alignment = %d : i64} : %s, %s", args[off+i], slot, f.m.p.opts.Sizes.Alignof(t), f.tm.memType(t), mlir.Ptr)
+		}
 		args[off+i] = slot
 	}
 	return args
@@ -150,6 +158,11 @@ func (f *funcGen) loadRefParams(fn *ssa.Function, argNames []string) {
 			continue
 		}
 		mt := f.tm.memType(t)
-		f.vals[p] = f.op("llvm.load %s {alignment = %d : i64} : %s -> %s", argNames[i], f.m.p.opts.Sizes.Alignof(t), mlir.Ptr, mt)
+		v := f.op("llvm.load %s {alignment = %d : i64} : %s -> %s", argNames[i], f.m.p.opts.Sizes.Alignof(t), mlir.Ptr, mt)
+		f.vals[p] = v
+		if f.refPtr == nil {
+			f.refPtr = map[string]string{}
+		}
+		f.refPtr[v] = argNames[i]
 	}
 }
