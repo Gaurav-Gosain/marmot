@@ -21,10 +21,13 @@ package main
 import (
 	"flag"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -73,15 +76,23 @@ func main() {
 	if *sum != "" {
 		check(os.WriteFile(filepath.Join(prog, "go.sum"), mustRead(*sum), 0o644))
 	}
-	cmd := exec.Command("go", "list", "-deps", "-f",
-		"{{.ImportPath}}\t{{.Dir}}\t{{.Standard}}\t{{with .Module}}{{.Path}}\t{{.Version}}\t{{.Dir}}{{end}}", ".")
+	// A program that imports a host package (web/fetch) gets marmot's host module, as the
+	// build of the page's archives does (loader.Config.HostPackages).
+	listArgs := []string{"list", "-deps"}
+	if importsHost(*src) {
+		if m := loader.HostModFlag(loader.Config{Dir: prog, Root: abs, HostPackages: true}); m != "" {
+			listArgs = append(listArgs, "-modfile="+m)
+		}
+	}
+	cmd := exec.Command("go", append(listArgs, "-f",
+		"{{.ImportPath}}\t{{.Dir}}\t{{.Standard}}\t{{with .Module}}{{.Path}}\t{{.Version}}\t{{.Dir}}{{end}}", ".")...)
 	cmd.Env = append(os.Environ(), "GOROOT="+merged, "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0",
 		"GOFLAGS=-tags=marmot,purego,noasm,math_big_pure_go -mod=mod", "GOTOOLCHAIN=local", "GOWORK=off")
 	cmd.Dir = prog
 	cmd.Stderr = os.Stderr
 	listed, err := cmd.Output()
 	check(err)
-	var nstd, nmod int
+	var nstd, nmod, nhost int
 	var srcBytes int64
 	mods := map[string]bool{}
 	for _, line := range strings.Split(strings.TrimSpace(string(listed)), "\n") {
@@ -102,6 +113,17 @@ func main() {
 			check(err)
 			srcBytes += n
 			nstd++
+		case len(f) >= 4 && f[3] == loader.MarmotModule:
+			// a host package: under /root, where the page's go.mod replaces marmot
+			// (play.frontGoMod); the bundle has package web and its bindings
+			to := filepath.Join(dst, "root", filepath.FromSlash(strings.TrimPrefix(path, loader.MarmotModule+"/")))
+			if hasGoFiles(to) {
+				continue
+			}
+			n, err := playfs.CopyGoFiles(dir, to)
+			check(err)
+			srcBytes += n
+			nhost++
 		case len(f) == 6 && f[3] != "" && f[3] != "play":
 			mpath, mver, mdir := f[3], f[4], f[5]
 			base := filepath.Join(dst, "root", "packs", filepath.FromSlash(mpath)+"@"+mver)
@@ -122,8 +144,8 @@ func main() {
 			}
 		}
 	}
-	fmt.Printf("pack: %d module packages from %d modules, %d more standard packages, %.1f MB of Go source\n",
-		nmod, len(mods), nstd, float64(srcBytes)/(1<<20))
+	fmt.Printf("pack: %d module packages from %d modules, %d host packages, %d more standard packages, %.1f MB of Go source\n",
+		nmod, len(mods), nhost, nstd, float64(srcBytes)/(1<<20))
 
 	// Export data: marmot-play.wasm compiles the program as the page does.
 	for _, d := range []string{"tmp", "play"} {
@@ -164,6 +186,18 @@ func main() {
 	st, err := os.Stat(*out)
 	check(err)
 	fmt.Printf("%s: %d files, %.1f MB\n", *out, n, float64(st.Size())/(1<<20))
+}
+
+// importsHost: the program at p imports one of marmot's packages (a host package).
+func importsHost(p string) bool {
+	f, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.ImportsOnly)
+	check(err)
+	for _, im := range f.Imports {
+		if path, _ := strconv.Unquote(im.Path.Value); strings.HasPrefix(path, loader.MarmotModule+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // hasGoFiles: dir holds a .go file.
