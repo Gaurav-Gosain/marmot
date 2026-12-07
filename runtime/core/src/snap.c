@@ -11,7 +11,7 @@
 //
 // marmot_main of a snapshot build:
 //   runtime init; rt_snap_main(table, n, marmot_snapdata, &runtime.zerobase,
-//   &runtime.hashkey);
+//   &runtime.hashkey, &os.Args or NULL);
 //   init of every start package (in init order); main.init; rt_snap_done();
 //   main.main
 // Each package init calls rt_snap_enter(guard) after its imports' inits and
@@ -20,6 +20,9 @@
 #include "internal.h"
 
 #if RT_SNAP
+
+#include <signal.h>
+#include <sys/mman.h>
 
 #include "malloc.h"
 
@@ -79,6 +82,8 @@ typedef struct {
   uint64_t hashkey;           // runtime.hashkey of the runner
   uint64_t ninputs;
   const struct snap_input *inputs;  // the environment the inits read
+  uint64_t nargv0;
+  uintptr_t *const *argv0;  // string headers that hold os.Args[0] (patch slots)
 } snap_data;
 
 // An environment variable that a snapshot init read (syscall.Getenv, and
@@ -137,6 +142,63 @@ static struct {
 } rinputs[SNAP_MAXINPUTS];
 static int nrinputs;
 static int input_depth;
+
+// The runner's argv[0] (the driver passes it): a string header that points
+// at it is a patch slot that apply fills with this run's os.Args[0]. A
+// pointer into its middle, a header with another length, or a copy of 6 of
+// its bytes (in any case) cuts the snapshot. It is not a clean path, has a
+// directory, an extension, letters of both cases and a leading space, so
+// that filepath.Base, Dir, Clean, Ext, strings.TrimSuffix, TrimSpace,
+// ToLower and ToUpper give a substring or a copy, never the same string.
+static const char SNAP_ARGV0[] = " ./x100//Snap.Argv0_Sentinel-v1/prog.exe";
+enum { SNAP_ARGV0_LEN = sizeof SNAP_ARGV0 - 1, SNAP_ARGV0_WIN = 6 };
+
+static bool heap_object(uintptr_t p, uintptr_t *base, uintptr_t *size, uint8_t *kind);
+
+// The argv[0] trap (runner). When the first snapshot package's init starts,
+// os.Args[0] moves to a page of its own that no one may read: storing or
+// copying the string header still works, but a read of its bytes (compare,
+// hash, copy, filepath.Base) faults, and the handler cuts the snapshot
+// before the package whose init runs. A start package may read it: the
+// page opens, and closes again at the next snapshot package's entry.
+static uintptr_t *os_args;  // &os.Args (NULL: os not linked)
+static void *argv0_page;
+static size_t argv0_pagesz;
+static bool argv0_open;
+static struct sigaction old_segv, old_bus;
+
+// Whether v is the data pointer of os.Args[0] in the runner: the start of a
+// heap object (runtime goargs copies argv) that holds the sentinel. A copy
+// made with strings.Clone matches too, and gets the same value.
+static bool is_argv0(uintptr_t v) {
+  uintptr_t b, s;
+  uint8_t k;
+  if (runner && argv0_page && v == (uintptr_t)argv0_page) return true;  // compare the pointer only: the page faults
+  return runner && heap_object(v, &b, &s, &k) && v == b && s >= SNAP_ARGV0_LEN &&
+         !memcmp((const void *)v, SNAP_ARGV0, SNAP_ARGV0_LEN);
+}
+
+static uint8_t lower(uint8_t b) { return b >= 'A' && b <= 'Z' ? (uint8_t)(b + 32) : b; }
+
+// Whether data holds a run of SNAP_ARGV0_WIN bytes of the sentinel, in any
+// letter case.
+static bool has_argv0_copy(const uint8_t *data, uintptr_t n) {
+  static uint8_t first[256];
+  static bool init;
+  if (!init) {
+    for (int k = 0; k + SNAP_ARGV0_WIN <= SNAP_ARGV0_LEN; k++) first[lower((uint8_t)SNAP_ARGV0[k])] = 1;
+    init = true;
+  }
+  for (uintptr_t i = 0; i + SNAP_ARGV0_WIN <= n; i++) {
+    if (!first[lower(data[i])]) continue;
+    for (int k = 0; k + SNAP_ARGV0_WIN <= SNAP_ARGV0_LEN; k++) {
+      int j = 0;
+      while (j < SNAP_ARGV0_WIN && lower(data[i + j]) == lower((uint8_t)SNAP_ARGV0[k + j])) j++;
+      if (j == SNAP_ARGV0_WIN) return true;
+    }
+  }
+  return false;
+}
 
 static uint64_t env_hash(const char *v) {
   if (!v) return 0;
@@ -220,6 +282,17 @@ static void apply(const snap_data *d) {
     memcpy(k, in->key, in->keylen);
     k[in->keylen] = 0;
     if (env_hash(rt_getenv(k)) != in->hash) return;  // the environment differs: every init runs
+  }
+  // os.Args[0] of this run into its patch slots (in the snapshot section:
+  // the copies of variables below then carry it).
+  // The runner had one argument; an init that tested len(os.Args) == 0
+  // decided for a non-empty os.Args (codegen snapArgv0Read).
+  char **av = rt_argv();
+  if (rt_argc() < 1 || !av || !av[0]) return;  // every init runs
+  const char *a0 = av[0];
+  for (uint64_t i = 0; i < d->nargv0; i++) {
+    d->argv0[i][0] = (uintptr_t)a0;
+    d->argv0[i][1] = (uintptr_t)strlen(a0);
   }
   uintptr_t base = get_image_base();
   for (uint64_t i = 0; i < d->nglobs; i++) {
@@ -395,6 +468,53 @@ RT_API void rt_snap_taint_name(const char *p, int64_t n) {
 
 static void dump(void);
 
+static void argv0_fault(int sig, siginfo_t *info, void *ctx) {
+  uintptr_t a = (uintptr_t)info->si_addr, p = (uintptr_t)argv0_page;
+  if (argv0_page && a - p < argv0_pagesz) {
+    int32_t i = sp > 0 ? stack[sp - 1] : -1;
+    if (i >= 0 && !(tab[i].flags & SNAP_START)) write_cut(i, "a read of the bytes of os.Args[0]", 3);
+    mprotect(argv0_page, argv0_pagesz, PROT_READ);
+    argv0_open = true;
+    return;
+  }
+  struct sigaction *old = sig == SIGBUS ? &old_bus : &old_segv;
+  if ((old->sa_flags & SA_SIGINFO) && old->sa_sigaction) {
+    old->sa_sigaction(sig, info, ctx);
+  } else if (old->sa_handler == SIG_DFL || old->sa_handler == SIG_IGN) {
+    sigaction(sig, old, NULL);  // the fault repeats under the old handler
+  } else {
+    old->sa_handler(sig);
+  }
+}
+
+// Called at the entry of each snapshot package's init.
+static void argv0_arm(void) {
+  if (argv0_page) {
+    if (argv0_open) {
+      mprotect(argv0_page, argv0_pagesz, PROT_NONE);
+      argv0_open = false;
+    }
+    return;
+  }
+  if (!os_args || !os_args[0] || os_args[1] < 1) return;
+  uintptr_t *s0 = (uintptr_t *)os_args[0];  // &os.Args[0]: {data, len}
+  if (s0[1] != SNAP_ARGV0_LEN || memcmp((const void *)s0[0], SNAP_ARGV0, SNAP_ARGV0_LEN)) return;
+  argv0_pagesz = (size_t)sysconf(_SC_PAGESIZE);
+  void *pg = mmap(NULL, argv0_pagesz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (pg == MAP_FAILED) snap_fail("cannot map the argv[0] page");
+  memcpy(pg, SNAP_ARGV0, SNAP_ARGV0_LEN);
+  struct sigaction sa;
+  memset(&sa, 0, sizeof sa);
+  sa.sa_sigaction = argv0_fault;
+  sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+  sigemptyset(&sa.sa_mask);
+  sigaction(SIGSEGV, &sa, &old_segv);
+  sigaction(SIGBUS, &sa, &old_bus);
+  s0[0] = (uintptr_t)pg;
+  argv0_page = pg;
+  mprotect(pg, argv0_pagesz, PROT_NONE);
+}
+
 RT_API void rt_snap_enter(void *guard) {
   if (!runner) return;
   int64_t i = pkg_index(guard);
@@ -405,6 +525,7 @@ RT_API void rt_snap_enter(void *guard) {
     snap_fail(msg);
   }
   if (i == cut) dump();
+  if (!(tab[i].flags & SNAP_START)) argv0_arm();
   // Debugging: MARMOT_SNAPSHOT_CUTPKG=path cuts before that package.
   static const char *cutpkg;
   static bool cutpkg_read;
@@ -433,8 +554,10 @@ RT_API void rt_snap_done(void) {
   if (runner) dump();
 }
 
-RT_API void rt_snap_main(const snap_pkg *t, int64_t n, const snap_data *d, void *gozero, uintptr_t *hk) {
+RT_API void rt_snap_main(const snap_pkg *t, int64_t n, const snap_data *d, void *gozero, uintptr_t *hk,
+                         uintptr_t *args) {
   hashkey = hk;
+  os_args = args;
   tab = t;
   (void)gozero;
   ntab = n;
@@ -735,6 +858,13 @@ static void add_rel(uint32_t word, uint8_t kind, uint64_t target, uint64_t adden
 // the bitmap says it may hold a pointer; cons: the object is scanned
 // conservatively (every word may, so a word that points nowhere known is
 // an integer).
+// A pointer to os.Args[0] must start a whole string header: the next word
+// is its length. Anything else (a substring) cannot be patched.
+static void argv0_header(bool ptr, const uintptr_t *w, uintptr_t i, uintptr_t nw, uint32_t owner) {
+  if (!ptr || !is_argv0(w[i])) return;
+  if (i + 1 >= nw || w[i + 1] != SNAP_ARGV0_LEN) violation(owner, "a part of os.Args[0]");
+}
+
 static void word(uint32_t i, uintptr_t v, bool ptr, bool cons, bool noscan, uint32_t owner) {
   if (v == 0) return;
   if (noscan) {
@@ -759,6 +889,10 @@ static void word(uint32_t i, uintptr_t v, bool ptr, bool cons, bool noscan, uint
   }
   uintptr_t base, size;
   uint8_t kind;
+  if (is_argv0(v)) {
+    add_rel(i, 3, 0, 0);  // apply writes this run's os.Args[0]
+    return;
+  }
   if (heap_object(v, &base, &size, &kind)) {
     uint32_t id = obj_find_or_add(base, size, kind, owner);
     add_rel(i, 1, id, v - base);
@@ -847,8 +981,10 @@ static void dump(void) {
       uintptr_t nw = gl->size / 8;
       for (uintptr_t i = 0; i < nw; i++) {
         bool ptr = gl->bits && ((gl->bits[i / 8] >> (i % 8)) & 1);
+        argv0_header(ptr, (const uintptr_t *)src, i, nw, owner);
         word((uint32_t)i, ((const uintptr_t *)src)[i], ptr, false, false, owner);
       }
+      if (has_argv0_copy(src, gl->size)) violation(owner, "a copy of os.Args[0]");
       put8('G');
       put32(owner);
       put64((uintptr_t)gl->addr - image_base);
@@ -864,9 +1000,11 @@ static void dump(void) {
       uint8_t kind = o->kind;
       uint32_t ow = o->owner;
       for (uintptr_t i = 0; i < size / 8; i++) {
-        word((uint32_t)i, ((const uintptr_t *)base)[i], obj_ptr_word(&objs[id], i), kind == RT_ALLOC_CONSERVATIVE,
-             kind == RT_ALLOC_NOSCAN, ow);
+        bool ptr = obj_ptr_word(&objs[id], i);
+        argv0_header(ptr, (const uintptr_t *)base, i, size / 8, ow);
+        word((uint32_t)i, ((const uintptr_t *)base)[i], ptr, kind == RT_ALLOC_CONSERVATIVE, kind == RT_ALLOC_NOSCAN, ow);
       }
+      if (has_argv0_copy((const uint8_t *)base, size)) violation(ow, "a copy of os.Args[0]");
       put8('O');
       put32(id);
       put64(size);

@@ -235,6 +235,9 @@ func (f *funcGen) snapBefore(instr ssa.Instruction) {
 		if !isSnapStartPkg(path) || snapRuntimeInternal(path) {
 			continue
 		}
+		if snapArgv0Read(instr, g) {
+			continue
+		}
 		if _, isStore := instr.(*ssa.Store); isStore || f.m.p.snapMutable(g) {
 			f.snapCall("rt_snap_touch", "")
 			return
@@ -460,5 +463,115 @@ func (f *funcGen) snapInputEntry() bool {
 		return false
 	}
 	f.snapInput = true
+	return true
+}
+
+// snapArgv0Read reports whether instr loads os.Args only to read os.Args[0].
+// The runner's os.Args[0] is a sentinel, and the snapshot holds string
+// headers that point at it as patch slots filled at start (snap.c
+// argv0_header); any other read of os.Args (its length, other elements)
+// depends on the command line and cuts the snapshot.
+func snapArgv0Read(instr ssa.Instruction, g *ssa.Global) bool {
+	if g.Pkg.Pkg.Path() != "os" || g.Name() != "Args" {
+		return false
+	}
+	load, ok := instr.(*ssa.UnOp)
+	if !ok || load.Op != token.MUL || load.X != g {
+		return false
+	}
+	refs := load.Referrers()
+	if refs == nil || len(*refs) == 0 {
+		return false
+	}
+	for _, r := range *refs {
+		if _, dbg := r.(*ssa.DebugRef); dbg {
+			continue
+		}
+		if snapArgsLenZero(r, load) {
+			continue
+		}
+		ia, ok := r.(*ssa.IndexAddr)
+		if !ok || ia.X != load {
+			return false
+		}
+		c, ok := ia.Index.(*ssa.Const)
+		if !ok || c.Int64() != 0 {
+			return false
+		}
+		if !snapArgv0Uses(ia) {
+			return false
+		}
+	}
+	return true
+}
+
+// snapArgsLenZero reports whether r is len(load) whose result is only
+// compared with the constant 0 (flag's init: len(os.Args) == 0). The runner
+// has one argument, and apply in snap.c runs every init when this run has
+// none, so the comparison decides the same way in both.
+func snapArgsLenZero(r ssa.Instruction, load ssa.Value) bool {
+	call, ok := r.(*ssa.Call)
+	if !ok || len(call.Call.Args) != 1 || call.Call.Args[0] != load {
+		return false
+	}
+	if b, ok := call.Call.Value.(*ssa.Builtin); !ok || b.Name() != "len" {
+		return false
+	}
+	for _, u := range *call.Referrers() {
+		if _, dbg := u.(*ssa.DebugRef); dbg {
+			continue
+		}
+		bo, ok := u.(*ssa.BinOp)
+		if !ok {
+			return false
+		}
+		switch bo.Op {
+		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+		default:
+			return false
+		}
+		other := bo.Y
+		if other == call {
+			other = bo.X
+		}
+		if k, ok := other.(*ssa.Const); !ok || k.Value == nil || k.Int64() != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// snapArgv0Uses reports whether the element address ia (&os.Args[0]) is
+// only loaded, and each loaded string only passed to a function that
+// stores it as it is (flag.NewFlagSet, (*flag.FlagSet).Init), which takes
+// neither its bytes nor its length during init. A user variable could have
+// its length taken (len gives the sentinel's), so a store cuts. Reads of
+// the bytes later, through FlagSet.Name, fault in the runner (snap.c argv0
+// trap).
+func snapArgv0Uses(ia *ssa.IndexAddr) bool {
+	for _, r := range *ia.Referrers() {
+		if _, dbg := r.(*ssa.DebugRef); dbg {
+			continue
+		}
+		ld, ok := r.(*ssa.UnOp)
+		if !ok || ld.Op != token.MUL {
+			return false
+		}
+		for _, u := range *ld.Referrers() {
+			switch u := u.(type) {
+			case *ssa.DebugRef:
+			case *ssa.Call:
+				fn := u.Call.StaticCallee()
+				if fn == nil || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "flag" {
+					return false
+				}
+				if name := fn.RelString(nil); name != "flag.NewFlagSet" && name != "(*flag.FlagSet).Init" {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+	}
 	return true
 }

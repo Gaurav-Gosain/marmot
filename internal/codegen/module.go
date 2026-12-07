@@ -257,7 +257,7 @@ func (p *Program) GenerateMain(mainPkg *ssa.Package) (Module, error) {
 		// runtime, then the start packages' inits run.
 		order := snapInitOrder(p.prog, mainPkg)
 		n := m.snapTable(snapAllPackages(p.prog, mainPkg))
-		m.declareRaw("rt_snap_main", []string{mlir.Ptr, mlir.I64, mlir.Ptr, mlir.Ptr, mlir.Ptr}, "", "")
+		m.declareRaw("rt_snap_main", []string{mlir.Ptr, mlir.I64, mlir.Ptr, mlir.Ptr, mlir.Ptr, mlir.Ptr}, "", "")
 		m.declareRaw("rt_snap_done", nil, "", "")
 		m.decls["marmot_snapdata"] = "  llvm.mlir.global external @marmot_snapdata() {addr_space = 0 : i32} : !llvm.ptr\n"
 		fmt.Fprintf(&b, "    %%snap_tab = llvm.mlir.addressof @marmot.snaptab : !llvm.ptr\n")
@@ -272,7 +272,20 @@ func (p *Program) GenerateMain(mainPkg *ssa.Package) (Module, error) {
 			return Module{}, fmt.Errorf("init snapshot: runtime.hashkey not found")
 		}
 		fmt.Fprintf(&b, "    %%snap_hk = llvm.mlir.addressof %s : !llvm.ptr\n", mlir.Symbol(m.globalRef(hk)))
-		b.WriteString("    llvm.call @rt_snap_main(%snap_tab, %snap_n, %snap_d, %snap_z, %snap_hk) : (!llvm.ptr, i64, !llvm.ptr, !llvm.ptr, !llvm.ptr) -> ()\n")
+		// os.Args: the runner moves the bytes of os.Args[0] to a page no
+		// one may read (snap.c argv0 trap). Nil when os is not linked in.
+		var args *ssa.Global
+		for _, pkg := range order {
+			if pkg.Pkg.Path() == "os" {
+				args, _ = pkg.Members["Args"].(*ssa.Global)
+			}
+		}
+		if args != nil {
+			fmt.Fprintf(&b, "    %%snap_args = llvm.mlir.addressof %s : !llvm.ptr\n", mlir.Symbol(m.globalRef(args)))
+		} else {
+			b.WriteString("    %snap_args = llvm.mlir.zero : !llvm.ptr\n")
+		}
+		b.WriteString("    llvm.call @rt_snap_main(%snap_tab, %snap_n, %snap_d, %snap_z, %snap_hk, %snap_args) : (!llvm.ptr, i64, !llvm.ptr, !llvm.ptr, !llvm.ptr, !llvm.ptr) -> ()\n")
 		for _, pkg := range order {
 			if pkg != p.runtime && pkg != mainPkg && isSnapStartPkg(pkg.Pkg.Path()) {
 				call(pkg.Func("init"))

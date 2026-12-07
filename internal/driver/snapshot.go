@@ -127,6 +127,7 @@ func (b *build) runSnapshot(b0, dir string) (*snapDump, int, error) {
 		os.Remove(dumpPath)
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		cmd := exec.CommandContext(ctx, b0)
+		cmd.Args[0] = snapArgv0
 		cmd.Dir = dir
 		// The runner sees no environment of the build: an init that reads a
 		// variable records it as unset, and the snapshot holds only where
@@ -194,7 +195,7 @@ func (b *build) runSnapshot(b0, dir string) (*snapDump, int, error) {
 
 type snapRel struct {
 	word   uint32
-	kind   uint8 // 1: object, 2: image
+	kind   uint8 // 1: object, 2: image, 3: os.Args[0] patch slot
 	target uint64
 	addend uint64
 }
@@ -324,6 +325,21 @@ func readSnapDump(path string) (*snapDump, error) {
 	return nil, fmt.Errorf("dump: %v", e)
 }
 
+// snapArgv0 is the runner's argv[0] (snap.c SNAP_ARGV0): string headers
+// that point at it become patch slots for os.Args[0].
+const snapArgv0 = " ./x100//Snap.Argv0_Sentinel-v1/prog.exe"
+
+// countKind counts the relocations of kind k.
+func countKind(rels []snapRel, k uint8) int {
+	n := 0
+	for _, r := range rels {
+		if r.kind == k {
+			n++
+		}
+	}
+	return n
+}
+
 const snapMagic = 0x31764e414e534d4d // "MMSNANv1", snap.c SNAP_MAGIC
 
 // assembleSnap writes the snapshot as assembly and assembles it. empty:
@@ -359,7 +375,15 @@ func (b *build) assembleSnap(d *snapDump, sPath, oPath string, empty bool) error
 			fmt.Fprintf(w, "\t.quad %d\n", x)
 		}
 		fmt.Fprintf(w, "\t.quad %d\n", d.hashkey)
+		nargv0 := 0
+		for _, g := range d.globs {
+			nargv0 += countKind(g.rels, 3)
+		}
+		for _, o := range d.objs {
+			nargv0 += countKind(o.rels, 3)
+		}
 		fmt.Fprintf(w, "\t.quad %d, .Lsnap_inputs\n", len(d.inputs))
+		fmt.Fprintf(w, "\t.quad %d, .Lsnap_argv0\n", nargv0)
 		// The header (snap.c snap_data) ends here: the tables follow it
 		// (TestSnapHeaderLayout).
 		fmt.Fprintf(w, ".Lsnap_inputs:\n")
@@ -370,6 +394,10 @@ func (b *build) assembleSnap(d *snapDump, sPath, oPath string, empty bool) error
 			fmt.Fprintf(w, ".Lsnap_k%d:\n\t.ascii %q\n", i, in.key)
 		}
 		fmt.Fprintf(w, "\t.p2align 3\n")
+		fmt.Fprintf(w, ".Lsnap_argv0:\n")
+		for i := range nargv0 {
+			fmt.Fprintf(w, "\t.quad .Lsnap_a%d\n", i)
+		}
 		fmt.Fprintf(w, ".Lsnap_globs:\n")
 		for i, g := range d.globs {
 			fmt.Fprintf(w, "\t.quad %d, %d, .Lsnap_g%d\n", g.imageOff, g.size, i)
@@ -378,6 +406,7 @@ func (b *build) assembleSnap(d *snapDump, sPath, oPath string, empty bool) error
 		for _, m := range d.maps {
 			fmt.Fprintf(w, "\t.quad .Lsnap_o%d\n", m)
 		}
+		slot := 0
 		words := func(data []byte, rels []snapRel) {
 			ri := 0
 			for i := 0; i < len(data)/8; i++ {
@@ -386,6 +415,10 @@ func (b *build) assembleSnap(d *snapDump, sPath, oPath string, empty bool) error
 					ri++
 					if r.kind == 1 {
 						fmt.Fprintf(w, "\t.quad .Lsnap_o%d+%d\n", r.target, r.addend)
+					} else if r.kind == 3 {
+						// os.Args[0]: apply fills the slot (data pointer) at start.
+						fmt.Fprintf(w, ".Lsnap_a%d:\n\t.quad 0\n", slot)
+						slot++
 					} else {
 						fmt.Fprintf(w, "\t.quad %s+%d\n", base, r.target)
 					}
