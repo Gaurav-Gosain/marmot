@@ -290,6 +290,31 @@ func buildWat(cfg Config) (string, error) {
 	return out, nil
 }
 
+// partModules numbers the module of each object: the groups the backend
+// split a module into (listed in OUT.parts, OUT first; expandParts) share
+// the number of OUT, and every other object has its own. Only one group of
+// a module keeps the module's facts (wasmfile.PruneMethods).
+func partModules(objs []string) []int {
+	mod := make([]int, len(objs))
+	at := map[string]int{}
+	for i, o := range objs {
+		mod[i] = i
+		at[o] = i
+	}
+	for i, o := range objs {
+		data, err := os.ReadFile(o + ".parts")
+		if err != nil {
+			continue
+		}
+		for l := range strings.SplitSeq(string(data), "\n") {
+			if j, ok := at[strings.TrimSpace(l)]; ok {
+				mod[j] = i
+			}
+		}
+	}
+	return mod
+}
+
 // pruneMethods cuts, with MARMOT_PRUNE_METHODS=1, the method table and
 // itab entries of methods that no object calls through an interface
 // (wasmfile.PruneMethods), so wasm-ld drops their code as in a
@@ -313,10 +338,7 @@ func (b *build) pruneMethods(objs []string) ([]string, error) {
 		}
 		data[i] = d
 	}
-	// split: objs are the build's whole output, and with the switch on the
-	// code generator writes facts for every module (the cache key holds
-	// the switch), so a group the backend split off a module may have none.
-	out, st, err := wasmfile.PruneMethods(data, true)
+	out, st, err := wasmfile.PruneMethods(data, partModules(objs))
 	if err != nil {
 		return nil, err
 	}

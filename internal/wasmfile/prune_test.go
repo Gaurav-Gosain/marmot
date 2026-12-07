@@ -133,7 +133,7 @@ func TestPruneMethods(t *testing.T) {
 	facts := pruneFactsHeader + "\nArea\ttype:func() int\nrc\n"
 	for _, name := range []string{PruneFactsSymbol, PruneFactsSymbol + ".1"} {
 		obj := pruneTestObj(name, &facts)
-		out, st, err := PruneMethods([][]byte{obj}, false)
+		out, st, err := PruneMethods([][]byte{obj}, nil)
 		if err != nil || st.Skip != "" {
 			t.Fatalf("%s: PruneMethods: %v, skip %q", name, err, st.Skip)
 		}
@@ -160,12 +160,12 @@ func TestPruneMethods(t *testing.T) {
 
 	// ke keeps exported methods only: perim stays cut.
 	ke := pruneFactsHeader + "\nke\n"
-	if _, st, _ := PruneMethods([][]byte{pruneTestObj(PruneFactsSymbol, &ke)}, false); st.DeadFuncs != 1 {
+	if _, st, _ := PruneMethods([][]byte{pruneTestObj(PruneFactsSymbol, &ke)}, nil); st.DeadFuncs != 1 {
 		t.Errorf("ke: %d dead functions, want 1 (perim)", st.DeadFuncs)
 	}
 	for name, f := range map[string]*string{"no facts": nil, "bad header": ptr("x\n")} {
 		obj := pruneTestObj(PruneFactsSymbol, f)
-		out, st, err := PruneMethods([][]byte{obj}, false)
+		out, st, err := PruneMethods([][]byte{obj}, nil)
 		if err != nil || st.Skip == "" || st.Obj != 0 || !bytes.Equal(out[0], obj) {
 			t.Errorf("%s: err %v, skip %q (object %d), changed %v; want object 0 unchanged with a reason", name, err, st.Skip, st.Obj, !bytes.Equal(out[0], obj))
 		}
@@ -199,25 +199,34 @@ func factsObj(facts string) []byte {
 }
 
 // TestPruneMethodsSplit: the backend splits a large module into groups,
-// and the facts stay in one of them. With split, a group without facts is
-// pruned by its sibling's facts; without split, it stops the pass. With no
-// facts in any object, both skip.
+// and the facts stay in one of them, which may have no data relocations
+// (factsObj has none). A group without facts is pruned by the facts of
+// its module's other groups. Facts of another module, or of no module, stop
+// the pass: that module's calls are unknown.
 func TestPruneMethodsSplit(t *testing.T) {
 	facts := pruneFactsHeader + "\nArea\ttype:func() int\n"
 	tables := pruneTestObj(PruneFactsSymbol, nil)
 	objs := [][]byte{tables, factsObj(facts)}
-	out, st, err := PruneMethods(objs, true)
+	out, st, err := PruneMethods(objs, []int{0, 0})
 	if err != nil || st.Skip != "" || st.DeadFuncs != 1 || bytes.Equal(out[0], tables) {
-		t.Errorf("split: err %v, stats %+v, object 0 changed %v; want perim cut", err, st, !bytes.Equal(out[0], tables))
+		t.Errorf("one module: err %v, stats %+v, object 0 changed %v; want perim cut", err, st, !bytes.Equal(out[0], tables))
 	}
 	for _, c := range []struct {
-		split bool
-		objs  [][]byte
-	}{{false, objs}, {true, [][]byte{tables, tables}}} {
-		out, st, err := PruneMethods(c.objs, c.split)
+		name   string
+		module []int
+		objs   [][]byte
+	}{
+		{"each object its own module", nil, objs},
+		{"facts of another module", []int{0, 1}, objs},
+		{"no facts", []int{0, 0}, [][]byte{tables, tables}},
+	} {
+		out, st, err := PruneMethods(c.objs, c.module)
 		if err != nil || st.Skip == "" || st.Obj != 0 || !bytes.Equal(out[0], tables) {
-			t.Errorf("split %v, %d objects: err %v, stats %+v; want object 0 unchanged with a reason", c.split, len(c.objs), err, st)
+			t.Errorf("%s: err %v, stats %+v; want object 0 unchanged with a reason", c.name, err, st)
 		}
+	}
+	if _, _, err := PruneMethods(objs, []int{0}); err == nil {
+		t.Errorf("1 module number for 2 objects: no error")
 	}
 }
 

@@ -83,11 +83,11 @@ func skip(i int, format string, args ...any) PruneStats {
 // cut, or the objects unchanged with stats.Skip set when it cannot decide
 // safely: a Go object without facts, or a layout it does not know.
 //
-// With split, the objects are one build's whole output, and the code
-// generator wrote facts for each module: the backend splits a large module
-// into groups, and only one group keeps the module's facts. Then an object
-// without facts is covered by its siblings, and only a build with no facts
-// at all is skipped.
+// module[i] names the module of object i: the backend splits a large
+// module into groups, and only one group keeps the module's facts. A Go
+// object without facts is covered by the facts of its module's other
+// groups, and a module with method tables and no facts in any of its
+// objects stops the pass. With module nil, each object is its own module.
 //
 // A method table entry i of type T is live when an object calls its name
 // and signature through an interface, or with ke when the name is
@@ -95,7 +95,16 @@ func skip(i int, format string, args ...any) PruneStats {
 // function (T.methods), its method value wrapper (T.tfns, with rc) and
 // its method expression (T.mexprs, with ke or rc). An itab slot loses its
 // function when no live entry names that function.
-func PruneMethods(objs [][]byte, split bool) ([][]byte, PruneStats, error) {
+func PruneMethods(objs [][]byte, module []int) ([][]byte, PruneStats, error) {
+	if module != nil && len(module) != len(objs) {
+		return nil, PruneStats{}, fmt.Errorf("prune methods: %d objects and %d module numbers", len(objs), len(module))
+	}
+	mod := func(i int) int {
+		if module == nil {
+			return i
+		}
+		return module[i]
+	}
 	st := PruneStats{Obj: -1}
 	ps := make([]*pObj, len(objs))
 	for i, b := range objs {
@@ -126,7 +135,8 @@ func PruneMethods(objs [][]byte, split bool) ([][]byte, PruneStats, error) {
 	}
 	keys := map[string]bool{}
 	ke := false
-	bare, anyFacts := -1, false // the first Go object without facts
+	bare := map[int]int{}      // module -> its first Go object
+	hasFacts := map[int]bool{} // modules with facts
 	for i, o := range ps {
 		if o == nil {
 			continue
@@ -159,13 +169,22 @@ func PruneMethods(objs [][]byte, split bool) ([][]byte, PruneStats, error) {
 				goObj = true
 			}
 		}
-		anyFacts = anyFacts || facts > 0
-		if facts == 0 && goObj && bare < 0 {
-			bare = i
+		m := mod(i)
+		if facts > 0 {
+			hasFacts[m] = true
+		}
+		if _, ok := bare[m]; goObj && !ok {
+			bare[m] = i
 		}
 	}
-	if bare >= 0 && (!split || !anyFacts) {
-		return objs, skip(bare, "method tables and no facts"), nil
+	first := -1
+	for m, i := range bare {
+		if !hasFacts[m] && (first < 0 || i < first) {
+			first = i
+		}
+	}
+	if first >= 0 {
+		return objs, skip(first, "method tables and no facts in its module"), nil
 	}
 	// The live entries of each method table, and the functions that some
 	// live entry names.
@@ -338,7 +357,9 @@ func relocHasAddend(t byte) bool {
 }
 
 // parsePruneObj reads what PruneMethods needs from a relocatable object;
-// nil for an object without data relocations (nothing to cut).
+// nil for an object without data or a symbol table. An object without data
+// relocations has nothing to cut, but its facts and strings still count:
+// a group the backend split off a module may hold only the module's facts.
 func parsePruneObj(b []byte) (*pObj, error) {
 	ss, err := Parse(b)
 	if err != nil {
@@ -364,11 +385,14 @@ func parsePruneObj(b []byte) (*pObj, error) {
 			o.relSec = i
 		}
 	}
-	if o.dataSec < 0 || o.relSec < 0 || link < 0 {
+	if o.dataSec < 0 || link < 0 {
 		return nil, nil
 	}
 	if o.syms, err = pruneSyms(ss[link].Data, funcImports); err != nil {
 		return nil, fmt.Errorf("linking section: %v", err)
+	}
+	if o.relSec < 0 {
+		return o, o.checkSyms()
 	}
 	r := &rd{b: ss[o.relSec].Data}
 	r.name()
@@ -394,15 +418,21 @@ func parsePruneObj(b []byte) (*pObj, error) {
 	if r.err != nil {
 		return nil, r.err
 	}
+	return o, o.checkSyms()
+}
+
+// checkSyms checks that each defined data symbol lies in its segment and
+// indexes them by name.
+func (o *pObj) checkSyms() error {
 	for _, s := range o.syms {
 		if s.kind == symData && s.defined {
 			if s.seg >= len(o.segs) || o.segs[s.seg][0]+s.off+s.size > o.segs[s.seg][1] {
-				return nil, fmt.Errorf("data symbol %s out of its segment", s.name)
+				return fmt.Errorf("data symbol %s out of its segment", s.name)
 			}
 			o.byName[s.name] = s
 		}
 	}
-	return o, nil
+	return nil
 }
 
 // importedFuncs returns the field names of the function imports in order.
