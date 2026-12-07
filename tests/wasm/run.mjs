@@ -8,6 +8,9 @@
 // a trap prints the error and exits with status 2, as a Go runtime fatal
 // error does. MARMOT_WASM_HOST=browser runs it under the playground's
 // browser WASI host instead (internal/play/static/run/wasi.js).
+// MARMOT_WASM_MAXMEM=MIB caps the module's linear memory at MIB MiB (a
+// maximum in its memory section), as a host with a memory limit does
+// (Cloudflare Workers: 128 MB): a grow past it fails.
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 
@@ -58,8 +61,55 @@ if (process.env.MARMOT_WASM_HOST === "browser") {
   }
   process.exit(code ?? 0);
 }
+// capMemory returns the module bytes with the maximum of its memory set to
+// mib MiB.
+function capMemory(b, mib) {
+  const pages = mib * 16;
+  const uleb = (o) => {
+    let v = 0, s = 0, c;
+    do {
+      c = b[o++];
+      v += (c & 0x7f) * 2 ** s;
+      s += 7;
+    } while (c & 0x80);
+    return [v, o];
+  };
+  const enc = (v) => {
+    const out = [];
+    do {
+      let c = v % 128;
+      v = Math.floor(v / 128);
+      if (v) c |= 0x80;
+      out.push(c);
+    } while (v);
+    return out;
+  };
+  let o = 8;
+  while (o < b.length) {
+    const id = b[o];
+    const [size, p] = uleb(o + 1);
+    if (id === 5) {
+      let [n, q] = uleb(p);
+      if (n !== 1) throw new Error("MARMOT_WASM_MAXMEM: " + n + " memories");
+      const flags = b[q++];
+      let min;
+      [min, q] = uleb(q);
+      if (flags & 1) [, q] = uleb(q);
+      if (min > pages) throw new Error("MARMOT_WASM_MAXMEM: the module starts with " + min + " pages, more than " + pages);
+      const body = [1, (flags | 1), ...enc(min), ...enc(pages)];
+      const rest = b.subarray(q, p + size);
+      const sec = Uint8Array.from([...body, ...rest]);
+      return Buffer.concat([b.subarray(0, o), Uint8Array.from([5, ...enc(sec.length)]), sec, b.subarray(p + size)]);
+    }
+    o = p + size;
+  }
+  throw new Error("MARMOT_WASM_MAXMEM: the module defines no memory");
+}
+
 try {
-  const module = await WebAssembly.compile(await readFile(prog));
+  let bytes = await readFile(prog);
+  if (process.env.MARMOT_WASM_MAXMEM) bytes = capMemory(bytes, Number(process.env.MARMOT_WASM_MAXMEM));
+  const module = await WebAssembly.compile(bytes);
   const instance = await WebAssembly.instantiate(module, wasi.getImportObject());
   code = wasi.start(instance);
 } catch (e) {

@@ -140,9 +140,13 @@ static void arena_init(void) {
 #if RT_ARCH_WASM32
   // wasm32: 4 GiB of linear memory in all, and a reservation is memory
   // grown at once (zeroed, backed by the engine only as it is touched).
-  uintptr_t size = (uintptr_t)1 << 30;
+  // A host may cap linear memory well below 256 MiB (Cloudflare Workers:
+  // 128 MB for the whole isolate, where no grow of 256 MiB succeeds and
+  // the program stopped at startup), so the largest size that the host
+  // grows wins, down to 16 MiB.
+  uintptr_t size = (uintptr_t)1 << 30, least = (uintptr_t)16 << 20;
 #else
-  uintptr_t size = (uintptr_t)64 << 30;
+  uintptr_t size = (uintptr_t)64 << 30, least = (uintptr_t)256 << 20;
 #endif
   void *p = NULL;
 #if RT_RACE
@@ -150,7 +154,7 @@ static void arena_init(void) {
   p = os_reserve_at((uintptr_t)0xc000000000, size);
   if (!p) rt_throw("race: cannot reserve the heap arena at 0xc000000000");
 #endif
-  while (!p && size >= ((uintptr_t)256 << 20)) {
+  while (!p && size >= least) {
     p = os_reserve(size);
     if (p) break;
     size >>= 1;
