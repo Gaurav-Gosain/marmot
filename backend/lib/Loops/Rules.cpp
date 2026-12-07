@@ -146,7 +146,7 @@ std::string cacheKey() {
   // Later options: only when on, so default keys stay the same.
   if (unsigned vs = versionShortOption())
     k += "vs" + std::to_string(vs);
-  if (unsigned vm = versionMaxSizeOption(); vm != 200)
+  if (unsigned vm = versionMaxSizeOption(); vm != 400)
     k += "vm" + std::to_string(vm);
   k += forceParOption() ? "F" : "-";
   k += tileOption() ? "T" : "-";

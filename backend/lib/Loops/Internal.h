@@ -56,7 +56,7 @@ bool versionBoundsChecks(llvm::Function &F, llvm::Loop *L, llvm::LoopInfo &LI,
                          int maxConds = -1);
 // -loops-version-short (Parallelize.cpp), for cacheKey.
 unsigned versionShortOption(); // 0 when off, else the condition limit
-unsigned versionMaxSizeOption(); // -loops-version-max-size (200)
+unsigned versionMaxSizeOption(); // -loops-version-max-size (400)
 
 // Loop idioms replaced by runtime kernels (Idioms.cpp, Rule D).
 void addIdioms(llvm::ModulePassManager &mpm, const Options &opts);

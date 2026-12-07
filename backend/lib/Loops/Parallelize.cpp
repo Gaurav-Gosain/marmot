@@ -81,7 +81,7 @@ static cl::opt<bool> VersionShort(
 static cl::opt<unsigned> VersionShortConds("loops-version-short-conds", cl::Hidden, cl::init(4),
                                            cl::desc("Limit for -loops-version-short"));
 static cl::opt<unsigned> VersionMaxSize(
-    "loops-version-max-size", cl::Hidden, cl::init(200),
+    "loops-version-max-size", cl::Hidden, cl::init(400),
     cl::desc("Versioning-only mode: the largest loop (instructions, inner loops included) to version"));
 static cl::opt<bool> ForcePar("loops-force-par", cl::Hidden,
                               cl::desc("Loop optimizer: parallelize accepted loops of any size"));
@@ -2419,7 +2419,7 @@ private:
 // a[p*6:p*6+6] and holds the j loops. When it is versioned, its loops
 // (the slow copy) are not tried again. A loaded bound's
 // check loop runs once per run of an enclosing loop (cached), or the loop is not
-// versioned. At most 8 loops per function, loops of at most 200 instructions.
+// versioned. At most 8 loops per function, loops of at most 400 instructions (-loops-version-max-size).
 class VersionOnlyPass : public PassInfoMixin<VersionOnlyPass> {
 public:
   explicit VersionOnlyPass(Options o) : opts(o) {}
