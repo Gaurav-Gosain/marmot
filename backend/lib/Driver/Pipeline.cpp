@@ -245,6 +245,11 @@ makeTargetMachine(const CompileOptions &opts, llvm::Triple &triple,
   }
   to.FunctionSections = true;
   to.DataSections = true;
+  // ELF: constructors (llvm.global_ctors, the GPU image registration) go to
+  // .init_array, as clang puts them. In .ctors only GNU ld runs them (it
+  // folds .ctors into .init_array); lld keeps .ctors, which glibc's start
+  // files never run.
+  to.UseInitArray = triple.isOSBinFormatELF();
   to.LoopAlignment = loopAlign;
   // With a profile, split cold blocks of hot functions into a cold section.
   // LLVM supports the splitter for ELF only (it crashes the Mach-O asm printer).
