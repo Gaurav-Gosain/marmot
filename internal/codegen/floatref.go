@@ -12,7 +12,7 @@ import (
 
 // MARMOT_FLOATREF=1 (opt-in): on wasm, a Go function takes a struct or
 // array parameter whose leaves are all floats (float32, float64, complex64,
-// complex128) and that is larger than 16 bytes as a pointer to a copy the
+// complex128) and that is larger than 32 bytes as a pointer to a copy the
 // caller makes for the call. MARMOT_FLOATREF=all does the same on every
 // target. LLVM otherwise splits such a parameter into one scalar per leaf
 // (a Mat4 is 16 f32 parameters), and the callee must rebuild vectors from
@@ -36,8 +36,10 @@ import (
 var optFloatRef = os.Getenv("MARMOT_FLOATREF")
 
 // floatRefMin is the size above which a float aggregate parameter is
-// passed by reference: one 128-bit vector or less stays a value.
-const floatRefMin = 16
+// passed by reference. At 32 bytes (Vec4d, Mat2d, two complex128) the
+// value form wins: on amd64 it travels in two to four xmm registers, and
+// the store and reload cost about 2x per call; on wasm it is even.
+const floatRefMin = 32
 
 // byRef reports whether a parameter of type t is passed by reference.
 func (m *moduleGen) byRef(t types.Type) bool {
