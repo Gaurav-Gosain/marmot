@@ -81,10 +81,12 @@ func (b *build) loaderTags() []string {
 
 // hostPackages reports whether the program may import marmot's host
 // packages: package web and its bindings under -target web, package workers
-// under -target workers. A module that does not require marmot then gets
-// them from the root (loader.Config.HostPackages).
+// under -target workers, and a wasip1 program whose first load found an
+// import of one missing (hostImported: web/fetch, for the terminal of the
+// play page). A module that does not require marmot then gets them from the
+// root (loader.Config.HostPackages).
 func (b *build) hostPackages() bool {
-	return b.cfg.BuildMode == "web" || b.cfg.BuildMode == "workers"
+	return b.cfg.BuildMode == "web" || b.cfg.BuildMode == "workers" || b.hostImported
 }
 
 // dropRaceOff removes, in package runtime, every statement

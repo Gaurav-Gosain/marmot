@@ -1,6 +1,7 @@
 package loader
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,8 @@ import (
 
 // TestHostPackages loads programs of a module named play, in a temporary
 // directory, that import marmot's host packages: package web with WebGPU
-// (-target web) and package workers (-target workers). Offline (GOPROXY=off)
+// (-target web), package workers (-target workers) and package web/fetch
+// (a plain wasip1 program, for the terminal of the play page). Offline (GOPROXY=off)
 // and with -mod=readonly: the packages come from the root (hostmod.go), and
 // the module's go.mod stays as it is and gets no go.sum. Without
 // HostPackages the imports do not resolve.
@@ -50,6 +52,16 @@ var _ = workers.Serve
 
 func main() {}
 `, []string{MarmotModule + "/workers"}},
+		{"fetch", "", `package main
+
+import (
+	"net/http"
+
+	_ "github.com/Gaurav-Gosain/marmot/web/fetch"
+)
+
+func main() { http.Get("/data.json") }
+`, []string{MarmotModule + "/web/fetch"}},
 	}
 	for _, pr := range progs {
 		dir := t.TempDir()
@@ -62,7 +74,7 @@ func main() {}
 		}
 		for _, host := range []bool{true, false} {
 			cfg := Config{Dir: dir, Root: root, GOOS: "wasip1", GOARCH: "wasm", Patterns: []string{"."},
-				Tags: []string{pr.tag}, ModFlag: "readonly", TypesOnly: true, HostPackages: host}
+				Tags: tagList(pr.tag), ModFlag: "readonly", TypesOnly: true, HostPackages: host}
 			lp, err := Load(cfg)
 			var errs []string
 			byPath := map[string]bool{}
@@ -79,6 +91,8 @@ func main() {}
 			if !host {
 				if len(errs) == 0 {
 					t.Errorf("%s without HostPackages: loaded with no error", pr.name)
+				} else if !MissingHostPackage(errors.New(strings.Join(errs, "; "))) {
+					t.Errorf("%s without HostPackages: MissingHostPackage misses %q", pr.name, strings.Join(errs, "; "))
 				}
 				continue
 			}
@@ -98,6 +112,14 @@ func main() {}
 			t.Errorf("%s: a go.sum was written", pr.name)
 		}
 	}
+}
+
+// tagList is the build tags of a program: none for a plain wasip1 one.
+func tagList(tag string) []string {
+	if tag == "" {
+		return nil
+	}
+	return []string{tag}
 }
 
 // TestHostModSkips: no other go.mod for marmot's own module, a module that
@@ -121,5 +143,15 @@ func TestHostModSkips(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module play\n\ngo 1.24\n"), 0o644)
 	if f := hostModFlag(Config{Dir: dir, Root: root}); f != "" {
 		t.Errorf("without HostPackages: -modfile=%s", f)
+	}
+	// a vendored module: its vendor/modules.txt lists no marmot, so no other go.mod (go list
+	// would fail with inconsistent vendoring), unless -mod=mod ignores the vendor directory
+	_ = os.MkdirAll(filepath.Join(dir, "vendor"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "vendor", "modules.txt"), nil, 0o644)
+	if f := hostModFlag(Config{Dir: dir, Root: root, HostPackages: true}); f != "" {
+		t.Errorf("a vendored module: -modfile=%s", f)
+	}
+	if f := hostModFlag(Config{Dir: dir, Root: root, HostPackages: true, ModFlag: "mod"}); f == "" {
+		t.Errorf("a vendored module with -mod=mod: no -modfile")
 	}
 }

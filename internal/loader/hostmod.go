@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/mod/modfile"
 )
@@ -24,6 +25,23 @@ import (
 // module directory of the marmot root's host packages only (symbolic links
 // into the root, a go.mod with no requirements). The build needs no network
 // and no module cache, and the user's go.mod and go.sum stay as they are.
+
+// MissingHostPackage reports whether err, from a load without HostPackages,
+// names a host package (web, its bindings, web/fetch, workers): the build
+// can load again with HostPackages. A plain wasip1 program sets it only
+// then, so a build that imports no host package loads as before.
+func MissingHostPackage(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	for _, p := range hostPackages {
+		if !strings.HasPrefix(p, "internal/") && strings.Contains(s, MarmotModule+"/"+p) {
+			return true
+		}
+	}
+	return false
+}
 
 // MarmotModule is the module path of marmot.
 const MarmotModule = "github.com/Gaurav-Gosain/marmot"
@@ -77,6 +95,11 @@ func hostModFile(cfg Config) (string, error) {
 	}
 	if gomod == "" {
 		return "", nil // no module: GOPATH mode or a file list outside one
+	}
+	// A vendored module builds from vendor/modules.txt, which lists no marmot: a require of
+	// it would make go list fail with inconsistent vendoring.
+	if cfg.ModFlag != "mod" && fileExists(filepath.Join(filepath.Dir(gomod), "vendor", "modules.txt")) {
+		return "", nil
 	}
 	data, err := os.ReadFile(gomod)
 	if err != nil {

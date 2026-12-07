@@ -121,6 +121,7 @@ type build struct {
 	work           string
 	start          time.Time
 	goos           string // target
+	hostImported   bool   // the program imports a host package: see hostPackages
 	goarch         string
 	testDir        string            // directory of the package under test
 	mainPkg        string            // import path of the main package (pc table names)
@@ -394,6 +395,14 @@ func (b *build) run1() (string, error) {
 		b.incrementalConfig(&lcfg)
 	}
 	lp, err := loader.Load(lcfg)
+	// A wasip1 program that imports a host package (web/fetch) loads again with the host
+	// packages; a build that imports none loads once, as before.
+	if err != nil && !lcfg.HostPackages && b.goos == "wasip1" && loader.MissingHostPackage(err) {
+		b.logf("host packages: the program imports one; loading again with them")
+		b.hostImported = true
+		lcfg.HostPackages = true
+		lp, err = loader.Load(lcfg)
+	}
 	if err != nil {
 		return "", b.withMgoErrors(err)
 	}
