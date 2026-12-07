@@ -10,21 +10,41 @@ import (
 	"testing"
 )
 
+// TestSnapHeaderGenerated checks that runtime/core/src/snap_header.h is
+// the text snapHeaderC renders from snapHeader, the single source of the
+// snapshot header. MARMOT_UPDATE_SNAPHDR=1 writes it.
+func TestSnapHeaderGenerated(t *testing.T) {
+	const path = "../../runtime/core/src/snap_header.h"
+	want := snapHeaderC()
+	if os.Getenv("MARMOT_UPDATE_SNAPHDR") == "1" {
+		if err := os.WriteFile(path, []byte(want), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("%s is not the text of snapHeader: run MARMOT_UPDATE_SNAPHDR=1 go test -run TestSnapHeaderGenerated ./internal/driver\ngot:\n%s\nwant:\n%s", path, got, want)
+	}
+}
+
 // TestSnapHeaderLayout checks the header that assembleSnap writes against
-// snap_data in runtime/core/src/snap.c: the same number of words, and each
-// pointer field X holds the label .Lsnap_X. The two sides are written by
-// hand in two languages; when the recorded inputs table was put inside the
-// header, apply read the first input (GODEBUG) as the os.Args[0] slots and
-// crashed at start (bug class: a table layout shared by Go and C).
+// snap_data as the C compiler sees it (runtime/core/src/snap_header.h): the
+// same number of words, and each pointer field X holds the label .Lsnap_X.
+// When the recorded inputs table was put inside the header, apply read the
+// first input (GODEBUG) as the os.Args[0] slots and crashed at start (bug
+// class: a table layout shared by Go and C).
 func TestSnapHeaderLayout(t *testing.T) {
-	src, err := os.ReadFile("../../runtime/core/src/snap.c")
+	src, err := os.ReadFile("../../runtime/core/src/snap_header.h")
 	if err != nil {
 		t.Fatal(err)
 	}
 	end := bytes.Index(src, []byte("} snap_data;"))
 	start := bytes.LastIndex(src[:max(end, 0)], []byte("typedef struct {\n"))
 	if end < 0 || start < 0 {
-		t.Fatal("no snap_data struct in snap.c")
+		t.Fatal("no snap_data struct in snap_header.h")
 	}
 	body := string(src[start+len("typedef struct {\n") : end])
 	consts := map[string]int{}

@@ -69,22 +69,9 @@ typedef struct {
 
 #define SNAP_MAGIC 0x31764e414e534d4dull  // "MMSNANv1"
 
-enum { SNAP_NFEAT = 6 };
-
-typedef struct {
-  uint64_t magic;
-  uint64_t nglobs;
-  const snap_gent *globs;
-  uint64_t nmaps;
-  void *const *maps;
-  uintptr_t lo, hi;  // the snapshot objects
-  uint64_t feat[SNAP_NFEAT];  // CPU features of the build machine
-  uint64_t hashkey;           // runtime.hashkey of the runner
-  uint64_t ninputs;
-  const struct snap_input *inputs;  // the environment the inits read
-  uint64_t nargv0;
-  uintptr_t *const *argv0;  // string headers that hold os.Args[0] (patch slots)
-} snap_data;
+struct snap_input;
+// snap_data: generated from the Go side (internal/driver/snapheader.go).
+#include "snap_header.h"
 
 // An environment variable that a snapshot init read (syscall.Getenv, and
 // GODEBUG for internal/godebug lookups): the snapshot holds only when its

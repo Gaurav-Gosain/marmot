@@ -370,11 +370,6 @@ func (b *build) assembleSnap(d *snapDump, sPath, oPath string, empty bool) error
 	} else {
 		fmt.Fprintf(w, "\t.quad .Lsnap_tab\n")
 		fmt.Fprintf(w, "\t%s\n\t.p2align 4\n.Lsnap_tab:\n", secTab)
-		fmt.Fprintf(w, "\t.quad %d, %d, .Lsnap_globs, %d, .Lsnap_maps, .Lsnap_lo, .Lsnap_hi\n", uint64(snapMagic), len(d.globs), len(d.maps))
-		for _, x := range d.feat {
-			fmt.Fprintf(w, "\t.quad %d\n", x)
-		}
-		fmt.Fprintf(w, "\t.quad %d\n", d.hashkey)
 		nargv0 := 0
 		for _, g := range d.globs {
 			nargv0 += countKind(g.rels, 3)
@@ -382,8 +377,19 @@ func (b *build) assembleSnap(d *snapDump, sPath, oPath string, empty bool) error
 		for _, o := range d.objs {
 			nargv0 += countKind(o.rels, 3)
 		}
-		fmt.Fprintf(w, "\t.quad %d, .Lsnap_inputs\n", len(d.inputs))
-		fmt.Fprintf(w, "\t.quad %d, .Lsnap_argv0\n", nargv0)
+		feat := make([]string, len(d.feat))
+		for i, x := range d.feat {
+			feat[i] = fmt.Sprint(x)
+		}
+		one := func(v any) []string { return []string{fmt.Sprint(v)} }
+		for _, v := range snapHeaderWords(map[string][]string{
+			"magic": one(uint64(snapMagic)), "nglobs": one(len(d.globs)), "globs": one(".Lsnap_globs"),
+			"nmaps": one(len(d.maps)), "maps": one(".Lsnap_maps"), "lo": one(".Lsnap_lo"), "hi": one(".Lsnap_hi"),
+			"feat": feat, "hashkey": one(d.hashkey), "ninputs": one(len(d.inputs)), "inputs": one(".Lsnap_inputs"),
+			"nargv0": one(nargv0), "argv0": one(".Lsnap_argv0"),
+		}) {
+			fmt.Fprintf(w, "\t.quad %s\n", v)
+		}
 		// The header (snap.c snap_data) ends here: the tables follow it
 		// (TestSnapHeaderLayout).
 		fmt.Fprintf(w, ".Lsnap_inputs:\n")
