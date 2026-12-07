@@ -33,6 +33,19 @@ import (
 // the package keys). Functions that are C symbols keep the C ABI.
 // wasmimport, wasmexport and C callbacks take no aggregates by value.
 // The go dialect (GoDialect) does not use the rule.
+//
+// Two facts this rests on. The runtime never moves a goroutine stack (no
+// copystack), so a pointer into the caller's frame stays valid for the
+// call. On wasm the slot is address-taken and lives on the shadow stack in
+// linear memory, which Asyncify and JSPI keep across a suspension. If
+// stacks ever move, this ABI breaks. And the slot holds only floats, so the
+// GC needs no scan story for it: keep the rule to float leaves, and do not
+// widen it to structs with pointers without one.
+//
+// A call whose arguments include a slot of refArgs must never be a tail or
+// musttail call: the slot belongs to the caller's frame. Codegen emits no
+// tail calls; the musttail calls of the multiversion dispatchers (backend)
+// forward their own incoming pointers, which is fine.
 var optFloatRef = os.Getenv("MARMOT_FLOATREF")
 
 // floatRefMin is the size above which a float aggregate parameter is
@@ -96,7 +109,7 @@ func (m *moduleGen) refParamAttrs(t types.Type) string {
 	if !m.byRef(t) {
 		return ""
 	}
-	return fmt.Sprintf(" {llvm.noalias, llvm.readonly, llvm.nocapture, llvm.dereferenceable = %d : i64, llvm.align = %d : i64}",
+	return fmt.Sprintf(" {llvm.noalias, llvm.noundef, llvm.readonly, llvm.nocapture, llvm.dereferenceable = %d : i64, llvm.align = %d : i64}",
 		m.p.opts.Sizes.Sizeof(t), m.p.opts.Sizes.Alignof(t))
 }
 

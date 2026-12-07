@@ -480,6 +480,13 @@ func (m *moduleGen) signature(fn *ssa.Function) ([]string, string) {
 	pt := m.paramType
 	if isCSymbol(m.p.symbol(fn)) {
 		pt = m.tm.valType // the C ABI (floatref.go)
+		// Calls through func values and itabs pass by-reference
+		// parameters by signature alone, so a C symbol must not take one.
+		for _, t := range sigParamTypes(sig) {
+			if m.byRef(t) {
+				panic(fmt.Sprintf("codegen: C symbol %s takes the float aggregate %s by value, and MARMOT_FLOATREF passes it by reference", m.p.symbol(fn), t))
+			}
+		}
 	}
 	if r := sig.Recv(); r != nil {
 		params = append(params, pt(r.Type()))
