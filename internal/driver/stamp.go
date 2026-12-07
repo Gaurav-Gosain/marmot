@@ -73,6 +73,9 @@ func (b *build) buildStamp(goos, goarch string) string {
 	for _, k := range []string{"CGO_ENABLED", "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_LDFLAGS", "GOEXPERIMENT", "GOAMD64", "GOARM64"} {
 		fmt.Fprintf(h, "%s=%s\n", k, os.Getenv(k))
 	}
+	if goos == "linux" && !b.cross() && !b.cfg.Static {
+		fmt.Fprintln(h, linkerStamp())
+	}
 	fileSig(h, b.rtLib("librtcore.a"))
 	fileSig(h, b.rtLib("rtcore.bc"))
 	// Tier 1: the runner touches its epoch file when it has cached new -O2

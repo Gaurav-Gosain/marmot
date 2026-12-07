@@ -36,14 +36,14 @@ func (b *build) crossSysroot() string {
 	return ""
 }
 
-// linuxLinker picks the linker of a native Linux link. The default is the
-// system's (GNU ld on the test host: 13 s of the 283 s tuios -release
-// build, against 1.6 s for the pc table after it); MARMOT_LD=lld or mold
-// chooses another, for measuring before it becomes the default (run time,
-// size and startup must not regress, SPEC 3c).
+// linuxLinker picks the linker of a native Linux link. The default is
+// ld.lld when ldLLD finds one (tuios: a 1 s link against 9 s with GNU ld
+// after a leaf edit, 2 s against 43.5 s for -release), else clang's default
+// linker (linkerFallback says so in the -v log). MARMOT_LD=bfd keeps clang's
+// default (GNU ld on Linux); MARMOT_LD=mold picks mold.
 func linuxLinker() []string {
 	switch os.Getenv("MARMOT_LD") {
-	case "lld":
+	case "", "lld":
 		if p := ldLLD(); p != "" {
 			return []string{"--ld-path=" + p}
 		}
@@ -55,15 +55,34 @@ func linuxLinker() []string {
 	return nil
 }
 
+// linkerStamp names the linker of a native Linux link for the up-to-date
+// stamp: the choice depends on whether an ld.lld exists, so installing or
+// removing one must not reuse an executable that the other linker linked.
+func linkerStamp() string {
+	return "ld=" + strings.Join(linuxLinker(), " ")
+}
+
+// linkerFallback is true when a native Linux link wanted ld.lld (the
+// default) and ldLLD found none, so clang's default linker links.
+func linkerFallback() bool {
+	v := os.Getenv("MARMOT_LD")
+	return (v == "" || v == "lld") && ldLLD() == ""
+}
+
 // NativeLinker is the linker of a native link and where that choice came
-// from (marmot doctor): the one MARMOT_LD names, else the ld that marmot's
-// clang runs. path is "" when clang names none.
+// from (marmot doctor): ld.lld by default, the one MARMOT_LD names, else
+// the ld that marmot's clang runs. path is "" when clang names none.
 func NativeLinker() (path, from string) {
 	var args []string
 	from = "clang's default"
 	if runtime.GOOS != "darwin" {
-		if args = linuxLinker(); len(args) > 0 {
+		switch args = linuxLinker(); {
+		case len(args) > 0 && os.Getenv("MARMOT_LD") == "":
+			from = "the default"
+		case len(args) > 0:
 			from = "MARMOT_LD=" + os.Getenv("MARMOT_LD")
+		case linkerFallback():
+			from = "clang's default: no ld.lld found"
 		}
 	}
 	root, _ := FindRoot() // "" without a root: the clang program

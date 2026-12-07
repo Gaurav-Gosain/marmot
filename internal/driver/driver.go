@@ -958,6 +958,9 @@ func (b *build) link1Args(objs []string, rt, out string, extra []string) []strin
 		// SHF_LINK_ORDER on that descriptor's section).
 		args = append(args, "-Wl,--gc-sections", "-Wl,-z,start-stop-gc")
 		args = append(args, linuxLinker()...)
+		if linkerFallback() {
+			b.logf("link: no ld.lld found: clang's default linker links (MARMOT_LD=bfd selects it without this line)")
+		}
 		args = append(args, b.noptrLinkArgs()...)
 		args = append(args, b.snapLinkArgs()...)
 		if !b.wantPcln() && !keepSymbols() {

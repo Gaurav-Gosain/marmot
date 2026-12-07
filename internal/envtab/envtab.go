@@ -108,7 +108,7 @@ var Table = []Var{
 	{Name: "MARMOT_VCS_CACHE", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "the stamp reuses git status while the worktree is unchanged; =0 runs git status every build"},
 	{Name: "MARMOT_VCS_FAST", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "fast git reader for the up-to-date stamp; =0 old path"},
 	{Name: "MARMOT_LAYOUT_PAD", Kind: Switch, Default: "0", Area: "driver", Due: "2026-12-18", Note: "pad of N bytes linked before the program text (layout measurements)"},
-	{Name: "MARMOT_LD", Kind: Switch, Default: "system ld", Area: "driver", Due: "2026-12-18", Note: "native Linux linker: lld or mold"},
+	{Name: "MARMOT_LD", Kind: Switch, Default: "lld", Area: "driver", Due: "2026-12-18", Note: "native Linux linker: lld, bfd (clang's default) or mold"},
 	{Name: "MARMOT_LDFLAGS", Kind: Config, Area: "driver", Note: "extra linker flags (measurements)"},
 	{Name: "MARMOT_PCLN_VERSION", Kind: Switch, Default: "3", Area: "driver", Due: "2026-12-18", Note: "pc table version passed to marmot-pcln"},
 	{Name: "MARMOT_WPO", Kind: Switch, Default: "-release exe", Area: "driver", Due: "2026-12-18", Note: "whole-program backend mode: 1 on, 0 off"},
