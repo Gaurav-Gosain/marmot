@@ -158,6 +158,9 @@ change the cap.
 | `MARMOT_STD_AUTO=1` | Opt-in. A dev build starts `marmot install-std` in the background once per toolchain, so first builds of other programs link the standard library at -O2. It does not run under CI, without a terminal, with a keyed `MARMOT_` switch set, or with under 1 GB of free cache space. |
 | `MARMOT_KEEP_SYMBOLS=1` | Keep the whole symbol table in the binary, local symbols included. Profilers and `nm` then show every function. The binary is larger. |
 | `MARMOT_WASM_DWARF=1` | wasip1/wasm: keep the DWARF sections in the module. A wasm module has no DWARF by default, as with gc. Use this switch to debug in a browser with a DWARF extension (Chrome: C/C++ DevTools Support) or in a wasm debugger. The module is 20 to 40 percent larger. `-target workers` and `-target web` never keep DWARF. |
+| `MARMOT_WASM_WHOLE=1` | Opt-in. wasip1/wasm: dev and -O 2 builds use the whole program front end. Unused methods are removed, so the module is smaller (about 30 percent for a Bubble Tea program). Builds are slower because no cached package is used. Native builds do not change. |
+| `MARMOT_WASM_SIMD=1` | Opt-in. wasip1/wasm: the code uses 128-bit SIMD (simd128). Every current browser, Node.js and wasmtime run it. An engine without SIMD rejects the whole module. |
+| `MARMOT_FLOATREF=1` | Opt-in. wasip1/wasm: a struct or array parameter of only floats and over 32 bytes, such as a 4x4 matrix, goes to the function as a pointer to a copy. The function can then load it into SIMD registers directly. `MARMOT_FLOATREF=all` does this on every target. Calls to C keep the C ABI. |
 | `MARMOT_DWARF=1` | Linux: keep DWARF line tables and the function symbols in the binary. gdb and lldb can then stop at file:line, and `perf report` shows function names and lines. The binary is larger. `MARMOT_DWARF=raw` does not compress the sections. Delve does not work with marmot binaries. |
 
 ### marmot.env
