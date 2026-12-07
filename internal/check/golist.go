@@ -9,6 +9,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/Gaurav-Gosain/marmot/internal/hostmod"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // listPkg is one package of `go list -deps -test -json`. Test variants are
@@ -62,6 +67,31 @@ type graph struct {
 	roots []*listPkg          // the packages every check reports on
 }
 
+// goListRuns counts the go list commands run in each directory (tests).
+var goListRuns sync.Map // dir -> *atomic.Int32
+
+func countList(dir string) {
+	c, _ := goListRuns.LoadOrStore(dir, new(atomic.Int32))
+	c.(*atomic.Int32).Add(1)
+}
+
+// listRuns is the number of go list commands run in dir so far.
+func listRuns(dir string) int32 {
+	if c, ok := goListRuns.Load(dir); ok {
+		return c.(*atomic.Int32).Load()
+	}
+	return 0
+}
+
+// marmotRoot is the marmot root of the host packages, or "" when none is found.
+func marmotRoot() string {
+	r, err := rootdir.Find()
+	if err != nil {
+		return ""
+	}
+	return r
+}
+
 // goList runs go list for the patterns in dir and builds the graph. Env is
 // added to the environment of the go command.
 func goList(dir string, patterns []string, tags []string, env []string, tests bool) (*graph, error) {
@@ -74,17 +104,32 @@ func goList(dir string, patterns []string, tags []string, env []string, tests bo
 	}
 	args = append(args, "--")
 	args = append(args, patterns...)
-	cmd := exec.Command("go", args...)
-	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), "PWD="+dir), env...) // the go command trusts $PWD
-	var out, errb bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &errb
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("go list: %v\n%s", err, strings.TrimSpace(errb.String()))
+	run := func(args []string) (*bytes.Buffer, error) {
+		countList(dir)
+		cmd := exec.Command("go", args...)
+		cmd.Dir = dir
+		cmd.Env = append(append(os.Environ(), "PWD="+dir), env...) // the go command trusts $PWD
+		var out, errb bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &errb
+		if err := cmd.Run(); err != nil {
+			return &out, fmt.Errorf("go list: %v\n%s", err, strings.TrimSpace(errb.String()))
+		}
+		return &out, nil
+	}
+	out, err := run(args)
+	// A module that does not require marmot and imports one of its host packages (web/fetch):
+	// list again with the host module, as a build does (hostmod). Others list once.
+	if err == nil {
+		if f := hostmod.Retry(dir, marmotRoot(), env, out.String()); f != "" {
+			out, err = run(append([]string{args[0], f}, args[1:]...))
+		}
+	}
+	if err != nil {
+		return nil, err
 	}
 	var pkgs []*listPkg
-	dec := json.NewDecoder(&out)
+	dec := json.NewDecoder(out)
 	for dec.More() {
 		p := new(listPkg)
 		if err := dec.Decode(p); err != nil {

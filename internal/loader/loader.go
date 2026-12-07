@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Gaurav-Gosain/marmot/internal/cgo"
+	"github.com/Gaurav-Gosain/marmot/internal/hostmod"
 	"github.com/Gaurav-Gosain/marmot/internal/target"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
@@ -520,10 +521,7 @@ func isStd(path string) bool {
 // because every merged GOROOT path gets its own entries. MARMOT_GOCACHE
 // overrides it.
 func GoCache(root string) string {
-	if d := os.Getenv("MARMOT_GOCACHE"); d != "" {
-		return d
-	}
-	return filepath.Join(root, "build", "cache", "gocache")
+	return hostmod.GoCache(root)
 }
 
 // confSig hashes what every package key depends on besides its files.

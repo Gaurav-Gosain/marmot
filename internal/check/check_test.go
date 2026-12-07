@@ -680,3 +680,41 @@ func TestLintRelatedInformation(t *testing.T) {
 		t.Errorf("S1034 and its related location: %q", got)
 	}
 }
+
+// A module that does not require marmot and imports web/fetch checks clean: go list runs
+// again with the host module (hostmod). A module that imports no host package lists once.
+func TestHostPackages(t *testing.T) {
+	if testing.Short() {
+		t.Skip("loads net/http")
+	}
+	root, _ := filepath.Abs("../..")
+	t.Setenv("MARMOT_ROOT", root)
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOPROXY", "off")
+	for _, c := range []struct {
+		name, src string
+		lists     int32
+	}{
+		{"plain", "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(1) }\n", 1},
+		{"fetch", "package main\n\nimport (\n\t\"fmt\"\n\t\"net/http\"\n\n\t_ \"github.com/Gaurav-Gosain/marmot/web/fetch\"\n)\n\nfunc main() { fmt.Println(http.MethodGet) }\n", 2},
+	} {
+		dir := t.TempDir()
+		_ = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/"+c.name+"\n\ngo 1.24\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "main.go"), []byte(c.src), 0o644)
+		n := listRuns(dir)
+		r, err := Run(Options{Dir: dir, Only: []string{"vet"}, CacheDir: t.TempDir(), Jobs: 2})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := findings(r); len(got) != 0 || !r.OK() {
+			t.Errorf("%s: findings %v, ok %v", c.name, got, r.OK())
+			for _, ch := range r.Checks {
+				t.Logf("%s: %s %s", c.name, ch.Name, ch.Status)
+			}
+		}
+		if got := listRuns(dir) - n; got != c.lists {
+			t.Errorf("%s: %d go list runs, want %d", c.name, got, c.lists)
+		}
+	}
+}
