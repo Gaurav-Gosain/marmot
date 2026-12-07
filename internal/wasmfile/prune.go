@@ -83,13 +83,19 @@ func skip(i int, format string, args ...any) PruneStats {
 // cut, or the objects unchanged with stats.Skip set when it cannot decide
 // safely: a Go object without facts, or a layout it does not know.
 //
+// With split, the objects are one build's whole output, and the code
+// generator wrote facts for each module: the backend splits a large module
+// into groups, and only one group keeps the module's facts. Then an object
+// without facts is covered by its siblings, and only a build with no facts
+// at all is skipped.
+//
 // A method table entry i of type T is live when an object calls its name
 // and signature through an interface, or with ke when the name is
 // exported (methodLive of a whole-program build). A dead entry loses its
 // function (T.methods), its method value wrapper (T.tfns, with rc) and
 // its method expression (T.mexprs, with ke or rc). An itab slot loses its
 // function when no live entry names that function.
-func PruneMethods(objs [][]byte) ([][]byte, PruneStats, error) {
+func PruneMethods(objs [][]byte, split bool) ([][]byte, PruneStats, error) {
 	st := PruneStats{Obj: -1}
 	ps := make([]*pObj, len(objs))
 	for i, b := range objs {
@@ -120,6 +126,7 @@ func PruneMethods(objs [][]byte) ([][]byte, PruneStats, error) {
 	}
 	keys := map[string]bool{}
 	ke := false
+	bare, anyFacts := -1, false // the first Go object without facts
 	for i, o := range ps {
 		if o == nil {
 			continue
@@ -152,9 +159,13 @@ func PruneMethods(objs [][]byte) ([][]byte, PruneStats, error) {
 				goObj = true
 			}
 		}
-		if facts == 0 && goObj {
-			return objs, skip(i, "method tables and no facts"), nil
+		anyFacts = anyFacts || facts > 0
+		if facts == 0 && goObj && bare < 0 {
+			bare = i
 		}
+	}
+	if bare >= 0 && (!split || !anyFacts) {
+		return objs, skip(bare, "method tables and no facts"), nil
 	}
 	// The live entries of each method table, and the functions that some
 	// live entry names.

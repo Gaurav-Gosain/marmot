@@ -313,7 +313,10 @@ func (b *build) pruneMethods(objs []string) ([]string, error) {
 		}
 		data[i] = d
 	}
-	out, st, err := wasmfile.PruneMethods(data)
+	// split: objs are the build's whole output, and with the switch on the
+	// code generator writes facts for every module (the cache key holds
+	// the switch), so a group the backend split off a module may have none.
+	out, st, err := wasmfile.PruneMethods(data, true)
 	if err != nil {
 		return nil, err
 	}

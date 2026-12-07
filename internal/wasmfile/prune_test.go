@@ -133,7 +133,7 @@ func TestPruneMethods(t *testing.T) {
 	facts := pruneFactsHeader + "\nArea\ttype:func() int\nrc\n"
 	for _, name := range []string{PruneFactsSymbol, PruneFactsSymbol + ".1"} {
 		obj := pruneTestObj(name, &facts)
-		out, st, err := PruneMethods([][]byte{obj})
+		out, st, err := PruneMethods([][]byte{obj}, false)
 		if err != nil || st.Skip != "" {
 			t.Fatalf("%s: PruneMethods: %v, skip %q", name, err, st.Skip)
 		}
@@ -160,12 +160,12 @@ func TestPruneMethods(t *testing.T) {
 
 	// ke keeps exported methods only: perim stays cut.
 	ke := pruneFactsHeader + "\nke\n"
-	if _, st, _ := PruneMethods([][]byte{pruneTestObj(PruneFactsSymbol, &ke)}); st.DeadFuncs != 1 {
+	if _, st, _ := PruneMethods([][]byte{pruneTestObj(PruneFactsSymbol, &ke)}, false); st.DeadFuncs != 1 {
 		t.Errorf("ke: %d dead functions, want 1 (perim)", st.DeadFuncs)
 	}
 	for name, f := range map[string]*string{"no facts": nil, "bad header": ptr("x\n")} {
 		obj := pruneTestObj(PruneFactsSymbol, f)
-		out, st, err := PruneMethods([][]byte{obj})
+		out, st, err := PruneMethods([][]byte{obj}, false)
 		if err != nil || st.Skip == "" || st.Obj != 0 || !bytes.Equal(out[0], obj) {
 			t.Errorf("%s: err %v, skip %q (object %d), changed %v; want object 0 unchanged with a reason", name, err, st.Skip, st.Obj, !bytes.Equal(out[0], obj))
 		}
@@ -173,6 +173,53 @@ func TestPruneMethods(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+// factsObj builds an object that holds only the facts text, as a group
+// the backend split off a module keeps it.
+func factsObj(facts string) []byte {
+	var data []byte
+	data = appendUleb(data, 1)
+	data = append(data, 0, 0x41, 0, 0x0b)
+	data = appendUleb(data, uint64(len(facts)))
+	data = append(data, facts...)
+	var st []byte
+	st = appendUleb(st, 1)
+	st = append(st, symData, 0)
+	st = appendName(st, PruneFactsSymbol+".3")
+	st = appendUleb(st, 0)
+	st = appendUleb(st, 0)
+	st = appendUleb(st, uint64(len(facts)))
+	var link []byte
+	link = appendName(link, "linking")
+	link = appendUleb(link, linkingVersion)
+	link = append(link, subSymbolTable)
+	link = appendUleb(link, uint64(len(st)))
+	link = append(link, st...)
+	return Encode([]Section{{secData, data}, {SecCustom, link}})
+}
+
+// TestPruneMethodsSplit: the backend splits a large module into groups,
+// and the facts stay in one of them. With split, a group without facts is
+// pruned by its sibling's facts; without split, it stops the pass. With no
+// facts in any object, both skip.
+func TestPruneMethodsSplit(t *testing.T) {
+	facts := pruneFactsHeader + "\nArea\ttype:func() int\n"
+	tables := pruneTestObj(PruneFactsSymbol, nil)
+	objs := [][]byte{tables, factsObj(facts)}
+	out, st, err := PruneMethods(objs, true)
+	if err != nil || st.Skip != "" || st.DeadFuncs != 1 || bytes.Equal(out[0], tables) {
+		t.Errorf("split: err %v, stats %+v, object 0 changed %v; want perim cut", err, st, !bytes.Equal(out[0], tables))
+	}
+	for _, c := range []struct {
+		split bool
+		objs  [][]byte
+	}{{false, objs}, {true, [][]byte{tables, tables}}} {
+		out, st, err := PruneMethods(c.objs, c.split)
+		if err != nil || st.Skip == "" || st.Obj != 0 || !bytes.Equal(out[0], tables) {
+			t.Errorf("split %v, %d objects: err %v, stats %+v; want object 0 unchanged with a reason", c.split, len(c.objs), err, st)
+		}
+	}
+}
 
 func TestSleb(t *testing.T) {
 	for _, v := range []int64{0, 1, -1, 63, 64, -64, -65, 1 << 40, -(1 << 40)} {
