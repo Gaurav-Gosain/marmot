@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"github.com/Gaurav-Gosain/marmot/internal/hostmod"
@@ -67,21 +66,8 @@ type graph struct {
 	roots []*listPkg          // the packages every check reports on
 }
 
-// goListRuns counts the go list commands run in each directory (tests).
-var goListRuns sync.Map // dir -> *atomic.Int32
-
-func countList(dir string) {
-	c, _ := goListRuns.LoadOrStore(dir, new(atomic.Int32))
-	c.(*atomic.Int32).Add(1)
-}
-
-// listRuns is the number of go list commands run in dir so far.
-func listRuns(dir string) int32 {
-	if c, ok := goListRuns.Load(dir); ok {
-		return c.(*atomic.Int32).Load()
-	}
-	return 0
-}
+// onList, when set (tests), is called with the directory of each go list command.
+var onList atomic.Pointer[func(dir string)]
 
 // marmotRoot is the marmot root of the host packages, or "" when none is found.
 func marmotRoot() string {
@@ -105,7 +91,9 @@ func goList(dir string, patterns []string, tags []string, env []string, tests bo
 	args = append(args, "--")
 	args = append(args, patterns...)
 	run := func(args []string) (*bytes.Buffer, error) {
-		countList(dir)
+		if f := onList.Load(); f != nil {
+			(*f)(dir)
+		}
 		cmd := exec.Command("go", args...)
 		cmd.Dir = dir
 		cmd.Env = append(append(os.Environ(), "PWD="+dir), env...) // the go command trusts $PWD
@@ -121,8 +109,10 @@ func goList(dir string, patterns []string, tags []string, env []string, tests bo
 	// A module that does not require marmot and imports one of its host packages (web/fetch):
 	// list again with the host module, as a build does (hostmod). Others list once.
 	if err == nil {
-		if f := hostmod.Retry(dir, marmotRoot(), env, out.String()); f != "" {
-			out, err = run(append([]string{args[0], f}, args[1:]...))
+		if text := out.String(); hostmod.Missing(text) {
+			if f := hostmod.Retry(dir, marmotRoot(), env, text); f != "" {
+				out, err = run(append([]string{args[0], f}, args[1:]...))
+			}
 		}
 	}
 	if err != nil {

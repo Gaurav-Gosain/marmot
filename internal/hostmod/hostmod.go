@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	"golang.org/x/mod/modfile"
 )
@@ -53,10 +54,26 @@ func Missing(text string) bool {
 // (MARMOT_GOCACHE, or build/cache/gocache of the root). The host module
 // files go beside it.
 func GoCache(root string) string {
-	if d := os.Getenv("MARMOT_GOCACHE"); d != "" {
+	return goCache(root, nil)
+}
+
+func goCache(root string, env []string) string {
+	if d := getenv(env, "MARMOT_GOCACHE"); d != "" {
 		return d
 	}
 	return filepath.Join(root, "build", "cache", "gocache")
+}
+
+// getenv is the value of key in env (the last one, as exec takes it), or in the
+// process's environment when env has none: env is what a caller adds to the go command's
+// environment, or that whole environment.
+func getenv(env []string, key string) string {
+	for i := len(env) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(env[i], key+"="); ok {
+			return v
+		}
+	}
+	return os.Getenv(key)
 }
 
 // Retry is the -modfile argument for a go list in dir whose output or error
@@ -68,16 +85,10 @@ func Retry(dir, root string, env []string, text string) string {
 	if root == "" || !Missing(text) {
 		return ""
 	}
-	goflags := os.Getenv("GOFLAGS")
-	for _, e := range env {
-		if v, ok := strings.CutPrefix(e, "GOFLAGS="); ok {
-			goflags = v // the last one wins, as in exec
-		}
-	}
-	if strings.Contains(goflags, "-modfile") {
+	if strings.Contains(getenv(env, "GOFLAGS"), "-modfile") {
 		return ""
 	}
-	f, err := ModFile(dir, root, "")
+	f, err := modFile(dir, root, "", env)
 	if err != nil || f == "" {
 		return ""
 	}
@@ -90,13 +101,18 @@ func Retry(dir, root string, env []string, text string) string {
 // The file depends only on the module's go.mod and go.sum and the root, so
 // the go list cache still hits.
 func ModFile(dir, root, modFlag string) (string, error) {
+	return modFile(dir, root, modFlag, nil)
+}
+
+// modFile is ModFile with GOWORK and MARMOT_GOCACHE read from env (getenv).
+func modFile(dir, root, modFlag string, env []string) (string, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", err
 	}
 	gomod := ""
 	for d := dir; ; d = filepath.Dir(d) {
-		if os.Getenv("GOWORK") != "off" && fileExists(filepath.Join(d, "go.work")) {
+		if getenv(env, "GOWORK") != "off" && fileExists(filepath.Join(d, "go.work")) {
 			return "", nil // a workspace: the user lists marmot there
 		}
 		if gomod == "" && fileExists(filepath.Join(d, "go.mod")) {
@@ -139,7 +155,7 @@ func ModFile(dir, root, modFlag string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	base := filepath.Join(filepath.Dir(GoCache(root)), "hostmod")
+	base := filepath.Join(filepath.Dir(goCache(root, env)), "hostmod")
 	mod, err := hostModule(base, root)
 	if err != nil {
 		return "", err
@@ -192,12 +208,12 @@ func hostModule(base, root string) (string, error) {
 		if !fileExists(target) {
 			continue // a root without this package: its imports fail as before
 		}
-		tmp := fmt.Sprintf("%s.%d", link, os.Getpid())
-		_ = os.Remove(tmp)
+		tmp := tmpName(link)
 		if err := os.Symlink(target, tmp); err != nil {
 			return "", err
 		}
 		if err := os.Rename(tmp, link); err != nil {
+			_ = os.Remove(tmp)
 			return "", err
 		}
 	}
@@ -219,9 +235,31 @@ func writeIfChanged(path string, data []byte) error {
 	if old, err := os.ReadFile(path); err == nil && string(old) == string(data) {
 		return nil
 	}
-	tmp := fmt.Sprintf("%s.%d", path, os.Getpid())
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(f.Name(), 0o644)
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
+}
+
+// tmpSeq makes temporary names unique within the process: one process (the language
+// server's daemon) can make the same host module for several clients at once.
+var tmpSeq atomic.Int64
+
+// tmpName is a name beside path that no other writer uses: the process and a sequence.
+func tmpName(path string) string {
+	return fmt.Sprintf("%s.%d.%d", path, os.Getpid(), tmpSeq.Add(1))
 }

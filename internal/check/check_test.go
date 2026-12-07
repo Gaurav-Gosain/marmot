@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -692,6 +693,7 @@ func TestHostPackages(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
+	listRuns := countLists(t)
 	for _, c := range []struct {
 		name, src string
 		lists     int32
@@ -716,5 +718,23 @@ func TestHostPackages(t *testing.T) {
 		if got := listRuns(dir) - n; got != c.lists {
 			t.Errorf("%s: %d go list runs, want %d", c.name, got, c.lists)
 		}
+	}
+}
+
+// countLists counts the go list commands per directory until the test ends.
+func countLists(t *testing.T) func(dir string) int32 {
+	var mu sync.Mutex
+	n := map[string]int32{}
+	f := func(dir string) {
+		mu.Lock()
+		n[dir]++
+		mu.Unlock()
+	}
+	onList.Store(&f)
+	t.Cleanup(func() { onList.Store(nil) })
+	return func(dir string) int32 {
+		mu.Lock()
+		defer mu.Unlock()
+		return n[dir]
 	}
 }
