@@ -70,9 +70,15 @@ func (c *hchan) ringSlot(pos uint64) unsafe.Pointer {
 }
 
 // ringInit sets up the control block of a new buffered channel, aligned
-// to a cache line.
+// to a cache line. A channel of a zero-size element type has no sequence
+// words: its ring only counts (ringPush0, ringPop0), so its capacity costs
+// no memory, as in gc. Sizing them by the capacity wrapped for a capacity
+// of 1<<61 and wrote far past the block.
 func (c *hchan) ringInit() {
 	n := uintptr(c.dataqsiz)
+	if c.elemsize == 0 {
+		n = 0
+	}
 	p := mallocgc(ringSeqOff+n*8+ringLine, nil)
 	c.ring = unsafe.Pointer((uintptr(p) + ringLine - 1) &^ (ringLine - 1))
 	for i := uintptr(0); i < n; i++ {
@@ -82,6 +88,9 @@ func (c *hchan) ringInit() {
 
 // ringPush copies *ep into the ring.
 func (c *hchan) ringPush(ep unsafe.Pointer) int {
+	if c.elemsize == 0 {
+		return c.ringPush0()
+	}
 	for {
 		pos := atomicLoad64(c.enqp())
 		if pos&chanClosedBit != 0 {
@@ -109,6 +118,9 @@ func (c *hchan) ringPush(ep unsafe.Pointer) int {
 // reports whether there was one. It returns false while the ring is empty
 // or the next element is still being written by its sender.
 func (c *hchan) ringPop(ep unsafe.Pointer) bool {
+	if c.elemsize == 0 {
+		return c.ringPop0()
+	}
 	for {
 		pos := atomicLoad64(c.deqp())
 		seq := atomicLoad64(c.ringSeq(pos))
@@ -128,6 +140,50 @@ func (c *hchan) ringPop(ep unsafe.Pointer) bool {
 			}
 		case dif < 0:
 			return false
+		}
+	}
+}
+
+// ringPush0 is ringPush for a zero-size element type: a slot is taken by
+// advancing the enqueue position while fewer than dataqsiz elements are in
+// the ring. The dequeue position only grows, so read after the enqueue
+// position it can only understate the elements in the ring at that read:
+// "full" held then, and a slot taken by the CAS never overfills the ring.
+func (c *hchan) ringPush0() int {
+	for {
+		pos := atomicLoad64(c.enqp())
+		if pos&chanClosedBit != 0 {
+			return ringClosed
+		}
+		n := int64(pos - atomicLoad64(c.deqp()))
+		if n < 0 {
+			continue // others moved both positions on between the reads
+		}
+		if uint64(n) >= uint64(c.dataqsiz) {
+			return ringFull
+		}
+		if atomicCas64(c.enqp(), pos, pos+1) {
+			if raceenabled {
+				raceReleaseAcquire(c.ring)
+			}
+			return ringOK
+		}
+	}
+}
+
+// ringPop0 is ringPop for a zero-size element type: an element is taken by
+// advancing the dequeue position while it is behind the enqueue position.
+func (c *hchan) ringPop0() bool {
+	for {
+		pos := atomicLoad64(c.deqp())
+		if pos >= atomicLoad64(c.enqp())&^chanClosedBit {
+			return false
+		}
+		if atomicCas64(c.deqp(), pos, pos+1) {
+			if raceenabled {
+				raceReleaseAcquire(c.ring)
+			}
+			return true
 		}
 	}
 }

@@ -140,6 +140,15 @@ func makemap(t *maptype, hint int) *hmap {
 		m.keyKind = keyMem128
 	}
 	if hint > 0 {
+		// As gc: a hint whose entries would not fit in maxAlloc is
+		// ignored. groupsForCount and resize multiply it unchecked, and a
+		// hint of 1<<60 wrapped to a tiny table that resize then
+		// initialized far past its end.
+		if mem, overflow := mulUintptr(uintptr(hint), m.slotSize); overflow || mem > maxAlloc {
+			hint = 0
+		}
+	}
+	if hint > 0 {
 		m.resize(groupsForCount(uintptr(hint)))
 	}
 	return m

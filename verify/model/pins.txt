@@ -24,8 +24,8 @@ model/mark_test.go runtime/core/src/gc.c helpers_start b0b66d7b3f81399f
 model/mark_test.go runtime/core/src/gc.c share da157ef56035c826
 model/mark_test.go runtime/core/src/gc.c helpers_wait d80cf9b4f7511f1f
 
-model/ring_test.go lib/src/runtime/chanring.go ringPush 7befa4d3e8131767
-model/ring_test.go lib/src/runtime/chanring.go ringPop 20918b2ebcb760ec
+model/ring_test.go lib/src/runtime/chanring.go ringPush 13563718cc8d7595
+model/ring_test.go lib/src/runtime/chanring.go ringPop 17d9ebc138788f6c
 
 model/runq_test.go runtime/core/src/sched.c runqput e9550a68ce9a8e3c
 model/runq_test.go runtime/core/src/sched.c runqputslow 722953a71fc757e5

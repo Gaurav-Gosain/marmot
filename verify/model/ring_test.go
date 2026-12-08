@@ -5,6 +5,10 @@
 // code; the transcription is kept next to the code it follows, line by line.
 package model
 
+// Re-read for the zero-size ring (ringPush, ringPop): both hand a zero-size element type to a
+// ring that only counts, before the code modeled here. The model's element types are not
+// zero-size, so its paths are unchanged.
+
 import (
 	"fmt"
 	"testing"
