@@ -74,6 +74,14 @@ type Options struct {
 	// types it imports only: no whole-program method pruning, dead globals
 	// or devirtualization (incremental builds cache modules by source).
 	Separate bool
+	// TypesInfo holds the type checker's records per package, for the
+	// syntax-level facts that SSA does not keep (localTypeArgs). The driver
+	// clears the records of packages without generics before NewProgram:
+	// the program setup is the driver's peak of live memory.
+	TypesInfo map[*types.Package]*types.Info
+	// FMABlocked is the result of FMABlocked, computed before the driver
+	// clears the records. Nil: NewProgram computes it from TypesInfo.
+	FMABlocked map[token.Pos]bool
 	// In Separate mode, what whole-program analysis would find from reflect
 	// uses (see loader.Facts): every exported method kept, call adapters,
 	// every access possibly aliased.
@@ -241,6 +249,7 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 	}
 	p := &Program{
 		files:        files,
+		infos:        opts.TypesInfo,
 		mainPath:     mainPath,
 		opts:         opts,
 		prog:         prog,
@@ -499,14 +508,6 @@ func (p *Program) computeSymbol(fn *ssa.Function) string {
 		name += "@" + obj.Pkg().Path()
 	}
 	return name
-}
-
-// SetTypesInfo provides the type checker results (for syntax-level facts
-// that SSA does not keep, such as explicit conversions). Call before
-// Generate.
-func (p *Program) SetTypesInfo(infos map[*types.Package]*types.Info) {
-	p.infos = infos
-	p.collectFMABlocks()
 }
 
 // MainPath returns the import path of the main package, or "".

@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -379,11 +381,18 @@ func (b *build) run1() (string, error) {
 		return "", err
 	}
 	defer releaseSlot()
+	// The FMA blocks, the one setup fact taken from the type checker's
+	// records, are read as each package's SSA is built; then its records
+	// are cleared (BuiltSSA), before all SSA is live: that is the
+	// driver's largest live heap.
+	var fmaMu sync.Mutex
+	fmaBlocked := map[token.Pos]bool{}
 	lcfg := loader.Config{
 		Dir: cfg.Dir, Root: cfg.Root, Tags: b.loaderTags(), GOOS: goos, GOARCH: goarch, Patterns: cfg.Patterns,
 		Log: b.logf, Tests: cfg.Test, AllErrors: cfg.AllErrors, Overlay: cfg.Overlay, ModFlag: cfg.ModFlag, HostPackages: b.hostPackages(), CC: llvmTool("clang"), CCFlags: b.cgoLoaderFlags(),
 		TestmainFiles: b.coverTestmainFiles(),
 		BeforeSSA: func(all []*packages.Package) error {
+			clear(fmaBlocked) // a second load (host packages) starts again
 			if !cfg.Race {
 				dropRaceOff(all)
 			}
@@ -391,6 +400,16 @@ func (b *build) run1() (string, error) {
 		},
 		AfterSSA: func(prog *ssa.Program, pkgs []*ssa.Package) error {
 			return specialize.AfterSSA(&specialize.Input{Prog: prog, Pkgs: pkgs, Release: cfg.Release, GOOS: goos, GOARCH: goarch, Log: b.logf})
+		},
+		BuiltSSA: func(p *packages.Package) {
+			if p.Types == nil || p.TypesInfo == nil {
+				return
+			}
+			blocked := codegen.FMABlocked(goarch, map[*types.Package][]*ast.File{p.Types: p.Syntax}, map[*types.Package]*types.Info{p.Types: p.TypesInfo})
+			fmaMu.Lock()
+			maps.Copy(fmaBlocked, blocked)
+			fmaMu.Unlock()
+			dropPkgTypesInfo(p)
 		},
 	}
 	if b.incr = b.incremental(); b.incr {
@@ -457,19 +476,18 @@ func (b *build) run1() (string, error) {
 		fileNames = trimNames(lp.GOROOT, lp.All)
 		trimDirNames = trimDirs(lp.GOROOT, lp.All)
 	}
-	cg, err := codegen.NewProgram(lp.SSA, ssaPkgs, files, codegen.Options{GOOS: goos, GOARCH: goarch, Sizes: lp.Sizes, FilePkgs: filePkgs, FileNames: fileNames, TrimDirs: trimDirNames, GoDialect: cfg.Dialect == "go", Release: cfg.Release, LineLocs: !b.tier0() && cfg.OptLevel != "0" && os.Getenv("MARMOT_LOC_COLS") != "1", NoptrSections: b.noptr(), GCVars: b.noptr() && !b.tier0() && os.Getenv("MARMOT_GCVARS") != "0", InitSections: initSections(goos), InitSnapshot: b.initSnapshot(), HomeInstances: b.homeInstances(), MergedGOROOT: lp.GOROOT, StdPkgs: stdPkgs(lp), XDefs: b.xdefs(),
+	// The records of packages with generics stay, for localTypeArgs.
+	infos := map[*types.Package]*types.Info{}
+	for _, p := range lp.All {
+		infos[p.Types] = p.TypesInfo
+	}
+	cg, err := codegen.NewProgram(lp.SSA, ssaPkgs, files, codegen.Options{GOOS: goos, TypesInfo: infos, FMABlocked: fmaBlocked, GOARCH: goarch, Sizes: lp.Sizes, FilePkgs: filePkgs, FileNames: fileNames, TrimDirs: trimDirNames, GoDialect: cfg.Dialect == "go", Release: cfg.Release, LineLocs: !b.tier0() && cfg.OptLevel != "0" && os.Getenv("MARMOT_LOC_COLS") != "1", NoptrSections: b.noptr(), GCVars: b.noptr() && !b.tier0() && os.Getenv("MARMOT_GCVARS") != "0", InitSections: initSections(goos), InitSnapshot: b.initSnapshot(), HomeInstances: b.homeInstances(), MergedGOROOT: lp.GOROOT, StdPkgs: stdPkgs(lp), XDefs: b.xdefs(),
 		Separate: b.incr, Facts: incrementalFacts(lp), KeepExported: keepExported, ReflectCall: reflectCall,
 		AllocReport: b.allocReport(), Race: cfg.Race, Reactor: reactorMode(cfg.BuildMode), ReactorMain: cfg.BuildMode == "workers"})
 	if err != nil {
 		return "", err
 	}
 	b.mainPkg = cg.MainPath()
-	infos := map[*types.Package]*types.Info{}
-	for _, p := range lp.All {
-		infos[p.Types] = p.TypesInfo
-	}
-	cg.SetTypesInfo(infos)
-	dropTypesInfo(lp)
 	mainSSA := lp.SSAPkgs[root.Types]
 
 	// Generate MLIR for every package in parallel, skipping packages whose
@@ -1425,18 +1443,16 @@ func (b *build) allocReport() io.Writer {
 	return f
 }
 
-// dropTypesInfo clears the type checker's records of the packages that
-// declare no generic function or type: code generation reads type info
-// only at setup (SetTypesInfo) and for the local types of generic
-// functions (localTypeArgs). On tuios the records are 0.4 GB of the
-// driver's 1.6 GB live heap during generation.
-func dropTypesInfo(lp *loader.Program) {
-	for _, p := range lp.All {
-		if p.TypesInfo == nil || p.Types == nil || declaresGeneric(p.Types) {
-			continue
-		}
-		*p.TypesInfo = types.Info{}
+// dropPkgTypesInfo clears the type checker's records of p if it declares
+// no generic function or type: once p's SSA is built, code generation reads
+// type info only for the FMA blocks (read first) and for the local types of
+// generic functions (localTypeArgs). On tuios the records are about 0.35 GB
+// of the 1.33 GB largest live heap, at the end of the SSA build.
+func dropPkgTypesInfo(p *packages.Package) {
+	if p.TypesInfo == nil || p.Types == nil || declaresGeneric(p.Types) {
+		return
 	}
+	*p.TypesInfo = types.Info{}
 }
 
 // declaresGeneric reports whether pkg declares a generic function or type.

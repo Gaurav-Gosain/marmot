@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -83,6 +84,11 @@ type Config struct {
 	BeforeSSA func(all []*packages.Package) error
 	// AfterSSA runs after SSA is built, before code generation.
 	AfterSSA func(prog *ssa.Program, pkgs []*ssa.Package) error
+	// BuiltSSA, if set, runs once a package's SSA is built, concurrently
+	// for different packages. The driver reads there what it still needs
+	// of the package's type checker records and clears them, so that the
+	// records of all packages are not live at once with all SSA.
+	BuiltSSA func(p *packages.Package)
 }
 
 // Program is the loaded and SSA built program.
@@ -283,9 +289,9 @@ func Load(cfg Config) (*Program, error) {
 	var prog *ssa.Program
 	var ssaPkgs []*ssa.Package
 	if cfg.Incremental {
-		prog, ssaPkgs, err = buildSSAIncremental(pkgs, all)
+		prog, ssaPkgs, err = buildSSAIncremental(pkgs, all, cfg.BuiltSSA)
 	} else {
-		prog, ssaPkgs, err = buildSSA(pkgs)
+		prog, ssaPkgs, err = buildSSA(pkgs, cfg.BuiltSSA)
 	}
 	if err != nil {
 		return nil, err
@@ -401,7 +407,7 @@ func packageName(file string, overlay map[string][]byte) (string, error) {
 }
 
 // buildSSA builds SSA for all packages, turning builder panics into errors.
-func buildSSA(pkgs []*packages.Package) (prog *ssa.Program, ssaPkgs []*ssa.Package, err error) {
+func buildSSA(pkgs []*packages.Package, built func(*packages.Package)) (prog *ssa.Program, ssaPkgs []*ssa.Package, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("internal error building SSA: %v", r)
@@ -411,9 +417,13 @@ func buildSSA(pkgs []*packages.Package) (prog *ssa.Program, ssaPkgs []*ssa.Packa
 	// Debug references (expression -> value) for packages outside GOROOT:
 	// codegen needs them to order variable reads after calls like gc does.
 	user := map[string]bool{}
+	byType := map[*types.Package]*packages.Package{}
 	packages.Visit(pkgs, nil, func(p *packages.Package) {
 		if !IsStandard(p) {
 			user[p.PkgPath] = true
+		}
+		if p.Types != nil {
+			byType[p.Types] = p
 		}
 	})
 	for _, p := range prog.AllPackages() {
@@ -421,8 +431,33 @@ func buildSSA(pkgs []*packages.Package) (prog *ssa.Program, ssaPkgs []*ssa.Packa
 			p.SetDebugMode(true)
 		}
 	}
-	prog.Build()
+	buildAll(prog, byType, built)
 	return prog, ssaPkgs, nil
+}
+
+// buildAll builds the SSA of every package like prog.Build (in parallel,
+// at most GOMAXPROCS at once) and calls built after each package of byType
+// is built. Without built it is prog.Build.
+func buildAll(prog *ssa.Program, byType map[*types.Package]*packages.Package, built func(*packages.Package)) {
+	if built == nil {
+		prog.Build()
+		return
+	}
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
+	for _, sp := range prog.AllPackages() {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			sp.Build()
+			if p := byType[sp.Pkg]; p != nil {
+				built(p)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // InputFiles lists every Go file the build of cfg.Patterns reads (all
@@ -580,7 +615,7 @@ func loadFull(pcfg *packages.Config, patterns []string, filePatterns bool) ([]*p
 
 // buildSSAIncremental builds SSA bodies for the packages loaded from source;
 // packages imported from export data get members without bodies.
-func buildSSAIncremental(roots, all []*packages.Package) (prog *ssa.Program, ssaPkgs []*ssa.Package, err error) {
+func buildSSAIncremental(roots, all []*packages.Package, built func(*packages.Package)) (prog *ssa.Program, ssaPkgs []*ssa.Package, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("internal error building SSA: %v", r)
@@ -612,7 +647,11 @@ func buildSSAIncremental(roots, all []*packages.Package) (prog *ssa.Program, ssa
 		}
 		byPkg[p] = sp
 	}
-	prog.Build()
+	byType := map[*types.Package]*packages.Package{}
+	for p := range byPkg {
+		byType[p.Types] = p
+	}
+	buildAll(prog, byType, built)
 	for _, r := range roots {
 		ssaPkgs = append(ssaPkgs, byPkg[r])
 	}

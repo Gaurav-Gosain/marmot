@@ -15,19 +15,32 @@ import (
 // product (gc inserts a rounding op), which blocks fusion. On other
 // targets nothing is fused and the contract flag is never set.
 
-// collectFMABlocks records the operator positions of float multiplications
-// that appear directly under an explicit conversion to a float type.
+// collectFMABlocks sets the operator positions of float multiplications
+// that appear directly under an explicit conversion to a float type:
+// Options.FMABlocked, or else computed from Options.TypesInfo.
 func (p *Program) collectFMABlocks() {
-	p.fmaBlocked = map[token.Pos]bool{}
-	if p.opts.GOARCH != "arm64" {
+	if p.opts.FMABlocked != nil {
+		p.fmaBlocked = p.opts.FMABlocked
 		return
 	}
-	for pkg, files := range p.files {
-		info := p.infos[pkg]
+	p.fmaBlocked = FMABlocked(p.opts.GOARCH, p.files, p.infos)
+}
+
+// FMABlocked returns the operator positions of float multiplications that
+// appear directly under an explicit conversion to a float type, for goarch.
+// It reads the type checker's records, so the driver calls it before it
+// clears them.
+func FMABlocked(goarch string, files map[*types.Package][]*ast.File, infos map[*types.Package]*types.Info) map[token.Pos]bool {
+	blocked := map[token.Pos]bool{}
+	if goarch != "arm64" {
+		return blocked
+	}
+	for pkg, pkgFiles := range files {
+		info := infos[pkg]
 		if info == nil {
 			continue
 		}
-		for _, f := range files {
+		for _, f := range pkgFiles {
 			ast.Inspect(f, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
 				if !ok || len(call.Args) != 1 {
@@ -39,12 +52,13 @@ func (p *Program) collectFMABlocks() {
 				}
 				arg := ast.Unparen(call.Args[0])
 				if be, ok := arg.(*ast.BinaryExpr); ok && be.Op == token.MUL {
-					p.fmaBlocked[be.OpPos] = true
+					blocked[be.OpPos] = true
 				}
 				return true
 			})
 		}
 	}
+	return blocked
 }
 
 // fmaMul reports whether v is a fusable float multiplication of type t.
