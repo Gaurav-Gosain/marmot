@@ -1459,14 +1459,14 @@ func (iter *MapIter) Reset(v Value) {
 	iter.init = false
 }
 
-// SetIterKey assigns to v the key of iter's current map entry.
+// SetIterKey assigns to v the key of iter's current map entry (mapiter.go).
 func (v Value) SetIterKey(iter *MapIter) {
-	v.Set(iter.Key())
+	v.setIterKey(iter)
 }
 
-// SetIterValue assigns to v the value of iter's current map entry.
+// SetIterValue assigns to v the value of iter's current map entry (mapiter.go).
 func (v Value) SetIterValue(iter *MapIter) {
-	v.Set(iter.Value())
+	v.setIterValue(iter)
 }
 
 // SetMapIndex sets the element associated with key in the map v to elem.

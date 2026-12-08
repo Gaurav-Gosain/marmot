@@ -1,0 +1,10 @@
+50 0 0k07 [0 1 2 3] 9 -9k97 [9 1 2 3]
+entries 50 allocations per entry below one: true
+interfaces a [1 2 3]
+copies a [1 2 3]
+stringer int
+unexported map panics
+unassignable panics
+wrong type panics: reflect.MapIter.SetKey: value of type string is not assignable to type int
+before Next panics: reflect: Value.SetIterKey called before Next
+after the last entry panics: reflect: Value.SetIterValue called on exhausted iterator
