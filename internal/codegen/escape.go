@@ -198,6 +198,17 @@ func (p *Program) escapesF(q *escQuery, v ssa.Value, seen map[ssa.Value]bool, no
 						continue
 					}
 				}
+				// Into a variable that closures capture (MARMOT_ESC_CAPTURE,
+				// esccapture.go): v escapes iff a load or a capturing closure
+				// does.
+				if optEscCapture && !noPhi {
+					if u, ok := p.capturedVar(x.Addr); ok {
+						if p.capturedEscapes(q, u, seen, ret) {
+							return true
+						}
+						continue
+					}
+				}
 				return true
 			}
 		case *ssa.Field, *ssa.Index, *ssa.Extract:

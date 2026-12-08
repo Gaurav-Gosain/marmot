@@ -57,6 +57,9 @@ import (
 //	MARMOT_ESC_LOCALSTORE a value stored into a frame-local variable whose
 //	                     memory is only addressed, stored into and loaded
 //	                     escapes only if a loaded value does (escape.go)
+//	MARMOT_ESC_CAPTURE   a value stored into a variable that closures capture
+//	                     escapes only if a load of it or a capturing closure
+//	                     does (esccapture.go)
 //	MARMOT_NOESCAPEFN    trust internal/abi.NoEscape as gc does: its argument
 //	                     does not escape and its result is not followed
 //
@@ -96,6 +99,7 @@ var (
 	optCtorSlot     = lifetimeDefault("MARMOT_CTORSLOT")
 	optEscFixpoint  = lifetimeOn("MARMOT_ESC_FIXPOINT")
 	optLocalStore   = lifetimeOn("MARMOT_ESC_LOCALSTORE")
+	optEscCapture   = lifetimeOn("MARMOT_ESC_CAPTURE")
 	optNoEscapeFn   = lifetimeOn("MARMOT_NOESCAPEFN")
 	optMapLitAll    = lifetimeOn("MARMOT_MAPLIT_ALL")
 )
@@ -103,7 +107,7 @@ var (
 // LifetimeEnv lists the switch variables (for cache keys).
 var LifetimeEnv = []string{"MARMOT_LIFETIME", "MARMOT_REUSE", "MARMOT_REGIONS", "MARMOT_FRAME_REGIONS",
 	"MARMOT_ALLOCSINK", "MARMOT_ESCAPE_SUMMARY", "MARMOT_XPKG_ESCAPE", "MARMOT_ESCAPE_EXT", "MARMOT_STACKCONV", "MARMOT_BYVALUE", "MARMOT_STACKBOX", "MARMOT_LOOPTEMP",
-	"MARMOT_MAPFUSE", "MARMOT_APPENDMAKE", "MARMOT_DEFERELIDE", "MARMOT_DEADINIT", "MARMOT_EVALORDER", "MARMOT_NO_EVALORDER", "MARMOT_ROCONV", "MARMOT_DEVIRT1", "MARMOT_CTORSLOT", "MARMOT_ESC_FIXPOINT", "MARMOT_ESC_LOCALSTORE", "MARMOT_NOESCAPEFN", "MARMOT_MAPLIT_ALL"}
+	"MARMOT_MAPFUSE", "MARMOT_APPENDMAKE", "MARMOT_DEFERELIDE", "MARMOT_DEADINIT", "MARMOT_EVALORDER", "MARMOT_NO_EVALORDER", "MARMOT_ROCONV", "MARMOT_DEVIRT1", "MARMOT_CTORSLOT", "MARMOT_ESC_FIXPOINT", "MARMOT_ESC_LOCALSTORE", "MARMOT_ESC_CAPTURE", "MARMOT_NOESCAPEFN", "MARMOT_MAPLIT_ALL"}
 
 // LifetimeSummary describes which lifetime transforms are on.
 func LifetimeSummary() string {

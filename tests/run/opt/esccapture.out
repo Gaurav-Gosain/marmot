@@ -1,0 +1,9 @@
+structs true 4 30
+structs false 0 0
+nested true 64
+deferred true 320
+rewrites 2 true
+true true true true 
+kept true true true 56
+go true 4
+stress 45330

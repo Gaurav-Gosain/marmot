@@ -48,6 +48,10 @@ type Env struct {
 	// LocalStore: MARMOT_ESC_LOCALSTORE: a value stored into a frame variable that is only
 	// addressed, stored into and loaded is followed through the loads (frameVarLoads).
 	LocalStore bool
+	// Capture: MARMOT_ESC_CAPTURE: a value stored into a variable that closures capture is
+	// followed through the loads of that variable, the loads through the free variables that
+	// capture it, and the closures that capture it (capturedVarUses).
+	Capture bool
 	// ByValue: the free variables of closure fn the compiler captures by value
 	// (MARMOT_BYVALUE); nil when none are. These are decisions: ByValueCaptures checks them.
 	ByValue func(fn *ssa.Function) map[int]bool
@@ -333,6 +337,33 @@ func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCyc
 						}
 						if why := c.leaksFrom(l, seen, inCycle, ret); why != "" {
 							return "stored into a frame variable, then " + why
+						}
+					}
+					return ""
+				}
+			}
+			if env.Capture {
+				if u, ok := capturedVarUses(x.Addr, c.sameUnit); ok {
+					for _, l := range u.loads {
+						if env.Ext && noPtr(l.Type()) {
+							continue
+						}
+						if why := c.leaksFrom(l, seen, inCycle, ret); why != "" {
+							return "stored into a captured variable, then " + why
+						}
+					}
+					// A closure body's return is not this function's return.
+					for _, l := range u.inner {
+						if env.Ext && noPtr(l.Type()) {
+							continue
+						}
+						if why := c.leaksFrom(l, seen, inCycle, false); why != "" {
+							return "stored into a captured variable, loaded in a closure, then " + why
+						}
+					}
+					for _, mc := range u.closures {
+						if why := c.leaksFrom(mc, seen, inCycle, false); why != "" {
+							return fmt.Sprintf("stored into a variable that %s captures, and %s", mc.Fn, why)
 						}
 					}
 					return ""
@@ -720,4 +751,93 @@ func frameVarLoads(addr ssa.Value) ([]ssa.Value, bool) {
 		}
 	}
 	return loads, true
+}
+
+// capturedVarUses: addr is the address of a variable (an Alloc, captured or not) or of a field
+// or array element in it, at least one closure captures the variable, and the variable and
+// every free variable that captures it have no use other than field and array element
+// addresses, stores into them, loads from them, debug references and captures by closures
+// whose bodies the analysis may look into (sameUnit). It returns the loads in the variable's
+// own function, the loads through the capturing free variables in closure bodies (nested
+// captures included) and the capturing closures. A value stored into one part is assumed to
+// reach every load of any part.
+func capturedVarUses(addr ssa.Value, sameUnit func(from, fn *ssa.Function) bool) (capUses, bool) {
+	var root *ssa.Alloc
+	for root == nil {
+		switch a := addr.(type) {
+		case *ssa.Alloc:
+			root = a
+		case *ssa.FieldAddr:
+			addr = a.X
+		case *ssa.IndexAddr:
+			if _, isPtr := a.X.Type().Underlying().(*types.Pointer); !isPtr {
+				return capUses{}, false // an element of a slice's array
+			}
+			addr = a.X
+		default:
+			return capUses{}, false
+		}
+	}
+	type item struct {
+		v     ssa.Value
+		inner bool
+	}
+	var u capUses
+	work := []item{{root, false}}
+	seen := map[ssa.Value]bool{root: true}
+	for len(work) > 0 {
+		it := work[len(work)-1]
+		work = work[:len(work)-1]
+		refs := it.v.Referrers()
+		if refs == nil {
+			return capUses{}, false
+		}
+		for _, r := range *refs {
+			switch x := r.(type) {
+			case *ssa.DebugRef:
+			case *ssa.FieldAddr:
+				work = append(work, item{x, it.inner})
+			case *ssa.IndexAddr:
+				if x.X != it.v {
+					return capUses{}, false
+				}
+				work = append(work, item{x, it.inner})
+			case *ssa.Store:
+				if x.Addr != it.v {
+					return capUses{}, false // the address is the stored value
+				}
+			case *ssa.UnOp:
+				if x.Op != token.MUL {
+					return capUses{}, false
+				}
+				if it.inner {
+					u.inner = append(u.inner, x)
+				} else {
+					u.loads = append(u.loads, x)
+				}
+			case *ssa.MakeClosure:
+				fn, ok := x.Fn.(*ssa.Function)
+				if !ok || !sameUnit(x.Parent(), fn) {
+					return capUses{}, false
+				}
+				u.closures = append(u.closures, x)
+				for i, b := range x.Bindings {
+					if fv := fn.FreeVars[i]; b == it.v && !seen[fv] {
+						seen[fv] = true
+						work = append(work, item{fv, true})
+					}
+				}
+			default:
+				return capUses{}, false
+			}
+		}
+	}
+	return u, len(u.closures) > 0
+}
+
+// capUses are the uses capturedVarUses found.
+type capUses struct {
+	loads    []ssa.Value
+	inner    []ssa.Value
+	closures []*ssa.MakeClosure
 }
