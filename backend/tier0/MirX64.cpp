@@ -376,7 +376,8 @@ private:
     size_t at = a.call();
     w.reloc(Sect::Text, at, Reloc::Call32, w.symbol(name));
   }
-  void copyMem(unsigned db, int64_t doff, unsigned sb, int64_t soff, uint64_t n);
+  void copyMem(unsigned db, int64_t doff, unsigned sb, int64_t soff, uint64_t n, bool backward = false);
+  void moveMem(unsigned db, int64_t doff, unsigned sb, int64_t soff, uint64_t n);
   void zeroMem(unsigned base, int64_t off, uint64_t n);
 };
 
@@ -542,17 +543,50 @@ void Emitter::epilogue() {
   a.ret();
 }
 
-void Emitter::copyMem(unsigned db, int64_t doff, unsigned sb, int64_t soff, uint64_t n) {
+// Chunks of 16 bytes (through F0), then 8, 4, 2 and 1 (through S0). With
+// backward, the chunks go from the last to the first.
+void Emitter::copyMem(unsigned db, int64_t doff, unsigned sb, int64_t soff, uint64_t n, bool backward) {
+  std::vector<std::pair<uint64_t, unsigned>> chunks;  // offset, size
   uint64_t i = 0;
-  for (; i + 16 <= n; i += 16) {
-    a.movupsLoad(F0, sb, d32(soff + int64_t(i)));
-    a.movupsStore(F0, db, d32(doff + int64_t(i)));
-  }
+  for (; i + 16 <= n; i += 16) chunks.push_back({i, 16});
   for (unsigned sz = 8; sz >= 1; sz /= 2)
-    for (; i + sz <= n; i += sz) {
-      a.load(S0, sb, d32(soff + int64_t(i)), sz);
-      a.store(S0, db, d32(doff + int64_t(i)), sz);
+    for (; i + sz <= n; i += sz) chunks.push_back({i, sz});
+  if (backward) std::reverse(chunks.begin(), chunks.end());
+  for (auto [o, sz] : chunks) {
+    if (sz == 16) {
+      a.movupsLoad(F0, sb, d32(soff + int64_t(o)));
+      a.movupsStore(F0, db, d32(doff + int64_t(o)));
+    } else {
+      a.load(S0, sb, d32(soff + int64_t(o)), sz);
+      a.store(S0, db, d32(doff + int64_t(o)), sz);
     }
+  }
+}
+
+// A copy that stands for a load of the whole value and then a store
+// (Op::Copy8): the two ranges may overlap, as in
+// *(*[32]byte)(s[4:36]) = *(*[32]byte)(s[2:34]). Each chunk is loaded
+// before it is stored, so the copy is right when it goes forward for a
+// destination at or below the source, and backward above it. With one
+// chunk, or one base register, the direction is known here; otherwise the
+// code compares the addresses.
+void Emitter::moveMem(unsigned db, int64_t doff, unsigned sb, int64_t soff, uint64_t n) {
+  bool one = n <= 16 && (n == 16 || n == 8 || n == 4 || n == 2 || n == 1);
+  if (one || db == sb) {
+    copyMem(db, doff, sb, soff, n, db == sb && doff > soff);
+    return;
+  }
+  // S0 = (db + doff - soff) - sb; above the source when S0 > 0. S0 is not
+  // a base: addrOf's scratch registers are S1 and S2.
+  a.lea(S0, db, d32(doff - soff));
+  a.sub(S0, sb);
+  a.cmpImm(S0, 0);
+  size_t up = a.jcc(X::G);
+  copyMem(db, doff, sb, soff, n, false);
+  size_t done = a.jmp();
+  patch32(up, int64_t(a.here()));
+  copyMem(db, doff, sb, soff, n, true);
+  patch32(done, int64_t(a.here()));
 }
 
 void Emitter::zeroMem(unsigned base, int64_t off, uint64_t n) {
@@ -1454,7 +1488,7 @@ void Emitter::emit(uint32_t i) {
   case Op::Copy8: {
     auto [db, doff] = addrOf(in.a, in.imm, S1);
     auto [sb, soff] = addrOf(in.b, in.imm2, S2);
-    copyMem(db, doff, sb, soff, in.aux2);
+    moveMem(db, doff, sb, soff, in.aux2);
     return;
   }
   case Op::MemCall: {

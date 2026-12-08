@@ -197,6 +197,23 @@ llvm::DenseMap<Value, unsigned> linearScan(LL::LLVMFuncOp fn, llvm::ArrayRef<uns
   return res;
 }
 
+// disjointObjects reports whether a and b point into two different stack
+// slots or globals. A store of a lazy load copies straight from the load's
+// memory chunk by chunk, which is wrong when the ranges overlap, as in
+// *(*[32]byte)(s[4:36]) = *(*[32]byte)(s[2:34]); other stores copy through
+// the load's own slot.
+static bool disjointObjects(Value a, Value b) {
+  auto root = [](Value v) -> Operation * {
+    while (auto g = v.getDefiningOp<LL::GEPOp>()) v = g.getBase();
+    Operation *o = v.getDefiningOp();
+    return o && isa<LL::AllocaOp, LL::AddressOfOp>(o) ? o : nullptr;
+  };
+  Operation *ra = root(a), *rb = root(b);
+  if (!ra || !rb || ra == rb) return false;
+  auto ga = dyn_cast<LL::AddressOfOp>(ra), gb = dyn_cast<LL::AddressOfOp>(rb);
+  return !(ga && gb && ga.getGlobalName() == gb.getGlobalName());
+}
+
 void FuncPlan::analyze() {
   // An icmp right before the cond_br that is its only use sets the flags.
   walkOf<LL::CondBrOp>(fn, [&](LL::CondBrOp c) {
@@ -260,7 +277,8 @@ void FuncPlan::analyze() {
     for (OpOperand &u : l.getResult().getUses()) {
       Operation *o = u.getOwner();
       if (o->getBlock() != l->getBlock()) return;
-      bool ok = isa<LL::ExtractValueOp, LL::ReturnOp>(o) || (isa<LL::StoreOp>(o) && u.getOperandNumber() == 0) ||
+      bool ok = isa<LL::ExtractValueOp, LL::ReturnOp>(o) ||
+                (isa<LL::StoreOp>(o) && u.getOperandNumber() == 0 && disjointObjects(cast<LL::StoreOp>(o).getAddr(), l.getAddr())) ||
                 (isa<LL::CallOp>(o) && !cast<LL::CallOp>(o).getVarCalleeType());
       if (auto c = dyn_cast<LL::CallOp>(o); c && !c.getCallee() && u.getOperandNumber() == 0) ok = false;
       if (!ok) return;
