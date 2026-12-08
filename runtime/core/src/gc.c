@@ -70,6 +70,10 @@ RT_API void rt_gc_add_roots(void *start, void *end) {
 typedef struct {
   uintptr_t obj;
   void (*fn)(void *);
+  // A cleanup (runtime.AddCleanup) rather than a finalizer: its object's
+  // referents are not kept alive while the object waits to be found
+  // unreachable, so cleanups on objects in a cycle run (gc semantics).
+  uintptr_t cleanup;
 } finrec;
 
 static rt_spin fin_lock;
@@ -85,7 +89,7 @@ static uintptr_t fin_hash(uintptr_t obj, uintptr_t cap) {
   return (uintptr_t)((obj >> 3) * 0x9E3779B97F4A7C15ull) & (cap - 1);
 }
 
-static void fintab_insert(uintptr_t obj, void (*fn)(void *));
+static void fintab_insert(uintptr_t obj, void (*fn)(void *), uintptr_t cleanup);
 
 static void fintab_grow(void) {
   finrec *old = fintab;
@@ -95,17 +99,18 @@ static void fintab_grow(void) {
   if (!fintab) rt_throw("out of memory (finalizers)");
   finlen = finused = 0;
   for (uintptr_t i = 0; i < oldcap; i++)
-    if (old[i].obj > 1) fintab_insert(old[i].obj, old[i].fn);
+    if (old[i].obj > 1) fintab_insert(old[i].obj, old[i].fn, old[i].cleanup);
   if (old) os_unmap(old, oldcap * sizeof(finrec));
 }
 
-static void fintab_insert(uintptr_t obj, void (*fn)(void *)) {
+static void fintab_insert(uintptr_t obj, void (*fn)(void *), uintptr_t cleanup) {
   if ((finused + 1) * 4 >= fincap * 3) fintab_grow();
   uintptr_t i = fin_hash(obj, fincap);
   intptr_t tomb = -1;
   for (;; i = (i + 1) & (fincap - 1)) {
     if (fintab[i].obj == obj) {
       fintab[i].fn = fn;
+      fintab[i].cleanup = cleanup;
       return;
     }
     if (fintab[i].obj == 1 && tomb < 0) tomb = (intptr_t)i;
@@ -118,6 +123,7 @@ static void fintab_insert(uintptr_t obj, void (*fn)(void *)) {
   }
   fintab[i].obj = obj;
   fintab[i].fn = fn;
+  fintab[i].cleanup = cleanup;
   finlen++;
 }
 
@@ -128,13 +134,14 @@ static void fintab_remove(uintptr_t obj) {
     if (fintab[i].obj == obj) {
       fintab[i].obj = 1;
       fintab[i].fn = NULL;
+      fintab[i].cleanup = 0;
       finlen--;
       return;
     }
   }
 }
 
-static void finq_push(uintptr_t obj, void (*fn)(void *)) {
+static void finq_push(uintptr_t obj, void (*fn)(void *), uintptr_t cleanup) {
   if (finqlen == finqcap) {
     uintptr_t ncap = finqcap ? finqcap * 2 : 64;
     finrec *n = os_map(ncap * sizeof *n);
@@ -146,6 +153,7 @@ static void finq_push(uintptr_t obj, void (*fn)(void *)) {
   }
   finq[finqlen].obj = obj;
   finq[finqlen].fn = fn;
+  finq[finqlen].cleanup = cleanup;
   finqlen++;
 }
 
@@ -266,7 +274,18 @@ static void pool_cleanup(void) {
   if (fn) fn();
 }
 
-RT_API void rt_gc_set_finalizer(void *obj, void (*fn)(void *)) {
+// rt_gc_set_finalizer registers fn to run once obj is unreachable, with
+// what obj points to kept alive until then (a finalizer).
+// rt_gc_set_cleanup registers fn the same way without keeping obj's
+// referents alive (cleanups: objects in a cycle are found unreachable). A
+// nil fn removes either registration.
+static void gc_set_fin(void *obj, void (*fn)(void *), uintptr_t cleanup);
+
+RT_API void rt_gc_set_finalizer(void *obj, void (*fn)(void *)) { gc_set_fin(obj, fn, 0); }
+
+RT_API void rt_gc_set_cleanup(void *obj, void (*fn)(void *)) { gc_set_fin(obj, fn, 1); }
+
+static void gc_set_fin(void *obj, void (*fn)(void *), uintptr_t cleanup) {
   SNAP_TAINT("a finalizer");
   uintptr_t p = (uintptr_t)obj;
   if (p - rt_arena_start >= rt_arena_used - rt_arena_start) return;  // not a heap object
@@ -281,7 +300,7 @@ RT_API void rt_gc_set_finalizer(void *obj, void (*fn)(void *)) {
   }
   spin_lock(&fin_lock);
   if (fn)
-    fintab_insert(p, fn);
+    fintab_insert(p, fn, cleanup);
   else
     fintab_remove(p);
   spin_unlock(&fin_lock);
@@ -913,9 +932,11 @@ static void set_marked(uintptr_t p) {
 // ---- weak pointers ----
 //
 // Registered slots hold object addresses that do not keep the object alive.
-// After marking and before finalizers mark their referents (gc order: a weak
-// pointer to an object that is only alive for its finalizer reads nil), every
-// slot whose object is unmarked is zeroed and dropped. A slot in heap memory
+// After marking, including what objects with pending finalizers point to,
+// and before those objects are queued (gc order: a weak pointer to an object
+// that is only alive for its own finalizer reads nil, one to an object its
+// finalizer can reach stays valid), every slot whose object is unmarked is
+// zeroed and dropped. A slot in heap memory
 // that is itself unreachable is dropped without a write. Open addressing on
 // the slot address; deleted entries are tombstones (1).
 
@@ -992,7 +1013,8 @@ RT_API void *rt_gc_weak_load(uintptr_t *slot) {
 
 static bool is_marked(uintptr_t p);
 
-// World stopped, marking done, finalizer referents not yet marked.
+// World stopped, marking done (finalizer referents too), finalizers not yet
+// queued.
 static void weak_clear(void) {
   for (uintptr_t i = 0; i < weak_cap; i++) {
     uintptr_t a = weak_tab[i];
@@ -1192,14 +1214,15 @@ static void mark_roots(void) {
   mark_parallel();
 }
 
-static bool mark_finalizers(void) {
-  bool queued = false;
-  if (!finlen) return false;
+// Marks what unreachable objects with a finalizer point to (not the objects
+// themselves). Before weak_clear, as gc marks them during the mark: a weak
+// pointer to an object kept alive by a pending finalizer stays valid.
+static void mark_finalizer_referents(void) {
+  if (!finlen) return;
   gcw *w = &workers[0];
-  // Referents of finalizable objects stay alive.
   for (uintptr_t i = 0; i < fincap; i++) {
     uintptr_t obj = fintab[i].obj;
-    if (obj <= 1 || is_marked(obj)) continue;
+    if (obj <= 1 || fintab[i].cleanup || is_marked(obj)) continue;
     uintptr_t idx;
     mspan *s = find_object(obj, &idx);
     if (s && s->kind != RT_ALLOC_NOSCAN) {
@@ -1207,16 +1230,36 @@ static bool mark_finalizers(void) {
       drain();
     }
   }
-  // Objects still unmarked are unreachable: queue their finalizers.
+}
+
+// After weak_clear: objects with a finalizer or cleanup that are still
+// unmarked are unreachable. Queue them; the queue keeps them alive until
+// their function ran. A cleanup's object has its referents marked only
+// now, after all of them were queued, so cleanups on a cycle all run.
+static bool queue_finalizers(void) {
+  bool queued = false;
+  if (!finlen) return false;
+  uintptr_t first = finqlen;
   for (uintptr_t i = 0; i < fincap; i++) {
     uintptr_t obj = fintab[i].obj;
     if (obj <= 1 || is_marked(obj)) continue;
-    finq_push(obj, fintab[i].fn);
+    finq_push(obj, fintab[i].fn, fintab[i].cleanup);
     set_marked(obj);
     fintab[i].obj = 1;
     fintab[i].fn = NULL;
+    fintab[i].cleanup = 0;
     finlen--;
     queued = true;
+  }
+  gcw *w = &workers[0];
+  for (uintptr_t i = first; i < finqlen; i++) {
+    if (!finq[i].cleanup) continue;
+    uintptr_t idx;
+    mspan *s = find_object(finq[i].obj, &idx);
+    if (s && s->kind != RT_ALLOC_NOSCAN) {
+      scan_object(w, s->base + idx * s->elemsize);
+      drain();
+    }
   }
   return queued;
 }
@@ -1996,8 +2039,9 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
   }
   if (UNLIKELY(sm_check)) stackmap_check();
   if (UNLIKELY(gc_verify)) verify_mark();
+  mark_finalizer_referents();
   if (weak_live) weak_clear();
-  bool queued = mark_finalizers();
+  bool queued = queue_finalizers();
   if (conc) {
     __atomic_store_n(&rt_gc_marking, 0, __ATOMIC_SEQ_CST);
     atomic_store(&gc_cycle, 0);

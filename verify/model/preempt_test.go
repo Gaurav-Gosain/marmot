@@ -44,6 +44,9 @@ package model
 // here hold no rt_mutex in user code, and a refusal is a preemption or a signal stop not taken,
 // runs the model already has; gc_collect_body starts no cycle there, a cycle not started.
 
+// Re-read for the finalizer order change (gc_collect_body): as in gcconc_test.go, only the
+// finalizer marking moved, inside the mark phase; no stop or card step changed.
+
 import (
 	"fmt"
 	"strings"

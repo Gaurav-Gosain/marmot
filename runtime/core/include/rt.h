@@ -113,6 +113,10 @@ void rt_gc_add_roots(void *start, void *end);
 // finalizer. An object reachable from another finalizable object is not
 // finalized in the same cycle.
 void rt_gc_set_finalizer(void *obj, void (*fn)(void *));
+// As rt_gc_set_finalizer, for runtime.AddCleanup: obj's referents are not
+// kept alive while obj waits to be found unreachable, so objects in a cycle
+// are. fn NULL removes the registration.
+void rt_gc_set_cleanup(void *obj, void (*fn)(void *));
 // sync.Pool's cleanup (runtime.clearpool): called at the start of each
 // collection with the world stopped, before marking.
 void rt_gc_set_poolcleanup(void (*fn)(void));

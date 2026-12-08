@@ -597,9 +597,10 @@ func ReadMemStats(m *MemStats) {
 // conservatively, and an inverted address does not keep the object alive.
 
 type finEntry struct {
-	fn       any    // finalizer func value, nil if none
-	argIface bool   // the finalizer takes an interface parameter
-	typ      *_type // type of the object pointer
+	fn       any            // finalizer func value, nil if none
+	argIface bool           // the finalizer takes an interface parameter
+	argInter *interfacetype // that parameter's type when it has methods
+	typ      *_type         // type of the object pointer
 	cleanups []cleanupEntry
 }
 
@@ -614,8 +615,8 @@ var (
 	cleanupNextID uint64
 )
 
-// finEntryFor returns the entry for obj, creating it and registering the
-// collector callback on first use. finLock must be held.
+// finEntryFor returns the entry for obj, creating it on first use. The
+// caller registers it with finRegister. finLock must be held.
 func finEntryFor(obj unsafe.Pointer) *finEntry {
 	if finTable == nil {
 		finTable = make(map[uintptr]*finEntry)
@@ -625,9 +626,25 @@ func finEntryFor(obj unsafe.Pointer) *finEntry {
 	if e == nil {
 		e = &finEntry{}
 		finTable[key] = e
-		rt_gc_set_finalizer(obj, cfuncPC(abi.FuncPCABI0(runFinalizer)))
 	}
 	return e
+}
+
+// finRegister makes the collector's registration for obj match e: a
+// finalizer keeps what obj points to alive until it runs; cleanups alone
+// do not, so cleanups on objects in a cycle run (as in gc). An entry with
+// neither is dropped. finLock must be held.
+func finRegister(obj unsafe.Pointer, e *finEntry) {
+	fn := cfuncPC(abi.FuncPCABI0(runFinalizer))
+	switch {
+	case e.fn != nil:
+		rt_gc_set_finalizer(obj, fn)
+	case len(e.cleanups) != 0:
+		rt_gc_set_cleanup(obj, fn)
+	default:
+		rt_gc_set_finalizer(obj, nil)
+		delete(finTable, ^uintptr(obj))
+	}
 }
 
 // SetFinalizer sets the finalizer associated with obj to finalizer, which
@@ -646,20 +663,47 @@ func SetFinalizer(obj any, finalizer any) {
 	}
 	f := efaceOf(&finalizer)
 	argIface := false
+	var argInter *interfacetype
 	if f.typ != nil {
 		if f.typ.kind != kindFunc {
 			throw("runtime.SetFinalizer: second argument is " + f.typ.str + ", not a function")
 		}
+		// As gc: the object must be assignable to the parameter.
 		ft := (*functype)(unsafe.Pointer(f.typ))
-		argIface = ft.inCount == 1 && ft.param(0).kind == kindInterface
+		ok := false
+		if ft.inCount == 1 {
+			switch fint := ft.param(0); {
+			case fint == e.typ:
+				ok = true
+			case fint.kind == kindPointer:
+				// Both pointers to the same element type, one of them unnamed.
+				ok = (fint.tflag&tflagNamed == 0 || e.typ.tflag&tflagNamed == 0) &&
+					(*ptrtype)(unsafe.Pointer(fint)).elem == (*ptrtype)(unsafe.Pointer(e.typ)).elem
+			case fint.kind == kindInterface:
+				argIface = true
+				it := (*interfacetype)(unsafe.Pointer(fint))
+				if it.mcount == 0 {
+					ok = true
+				} else if assertE2I2(it, e.typ) != nil {
+					ok = true
+					argInter = it
+				}
+			}
+		}
+		if !ok {
+			throw("runtime.SetFinalizer: cannot pass " + e.typ.str + " to finalizer " + f.typ.str)
+		}
 	}
 	lock(&finLock)
 	if raceenabled {
 		raceSkip(1) // the finTable bookkeeping makes no race annotations
 	}
 	if f.typ == nil {
+		// gc removes the finalizer; the object's registration goes too
+		// unless it has cleanups.
 		if ent := finTable[^uintptr(e.data)]; ent != nil {
 			ent.fn = nil
+			finRegister(e.data, ent)
 		}
 		if raceenabled {
 			raceSkip(-1)
@@ -668,9 +712,15 @@ func SetFinalizer(obj any, finalizer any) {
 		return
 	}
 	ent := finEntryFor(e.data)
+	if ent.fn != nil {
+		unlock(&finLock)
+		throw("runtime.SetFinalizer: finalizer already set")
+	}
 	ent.fn = finalizer
 	ent.argIface = argIface
+	ent.argInter = argInter
 	ent.typ = e.typ
+	finRegister(e.data, ent)
 	if raceenabled {
 		raceSkip(-1)
 	}
@@ -742,14 +792,33 @@ func runFinalizer(obj unsafe.Pointer) {
 	if raceenabled {
 		raceFingo()
 	}
-	for _, c := range ent.cleanups {
-		c.fn()
-	}
 	if ent.fn == nil {
+		for _, c := range ent.cleanups {
+			c.fn()
+		}
 		return
 	}
-	// The finalizer is func(*T) or func(any); results are ignored.
-	fv := efaceOf(&ent.fn).data
+	fn := ent.fn
+	ent.fn = nil
+	if len(ent.cleanups) != 0 {
+		// As gc: the finalizer runs first, and the cleanups wait until the
+		// object is unreachable again (the finalizer may store it).
+		lock(&finLock)
+		finTable[key] = ent
+		finRegister(obj, ent)
+		unlock(&finLock)
+	}
+	// The finalizer is func(*T), func(any) or func(I) for an interface I
+	// with methods; results are ignored.
+	fv := efaceOf(&fn).data
+	if ent.argInter != nil {
+		var arg iface
+		arg.tab = assertE2I(ent.argInter, ent.typ)
+		arg.data = obj
+		f := *(*func(iface))(unsafe.Pointer(&fv))
+		f(arg)
+		return
+	}
 	if ent.argIface {
 		var arg any
 		ae := efaceOf(&arg)
@@ -787,6 +856,7 @@ func AddCleanup[T, S any](ptr *T, cleanup func(S), arg S) Cleanup {
 	id := cleanupNextID
 	ent := finEntryFor(p)
 	ent.cleanups = append(ent.cleanups, cleanupEntry{id: id, fn: fn})
+	finRegister(p, ent)
 	if raceenabled {
 		raceSkip(-1)
 	}
@@ -810,6 +880,7 @@ func (c Cleanup) Stop() {
 				break
 			}
 		}
+		finRegister(unsafe.Pointer(^c.key), ent)
 	}
 	if raceenabled {
 		raceSkip(-1)

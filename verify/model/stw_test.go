@@ -42,6 +42,10 @@ package model
 // gc_collect_body starts no cycle while the M counts an rt_mutex in every mode: the 'L'
 // sections run no 'g', a cycle not started.
 
+// Re-read for the finalizer order change (gc_collect_body): the finalizer marking is split
+// around the clear of weak pointers (referents first, queueing after); none of it stops, starts
+// or waits for an M.
+
 import (
 	"fmt"
 	"sort"

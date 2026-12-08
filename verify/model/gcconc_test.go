@@ -30,6 +30,10 @@ package model
 // when the M holds an rt_mutex now holds in every mode, not only with MARMOT_GC_CONC (the 'a'
 // of a holder, as modeled with fix); the stops wait for the holders and sleepers of R (rtBusy).
 
+// Re-read for the finalizer order change (gc_collect_body): finalizer referents are marked
+// before the clear of weak pointers and finalizers queued after it, inside the same mark phase;
+// no lock, stop or syscall bracket moved.
+
 import (
 	"fmt"
 	"strings"

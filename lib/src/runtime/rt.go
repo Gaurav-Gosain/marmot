@@ -86,6 +86,9 @@ func rt_gc_add_roots(start, end unsafe.Pointer)
 //go:linkname rt_gc_set_finalizer rt_gc_set_finalizer
 func rt_gc_set_finalizer(obj unsafe.Pointer, fn unsafe.Pointer)
 
+//go:linkname rt_gc_set_cleanup rt_gc_set_cleanup
+func rt_gc_set_cleanup(obj unsafe.Pointer, fn unsafe.Pointer)
+
 //go:linkname rt_gc_stats rt_gc_stats
 //go:noescape
 func rt_gc_stats(out *rtMemstats)
