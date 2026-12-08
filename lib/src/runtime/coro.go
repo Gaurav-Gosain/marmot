@@ -15,6 +15,50 @@ type coro struct {
 	other   *g // the parked side, resumed by the next coroswitch
 	started bool
 	done    bool
+	// next is the side a switching goroutine readies once it is off its
+	// stack (coroReadyCommit). Only the running side writes it.
+	next *g
+	// The first switch starts the coroutine's goroutine before the starter
+	// has parked, and the coroutine may want to ready the starter before
+	// that. state (coroParked, coroPending) hands that first ready to
+	// whichever of the two comes second (coroReady, coroStartCommit):
+	// rt_ready of a goroutine still running is fatal.
+	starter *g
+	state   uint32
+}
+
+const (
+	coroParked  = 1 // the starter has parked
+	coroPending = 2 // the coroutine wants the starter readied
+)
+
+// coroFlag sets bit in c.state and returns the state before.
+func coroFlag(c *coro, bit uint32) uint32 {
+	for {
+		old := atomicLoad32(&c.state)
+		if atomicCas32(&c.state, old, old|bit) {
+			return old
+		}
+	}
+}
+
+// coroReady readies next, the other side of c. The first ready of the
+// starter waits for its park when it has not parked yet.
+func coroReady(c *coro, next *g) {
+	if next == c.starter && atomicLoad32(&c.state) != coroParked|coroPending {
+		if coroFlag(c, coroPending)&coroParked == 0 {
+			return // coroStartCommit readies it
+		}
+	}
+	rt_ready(next.handle)
+}
+
+// coroStartCommit runs once the starter has parked on its first switch.
+func coroStartCommit(p unsafe.Pointer) {
+	c := (*coro)(p)
+	if coroFlag(c, coroParked)&coroPending != 0 {
+		rt_ready(c.starter.handle)
+	}
 }
 
 // newcoro and coroswitch are pulled by package iter with
@@ -38,11 +82,14 @@ func iter_newcoro(f func(*coro)) *coro { return newcoro(f) }
 //go:linkname iter_coroswitch iter.coroswitch
 func iter_coroswitch(c *coro) { coroswitch(c) }
 
-// coroReadyCommit readies the other side (a *g) after the switching
+// coroReadyCommit readies the other side of the coro p after the switching
 // goroutine is off its stack, so the two never run at once.
 func coroReadyCommit(p unsafe.Pointer) {
-	if p != nil {
-		rt_ready((*g)(p).handle)
+	c := (*coro)(p)
+	next := c.next
+	c.next = nil
+	if next != nil {
+		coroReady(c, next)
 	}
 }
 
@@ -56,16 +103,18 @@ func coroswitch(c *coro) {
 	if !c.started {
 		c.started = true
 		c.other = gp
+		c.starter = gp
 		unlock(&c.lock)
 		atomicXadd32(&corosUnstarted, -1)
 		rt_go(lazyPC(&corostartPC, corostartCode), unsafe.Pointer(c))
-		goparkForever(waitReasonCoroutine)
+		rt_park(lazyPC(&coroStartCommitPC, coroStartCommitCode), unsafe.Pointer(c))
 		return
 	}
 	next := c.other
 	c.other = gp
+	c.next = next
 	unlock(&c.lock)
-	rt_park(lazyPC(&coroReadyCommitPC, coroReadyCommitCode), unsafe.Pointer(next))
+	rt_park(lazyPC(&coroReadyCommitPC, coroReadyCommitCode), unsafe.Pointer(c))
 }
 
 // corostart runs the coroutine body on its own goroutine. When the body
@@ -86,7 +135,7 @@ func coroexit(c *coro) {
 	c.other = nil
 	unlock(&c.lock)
 	if next != nil {
-		rt_ready(next.handle)
+		coroReady(c, next)
 	}
 }
 
@@ -96,4 +145,8 @@ func corostartCode() unsafe.Pointer {
 
 func coroReadyCommitCode() unsafe.Pointer {
 	return cfuncPC(abi.FuncPCABI0(coroReadyCommit))
+}
+
+func coroStartCommitCode() unsafe.Pointer {
+	return cfuncPC(abi.FuncPCABI0(coroStartCommit))
 }

@@ -197,6 +197,7 @@ var (
 	timerFirePC       unsafe.Pointer
 	coroReadyCommitPC unsafe.Pointer
 	corostartPC       unsafe.Pointer
+	coroStartCommitPC unsafe.Pointer
 )
 
 func initParkPCs() {
