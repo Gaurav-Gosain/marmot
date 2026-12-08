@@ -9,6 +9,12 @@
 // called with marmot_host_complete. Every export returns when no
 // goroutine can run, with the time to Go's next timer in nanoseconds (-1:
 // none), and a timeout calls marmot_host_tick then.
+//
+// In the Durable Object, WebSockets use the hibernation API and Go's timers
+// of ALARM_MS or more use the object's alarm. Then each WebSocket message
+// and each alarm is its own event with its own CPU limit. With a timeout,
+// all the work after the upgrade counts against the upgrade request, and
+// a session ends when that request runs out of CPU time.
 import wasm from "./app.wasm";
 
 const enc = new TextEncoder();
@@ -22,6 +28,13 @@ let nextId = 1;
 let nextHandle = 1;
 let timer = null;
 let timerAt = Infinity;
+let objectState = null; // the Durable Object's state, in its isolate
+let alarmAt = Infinity; // when the object's alarm fires
+const ALARM_MS = 50;
+// KEEP_MS: while a WebSocket is open, an alarm comes at least this often.
+// An object with no event for some seconds can hibernate, and then the Go
+// program and its sessions are gone.
+const KEEP_MS = 5000;
 
 const u8 = () => new Uint8Array(ex.memory.buffer);
 const view = () => new DataView(ex.memory.buffer);
@@ -192,16 +205,33 @@ function readHeaders(b) {
 // timer.
 function after(ns) {
   ns = Number(ns);
+  if (objectState && sockets.size > 0 && (ns < 0 || ns / 1e6 > KEEP_MS)) ns = KEEP_MS * 1e6;
   if (ns < 0) return;
-  const at = Date.now() + ns / 1e6;
+  // Whole milliseconds, rounded up: workerd's clock moves in whole
+  // milliseconds and stands still while code runs. A timeout of 16.7 ms
+  // fires when the clock shows 16 ms, before Go's timer is due, and Go
+  // asks again for 0.7 ms: a busy loop of calls until the clock moves.
+  const ms = Math.ceil(ns / 1e6);
+  const at = Date.now() + ms;
   if (timer !== null && timerAt <= at) return;
+  if (objectState && ms >= ALARM_MS) {
+    const now = Date.now();
+    if (alarmAt > now && alarmAt <= at) return;
+    try {
+      objectState.storage.setAlarm(at);
+      alarmAt = at;
+      return;
+    } catch (e) {
+      // Not in the object's context: a timeout as in the Worker.
+    }
+  }
   if (timer !== null) clearTimeout(timer);
   timerAt = at;
   timer = setTimeout(() => {
     timer = null;
     timerAt = Infinity;
     after(ex.marmot_host_tick());
-  }, Math.max(0, ns / 1e6));
+  }, ms);
 }
 
 // track keeps the result of promise p under a new handle and calls Go when
@@ -367,7 +397,6 @@ const isUpgrade = (request) => (request.headers.get("Upgrade") || "").toLowerCas
 function upgrade(request) {
   const l = listening.get(new URL(request.url).pathname);
   const [client, server] = Object.values(new WebSocketPair());
-  server.accept();
   // Binary messages as ArrayBuffers: with the standard binary type
   // (compatibility dates from 2025), workerd gives Blobs by default, and
   // reading a Blob needs a promise, so the order of messages could change.
@@ -375,27 +404,55 @@ function upgrade(request) {
   const id = nextSocket++;
   const s = { ws: server, queue: [], closed: false, wake: null };
   sockets.set(id, s);
-  server.addEventListener("message", (ev) => {
-    const d = ev.data;
-    if (typeof d === "string") s.queue.push(enc.encode(d));
-    else if (d instanceof ArrayBuffer) s.queue.push(new Uint8Array(d));
-    else {
-      // Never a silent empty message: Go would read nothing and wait.
-      console.error("marmot: a WebSocket message of an unknown type:", Object.prototype.toString.call(d));
-      server.close(1003, "unsupported message type");
-      return;
-    }
-    if (s.wake) s.wake();
-  });
-  const closed = () => {
-    s.closed = true;
-    if (s.wake) s.wake();
-  };
-  server.addEventListener("close", closed);
-  server.addEventListener("error", closed);
+  if (objectState) {
+    // The hibernation API: the object's webSocket* methods get the events.
+    objectState.acceptWebSocket(server);
+    server.serializeAttachment({ id, instance });
+  } else {
+    server.accept();
+    server.addEventListener("message", (ev) => message(s, ev.data));
+    server.addEventListener("close", () => closed(s));
+    server.addEventListener("error", () => closed(s));
+  }
   l.queue.push({ id, remote: request.headers.get("Cf-Connecting-Ip") || "" });
   if (l.wake) l.wake();
   return new Response(null, { status: 101, webSocket: client });
+}
+
+// message queues WebSocket message d for Go.
+function message(s, d) {
+  if (typeof d === "string") s.queue.push(enc.encode(d));
+  else if (d instanceof ArrayBuffer) s.queue.push(new Uint8Array(d));
+  else {
+    // Never a silent empty message: Go would read nothing and wait.
+    console.error("marmot: a WebSocket message of an unknown type:", Object.prototype.toString.call(d));
+    s.ws.close(1003, "unsupported message type");
+    return;
+  }
+  if (s.wake) s.wake();
+}
+
+function closed(s) {
+  s.closed = true;
+  if (s.wake) s.wake();
+}
+
+// instance names this copy of the module. A hibernated object's sockets
+// keep the instance that accepted them in their attachment: after a
+// restart, Go's sessions are gone, and such a socket is closed.
+const instance = Math.random().toString(36).slice(2);
+
+// socketOf returns the state of a hibernatable WebSocket ws, or closes ws
+// when this instance did not accept it.
+function socketOf(ws) {
+  const a = ws.deserializeAttachment();
+  const s = a && a.instance === instance ? sockets.get(a.id) : undefined;
+  if (!s) {
+    try {
+      ws.close(1012, "the server restarted");
+    } catch {}
+  }
+  return s;
 }
 
 // The results of host calls that waited for a promise (internal/hostcall).
@@ -474,8 +531,26 @@ export class MarmotObject {
   constructor(state, bindings) {
     this.state = state;
     this.bindings = bindings;
+    objectState = state;
   }
   fetch(request) {
     return handle(request, this.bindings, null);
+  }
+  webSocketMessage(ws, d) {
+    const s = socketOf(ws);
+    if (s) message(s, d);
+  }
+  webSocketClose(ws) {
+    const s = socketOf(ws);
+    if (s) closed(s);
+  }
+  webSocketError(ws) {
+    const s = socketOf(ws);
+    if (s) closed(s);
+  }
+  alarm() {
+    alarmAt = Infinity;
+    env = this.bindings;
+    after(ex.marmot_host_tick());
   }
 }

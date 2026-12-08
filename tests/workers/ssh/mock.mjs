@@ -2,8 +2,13 @@
 // marmot build -target workers) in Node with a mock WebSocketPair, and
 // connect CLIENT (client/main.go) to it. Each case loads a fresh copy of
 // worker.mjs and sends the WebSocket upgrade as its first request, as a new
-// Durable Object or a new isolate gets it. The client logs in and checks N
-// keystroke echoes. A case fails when no byte moves for 20 s.
+// Durable Object or a new isolate gets it. The object case delivers the
+// WebSocket events to the object's methods (the hibernation API). The
+// client logs in and checks N keystroke echoes. A case fails when no byte moves for 20 s.
+//
+// The clock is workerd's (whole milliseconds, still while code runs), and
+// each case also checks that the idle program does not make the host call
+// Go in a loop (see tick in main.go).
 //
 // With MOCK_CPU=1, each case also prints the CPU time of this process (the
 // Worker side) for the login and per keystroke.
@@ -12,6 +17,29 @@ import { join } from "node:path";
 import { spawn } from "node:child_process";
 
 const [dist, client, n] = process.argv.slice(2);
+
+// workerd's clock: whole milliseconds, still while code runs, and at a
+// timeout the time it was set for (rounded down to whole milliseconds),
+// or later. Timeouts are counted (calls).
+const realNow = performance.now.bind(performance);
+const realSetTimeout = setTimeout;
+const realClearTimeout = clearTimeout;
+const epoch = Date.now();
+let clock = Math.floor(realNow());
+let calls = 0;
+const atEvent = () => (clock = Math.max(clock, Math.floor(realNow())));
+Object.defineProperty(performance, "now", { value: () => clock, configurable: true });
+Date.now = () => epoch + clock;
+globalThis.setTimeout = (f, ms = 0, ...a) => {
+  calls++;
+  const due = clock + Math.floor(ms);
+  return realSetTimeout(() => {
+    clock = Math.max(clock, due);
+    f(...a);
+  }, ms);
+};
+globalThis.clearTimeout = realClearTimeout;
+const sleep = (ms) => new Promise((r) => realSetTimeout(r, ms));
 const cpu = () => {
   const u = process.cpuUsage();
   return (u.user + u.system) / 1000;
@@ -28,6 +56,12 @@ class MockSocket extends EventTarget {
     this.binaryType = "blob";
   }
   accept() {}
+  serializeAttachment(a) {
+    this.attachment = a;
+  }
+  deserializeAttachment() {
+    return this.attachment;
+  }
   send(d) {
     const b = typeof d === "string" ? Buffer.from(d) : ArrayBuffer.isView(d) ? Buffer.from(d.buffer, d.byteOffset, d.byteLength) : Buffer.from(d);
     current.moved();
@@ -59,13 +93,15 @@ const logs = [];
 console.log = (...a) => logs.push(a.join(" "));
 
 let copies = 0;
-async function run(label, kex, fetch) {
+// obj, when set, is the Durable Object: messages and the close go to its
+// webSocket* methods, as with the hibernation API.
+async function run(label, kex, fetch, obj) {
   const c = { proc: null, server: null, marks: {}, timer: null };
   current = c;
   let fail = null;
   c.moved = () => {
-    clearTimeout(c.timer);
-    c.timer = setTimeout(() => {
+    realClearTimeout(c.timer);
+    c.timer = realSetTimeout(() => {
       fail = "no byte moved for 20 s";
       c.proc.kill();
     }, 20000);
@@ -84,18 +120,39 @@ async function run(label, kex, fetch) {
   });
   const exited = new Promise((r) => c.proc.on("exit", r));
   c.moved();
+  atEvent();
   const res = await fetch(new Request("https://w.example/ssh", { headers: { Upgrade: "websocket" } }));
   if (!res.upgraded) fail = "no upgrade: status " + res.status;
   c.proc.stdout.on("data", (d) => {
+    atEvent();
     c.moved();
     const ab = d.buffer.slice(d.byteOffset, d.byteOffset + d.length);
+    if (obj) {
+      obj.webSocketMessage(c.server, ab);
+      return;
+    }
     const ev = new Event("message");
     ev.data = c.server.binaryType === "arraybuffer" ? ab : new Blob([ab]);
     c.server.dispatchEvent(ev);
   });
-  c.proc.stdout.on("end", () => c.server && c.server.dispatchEvent(new Event("close")));
+  c.proc.stdout.on("end", () => {
+    if (!c.server) return;
+    if (obj) obj.webSocketClose(c.server, 1000, "", true);
+    else c.server.dispatchEvent(new Event("close"));
+  });
   const code = await exited;
-  clearTimeout(c.timer);
+  realClearTimeout(c.timer);
+  // Idle: the program's 16.7 ms ticker (main.go) alone sets about 60
+  // timeouts a second, in each copy of the Worker loaded so far (they all
+  // go on running). A host that calls Go before a timer is due sets far
+  // more.
+  if (!fail) {
+    const c0 = calls;
+    await sleep(1000);
+    const k = calls - c0;
+    if (k > 90 * copies)
+      fail = k + " timeouts in 1 s of idle (at most " + 90 * copies + " for " + copies + " programs with a 16.7 ms ticker): the host calls Go before its timer is due";
+  }
   if (!fail && code !== 0) fail = "client exit " + code;
   if (fail) {
     console.error("FAIL ssh mock " + label + ": " + fail);
@@ -123,7 +180,23 @@ let ok = true;
 }
 {
   const m = await fresh();
-  const o = new m.MarmotObject({}, {});
-  ok = (await run("object, mlkem768x25519, first request an upgrade", "mlkem768x25519-sha256", (r) => o.fetch(r))) && ok;
+  // The object's state: the hibernation API and an alarm.
+  let o, alarm = null;
+  const state = {
+    acceptWebSocket() {},
+    storage: {
+      setAlarm(at) {
+        calls++;
+        realClearTimeout(alarm);
+        alarm = realSetTimeout(() => {
+          clock = Math.max(clock, at - epoch);
+          o.alarm();
+        }, Math.max(0, at - Date.now()));
+      },
+    },
+  };
+  o = new m.MarmotObject(state, {});
+  ok = (await run("object, mlkem768x25519, first request an upgrade", "mlkem768x25519-sha256", (r) => o.fetch(r), o)) && ok;
+  realClearTimeout(alarm);
 }
 process.exit(ok ? 0 : 1);

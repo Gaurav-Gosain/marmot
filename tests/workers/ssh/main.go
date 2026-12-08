@@ -57,8 +57,19 @@ func serveSSH(l net.Listener) {
 		}
 		if cfg == nil {
 			cfg = config()
+			go tick()
 		}
 		go handle(c, cfg)
+	}
+}
+
+// tick runs a timer whose period is not a whole number of milliseconds,
+// as Bubble Tea's 60 fps renderer does. mock.mjs counts the timeouts that
+// the host sets while the program idles: a host that calls Go before the
+// timer is due calls it again and again.
+func tick() {
+	t := time.NewTicker(16700 * time.Microsecond)
+	for range t.C {
 	}
 }
 
