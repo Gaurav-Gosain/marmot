@@ -168,6 +168,7 @@ var Table = []Var{
 	{Name: "MARMOT_WASM_WHOLE", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-19", Note: "=1 builds wasm dev and -O 2 with the whole program front end (method pruning)"},
 	{Name: "MARMOT_WASM_HOSTCALLERS", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-18", Note: "=1 links the host-callers runtime build"},
 	{Name: "MARMOT_WASM_SMALL", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-18", Note: "=1 small runtime: no panic report, short traces"},
+	{Name: "MARMOT_ITABCACHE", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-31", Note: "=1 assertions to non-empty interfaces check a per-site itab cache inline (codegen and GoToLLVM)"},
 	{Name: "MARMOT_FLOATREF", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-31", Note: "=1 wasm, =all every target: float aggregate params over 32 bytes by reference"},
 	{Name: "MARMOT_WASM_SIMD", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-31", Note: "=1 uses simd128 (128-bit SIMD) in wasm code"},
 	{Name: "MARMOT_WASM_EXNREF", Kind: Switch, Default: "on", Area: "wasm", Due: "2026-12-31", Note: "standard exnref exception handling; =0 off"},

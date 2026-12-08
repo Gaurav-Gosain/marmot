@@ -282,9 +282,15 @@ func (f *funcGen) typeAssert(v *ssa.TypeAssert) {
 				})
 			}
 		} else if v.CommaOk {
-			tw = f.rtcall("assertE2I2", f.typeDesc(at), typ)
+			if optItabCache {
+				tw = f.itabCached(at, typ, true)
+			} else {
+				tw = f.rtcall("assertE2I2", f.typeDesc(at), typ)
+			}
 			n := f.null()
 			ok = f.op("llvm.icmp \"ne\" %s, %s : %s", f.gcv(tw), n, tP)
+		} else if optItabCache {
+			tw = f.itabCached(at, typ, false)
 		} else {
 			tw = f.rtcall("assertE2I", f.typeDesc(at), typ)
 		}
@@ -342,7 +348,12 @@ func (f *funcGen) changeInterface(v *ssa.ChangeInterface) {
 	nb, done := f.newBlock(), f.newBlock()
 	f.emit("llvm.cond_br %s, %s(%s : %s), %s", isNil, done, n, tP, nb)
 	fmt.Fprintf(f.b, "  %s:\n", nb)
-	tab := f.rtcall("assertE2I", f.typeDesc(to), typ)
+	var tab string
+	if optItabCache {
+		tab = f.itabCached(to, typ, false)
+	} else {
+		tab = f.rtcall("assertE2I", f.typeDesc(to), typ)
+	}
 	f.emit("llvm.br %s(%s : %s)", done, tab, tP)
 	r := f.newVal()
 	fmt.Fprintf(f.b, "  %s(%s: %s):\n", done, r, tP)

@@ -348,6 +348,9 @@ func (p *Program) collect(pkg *ssa.Package) {
 	for _, n := range names {
 		switch m := pkg.Members[n].(type) {
 		case *ssa.Function:
+			if !optItabCache && pkg.Pkg.Path() == "runtime" && itabCacheRuntime[n] {
+				continue // only the per-site itab caches call these (itabcache.go)
+			}
 			add(m)
 		case *ssa.Type:
 			named, ok := m.Type().(*types.Named)

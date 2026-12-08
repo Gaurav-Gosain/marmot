@@ -57,6 +57,8 @@ var runtimeFuncs = map[string]bool{
 	"convT2Inoptr":            true,
 	"assertE2I":               true,
 	"assertE2I2":              true,
+	"assertE2ICache":          true,
+	"assertE2I2Cache":         true,
 	"assertI2I":               true,
 	"assertI2I2":              true,
 	"panicdottypeE":           true,

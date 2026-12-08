@@ -606,6 +606,108 @@ private:
     return success();
   }
 
+  // MARMOT_ITABCACHE=1: per-site itab caches, as internal/codegen/itabcache.go
+  // emits them for the llvm dialect (that file has the scheme and why a hit
+  // checks both words of the itab key, and
+  // lib/src/runtime/iface.go the reasons it is race-free and needs no GC
+  // scanning). Returns the itab for converting a value of dynamic type have
+  // (null for a nil interface) to the interface want: with commaok null when
+  // have is null or does not implement want, else the runtime panics.
+  static bool itabCacheOn() {
+    static const bool on = [] {
+      const char *e = std::getenv("MARMOT_ITABCACHE");
+      return e && StringRef(e) == "1";
+    }();
+    return on;
+  }
+
+  FailureOr<Value> cachedItab(TypeAssertOp op, Value want, Value have, bool commaok) {
+    constexpr unsigned kSlots = 4; // itabCacheSlots
+    Location loc = op.getLoc();
+    auto fn = op->getParentOfType<LLVM::LLVMFuncOp>();
+    if (!fn) {
+      op.emitOpError("itab cache: not inside an llvm.func");
+      return failure();
+    }
+    unsigned n = ++itabSites[fn];
+    std::string sym = (fn.getSymName() + "$itabc" + Twine(n)).str();
+    auto arrTy = LLVM::LLVMArrayType::get(ptrTy, kSlots);
+    if (Operation *old = symbols.lookup(sym)) {
+      if (!isa<LLVM::GlobalOp>(old)) {
+        op.emitOpError("itab cache: symbol ") << sym << " is taken";
+        return failure();
+      }
+    } else {
+      OpBuilder::InsertionGuard guard(b);
+      b.setInsertionPointToEnd(module.getBody());
+      auto glob = LLVM::GlobalOp::create(b, loc, arrTy, /*isConstant=*/false,
+                                         LLVM::Linkage::LinkonceODR, sym, Attribute());
+      Block *init = b.createBlock(&glob.getInitializerRegion());
+      b.setInsertionPointToStart(init);
+      Value zero = LLVM::ZeroOp::create(b, loc, arrTy);
+      LLVM::ReturnOp::create(b, loc, ValueRange{zero});
+      symbols.insert(glob);
+    }
+    auto fnName = commaok ? "assertE2I2Cache" : "assertE2ICache";
+    auto rt = runtimeFunc(op, fnName, ptrTy, {ptrTy, ptrTy, ptrTy});
+    if (failed(rt))
+      return failure();
+    using P = LLVM::ICmpPredicate;
+    Type i64 = b.getI64Type();
+    // The slot index mixes bits 3 and up of the descriptor address.
+    Value ti = LLVM::PtrToIntOp::create(b, loc, i64, have);
+    Value lo = LLVM::LShrOp::create(b, loc, ti, LLVM::ConstantOp::create(b, loc, i64, 3));
+    Value hi = LLVM::LShrOp::create(b, loc, ti, LLVM::ConstantOp::create(b, loc, i64, 7));
+    Value h = LLVM::XOrOp::create(b, loc, lo, hi);
+    Value idx = LLVM::AndOp::create(b, loc, h, LLVM::ConstantOp::create(b, loc, i64, kSlots - 1));
+    Value base = LLVM::AddressOfOp::create(b, loc, ptrTy, sym);
+    Value slot = LLVM::GEPOp::create(b, loc, ptrTy, ptrTy, base, ValueRange{idx});
+    std::optional<DataLayout> dl = marmot::go::targetLayout(op);
+    if (!dl)
+      return failure();
+    unsigned align = dl->getTypeABIAlignment(ptrTy);
+    Value e = LLVM::LoadOp::create(b, loc, ptrTy, slot, align, /*isVolatile=*/false,
+                                   /*isNonTemporal=*/false, /*isInvariant=*/false,
+                                   /*isInvariantGroup=*/false, LLVM::AtomicOrdering::acquire);
+    Value null = LLVM::ZeroOp::create(b, loc, ptrTy);
+    Value nonNil = icmp(loc, P::ne, e, null);
+    // A hit: the entry is the itab of this dynamic type for this interface.
+    // The interface word is checked too: copies of one shared function
+    // share the slot arrays by name, and two copies need not number their
+    // sites alike (a pass may fold an assertion away in one of them).
+    Value fls = LLVM::ConstantOp::create(b, loc, b.getI1Type(), 0);
+    Value same = condValue(op, nonNil, [&] {
+      Value ip = LLVM::GEPOp::create(b, loc, ptrTy, itabType(), e, ArrayRef<LLVM::GEPArg>{0, 0});
+      Value tp = LLVM::GEPOp::create(b, loc, ptrTy, itabType(), e, ArrayRef<LLVM::GEPArg>{0, 1});
+      Value i = LLVM::LoadOp::create(b, loc, ptrTy, ip);
+      Value t = LLVM::LoadOp::create(b, loc, ptrTy, tp);
+      Value sameType = icmp(loc, P::eq, t, have);
+      Value sameIface = icmp(loc, P::eq, i, want);
+      return LLVM::AndOp::create(b, loc, sameType, sameIface).getResult();
+    }, fls);
+    Value one = LLVM::ConstantOp::create(b, loc, b.getI32Type(), 1);
+    // itab.flags of a hit, or 1 (itabBad) for a miss.
+    Value flags = condValue(op, same, [&] {
+      Value p = LLVM::GEPOp::create(b, loc, ptrTy, itabType(), e, ArrayRef<LLVM::GEPArg>{0, 3});
+      return LLVM::LoadOp::create(b, loc, b.getI32Type(), p).getResult();
+    }, one);
+    Value zero32 = LLVM::ConstantOp::create(b, loc, b.getI32Type(), 0);
+    Value good = icmp(loc, P::eq, LLVM::AndOp::create(b, loc, flags, one), zero32);
+    Value slowCond, fast;
+    if (commaok) {
+      // A hit answers, good or bad: only a miss calls the runtime.
+      Value tru = LLVM::ConstantOp::create(b, loc, b.getI1Type(), 1);
+      slowCond = LLVM::XOrOp::create(b, loc, same, tru);
+      fast = LLVM::SelectOp::create(b, loc, good, e, null);
+    } else {
+      // A miss or a bad itab calls the runtime, which panics for a bad one.
+      Value tru = LLVM::ConstantOp::create(b, loc, b.getI1Type(), 1);
+      slowCond = LLVM::XOrOp::create(b, loc, good, tru);
+      fast = e;
+    }
+    return condValue(op, slowCond, [&] { return call(loc, *rt, {want, have, slot}); }, fast);
+  }
+
   LogicalResult lower(TypeAssertOp op) {
     Location loc = op.getLoc();
     using P = LLVM::ICmpPredicate;
@@ -641,7 +743,19 @@ private:
       result = makeIface(loc, have, data);
     } else {
       Value nonNil = icmp(loc, P::ne, have, null);
-      if (op.getCommaok()) {
+      if (itabCacheOn()) {
+        // The cached path handles a nil source as the runtime calls do.
+        (void)nonNil;
+        FailureOr<Value> tab = cachedItab(op, *want, have, op.getCommaok());
+        if (failed(tab))
+          return failure();
+        if (op.getCommaok()) {
+          ok = icmp(loc, P::ne, *tab, null);
+          result = makeIface(loc, *tab, LLVM::SelectOp::create(b, loc, ok, data, null));
+        } else {
+          result = makeIface(loc, *tab, data);
+        }
+      } else if (op.getCommaok()) {
         auto fn = runtimeFunc(op, "assertE2I2", ptrTy, {ptrTy, ptrTy});
         if (failed(fn))
           return failure();
@@ -1088,6 +1202,7 @@ private:
 
   llvm::DenseMap<Region *, Value> frames;
   llvm::DenseMap<Region *, llvm::DenseSet<Block *>> cyclic;
+  llvm::DenseMap<Operation *, unsigned> itabSites; // itab cache sites per function
 
   ModuleOp module;
   SymbolTable symbols;

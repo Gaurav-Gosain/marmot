@@ -95,6 +95,7 @@ type funcGen struct {
 	selfSym           string                         // a defer thunk's or open defer runner's own symbol (wasm recover token)
 	shared            bool                           // emitted with linkonce_odr linkage (a shared function), and so are its helpers
 	helperSeq         *int                           // helpers made so far for this function and its helpers (helperSym)
+	nItabCache        int                            // itab cache sites made so far for this function (itabcache.go)
 	constOperands     bool                           // the binary op being emitted has two constant operands
 	fuseLookup        map[*ssa.Lookup]*ssa.MapUpdate // map read-modify-write pairs (mapfuse.go)
 	fuseSlot          map[*ssa.MapUpdate]string
