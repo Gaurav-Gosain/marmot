@@ -277,7 +277,11 @@ func (b *bubble) removeTimer(t *timeTimer) bool {
 func bubbleSleep(b *bubble, ns int64) {
 	gp := getg()
 	lock(&b.mu)
-	b.addTimer(bubbleTimer{when: b.now + ns, sleeper: gp})
+	when := b.now + ns
+	if when < b.now {
+		when = 1<<63 - 1 // past the int64 range: the end of time, as gc's maxWhen
+	}
+	b.addTimer(bubbleTimer{when: when, sleeper: gp})
 	goparkunlockDurable(&b.mu, waitReasonSynctestWait)
 }
 

@@ -84,7 +84,7 @@ model/timer_test.go runtime/core/src/sched.c wakep cc864a32203c9a5f
 model/timerq_test.go runtime/core/src/timer.c hswap 621539928672877b
 model/timerq_test.go runtime/core/src/timer.c siftup cef8fcb406795d17
 model/timerq_test.go runtime/core/src/timer.c siftdown 4bf03f74988d80b7
-model/timerq_test.go runtime/core/src/timer.c heap_add 9bec0d1f900ecc1b
+model/timerq_test.go runtime/core/src/timer.c heap_add 685bb5ea66e0df9f
 model/timerq_test.go runtime/core/src/timer.c heap_remove e6d1df9b80f1ea64
 model/timerq_test.go runtime/core/src/timer.c timer_add 2c6ee16ab5b4fe46
 model/timerq_test.go runtime/core/src/timer.c timerproc c9723fe026f2b030

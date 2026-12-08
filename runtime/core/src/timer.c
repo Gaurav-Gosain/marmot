@@ -95,6 +95,10 @@ static void heap_add(rt_timer *t) {
   if (UNLIKELY(t->idx >= 0 || t->state == T_FIRED || t->next))
     rt_throw("timer heap: adding a timer that is in the heap or the fire queue");
   timers_use();
+  // INT64_MAX in timer_next_when means "no timer" (checkdead, the idle
+  // sleep): a timer due at the end of time (package time clamps a huge
+  // duration to it) still counts as pending, as in gc.
+  if (t->when == INT64_MAX) t->when = INT64_MAX - 1;
   if (tlen == tcap) {
     int32_t ncap = tcap ? tcap * 2 : 64;
     rt_timer **n = persistent_alloc((uintptr_t)ncap * sizeof *n, 8);
@@ -395,7 +399,11 @@ RT_API void rt_sleep(int64_t ns) {
     g->sleeptimer->fn = sleep_wake;
     g->sleeptimer->arg = g;
   }
-  g->sleeptimer->when = os_nanotime() + ns;
+  // A deadline past the int64 range sleeps until the end of time (gc:
+  // maxWhen); unchecked, time.Sleep(math.MaxInt64) wrapped negative and
+  // returned at once.
+  int64_t now = os_nanotime();
+  g->sleeptimer->when = ns > INT64_MAX - now ? INT64_MAX - 1 : now + ns;
   if (trace_on()) timer_frames(g->sleeptimer, __builtin_frame_address(0));
   g->waitreason = WAIT_SLEEP;
   rt_park(sleep_park, g);

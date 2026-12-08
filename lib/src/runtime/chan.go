@@ -14,6 +14,9 @@ type hchan struct {
 	buf      unsafe.Pointer // dataqsiz elements
 	elemsize uintptr
 	closed   uint32
+	// timer marks the channel of a time.Timer or time.Ticker: len and cap
+	// report 0, as for gc's synchronous timer channels (Go 1.23).
+	timer    bool
 	elemtype *_type
 	recvq    waitq
 	sendq    waitq
@@ -349,7 +352,7 @@ func recv(c *hchan, sg *sudog, ep unsafe.Pointer) {
 
 // chanlen implements len(c).
 func chanlen(c *hchan) int {
-	if c == nil || c.dataqsiz == 0 {
+	if c == nil || c.dataqsiz == 0 || c.timer {
 		return 0
 	}
 	return c.ringLen()
@@ -357,7 +360,7 @@ func chanlen(c *hchan) int {
 
 // chancap implements cap(c).
 func chancap(c *hchan) int {
-	if c == nil {
+	if c == nil || c.timer {
 		return 0
 	}
 	return int(c.dataqsiz)

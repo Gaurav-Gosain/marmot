@@ -1,0 +1,6 @@
+stop after expiry: true
+no value
+reset after expiry: true
+stop after reset: true
+len and cap: 0 0
+ticker len and cap: 0 0

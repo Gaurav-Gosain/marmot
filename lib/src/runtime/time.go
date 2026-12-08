@@ -76,6 +76,9 @@ func time_newTimer(when, period int64, f func(any, uintptr, int64), arg any, cp 
 	t.f = f
 	t.arg = arg
 	t.ch = (*hchan)(cp)
+	if t.ch != nil {
+		t.ch.timer = true
+	}
 	if raceenabled {
 		raceRelease(unsafe.Pointer(t))
 	}
@@ -117,14 +120,24 @@ func (t *timeTimer) stop() bool {
 		pending = true
 	}
 	if t.handle != nil {
-		pending = rt_timer_stop(t.handle) == 1
+		// Armed and not yet taken by timerFire. The C core timer may have
+		// expired already and wait in the fire queue, but the seq bump
+		// below makes timerFire drop that firing: the timer did not fire
+		// for the program, so it was pending (gc: t.when > 0 while the
+		// timer is in the heap).
+		rt_timer_stop(t.handle)
 		t.handle = nil
+		pending = true
 	}
 	t.seq++
 	if t.ch != nil && t.ch.dataqsiz != 0 {
 		// Drop a value sent by an earlier firing, so that no stale time
-		// is received after Stop or Reset (Go 1.23 timer semantics).
+		// is received after Stop or Reset (Go 1.23 timer semantics). A
+		// value nobody received means the timer had not fired for the
+		// program yet: Stop and Reset report it pending, as gc's
+		// timerchandrain does.
 		for t.ch.ringPop(nil) {
+			pending = true
 		}
 	}
 	return pending

@@ -22,6 +22,9 @@ package model
 // armed a replacement in rt_timer_start and took it out of the heap in a second critical
 // section: the replacement fires in between and is then in the heap and the fire queue.
 
+// Re-read for the huge-duration change (heap_add): heap_add clamps a deadline of INT64_MAX to
+// INT64_MAX-1, so a timer at the end of time still counts as pending. Time is abstract here.
+
 import (
 	"fmt"
 	"strings"
