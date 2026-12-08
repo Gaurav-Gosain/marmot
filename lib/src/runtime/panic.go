@@ -124,6 +124,14 @@ func gopanic(v any) {
 func recovery(gp *g, p *_panic, fr *_deferframe) {
 	q := gp._panic
 	for q != nil && q.sp < uintptr(unsafe.Pointer(fr)) {
+		if q.goexit {
+			// The recovering frame is above a running Goexit. As in gc, a
+			// recover does not jump past a pending Goexit: the frames up to
+			// fr stay on the stack and the Goexit goes on with the
+			// deferred calls left, then ends the goroutine.
+			gp._panic = q
+			goexitDefers(gp, q)
+		}
 		q = q.link
 	}
 	gp._panic = q
@@ -141,6 +149,13 @@ func goexit() {
 	p.sp = getcallerfp()
 	p.link = gp._panic
 	gp._panic = &p
+	goexitDefers(gp, &p)
+}
+
+// goexitDefers runs the deferred calls left on gp's chain for the Goexit
+// record p, then ends the goroutine. recovery calls it too, when a panic
+// raised by one of these calls is recovered in a frame above the Goexit.
+func goexitDefers(gp *g, p *_panic) {
 	for {
 		d := gp._defer
 		if d == nil {
