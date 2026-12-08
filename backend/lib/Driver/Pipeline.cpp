@@ -225,7 +225,17 @@ makeTargetMachine(const CompileOptions &opts, llvm::Triple &triple,
     isHost = true;
   }
   std::string features = opts.features;
-  if (isHost && (opts.cpu.empty() || opts.cpu == "native") && features.empty()) {
+  // Every Apple silicon Mac has at least the M1's features, and the darwin
+  // arm64 runtime is compiled for apple-m1: its functions take sha2, aes and
+  // the rest as the module's base features, which setTargetAttrs replaces
+  // with the machine's. A machine below apple-m1 then cannot select their
+  // intrinsics (rt_sha256_block: "Cannot select: llvm.aarch64.crypto.sha256h").
+  // Host detection gives "generic" with no features on a macOS virtual
+  // machine (CI runners), so it gets the floor too.
+  bool darwinFloor = triple.isOSDarwin() && triple.isAArch64() && (cpu.empty() || cpu == "generic");
+  if (darwinFloor)
+    cpu = "apple-m1";
+  if (isHost && !darwinFloor && (opts.cpu.empty() || opts.cpu == "native") && features.empty()) {
     llvm::SubtargetFeatures f;
     for (auto &kv : llvm::sys::getHostCPUFeatures())
       f.AddFeature(kv.first(), kv.second);
