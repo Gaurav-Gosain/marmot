@@ -174,6 +174,14 @@ func BuildTest(cfg Config) (exe, dir string, err error) {
 // Build compiles the packages and writes the output. It returns the output
 // path.
 func Build(cfg Config) (string, error) {
+	// -o in a directory that does not exist yet: go build creates it, and
+	// every writer below (the link, llvm-objcopy, -target web and workers)
+	// expects it.
+	if cfg.Output != "" {
+		if err := os.MkdirAll(filepath.Dir(cfg.Output), 0o755); err != nil {
+			return "", err
+		}
+	}
 	if cfg.Emit == "wat" {
 		return buildWat(cfg)
 	}
