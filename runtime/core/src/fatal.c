@@ -432,19 +432,22 @@ static void fatal_quit(int sig, siginfo_t *info, void *ctx) {
   os_exit(2);
 }
 
+// The SIGQUIT goroutine dump. Also restored by signal.Stop and signal.Reset
+// (signal.c, sig_default).
+void fatal_install_quit(void) {
+  struct sigaction sa;
+  __builtin_memset(&sa, 0, sizeof sa);
+  sa.sa_sigaction = fatal_quit;
+  sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+  sigfillset(&sa.sa_mask);
+  // Installed even when SIGQUIT was ignored at startup (a background
+  // shell ignores it): gc keeps an inherited SIG_IGN only for SIGHUP and
+  // SIGINT.
+  sigaction(SIGQUIT, &sa, NULL);
+}
+
 void fatal_install(void) {
-  {
-    struct sigaction sa, old;
-    __builtin_memset(&sa, 0, sizeof sa);
-    sa.sa_sigaction = fatal_quit;
-    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    sigfillset(&sa.sa_mask);
-    // Installed even when SIGQUIT was ignored at startup (a background
-    // shell ignores it): gc keeps an inherited SIG_IGN only for SIGHUP and
-    // SIGINT.
-    (void)old;
-    sigaction(SIGQUIT, &sa, NULL);
-  }
+  fatal_install_quit();
   int sigs[] = {SIGILL, SIGFPE, SIGABRT};
   for (int i = 0; i < 3; i++) {
     int sig = sigs[i];
@@ -477,6 +480,7 @@ int fatal_traceback = 1;
 RT_API void rt_dump_others(void) {}
 void fatal_init(void) {}
 void fatal_install(void) {}
+void fatal_install_quit(void) {}
 void fatal_signal_line(int sig, int code, uintptr_t addr, uintptr_t pc) {
   (void)code;
   rt_print("[signal ");

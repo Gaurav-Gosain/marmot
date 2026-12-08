@@ -29,6 +29,7 @@ RT_API void rt_set_sigpanic(void (*fn)(uintptr_t addr, int32_t kind)) { sigpanic
 static _Atomic uint64_t sig_pending;  // bit n: signal n arrived
 static _Atomic uint64_t sig_enabled;  // bit n: queue signal n for Go
 static uint64_t sig_ignored;          // bit n: ignored (inherited or rt_signal_ignore)
+static uint64_t sig_startignored;     // bit n: ignored when the program started
 static rt_spin sig_lock;
 static rt_g *sig_waiter;
 static _Atomic int32_t sig_nwaiting;
@@ -36,9 +37,10 @@ static _Atomic int32_t sig_delivering;  // handlers between their start and the 
 
 // Signals whose default action ends the process. When the Go side asked
 // for one (signal.Notify) but no goroutine takes it, the process must still
-// end: a second arrival while the first is pending, or the first pending for
-// 3 seconds (sysmon checks, signal_check_stuck), restores the default action
-// and raises it. A healthy program takes a signal within milliseconds.
+// end: a second arrival after the first has been pending for a second, or
+// the first pending for 3 seconds (sysmon checks, signal_check_stuck),
+// restores the default action and raises it. A healthy program takes a
+// signal within milliseconds.
 #define SIG_TERMINATING ((1ull << SIGTERM) | (1ull << SIGINT) | (1ull << SIGHUP) | (1ull << SIGQUIT))
 static _Atomic int64_t sig_since[64];  // monotonic time a terminating signal became pending
 
@@ -58,8 +60,14 @@ static void sig_queue(int sig, siginfo_t *info, void *ctx) {
   uint64_t bit = 1ull << sig;
   uint64_t old = atomic_fetch_or(&sig_pending, bit);
   if (bit & SIG_TERMINATING) {
-    if (old & bit) sig_die(sig);  // second one while the first waits: give up on the Go side
-    atomic_store(&sig_since[sig], os_nanotime());
+    // A second one while the first has waited a second or more: give up on
+    // the Go side. A second one that comes at once (a repeated kill, two
+    // key presses) is merged with the first, as in gc.
+    int64_t now = os_nanotime();
+    if (!(old & bit))
+      atomic_store(&sig_since[sig], now);
+    else if (now - atomic_load(&sig_since[sig]) >= 1000000000LL)
+      sig_die(sig);
   }
   atomic_fetch_sub(&sig_delivering, 1);
   sysmon_kick();
@@ -148,6 +156,18 @@ static void sig_default(int sig) {
     return;
   }
   if (sig == SIGSEGV || sig == SIGBUS) return;
+  // Back to the action before Notify, as gc's sigdisable: the runtime's
+  // SIGQUIT dump, or the SIG_IGN the program started with (nohup). SIG_DFL
+  // here made a nohup program die from SIGHUP after signal.Stop, and a
+  // SIGQUIT after signal.Reset dumped core with no goroutine dump.
+  if (sig == SIGQUIT) {
+    fatal_install_quit();
+    return;
+  }
+  if (sig_startignored & (1ull << sig)) {
+    signal(sig, SIG_IGN);
+    return;
+  }
   signal(sig, SIG_DFL);
 }
 
@@ -373,6 +393,7 @@ void signal_init(void) {
     struct sigaction old;
     if (sigaction(sig, NULL, &old) == 0 && old.sa_handler == SIG_IGN) sig_ignored |= 1ull << sig;
   }
+  sig_startignored = sig_ignored;
   install(SIGURG, sigurg_entry, 0);
   preempt_init();
 #if RT_ARCH_ARM64

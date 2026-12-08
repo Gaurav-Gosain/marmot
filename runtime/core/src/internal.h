@@ -693,6 +693,7 @@ bool preempt_trap(void *ctx);
 extern int fatal_traceback;
 void fatal_init(void);
 void fatal_install(void);
+void fatal_install_quit(void);
 void fatal_signal_line(int sig, int code, uintptr_t addr, uintptr_t pc);
 void fatal_report(int sig, void *ctx) NORETURN;
 #define FATAL_DUMP_FRAMES 100
