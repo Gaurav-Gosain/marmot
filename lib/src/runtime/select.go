@@ -191,6 +191,13 @@ func selectgo(cases *scase, ncases int, block bool) (chosen int, recvOK bool) {
 		throw("unreachable")
 	}
 
+	// passC is the buffered channel whose notification woke this select
+	// last (passSend: on its send side). A buffered channel notifies one
+	// waiter per change, and a select may then take another ready case:
+	// the notification is passed on at the end (selectPassOn), or a value
+	// left in passC strands the next waiter.
+	var passC *hchan
+	var passSend bool
 	for {
 		sellock(cases, lockorder)
 
@@ -212,7 +219,8 @@ func selectgo(cases *scase, ncases int, block bool) (chosen int, recvOK bool) {
 						if w != nil {
 							notifySudog(w)
 						}
-						return casi, false
+						chosen, recvOK = casi, false
+						goto done
 					}
 				} else {
 					if c.ringPop(cas.elem) {
@@ -221,7 +229,8 @@ func selectgo(cases *scase, ncases int, block bool) (chosen int, recvOK bool) {
 						if w != nil {
 							notifySudog(w)
 						}
-						return casi, true
+						chosen, recvOK = casi, true
+						goto done
 					}
 					if c.ringClosedDrained() {
 						selunlock(cases, lockorder)
@@ -231,7 +240,8 @@ func selectgo(cases *scase, ncases int, block bool) (chosen int, recvOK bool) {
 						if cas.elem != nil {
 							typedmemclr(c.elemtype, cas.elem)
 						}
-						return casi, false
+						chosen, recvOK = casi, false
+						goto done
 					}
 				}
 				continue
@@ -244,13 +254,15 @@ func selectgo(cases *scase, ncases int, block bool) (chosen int, recvOK bool) {
 				if sg := c.recvq.dequeue(); sg != nil {
 					send(c, sg, cas.elem)
 					selunlock(cases, lockorder)
-					return casi, false
+					chosen, recvOK = casi, false
+					goto done
 				}
 			} else {
 				if sg := c.sendq.dequeue(); sg != nil {
 					recv(c, sg, cas.elem)
 					selunlock(cases, lockorder)
-					return casi, true
+					chosen, recvOK = casi, true
+					goto done
 				}
 				if c.closed != 0 {
 					selunlock(cases, lockorder)
@@ -260,7 +272,8 @@ func selectgo(cases *scase, ncases int, block bool) (chosen int, recvOK bool) {
 					if cas.elem != nil {
 						typedmemclr(c.elemtype, cas.elem)
 					}
-					return casi, false
+					chosen, recvOK = casi, false
+					goto done
 				}
 			}
 		}
@@ -344,6 +357,7 @@ func selectgo(cases *scase, ncases int, block bool) (chosen int, recvOK bool) {
 		selunlock(cases, lockorder)
 		if notified {
 			// A buffered channel changed: poll again.
+			passC, passSend = winCase.c, winCase.send // win is released (zeroed) by now
 			continue
 		}
 		blockDone()
@@ -353,7 +367,30 @@ func selectgo(cases *scase, ncases int, block bool) (chosen int, recvOK bool) {
 		if winCase.send {
 			recvOK = false
 		}
-		return casi, recvOK
+		chosen = casi
+		goto done
+	}
+done:
+	if passC != nil {
+		selectPassOn(passC, passSend)
+	}
+	return chosen, recvOK
+}
+
+// selectPassOn passes on a notification from buffered channel c that woke a
+// select which then completed another case (or took less than the change
+// offered): if c still has a value for a receiver (or room for a sender,
+// when send) and someone waits for it, wake one waiter. A spurious wake-up
+// costs a retry; a lost one leaves a value in c and its receiver asleep.
+func selectPassOn(c *hchan, send bool) {
+	if send {
+		if c.ringLen() < int(c.dataqsiz) && atomicLoad32(&c.sendq.n) != 0 {
+			c.notifyOne(&c.sendq)
+		}
+		return
+	}
+	if (c.ringLen() > 0 || c.ringIsClosed()) && atomicLoad32(&c.recvq.n) != 0 {
+		c.notifyOne(&c.recvq)
 	}
 }
 
