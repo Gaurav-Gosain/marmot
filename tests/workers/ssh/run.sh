@@ -72,7 +72,8 @@ stop() {
 # sshrun LABEL SPLIT KEX: one session; SPLIT is the largest WebSocket message
 # the proxy sends (0: whole reads).
 sshrun() {
-	WS_SPLIT=$2 timeout 60 ssh -F /dev/null -T -o BatchMode=yes -o StrictHostKeyChecking=no \
+	WS_SPLIT=$2 ssh -F /dev/null -T -o BatchMode=yes -o StrictHostKeyChecking=no \
+		-o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 \
 		-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o KexAlgorithms="$3" \
 		-o "ProxyCommand=$NODE $ROOT/tests/workers/ssh/wsproxy.mjs ws://127.0.0.1:$port/ssh" \
 		x@workers < "$work/in.txt" > "$work/out.txt" 2> "$work/ssh.log"
