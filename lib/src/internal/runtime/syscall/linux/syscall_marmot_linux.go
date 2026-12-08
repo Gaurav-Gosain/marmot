@@ -17,17 +17,20 @@ import (
 
 // Syscall6 calls system call number 'num' with arguments a1-6.
 func Syscall6(num, a1, a2, a3, a4, a5, a6 uintptr) (r1, r2, errno uintptr) {
-	// marmot: the C core's rt_syscall instead of assembly. The kernel
-	// returns -errno in the result register on failure.
-	r := rt_syscall(num, a1, a2, a3, a4, a5, a6)
+	// marmot: the C core's rt_rawsyscall instead of assembly. The kernel
+	// returns -errno in the result register on failure. The call is raw,
+	// as gc's: syscall.Syscall6 brackets it itself (runtime_entersyscall),
+	// and syscall.RawSyscall6 runs it in a forked child, where the
+	// scheduler is a copy that no other thread runs.
+	r := rt_rawsyscall(num, a1, a2, a3, a4, a5, a6)
 	if r < 0 && r > -4096 {
 		return ^uintptr(0), 0, uintptr(-r)
 	}
 	return uintptr(r), 0, 0
 }
 
-//go:linkname rt_syscall rt_syscall
-func rt_syscall(num, a1, a2, a3, a4, a5, a6 uintptr) int
+//go:linkname rt_rawsyscall rt_rawsyscall
+func rt_rawsyscall(num, a1, a2, a3, a4, a5, a6 uintptr) int
 
 func EpollCreate1(flags int32) (fd int32, errno uintptr) {
 	r1, _, e := Syscall6(SYS_EPOLL_CREATE1, uintptr(flags), 0, 0, 0, 0, 0)

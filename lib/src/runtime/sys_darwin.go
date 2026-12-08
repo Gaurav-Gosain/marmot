@@ -67,10 +67,14 @@ func syscall_rawsyscalln(fn uintptr, args ...uintptr) (r1, r2, err uintptr) {
 }
 
 // Trap based system calls (syscall.Syscall and friends) go through the C
-// core's rt_syscall, which returns -errno on failure.
+// core's rt_syscall, which returns -errno on failure. The Raw ones skip
+// the scheduler bracket (rt_rawsyscall), as gc's do.
 
 func trapSyscall(num, a1, a2, a3, a4, a5, a6 uintptr) (r1, r2, err uintptr) {
-	r := rt_syscall(num, a1, a2, a3, a4, a5, a6)
+	return trapResult(rt_syscall(num, a1, a2, a3, a4, a5, a6))
+}
+
+func trapResult(r int) (r1, r2, err uintptr) {
 	if r < 0 && r > -4096 {
 		return ^uintptr(0), 0, uintptr(-r)
 	}
@@ -89,12 +93,12 @@ func syscall_Syscall6(num, a1, a2, a3, a4, a5, a6 uintptr) (r1, r2, err uintptr)
 
 //go:linkname syscall_RawSyscall syscall.RawSyscall
 func syscall_RawSyscall(num, a1, a2, a3 uintptr) (r1, r2, err uintptr) {
-	return trapSyscall(num, a1, a2, a3, 0, 0, 0)
+	return trapResult(rt_rawsyscall(num, a1, a2, a3, 0, 0, 0))
 }
 
 //go:linkname syscall_RawSyscall6 syscall.RawSyscall6
 func syscall_RawSyscall6(num, a1, a2, a3, a4, a5, a6 uintptr) (r1, r2, err uintptr) {
-	return trapSyscall(num, a1, a2, a3, a4, a5, a6)
+	return trapResult(rt_rawsyscall(num, a1, a2, a3, a4, a5, a6))
 }
 
 // fcntl is used by internal/syscall/unix.

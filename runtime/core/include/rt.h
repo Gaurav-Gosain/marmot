@@ -495,6 +495,10 @@ void rt_poll_wake(void *pd, int32_t mode);
 // wrappers). Returns -errno on failure.
 intptr_t rt_syscall(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3,
                     uintptr_t a4, uintptr_t a5, uintptr_t a6);
+// rt_syscall without the scheduler's syscall bracket (entersyscall and
+// exitsyscall): package syscall's raw calls, which a forked child makes.
+intptr_t rt_rawsyscall(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3,
+                       uintptr_t a4, uintptr_t a5, uintptr_t a6);
 // Call the C function fn with nargs (0..9) word-sized arguments. The first
 // nfixed are the named parameters; the rest are variadic (open's mode,
 // fcntl's arg): pass nfixed = nargs for a non-variadic function, and at least

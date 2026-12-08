@@ -80,6 +80,19 @@ RT_API intptr_t rt_syscall(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t 
   return r;
 }
 
+// The raw system calls of package syscall (RawSyscall, rawSyscallNoError,
+// rawVforkSyscall), as gc's: no scheduler bracket. A clone without
+// CLONE_VM leaves the child one thread and a copy of the scheduler as it
+// was at the clone. Bracketed, the child would leave each call through
+// rt_exitsyscall: when the parent's P had been retaken (sysmon) or a stop
+// the world was pending at the copy, the child waits for a P that no
+// thread of it will ever release, and the parent waits for the child.
+RT_API intptr_t rt_rawsyscall(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3,
+                              uintptr_t a4, uintptr_t a5, uintptr_t a6) {
+  SNAP_TAINT("a system call");
+  return os_syscall6(num, a1, a2, a3, a4, a5, a6);
+}
+
 // ---- time ----
 
 RT_API int64_t rt_nanotime(void) {

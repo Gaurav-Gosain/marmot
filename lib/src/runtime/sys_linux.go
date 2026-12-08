@@ -11,7 +11,7 @@ func exitsyscall()  { rt_exitsyscall() }
 
 //go:linkname syscall_rawSyscallNoError syscall.rawSyscallNoError
 func syscall_rawSyscallNoError(trap, a1, a2, a3 uintptr) (r1, r2 uintptr) {
-	return uintptr(rt_syscall(trap, a1, a2, a3, 0, 0, 0)), 0
+	return uintptr(rt_rawsyscall(trap, a1, a2, a3, 0, 0, 0)), 0
 }
 
 const (
@@ -22,7 +22,9 @@ const (
 // syscall_rawVforkSyscall runs clone/clone3 for os/exec. A vfork child
 // shares the parent's stack, which is only safe for gc's hand written
 // assembly, so marmot drops CLONE_VM and CLONE_VFORK and forks: the child
-// runs forkAndExecInChild1 in its own copy of the address space.
+// runs forkAndExecInChild1 (or the CLONE_PIDFD probe's exit) in its own
+// copy of the address space. The clone is raw, as gc's: the child must
+// not leave it through exitsyscall (rt_rawsyscall).
 //
 //go:linkname syscall_rawVforkSyscall syscall.rawVforkSyscall
 func syscall_rawVforkSyscall(trap, a1, a2, a3 uintptr) (r1 uintptr, err uintptr) {
@@ -32,7 +34,7 @@ func syscall_rawVforkSyscall(trap, a1, a2, a3 uintptr) (r1 uintptr, err uintptr)
 	} else {
 		a1 &^= _CLONE_VM | _CLONE_VFORK
 	}
-	r := rt_syscall(trap, a1, a2, a3, 0, 0, 0)
+	r := rt_rawsyscall(trap, a1, a2, a3, 0, 0, 0)
 	if r < 0 && r > -4096 {
 		return ^uintptr(0), uintptr(-r)
 	}

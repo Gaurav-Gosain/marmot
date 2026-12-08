@@ -247,6 +247,9 @@ func rt_close(fd int32) int
 //go:linkname rt_syscall rt_syscall
 func rt_syscall(num, a1, a2, a3, a4, a5, a6 uintptr) int
 
+//go:linkname rt_rawsyscall rt_rawsyscall
+func rt_rawsyscall(num, a1, a2, a3, a4, a5, a6 uintptr) int
+
 //go:linkname rt_entersyscall rt_entersyscall
 func rt_entersyscall()
 
