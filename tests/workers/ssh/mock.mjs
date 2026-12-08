@@ -4,7 +4,7 @@
 // worker.mjs and sends the WebSocket upgrade as its first request, as a new
 // Durable Object or a new isolate gets it. The object case delivers the
 // WebSocket events to the object's methods (the hibernation API). The
-// client logs in and checks N keystroke echoes. A case fails when no byte moves for 20 s.
+// client logs in and checks N keystroke echoes. A case fails when no byte moves in 20 polls 1 s apart.
 //
 // The clock is workerd's (whole milliseconds, still while code runs), and
 // each case also checks that the idle program does not make the host call
@@ -96,16 +96,18 @@ let copies = 0;
 // obj, when set, is the Durable Object: messages and the close go to its
 // webSocket* methods, as with the hibernation API.
 async function run(label, kex, fetch, obj) {
-  const c = { proc: null, server: null, marks: {}, timer: null };
+  const c = { proc: null, server: null, marks: {}, timer: null, idle: 0 };
   current = c;
   let fail = null;
-  c.moved = () => {
-    realClearTimeout(c.timer);
-    c.timer = realSetTimeout(() => {
-      fail = "no byte moved for 20 s";
-      c.proc.kill();
-    }, 20000);
-  };
+  // No progress: 20 polls a second apart with no byte moved. Polls, not one
+  // 20 s timeout: after a frozen job thaws, a late timeout fires at once,
+  // but the interval runs once.
+  c.moved = () => (c.idle = 0);
+  c.timer = setInterval(() => {
+    if (++c.idle < 20) return;
+    fail = "no byte moved in 20 polls 1 s apart";
+    c.proc.kill();
+  }, 1000);
   c.proc = spawn(client, [n, kex], { stdio: ["pipe", "pipe", "pipe"] });
   let err = "";
   c.proc.stderr.on("data", (d) => {
@@ -141,7 +143,7 @@ async function run(label, kex, fetch, obj) {
     else c.server.dispatchEvent(new Event("close"));
   });
   const code = await exited;
-  realClearTimeout(c.timer);
+  clearInterval(c.timer);
   // Idle: the program's 16.7 ms ticker (main.go) alone sets about 60
   // timeouts a second, in each copy of the Worker loaded so far (they all
   // go on running). A host that calls Go before a timer is due sets far
