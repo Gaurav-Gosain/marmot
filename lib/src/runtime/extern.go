@@ -431,13 +431,14 @@ func Stack(buf []byte, all bool) int {
 }
 
 // stackFrames writes the frames of pcs as Stack prints them, with gc's
-// rules (frames_marmot.go, showFrame).
+// rules (frames_marmot.go, showFrame), and "file:line +0xOFF" as gc
+// prints it: the offset of the return address in its physical function.
 func stackFrames(buf []byte, pcs []uintptr) int {
 	n := 0
 	c := frameCursor{pcs: pcs}
 	first := true
 	for {
-		info, _, _, ok := c.next()
+		info, pc, _, ok := c.next()
 		if !ok {
 			return n
 		}
@@ -446,7 +447,15 @@ func stackFrames(buf []byte, pcs []uintptr) int {
 			continue
 		}
 		first = false
-		n += copy(buf[n:], name+"(...)\n\t"+info.filePrefix+info.file+":"+itoa(int64(info.line))+"\n")
+		s := name + "(...)\n\t" + info.filePrefix + info.file + ":" + itoa(int64(info.line))
+		// The offset is from the start of the physical function, also for
+		// an inlined frame, whose own record has no entry (as gc).
+		if t := pclntab(); t != nil {
+			if p, ok := t.lookup(pc - 1); ok && p.entry != 0 && pc > p.entry {
+				s += " +0x" + hexString(uint64(pc-p.entry))
+			}
+		}
+		n += copy(buf[n:], s+"\n")
 	}
 }
 

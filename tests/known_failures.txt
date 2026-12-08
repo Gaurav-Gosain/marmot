@@ -13,6 +13,7 @@ run/core/xsys_unix@wasm  # golang.org/x/sys/unix has no wasip1 port (gc cannot b
 run/core/linkname_ugorji@wasm  # wasip1: FuncForPC of a linknamed runtime.growslice gives an empty name (no pc table on wasm); wasm owns the fix
 run/core/linkname_phuslu@wasm  # wasip1: findfunc finds nothing (no pc table on wasm), so file, line and name are empty; wasm owns the fix
 run/frames/frames_calls  # frame differential against gc: gc calls init.N from runtime.doInit1, marmot from main.init (and dev hides main.init above a package variable initializer); release/O2 turn self recursion into a loop unless MARMOT_KEEP_RECURSION=1; wasm has no pc table
+run/frames/stack_offset@release  # release puts a nil dereference that panics through a deferred call on the closing line of the function (line 20, gc says 18), so runtime.Stack prints the wrong line; the +0x offset is right. Go test issue27201 fails at release for the same reason. backend owns the fix
 run/frames/frames_defer@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
 run/frames/frames_go@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
 run/std/runtime/finalizer_gc@release  # 20 of 21: the object of the closure inlined into run stays in a dead slot of its frame, which the release stack scan still reads, until a later store overwrites it
