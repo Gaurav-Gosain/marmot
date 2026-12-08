@@ -45,6 +45,10 @@ static int32_t tlen, tcap;
 static rt_timer *fireq_head, *fireq_tail;
 static rt_g *timer_g;
 static bool timer_g_parked;
+// The timer goroutine runs the last queued firing: the goroutine it readies
+// runs next on this M once the timer goroutine parks, so rt_ready starts no
+// M for it (timer_ready_nowake). Only the timer goroutine uses it.
+static bool timer_g_nowake;
 static rt_spin timer_g_lock;
 
 
@@ -141,6 +145,14 @@ static bool firing;
 
 bool timer_goroutine(rt_g *g) { return g && g == timer_g; }
 
+// For rt_ready on g: true once, for the first goroutine the timer goroutine
+// readies from its last queued firing.
+bool timer_ready_nowake(rt_g *g) {
+  if (!g || g != timer_g || !timer_g_nowake) return false;
+  timer_g_nowake = false;
+  return true;
+}
+
 const uint64_t *timer_firing_frames(void) {
   rt_m *m = getm();
   return firing && m && m->curg == timer_g ? firing_pc : NULL;
@@ -164,6 +176,7 @@ static void timerproc(void *unused) {
     uintptr_t seq = t->seq;
     bool seqcall = t->seqcall;
     if (trace_on()) __builtin_memcpy(firing_pc, frames_of(t), sizeof firing_pc);
+    timer_g_nowake = fireq_head == NULL;
     spin_unlock(&tlock);
     firing = trace_on();
     if (seqcall)
@@ -171,6 +184,7 @@ static void timerproc(void *unused) {
     else
       fn(arg);
     firing = false;
+    timer_g_nowake = false;
   }
 }
 
@@ -205,7 +219,10 @@ int64_t timers_check(int64_t now) {
   spin_unlock(&tlock);
   rt_m *m = trace_on() ? getm() : NULL;
   rt_m *me = getm();
-  if (me) me->in_timers = true;
+  // The first goroutine readied here runs next on this M: no other M is
+  // woken for it. Every further one wakes an idle P (rt_ready), or it waits
+  // behind the first while Ps idle (two sleepers due at the same time).
+  if (me) me->ready_nowake = true;
   while (ready) {
     rt_timer *t = ready;
     ready = t->next;
@@ -221,7 +238,7 @@ int64_t timers_check(int64_t now) {
     if (m) m->wake_next = (trace_why){.cause = WAKE_TIMER};
     rt_ready(timer_g);
   }
-  if (me) me->in_timers = false;
+  if (me) me->ready_nowake = false;
   if (m) m->wake_next.cause = 0;
   return next;
 }

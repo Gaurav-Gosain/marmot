@@ -43,7 +43,7 @@ model/stw_test.go runtime/core/src/sched.c findrunnable e77175571c0da8a8
 model/stw_test.go runtime/core/src/sched.c wakep cc864a32203c9a5f
 model/stw_test.go runtime/core/src/sched.c handoffp 3442e99b807a6b47
 model/stw_test.go runtime/core/src/sched.c retake d666b0c20c28aade pp
-model/stw_test.go runtime/core/src/sched.c rt_ready 025c1ec1a030494f pp
+model/stw_test.go runtime/core/src/sched.c rt_ready 9e6a66ba758b7453 pp
 model/stw_test.go runtime/core/src/signal.c sigurg ae23cbaf5dbe6a93
 model/stw_test.go runtime/core/src/gc.c gc_collect 1dfb2e5e6d9425c8 pp
 model/stw_test.go runtime/core/src/gc.c gc_collect_body 4e6277d184c353f3 pp
@@ -87,15 +87,15 @@ model/timerq_test.go runtime/core/src/timer.c siftdown 4bf03f74988d80b7
 model/timerq_test.go runtime/core/src/timer.c heap_add 685bb5ea66e0df9f
 model/timerq_test.go runtime/core/src/timer.c heap_remove e6d1df9b80f1ea64
 model/timerq_test.go runtime/core/src/timer.c timer_add 2c6ee16ab5b4fe46
-model/timerq_test.go runtime/core/src/timer.c timerproc c9723fe026f2b030
-model/timerq_test.go runtime/core/src/timer.c timers_check 83a8d71c5a33f490
+model/timerq_test.go runtime/core/src/timer.c timerproc 656bd30abd3ae35d
+model/timerq_test.go runtime/core/src/timer.c timers_check eb654dc13624dcd3
 model/timerq_test.go runtime/core/src/timer.c rt_timer_new_stopped 026e1104443bd54d
 model/timerq_test.go runtime/core/src/timer.c rt_timer_start ba8c609bd4543c37
 model/timerq_test.go runtime/core/src/timer.c rt_timer_reset 1ab64799fedd4d40
 model/timerq_test.go runtime/core/src/timer.c rt_timer_stop 652ff1f2ac8fb2f7
 
-model/timer1p_test.go runtime/core/src/timer.c timers_check 83a8d71c5a33f490
-model/timer1p_test.go runtime/core/src/timer.c timerproc c9723fe026f2b030
+model/timer1p_test.go runtime/core/src/timer.c timers_check eb654dc13624dcd3
+model/timer1p_test.go runtime/core/src/timer.c timerproc 656bd30abd3ae35d
 model/timer1p_test.go runtime/core/src/timer.c rt_timer_reset 1ab64799fedd4d40
 model/timer1p_test.go lib/src/runtime/time.go timerFire 3eeac7d010421361
 model/timer1p_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526

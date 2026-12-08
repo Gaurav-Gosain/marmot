@@ -25,6 +25,9 @@ package model
 // Re-read for the huge-duration change (heap_add): heap_add clamps a deadline of INT64_MAX to
 // INT64_MAX-1, so a timer at the end of time still counts as pending. Time is abstract here.
 
+// Re-read for the timer wake change (timers_check, timerproc): both set flags that only decide
+// whether rt_ready wakes another P. The heap and fire queue steps are unchanged.
+
 import (
 	"fmt"
 	"strings"

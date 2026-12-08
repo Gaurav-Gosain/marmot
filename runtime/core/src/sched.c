@@ -564,9 +564,27 @@ static rt_p *releasep(rt_m *m) {
 
 // ---- deadlock detection ----
 
+_Atomic bool cgo_called;  // a C call was made (cgo.c)
+
+// A locked M goes to sleep (v = 1) or is handed its goroutine (v = -1, by
+// the waker, before the waker itself can go idle), as gc's incidlelocked.
+static void checkdead(void);
+static void incidlelocked(int32_t v) {
+  spin_lock(&sched.lock);
+  sched.nmidlelocked += v;
+  if (v > 0) checkdead();
+  spin_unlock(&sched.lock);
+}
+
 // Called with sched.lock held when an M is about to go idle.
 static void checkdead(void) {
-  int32_t run = sched.mcount - sched.nmidle;
+  // A program that made a C call may get callbacks from C threads
+  // it started: gc never reports a deadlock in a cgo program (its extra M
+  // counts as running), so neither does marmot once a C call was made.
+  if (atomic_load_explicit(&cgo_called, memory_order_relaxed)) return;
+  // An M asleep until its locked goroutine runs is idle too (gc:
+  // nmidlelocked): runtime.LockOSThread(); select {} is a deadlock.
+  int32_t run = sched.mcount - sched.nmidle - sched.nmidlelocked;
   if (run > 0) return;
   if (run < 0) rt_throw("checkdead: inconsistent M counts");
   if (atomic_load(&timer_next_when) != INT64_MAX) return;
@@ -1827,10 +1845,19 @@ RT_API void rt_ready(rt_g *g) {
     spin_unlock(&sched.lock);
   }
   if (m) m->locks--;
-  // Readied by a timer this M runs from the scheduler, or by the timer
-  // goroutine (a ticker's channel send): this M runs it next, another M
-  // started for it would find nothing.
-  if (!m || !(m->in_timers || timer_goroutine(m->curg))) wakep();
+  // The first goroutine readied by the timers this M runs from the
+  // scheduler, or by the timer goroutine's last queued firing, runs next on
+  // this M: another M started for it would find nothing. Any other wakes an
+  // idle P, as gc's ready does; skipping all of them left goroutines due at
+  // the same time queued behind one another while Ps idled.
+  bool nowake = false;
+  if (m && m->ready_nowake) {
+    m->ready_nowake = false;
+    nowake = true;
+  } else if (m) {
+    nowake = timer_ready_nowake(m->curg);
+  }
+  if (!nowake) wakep();
   if (why) m->wake_next.cause = 0;
 }
 
@@ -2314,6 +2341,7 @@ RT_API void rt_exitsyscall(void) {
 static void startlockedm(rt_m *m, rt_g *g) {
   rt_m *lm = g->lockedm;
   rt_p *p = releasep(m);
+  incidlelocked(-1);
   lm->nextp = p;
   notewakeup(&lm->park);
 }
@@ -2333,6 +2361,7 @@ static rt_g *lockedm_wait(rt_m *m) {
     }
     handoffp(releasep(m));
   }
+  incidlelocked(1);
   // Exactly one wakeup per handoff, after nextp is set (only startlockedm
   // wakes a locked M: it is never on the idle list).
   notesleep(&m->park);

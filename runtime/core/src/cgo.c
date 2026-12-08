@@ -34,8 +34,16 @@
   } while (0)
 #endif
 
+// cgo_note: a C call was made, so C threads may call Go later (checkdead).
+#define cgo_note()                                                          \
+  do {                                                                      \
+    if (UNLIKELY(!atomic_load_explicit(&cgo_called, memory_order_relaxed))) \
+      atomic_store_explicit(&cgo_called, true, memory_order_relaxed);       \
+  } while (0)
+
 RT_API void rt_cgo_enter(void) {
   SNAP_TAINT("a cgo call");
+  cgo_note();
   rt_entersyscall();
   rt_m *m = getm();
   if (m) {
@@ -53,6 +61,7 @@ RT_API void rt_cgo_exit(void) {
 
 RT_API void rt_cgo_enter_fast(void) {
   SNAP_TAINT("a cgo call");
+  cgo_note();
   rt_m *m = getm();
   if (m) {
     m->incgo++;
@@ -70,6 +79,7 @@ RT_API void rt_cgo_exit_fast(void) {
 // during a quick call (it never switches goroutines).
 RT_API void *rt_cgo_fast_enter(void) {
   SNAP_TAINT("a cgo call");
+  cgo_note();
   rt_m *m = getm();
   if (m) {
     m->incgo++;

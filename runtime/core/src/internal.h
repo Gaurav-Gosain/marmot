@@ -105,6 +105,8 @@ void trace_frames(void *fp, uint64_t pc[TRACE_FRAMES]);
 // send readies point at the program's timer, not at the timer goroutine.
 const uint64_t *timer_firing_frames(void);
 bool timer_goroutine(rt_g *g);  // g runs timer functions (timerproc)
+bool timer_ready_nowake(rt_g *g);  // rt_ready from g needs no other M, once (timerproc)
+extern _Atomic bool cgo_called;    // a C call was made (checkdead)
 void trace_wake_record(const trace_why *w);
 static inline bool trace_on(void) { return __builtin_expect(trace_fd >= 0, 0); }
 // The timer due first (its creation frames), for a wakeup by timeout.
@@ -518,7 +520,7 @@ struct rt_m {
   trace_why wake;           // why this M was woken (set by the waker, MARMOT_TRACE)
   trace_why wake_next;      // why the M this thread wakes next is woken
   bool spinning;            // looking for work
-  bool in_timers;           // running timer functions (timers_check)
+  bool ready_nowake;        // the next rt_ready starts no M: this M runs that goroutine next (timers_check)
   bool in_park;             // running a parking goroutine's unlock function
   bool idle;                // on the idle M list
   bool dit_on;              // the thread has PSTATE.DIT set (arm64; dit_switch)
@@ -625,6 +627,7 @@ typedef struct schedt {
   _Atomic int32_t nmspinning;
   int32_t mcount;             // Ms created
   int32_t nmsys;              // Ms not counted for deadlock (sysmon)
+  int32_t nmidlelocked;       // Ms asleep until their locked goroutine runs (lockedm_wait)
   rt_m *allm;
   rt_p *allp[256];           // MAXPROCS
   _Atomic int32_t nallp;      // allocated Ps

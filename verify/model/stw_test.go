@@ -46,6 +46,11 @@ package model
 // around the clear of weak pointers (referents first, queueing after); none of it stops, starts
 // or waits for an M.
 
+// Re-read for the timer wake change (rt_ready): rt_ready now leaves out wakep only for the
+// first goroutine readied by the timers an M runs from the scheduler, or by the timer
+// goroutine's last firing; it left it out for all of them before. The model's rt_ready takes
+// wakep unless an M spins, as before.
+
 import (
 	"fmt"
 	"sort"
