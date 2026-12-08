@@ -605,10 +605,13 @@ static void mcache_refill(mcache *c, uint32_t spc) {
   mspan *old = c->e[spc].span;
   spin_lock(&heap_lock);
   if (old != &empty_span) {
-    // The cached span is exhausted: fold its state and retire it.
+    // The cached span is exhausted: fold its state and retire it. Objects
+    // of it on the freed list go too (rt_free: the list holds objects of
+    // the cached span only); the sweep reclaims them.
     mcache_release(old);
     old->next = central_full[spc];
     central_full[spc] = old;
+    c->e[spc].freed = NULL;
   }
   mspan *s = central_partial[spc];
   if (s) {
@@ -782,6 +785,7 @@ static void *alloc_slow(uintptr_t size, uint32_t kind, const uint8_t *ptrmap, ui
       mspan *s = c->e[spc].span;
       mcache_release(s);
       c->e[spc].span = &empty_span;
+      c->e[spc].freed = NULL;  // objects of s only (rt_free); s may go to another P
       central_put(s);
       spin_unlock(&heap_lock);
     }
@@ -1113,8 +1117,18 @@ RT_API void rt_free(void *ptr, uintptr_t size) {
   if (!m || !m->mcache) return;
   m->locks++;
   mcentry *ent = &m->mcache->e[s->cls * NUM_KINDS + s->kind];
-  *(void **)p = ent->freed;
-  ent->freed = (void *)p;
+  // Only an object of the span this P allocates from goes on its list
+  // (mcache_refill drops the list when the span leaves the cache). The
+  // reuse in rt_alloc writes the object's heap bits with a plain
+  // read-modify-write of a word shared with its neighbours; the P that
+  // caches the span writes the same words for new neighbours, unlocked. A
+  // freed object of another P's span (a map grown after its goroutine moved)
+  // could lose a neighbour's pointer bit: a missed mark. Others wait for the
+  // sweep.
+  if (ent->span == s) {
+    *(void **)p = ent->freed;
+    ent->freed = (void *)p;
+  }
   m->locks--;
   (void)size;
 }
