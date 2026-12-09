@@ -11,6 +11,8 @@ The file out.golden holds what the program prints.
 | calc | a calculator: `enum`, `match` and `?` together |
 | cimport | `import NAME "c:HEADER"` imports a C header |
 | vec | vector and matrix math: element-wise operators, swizzles, the matrix product |
+| gofor | `go for`, with the plain Go it lowers to in plain/main.go |
+| kernel | a `kernel func` with `shared var`, with the plain Go it lowers to in plain/main.go |
 | saxpy | `go for` runs the iterations of a loop in parallel |
 | mandelbrot | `go for` over the pixels of an image |
 | gpusaxpy | a `kernel func` runs on the GPU with `gpu.Launch` |
@@ -38,8 +40,9 @@ marmot gen ./examples/mgo/shapes
 go run ./examples/mgo/shapes
 ```
 
-The directory vec/plain holds the vec example in plain Go, as marmot gen
-lowers it. Both print the same out.golden:
+The directories vec/plain, gofor/plain and kernel/plain hold those
+examples in plain Go, as marmot gen lowers them. Each prints the same
+out.golden as its main.mgo:
 
 ```sh
 go run ./examples/mgo/vec/plain

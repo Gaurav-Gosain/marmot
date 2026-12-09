@@ -1,0 +1,24 @@
+// gofor computes y = a*x + y with go for: the iterations of the loop may
+// run at the same time. plain/main.go is the plain Go that marmot gen
+// writes for this file.
+package main
+
+import "fmt"
+
+func main() {
+	const n = 1 << 16
+	x := make([]float32, n)
+	y := make([]float32, n)
+	for i := range n {
+		x[i], y[i] = float32(i%100), float32(i%7)
+	}
+	a := float32(0.5)
+	go for i := range n {
+		y[i] = a*x[i] + y[i]
+	}
+	var sum float64
+	for _, v := range y {
+		sum += float64(v)
+	}
+	fmt.Printf("y[1]=%v y[%d]=%v sum=%.1f\n", y[1], n-1, y[n-1], sum)
+}

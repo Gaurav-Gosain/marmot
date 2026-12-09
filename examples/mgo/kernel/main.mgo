@@ -1,0 +1,52 @@
+// kernel adds 64K float32 values with a block reduction. blockSum runs
+// once for each thread: the threads of a block load their values into a
+// shared array and add them as a tree, with a barrier between the levels.
+// In the browser (marmot build -target web) the kernel runs on the GPU as a
+// WGSL compute shader; elsewhere it runs on the CPU. plain/main.go is the
+// plain Go that marmot gen writes for this file.
+package main
+
+import (
+	"fmt"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+const block = 256
+
+kernel func blockSum(t gpu.Thread, x []float32, sums []float32) {
+	shared var part [block]float32
+	i, l := t.Global.X, t.Local.X
+	var v float32
+	if i < uint32(len(x)) {
+		v = x[i]
+	}
+	part[l] = v
+	t.Barrier()
+	for s := uint32(block / 2); s > 0; s /= 2 {
+		if l < s {
+			part[l] += part[l+s]
+		}
+		t.Barrier()
+	}
+	if l == 0 {
+		sums[t.Group.X] = part[0]
+	}
+}
+
+func main() {
+	const n = 1 << 16
+	x := make([]float32, n)
+	var want float64
+	for i := range x {
+		x[i] = float32(i%10) - 3
+		want += float64(x[i])
+	}
+	sums := make([]float32, n/block)
+	<-gpu.Launch(blockSum, gpu.Grid{X: n / block}, gpu.Block{X: block}, x, sums)
+	var got float64
+	for _, s := range sums {
+		got += float64(s)
+	}
+	fmt.Printf("blocks=%d sum=%.0f want=%.0f\n", len(sums), got, want)
+}
