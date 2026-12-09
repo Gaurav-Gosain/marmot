@@ -19,8 +19,9 @@ import (
 // preview 1 module, for the Run buttons of examples.
 type Builder func(ctx context.Context, dir string) (wasm []byte, err error)
 
-// relImport matches the relative imports of a JavaScript module.
-var relImport = regexp.MustCompile(`(?m)^\s*import\b[^'"]*['"]\./([\w.-]+\.js)['"]`)
+// relImport matches the relative module names in a JavaScript module:
+// static imports, dynamic import() calls and any other quoted ./NAME.js.
+var relImport = regexp.MustCompile(`['"]\./([\w.-]+\.js)['"]`)
 
 // runFiles copies the module name of Options.Run and every module it
 // imports, directly or not, to _static/run.

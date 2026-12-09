@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 )
@@ -143,9 +144,9 @@ func TestRunExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	calls := 0
+	var calls atomic.Int32 // the builder runs on several goroutines
 	build := func(_ context.Context, d string) ([]byte, error) {
-		calls++
+		calls.Add(1)
 		src, err := os.ReadFile(filepath.Join(d, "main.go"))
 		if err != nil {
 			return nil, err
@@ -162,7 +163,7 @@ func TestRunExamples(t *testing.T) {
 	out, cache := t.TempDir(), t.TempDir()
 	run := fstest.MapFS{
 		"run-worker.js": {Data: []byte("import { runWasi } from './wasi.js';\n")},
-		"wasi.js":       {Data: []byte("import { MemFS } from './memfs.js';\n")},
+		"wasi.js":       {Data: []byte("export async function runWasi() {\n  const { MemFS } = await import('./memfs.js');\n}\n")},
 		"memfs.js":      {Data: []byte("export class MemFS {}\n")},
 		"build.js":      {Data: []byte("// not imported by the worker\n")},
 	}
@@ -170,8 +171,8 @@ func TestRunExamples(t *testing.T) {
 	if err := Generate(pkgs, opt); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 4 {
-		t.Errorf("builder called %d times, want 4", calls)
+	if n := calls.Load(); n != 4 {
+		t.Errorf("builder called %d times, want 4", n)
 	}
 	page, _ := os.ReadFile(filepath.Join(out, "example.com/demo/index.html"))
 	for _, want := range []string{
@@ -200,8 +201,8 @@ func TestRunExamples(t *testing.T) {
 	if err := Generate(pkgs, Options{Out: t.TempDir(), Build: build, Run: run, BuildID: "test", CacheDir: cache}); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 4 {
-		t.Errorf("builder called %d times after a cached run, want 4", calls)
+	if n := calls.Load(); n != 4 {
+		t.Errorf("builder called %d times after a cached run, want 4", n)
 	}
 }
 
