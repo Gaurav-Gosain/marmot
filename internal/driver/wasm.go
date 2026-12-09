@@ -85,7 +85,9 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 	}
 	args = append(args, objs...)
 	args = append(args, rt)
-	hostCallers := os.Getenv("MARMOT_WASM_HOSTCALLERS") == "1"
+	// A js/wasm test binary always gets them: package testing needs
+	// runtime.Callers, and its host (lib/wasm/wasm_exec_node.js) serves them.
+	hostCallers := os.Getenv("MARMOT_WASM_HOSTCALLERS") == "1" || b.jsTestCallers()
 	if hostCallers {
 		// The host's stack and pc table imports (marmot.callers,
 		// marmot.pcln) for tracebacks: only hosts that provide them (the

@@ -44,6 +44,12 @@ func ResolveTarget(t string) string {
 // js target, whose programs run under a JavaScript host.
 func IsJSTarget(t string) bool { return isJSTarget(t) }
 
+// jsTestCallers reports whether the link takes the host's stack imports
+// (marmot.callers, marmot.pcln) because the build is a js/wasm test binary.
+func (b *build) jsTestCallers() bool {
+	return b.cfg.BuildMode == jsBuildMode && b.cfg.Test
+}
+
 // srcGOOS is the GOOS that selects the program's source files and that
 // runtime.GOOS reports: js for the js target, else the target's GOOS.
 func (b *build) srcGOOS() string {

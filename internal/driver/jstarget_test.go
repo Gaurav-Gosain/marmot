@@ -29,6 +29,12 @@ func TestJSTargetConfig(t *testing.T) {
 	if !slices.Contains(b.loaderTags(), "marmot_js") {
 		t.Errorf("loaderTags = %v, want marmot_js", b.loaderTags())
 	}
+	if b.jsTestCallers() {
+		t.Error("a js program that is not a test links the host's stack imports")
+	}
+	if tb := (&build{cfg: Config{BuildMode: jsBuildMode, Test: true}}); !tb.jsTestCallers() {
+		t.Error("a js test binary does not link the host's stack imports")
+	}
 	if !reactorMode(jsBuildMode) {
 		t.Error("the js target is not a reactor")
 	}
@@ -115,8 +121,8 @@ func TestJSBuildTest(t *testing.T) {
 		t.Fatalf("%s is not a wasm module", exe)
 	}
 	mods, err := wasmfile.ImportModules(data)
-	if err != nil || !slices.Contains(mods, "wasi_snapshot_preview1") {
-		t.Errorf("import modules %v, %v: want wasi_snapshot_preview1", mods, err)
+	if err != nil || !slices.Contains(mods, "wasi_snapshot_preview1") || !slices.Contains(mods, "marmot") {
+		t.Errorf("import modules %v, %v: want wasi_snapshot_preview1 and marmot (the stack for package testing)", mods, err)
 	}
 }
 
