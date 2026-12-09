@@ -1,0 +1,3 @@
+main.mgo:8:4: [M0418] a swizzle written to names each element once: xx repeats one
+main.mgo:10:9: [M0418] the left side of += on an array may not call functions or receive: assign it to a variable first
+main.mgo:12:7: [M0418] a write through a swizzle must be the only left-hand side of its assignment

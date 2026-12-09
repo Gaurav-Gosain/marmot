@@ -1,0 +1,14 @@
+read 1 4 [1 2 3] [3 2 1] [1 1] [4 3 2 1]
+rgba 10 [30 20 10] 255
+vec.Vec3 [4 4 4]
+reverse [3 2 1]
+write [107 16 18]
+pointer [16 107 18] 18
+method method
+m*s*pt [3 4 5 1]
+s*m*pt [4 6 8 1]
+mat*vec swizzle [2 3 4]
+id*id == id
+2*id+id [[3 0 0 0] [0 3 0 0] [0 0 3 0] [0 0 0 3]]
+acc 4 1
+translation [1 2 3]

@@ -92,6 +92,8 @@ var explainSkip = map[string]string{
 	CodeMgoTryFunc:   "reported by marmot gen",
 	CodeMgoTryCall:   "reported by marmot gen",
 	CodeMgoCImport:   "reported by marmot gen",
+	CodeMgoArrayOrd:  "reported by marmot gen",
+	CodeMgoArrayAsg:  "reported by marmot gen",
 	CodeMgoMissing:   "reported by marmot gen",
 	CodeMgoPattern:   "reported by marmot gen",
 	CodeMgoRedundant: "reported by marmot check",

@@ -2,8 +2,6 @@ package mgo
 
 import (
 	"fmt"
-	"go/ast"
-	"go/types"
 	"path/filepath"
 	"sort"
 
@@ -17,19 +15,8 @@ import (
 // an overlay.
 func PackagesArity(dir string, env []string, files []File) Arity {
 	return func(sites []Site) (map[Site]Result, error) {
-		outs := TypePass(files)
-		over := map[string][]byte{}
-		for _, o := range outs {
-			over[o.Name] = o.Src
-		}
-		type pos struct {
-			file      string
-			line, col int
-		}
-		want := map[pos]Site{}
 		dirs := map[string]bool{}
 		for _, s := range sites {
-			want[pos{s.File, s.Line, s.Col}] = s
 			dirs[filepath.Dir(s.File)] = true
 		}
 		var pats []string
@@ -37,48 +24,49 @@ func PackagesArity(dir string, env []string, files []File) Arity {
 			pats = append(pats, d)
 		}
 		sort.Strings(pats)
+		return Answer(files, sites, PackagesChecker(dir, env, pats))
+	}
+}
+
+// PackagesChecker returns a Checker that loads the packages of patterns
+// with go/packages, in dir with the environment env, with the outputs as
+// an overlay.
+func PackagesChecker(dir string, env, patterns []string) Checker {
+	return func(outs []Output) ([]Typed, error) {
+		over := map[string][]byte{}
+		byName := map[string]Output{}
+		for _, o := range outs {
+			over[o.Name] = o.Src
+			byName[filepath.Clean(o.Name)] = o
+		}
 		cfg := &packages.Config{
-			Mode:    packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
+			Mode:    packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
 			Dir:     dir,
 			Env:     env,
 			Tests:   true,
 			Overlay: over,
 		}
-		pkgs, err := packages.Load(cfg, pats...)
+		pkgs, err := packages.Load(cfg, patterns...)
 		if err != nil {
 			return nil, fmt.Errorf("mgo type pass: %v", err)
 		}
-		res := map[Site]Result{}
-		errType := types.Universe.Lookup("error").Type()
+		var typed []Typed
 		packages.Visit(pkgs, nil, func(p *packages.Package) {
 			if p.TypesInfo == nil {
 				return
 			}
-			for e, tv := range p.TypesInfo.Types {
-				c, ok := e.(*ast.CallExpr)
+			for _, f := range p.Syntax {
+				tf := p.Fset.File(f.Pos())
+				if tf == nil {
+					continue
+				}
+				o, ok := byName[filepath.Clean(tf.Name())]
 				if !ok {
 					continue
 				}
-				at := p.Fset.Position(c.Rparen)
-				s, ok := want[pos{filepath.Clean(at.Filename), at.Line, at.Column}]
-				if !ok {
-					continue
-				}
-				var r Result
-				switch t := tv.Type.(type) {
-				case *types.Tuple:
-					if r.N = t.Len(); r.N > 0 {
-						r.LastError = types.Identical(t.At(r.N-1).Type(), errType)
-					}
-				default:
-					if tv.IsVoid() || t == nil {
-						break
-					}
-					r.N, r.LastError = 1, types.Identical(t, errType)
-				}
-				res[s] = r
+				typed = append(typed, Typed{Mgo: o.Mgo, Src: o.Src, Map: o.Map, Fset: p.Fset, File: f, Info: p.TypesInfo, Pkg: p.Types})
 			}
 		})
-		return res, nil
+		return typed, nil
 	}
 }

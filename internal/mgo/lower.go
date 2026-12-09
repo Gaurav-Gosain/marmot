@@ -50,6 +50,9 @@ type lowered struct {
 	enums   []*enumDecl
 	matches []*matchSite
 	cgo     bool // the file imports a C header (cimport.go)
+	// arrays is set when the file has an expression the array lowering
+	// may take (arrays.go): Gen then asks the type pass about the file.
+	arrays bool
 }
 
 // lowerAll runs passes 1 and 2 over files, then lowers the match
@@ -102,8 +105,11 @@ func lowerFile(f File) (*lowered, ErrorList) {
 	}
 	l := &lowered{file: f, m: m}
 	if len(m.segs) == 0 && !m.cimport {
-		// No construct: the file is Go, and lowers to itself. go/parser and
-		// gc report its errors.
+		// No construct: the file is Go, and lowers to itself unless the type
+		// pass finds array sites. go/parser and gc report its errors.
+		if af, err := parser.ParseFile(token.NewFileSet(), f.Name, m.text, parser.SkipObjectResolution); err == nil {
+			l.arrays = arrayShaped(af)
+		}
 		return l, nil
 	}
 	fset := token.NewFileSet()
@@ -113,6 +119,7 @@ func lowerFile(f File) (*lowered, ErrorList) {
 	}
 	tf := fset.File(af.Pos())
 	l.tf = tf
+	l.arrays = arrayShaped(af)
 	off := func(p token.Pos) int { return m.orig(tf.Offset(p)) }
 	var stack []ast.Node
 	n := 0
@@ -281,6 +288,9 @@ func (l *lowered) syntaxErrors(err error) ErrorList {
 // result count.
 func (l *lowered) sites() []Site {
 	var s []Site
+	if l.arrays {
+		s = append(s, arraysSite(l.file))
+	}
 	for _, t := range l.tries {
 		if t.form == tryBare {
 			line, col := l.m.pos(t.rparen)
@@ -330,11 +340,37 @@ func (l *lowered) tryEdits(info map[Site]Result, typePass bool) ([]edit, ErrorLi
 
 func (l *lowered) finish(info map[Site]Result) ([]byte, SourceMap, ErrorList) {
 	eds, errs := l.tryEdits(info, false)
+	var arr []Edit
+	if l.arrays {
+		r := info[arraysSite(l.file)]
+		errs = append(errs, r.Errs...)
+		arr = r.Edits
+	}
 	if errs != nil {
 		return nil, SourceMap{}, errs
 	}
-	src, sm := apply(l.file.Name, l.file.Src, l.m, append(l.edits, eds...))
+	src, sm := apply(l.file.Name, l.file.Src, l.m, withArrays(append(l.edits, eds...), arr))
 	return src, sm, nil
+}
+
+// withArrays adds the array edits to the other edits of a file. An array
+// edit that overlaps another edit is left out: the type pass found it in
+// text the lowering does not copy, so it never applies.
+func withArrays(eds []edit, arr []Edit) []edit {
+	out := eds
+	for _, a := range arr {
+		clash := a.Start > a.End
+		for _, e := range eds {
+			if a.Start < e.end && e.start < a.End || e.start == e.end && a.Start < e.start && e.start < a.End {
+				clash = true
+				break
+			}
+		}
+		if !clash {
+			out = append(out, edit{a.Start, a.End, a.Text})
+		}
+	}
+	return out
 }
 
 // warnings returns the findings of the file that do not stop the
@@ -349,11 +385,11 @@ func (l *lowered) warnings() ErrorList {
 	return out
 }
 
-func (l *lowered) typePass() ([]byte, ErrorList) {
+func (l *lowered) typePass(arr []Edit) ([]byte, SourceMap, ErrorList) {
 	eds, errs := l.tryEdits(nil, true)
 	if errs != nil {
-		return nil, errs
+		return nil, SourceMap{}, errs
 	}
-	src, _ := apply(l.file.Name, l.file.Src, l.m, append(l.edits, eds...))
-	return src, nil
+	src, sm := apply(l.file.Name, l.file.Src, l.m, withArrays(append(l.edits, eds...), arr))
+	return src, sm, nil
 }

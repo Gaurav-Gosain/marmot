@@ -1,0 +1,1 @@
+main.mgo:6:6: [M0419] the lowering needs the type q.T, which this file cannot name: import its package

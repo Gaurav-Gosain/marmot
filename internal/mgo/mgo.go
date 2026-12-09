@@ -118,10 +118,16 @@ type Site struct {
 	Call      string
 }
 
-// Result is what the type pass knows about the call at a Site.
+// Result is what the type pass knows about the call at a Site, or, for
+// an array site (Site.IsArrays), the array lowering of the file.
 type Result struct {
 	N         int  // number of results
 	LastError bool // the last result is an error
+	// Arrays is set in the answer to an array site: Edits lower the array
+	// sites of the file, and Errs are its array errors.
+	Arrays bool      `json:",omitempty"`
+	Edits  []Edit    `json:",omitempty"`
+	Errs   ErrorList `json:",omitempty"`
 }
 
 // Output is the lowered text of one .mgo file.
@@ -176,15 +182,21 @@ func Gen(files []File, arity Arity) ([]Output, error) {
 // statement becomes the plain call statement, which type checks whatever
 // the call returns. Everything else is lowered as in the final output.
 // Files with errors are left out.
-func TypePass(files []File) []Output {
+func TypePass(files []File) []Output { return typePassWith(files, nil) }
+
+// typePassWith is TypePass with the array edits found so far, by .mgo
+// file. Its outputs carry their source maps.
+func typePassWith(files []File, extra map[string][]Edit) []Output {
 	lows, _ := lowerAll(files)
 	var out []Output
 	for _, l := range lows {
-		if src, e := l.typePass(); e == nil {
-			out = append(out, Output{Name: OutputName(l.file.Name), Src: src})
+		if src, sm, e := l.typePass(extra[l.file.Name]); e == nil {
+			out = append(out, Output{Name: OutputName(l.file.Name), Src: src, Map: sm, Mgo: l.file.Name})
 		}
 	}
 	return out
 }
+
+func cleanPath(p string) string { return filepath.Clean(p) }
 
 func base(name string) string { return filepath.Base(name) }

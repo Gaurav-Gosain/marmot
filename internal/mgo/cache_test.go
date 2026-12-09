@@ -48,7 +48,7 @@ func TestCachedArity(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, s := range sites {
-			if res[s] != (Result{N: 2, LastError: true}) {
+			if r := res[s]; r.N != 2 || !r.LastError {
 				t.Fatalf("%s: no answer for %v: %v", step, s, res)
 			}
 		}

@@ -1,0 +1,7 @@
+package main
+
+import "github.com/Gaurav-Gosain/marmot/tests/mgo/errors/arraytype/r"
+
+func main() {
+	_ = r.F() + r.F()
+}

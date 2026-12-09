@@ -1,0 +1,1 @@
+main.mgo:7:8: [M0417] operator < is not defined on arrays: compare the elements, or use == and != for whole arrays

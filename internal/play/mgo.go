@@ -57,65 +57,43 @@ func lowerMgo(root string, src []byte, frontEnd bool) (code, plain []byte, diags
 // typesArity is an mgo.Arity that type checks the type pass lowering of src (one file, package
 // main) against the packages it imports, loaded as the hovers load them.
 func typesArity(root string, src []byte, frontEnd bool) mgo.Arity {
+	files := []mgo.File{{Name: mgoName, Src: src}}
 	return func(sites []mgo.Site) (map[mgo.Site]mgo.Result, error) {
-		outs := mgo.TypePass([]mgo.File{{Name: mgoName, Src: src}})
-		if len(outs) != 1 {
-			return nil, nil // Gen reports the errors
-		}
-		fset := token.NewFileSet()
-		f, err := parser.ParseFile(fset, outs[0].Name, outs[0].Src, parser.ParseComments)
-		if err != nil {
-			return nil, nil
-		}
-		var paths []string
-		for _, im := range f.Imports {
-			if p, err := strconv.Unquote(im.Path.Value); err == nil {
-				paths = append(paths, p)
+		var imported map[string]*types.Package
+		check := func(outs []mgo.Output) ([]mgo.Typed, error) {
+			if len(outs) != 1 {
+				return nil, nil // Gen reports the errors
 			}
-		}
-		imported, _ := loadImports(root, paths, frontEnd) // a missing import: the build says so
-		info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
-		conf := types.Config{
-			Importer: importerFunc(func(path string) (*types.Package, error) {
-				if p := imported[path]; p != nil {
-					return p, nil
+			fset := token.NewFileSet()
+			f, err := parser.ParseFile(fset, outs[0].Name, outs[0].Src, parser.ParseComments)
+			if err != nil {
+				return nil, nil
+			}
+			if imported == nil {
+				var paths []string
+				for _, im := range f.Imports {
+					if p, err := strconv.Unquote(im.Path.Value); err == nil {
+						paths = append(paths, p)
+					}
 				}
-				return nil, errNotLoaded(path)
-			}),
-			Error: func(error) {},
-		}
-		_, _ = conf.Check("main", fset, []*ast.File{f}, info)
-		type pos struct{ line, col int }
-		want := map[pos]mgo.Site{}
-		for _, s := range sites {
-			want[pos{s.Line, s.Col}] = s
-		}
-		errType := types.Universe.Lookup("error").Type()
-		res := map[mgo.Site]mgo.Result{}
-		for e, tv := range info.Types {
-			c, ok := e.(*ast.CallExpr)
-			if !ok {
-				continue
+				imported, _ = loadImports(root, paths, frontEnd) // a missing import: the build says so
 			}
-			at := fset.Position(c.Rparen) // //line comments: the .mgo position
-			s, ok := want[pos{at.Line, at.Column}]
-			if !ok {
-				continue
+			info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
+				Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+			conf := types.Config{
+				Importer: importerFunc(func(path string) (*types.Package, error) {
+					if p := imported[path]; p != nil {
+						return p, nil
+					}
+					return nil, errNotLoaded(path)
+				}),
+				Error: func(error) {},
 			}
-			var r mgo.Result
-			switch t := tv.Type.(type) {
-			case *types.Tuple:
-				if r.N = t.Len(); r.N > 0 {
-					r.LastError = types.Identical(t.At(r.N-1).Type(), errType)
-				}
-			default:
-				if !tv.IsVoid() && t != nil {
-					r.N, r.LastError = 1, types.Identical(t, errType)
-				}
-			}
-			res[s] = r
+			pkg, _ := conf.Check("main", fset, []*ast.File{f}, info)
+			o := outs[0]
+			return []mgo.Typed{{Mgo: o.Mgo, Src: o.Src, Map: o.Map, Fset: fset, File: f, Info: info, Pkg: pkg}}, nil
 		}
-		return res, nil
+		return mgo.Answer(files, sites, check)
 	}
 }
 

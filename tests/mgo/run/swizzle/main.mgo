@@ -1,0 +1,67 @@
+// Swizzles on arrays of length 2 to 4, and * as the matrix product on
+// vec matrices.
+package main
+
+import (
+	"fmt"
+
+	"github.com/Gaurav-Gosain/marmot/vec"
+)
+
+type Color [4]uint8
+
+// P has a method named like a swizzle: the method wins, as Go's selector
+// rules say.
+type P [2]int
+
+func (p P) xy() string { return "method" }
+
+func main() {
+	v := [4]float32{1, 2, 3, 4}
+	fmt.Println("read", v.x, v.w, v.xyz, v.zyx, v.xx, v.wzyx)
+
+	c := Color{10, 20, 30, 255}
+	fmt.Println("rgba", c.r, c.bgr, c.a)
+
+	// A swizzle result is an unnamed array: it mixes with the defined type.
+	p := vec.Vec3{1, 2, 3}
+	q := p + p.zyx
+	fmt.Printf("%T %v\n", q, q)
+
+	// Writes through a swizzle; the right side is read before any write.
+	w := [3]int{1, 2, 3}
+	w.zyx = w
+	fmt.Println("reverse", w)
+	w.xy = [2]int{7, 8}
+	w.z = 9
+	w.x += 100
+	w.yz *= 2
+	fmt.Println("write", w)
+
+	// Through a pointer.
+	ptr := &w
+	ptr.xy = ptr.yx
+	fmt.Println("pointer", w, ptr.z)
+
+	fmt.Println("method", P{1, 2}.xy())
+
+	// Matrix product, matrix times vector, and element-wise matrix forms.
+	m := vec.Mat4Translate(vec.Vec3{1, 2, 3})
+	s := vec.Mat4Scale(vec.Vec3{2, 2, 2})
+	pt := vec.Vec4{1, 1, 1, 1}
+	fmt.Println("m*s*pt", m*s*pt)
+	fmt.Println("s*m*pt", s*m*pt)
+	fmt.Println("mat*vec swizzle", (m * pt).xyz)
+	id := vec.Mat4Identity()
+	if id*id == id {
+		fmt.Println("id*id == id")
+	}
+	fmt.Println("2*id+id", 2*id+id)
+	acc := id
+	acc *= s
+	acc *= s
+	fmt.Println("acc", acc[0].x, acc[3].w)
+
+	// Columns are arrays too: m[3].xyz is the translation.
+	fmt.Println("translation", m[3].xyz)
+}

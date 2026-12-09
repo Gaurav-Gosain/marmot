@@ -1,0 +1,125 @@
+// Array programming: element-wise operators, broadcast, op=, element
+// conversions, on fixed arrays and on defined array types.
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Vec3 [3]float32
+
+type RGBA [4]uint8
+
+// cross is the cross product, with element expressions on swizzle-free
+// arrays.
+func cross(a, b [3]float32) [3]float32 {
+	return [3]float32{a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]}
+}
+
+// lerp mixes a and b: a scalar broadcast against arrays.
+func lerp(a, b Vec3, t float32) Vec3 {
+	return a + (b-a)*t
+}
+
+// unit is a package-level variable built from array operators.
+var unit = Vec3{1, 1, 1} * 0.5
+
+// sum works on arrays of any number type.
+func sum[T int32 | float64](a, b [2]T) [2]T { return a + b + a }
+
+func scaled(v Vec3, s float32) (Vec3, error) {
+	if s == 0 {
+		return Vec3{}, errors.New("zero scale")
+	}
+	return v * s, nil
+}
+
+// grow mixes ? with array operators.
+func grow(v Vec3) (Vec3, error) {
+	w := scaled(v+unit, 2)?
+	return w - unit, nil
+}
+
+func next() Vec3 {
+	fmt.Println("next called")
+	return Vec3{1, 1, 1}
+}
+
+func main() {
+	a := [3]float32{1, 2, 3}
+	b := [3]float32{4, 5, 6}
+	c := a + b
+	fmt.Println("a+b", c)
+	fmt.Println("a*b", a*b, "a-b", a-b, "b/a", b/a)
+	fmt.Println("2*a", 2*a, "a/2", a/2, "-a", -a)
+	fmt.Println("chain", c*2+1)
+	fmt.Println("cross", cross(a, b))
+
+	v := Vec3{0, 0, 0}
+	w := Vec3{10, 20, 30}
+	fmt.Println("lerp", lerp(v, w, 0.25))
+
+	// A call operand is evaluated once.
+	fmt.Println("once", next()*3+next())
+
+	// op= on arrays.
+	d := a
+	d += b
+	d *= 2
+	d -= a
+	fmt.Println("op=", d)
+
+	// Integers: % & | ^ &^ << >> and unary ^, wrapping as in Go.
+	x := [4]int32{7, -8, 1 << 30, 5}
+	y := [4]int32{2, 3, 4, 5}
+	fmt.Println("int", x%y, x&y, x|y, x^y, x&^y, ^x)
+	fmt.Println("shift", x<<2, x>>1, x<<y)
+	fmt.Println("wrap", x*[4]int32{4, 4, 4, 4})
+
+	// Element conversions.
+	f := [4]float32{1.5, -2.5, 300, 4}
+	fmt.Println("conv", [4]int32(f), RGBA([4]int32{1, 2, 255, 256}))
+
+	// Defined types keep their type, and == still compares whole arrays.
+	p := Vec3{1, 2, 3}
+	q := p * 2
+	fmt.Printf("%T %v %v\n", q, q, q == Vec3{2, 4, 6})
+
+	// Larger arrays: filled in a loop.
+	var big, one [20]int
+	for i := range big {
+		big[i] = i
+		one[i] = 1
+	}
+	fmt.Println("big", big+one*10)
+
+	// Nested arrays work element by element.
+	m := [2][2]float64{{1, 2}, {3, 4}}
+	fmt.Println("nested", m*2+m)
+
+	// Chains through variables need more rounds of the type pass.
+	r1 := a + b
+	r2 := r1 * r1
+	r3 := r2 - r1
+	fmt.Println("rounds", r3, a-(b-a), (a-b)-a)
+
+	// Headers of if statements, and an expression over several lines.
+	if p*2 == q {
+		fmt.Println("header ok")
+	}
+	e := a +
+		b*
+			2
+	fmt.Println("lines", e, unit)
+	fmt.Println("generic", sum([2]int32{1, 2}, [2]int32{3, 4}), sum([2]float64{0.5, 1}, [2]float64{1, 1}))
+	g, err := grow(Vec3{1, 2, 3})
+	fmt.Println("grow", g, err)
+	ms := map[string][3]float32{"k": {1, 1, 1}}
+	fmt.Println("map", ms["k"]+a)
+
+	// Integer division by a zero element panics, as in Go.
+	defer func() { fmt.Println("recovered:", recover()) }()
+	z := [2]int{1, 0}
+	fmt.Println([2]int{4, 4} / z)
+}

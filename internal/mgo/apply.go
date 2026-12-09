@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // apply runs pass 3: the edits applied to the original bytes, after the
@@ -34,7 +35,9 @@ func apply(name string, src []byte, m *marked, eds []edit) ([]byte, SourceMap) {
 		out = append(out, e.text...)
 		// A removed line break is put back, so every later line keeps
 		// its number (a case pattern written over several lines).
-		for range bytes.Count(src[e.start:e.end], []byte("\n")) {
+		// An edit text with line breaks of its own (an array lowering
+		// over several lines) needs fewer.
+		for range bytes.Count(src[e.start:e.end], []byte("\n")) - strings.Count(e.text, "\n") {
 			out = append(out, '\n')
 		}
 		last = e.end

@@ -60,3 +60,35 @@ func main() {
 		t.Errorf("a misused ? gave no diagnostic")
 	}
 }
+
+// TestLowerMgoArrays lowers array operators and swizzles with the play type pass, which type checks
+// with go/types and the loader's imports instead of the go command.
+func TestLowerMgoArrays(t *testing.T) {
+	if testing.Short() {
+		t.Skip("loads the standard library")
+	}
+	root, _ := filepath.Abs("../..")
+	src := `package main
+
+import "fmt"
+
+func main() {
+	a := [3]float32{1, 2, 3}
+	b := a*2 + 1
+	fmt.Println(b, b.zyx)
+}
+`
+	_, plain, diags := lowerMgo(root, []byte(src), false)
+	if diags != nil {
+		t.Fatalf("diagnostics: %+v", diags)
+	}
+	for _, want := range []string{"b := [3]float32{a[0]*2 + 1,", "[3]float32{b[2], b[1], b[0]}"} {
+		if !strings.Contains(strings.ReplaceAll(string(plain), " * ", "*"), want) {
+			t.Errorf("plain Go has no %q:\n%s", want, plain)
+		}
+	}
+	_, _, d := lowerMgo(root, []byte("package main\n\nfunc main() {\n\ta := [2]int{}\n\t_ = a < a\n}\n"), false)
+	if len(d) != 1 || d[0].Code != "M0417" {
+		t.Errorf("< on arrays: diagnostics %+v, want one M0417", d)
+	}
+}

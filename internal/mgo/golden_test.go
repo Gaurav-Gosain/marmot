@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -159,8 +160,45 @@ func copyGoFiles(t *testing.T, from, to string) {
 		}
 	}
 	if _, err := os.Stat(filepath.Join(to, "go.mod")); err != nil {
-		os.WriteFile(filepath.Join(to, "go.mod"), []byte("module example.com/mgotest\n\ngo 1.24\n"), 0o644)
+		mod := "module example.com/mgotest\n\ngo 1.24\n"
+		if usesVec(t, from) {
+			// Package vec, as a module of its own next to the program, so
+			// that the stock go command builds the program offline.
+			copyVec(t, filepath.Join(to, "vec"))
+			mod += "\nrequire " + vecPath + " v0.0.0\n\nreplace " + vecPath + " => ./vec\n"
+		}
+		os.WriteFile(filepath.Join(to, "go.mod"), []byte(mod), 0o644)
 	}
+}
+
+// usesVec reports whether a .mgo or .go file in dir imports package vec.
+func usesVec(t *testing.T, dir string) bool {
+	t.Helper()
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		b, _ := os.ReadFile(filepath.Join(dir, e.Name()))
+		if strings.Contains(string(b), strconv.Quote(vecPath)) {
+			return true
+		}
+	}
+	return false
+}
+
+func copyVec(t *testing.T, to string) {
+	t.Helper()
+	from := filepath.Join("..", "..", "vec")
+	ents, err := os.ReadDir(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(to, 0o755)
+	for _, e := range ents {
+		if n := e.Name(); strings.HasSuffix(n, ".go") && !strings.HasSuffix(n, "_test.go") {
+			b, _ := os.ReadFile(filepath.Join(from, n))
+			os.WriteFile(filepath.Join(to, n), b, 0o644)
+		}
+	}
+	os.WriteFile(filepath.Join(to, "go.mod"), []byte("module "+vecPath+"\n\ngo 1.24\n"), 0o644)
 }
 
 func check(t *testing.T, golden string, got []byte) {

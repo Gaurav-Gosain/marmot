@@ -71,6 +71,9 @@ const (
 	CodeMgoFall      = "M0414"
 	CodeMgoEnumDecl  = "M0415"
 	CodeMgoStale     = "M0416"
+	CodeMgoArrayOrd  = "M0417"
+	CodeMgoArrayAsg  = "M0418"
+	CodeMgoArrayType = "M0419"
 	CodeMgoRedundant = "M0402"
 	CodeMgoNoOutput  = "M0405"
 	CodeMgoParen     = "M0406"
@@ -158,6 +161,22 @@ var codeTable = []CodeInfo{
 		Text:  "A library checks in the NAME.mgo.go files that marmot gen writes, so that gc and go get build it. marmot check reports an output on disk that is not what marmot gen writes from its .mgo file now.",
 		Fix:   "Run marmot gen ./... and commit the outputs.",
 		match: lazy(`is not what marmot gen writes from`)},
+	{Code: CodeMgoArrayOrd, Title: "order operator on arrays",
+		Wrong: "if a < b {",
+		Right: "if a[0] < b[0] {",
+		Text:  "In a .mgo file, arithmetic, bit and shift operators work on arrays element by element. The operators < <= > >= have no element-wise form, because their result would not be one bool. == and != compare whole arrays, as in Go.",
+		Fix:   "Compare the elements you need.",
+		match: lazy(`^operator \S+ is not defined on arrays`)},
+	{Code: CodeMgoArrayAsg, Title: "bad array assignment",
+		Wrong: "v.xx = w\nnext()[0] += b",
+		Right: "v.xy = w\np := next()\np[0] += b",
+		Text:  "A write through a swizzle names each element once and is the only left-hand side of its assignment. The left side of op= on an array, and of a write through a swizzle, is read more than once in the lowering, so it may not call a function or receive from a channel.",
+		Fix:   "Assign the left side to a variable first, or name each element once.",
+		match: lazy(`^(a swizzle written to names each element once|the left side of .* may not call functions or receive|a write through a swizzle must be the only left-hand side)`)},
+	{Code: CodeMgoArrayType, Title: "array type the file cannot name",
+		Text:  "The lowering of an array operator writes the result type, for example q.T{...}. When the type comes from a package that the file does not import, the file cannot name it.",
+		Fix:   "Import the package of the type.",
+		match: lazy(`^the lowering needs the type .* which this file cannot name`)},
 	{Code: CodeMgoCImport, Title: "bad C header import",
 		Wrong: "import z \"c:zlib.h?pkgconfig=zlib\"",
 		Right: "import z \"c:zlib.h?pkg-config=zlib\"",
