@@ -13,7 +13,7 @@ func TestGenerateLocal(t *testing.T) {
 	if out == "" || pkgs == "" {
 		t.Skip("set PKGDOC_OUT and PKGDOC_PKGS")
 	}
-	ps, err := Load(LoadConfig{Patterns: strings.Fields(pkgs), Log: t.Logf})
+	ps, err := Load(LoadConfig{Dir: os.Getenv("PKGDOC_DIR"), Patterns: strings.Fields(pkgs), Log: t.Logf})
 	if err != nil {
 		t.Fatal(err)
 	}

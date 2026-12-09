@@ -65,6 +65,14 @@ func Generate(pkgs []*Package, opt Options) error {
 	if err := s.write("llms.txt", []byte(s.llms())); err != nil {
 		return err
 	}
+	for _, m := range s.modules() {
+		if m.Path == "std" {
+			continue
+		}
+		if err := s.write(m.Path+"/llms.txt", []byte(s.moduleLLMs(m))); err != nil {
+			return err
+		}
+	}
 	if err := s.write("llms-full.txt", []byte(full.String())); err != nil {
 		return err
 	}

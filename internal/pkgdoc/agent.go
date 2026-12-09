@@ -122,6 +122,32 @@ func (s *site) llms() string {
 	return b.String()
 }
 
+// moduleLLMs is the llms.txt of one module. Its links are relative to the
+// module's directory in the site.
+func (s *site) moduleLLMs(m moduleView) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s\n\n", m.Path)
+	v := ""
+	if m.Version != "" {
+		v = ", version " + m.Version
+	}
+	fmt.Fprintf(&b, "> API documentation for the %d packages of module %s%s, generated from source by marmot doc.\n\n", len(m.Pkgs), m.Path, v)
+	b.WriteString("## Packages\n\n")
+	for _, p := range m.Pkgs {
+		rel := strings.TrimPrefix(strings.TrimPrefix(p.Path, m.Path), "/")
+		link := "pkg.md"
+		if rel != "" {
+			link = rel + "/pkg.md"
+		}
+		fmt.Fprintf(&b, "- [%s](%s)", p.Path, link)
+		if p.Synopsis != "" {
+			fmt.Fprintf(&b, ": %s", p.Synopsis)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
 type jsonIndex struct {
 	Generator string        `json:"generator"`
 	Go        string        `json:"go,omitempty"`

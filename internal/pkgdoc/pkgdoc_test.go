@@ -39,6 +39,7 @@ func TestGolden(t *testing.T) {
 	out := genDemo(t)
 	for _, name := range []string{
 		"llms.txt",
+		"example.com/demo/llms.txt",
 		"index.json",
 		"example.com/demo/pkg.md",
 		"example.com/demo/index.html",

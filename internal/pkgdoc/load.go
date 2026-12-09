@@ -26,6 +26,9 @@ type LoadConfig struct {
 	Patterns []string // package patterns, as for go list
 	Tags     []string // build tags
 	Env      []string // environment for the go command; nil means os.Environ
+	// Internal keeps the internal and vendored packages of the standard
+	// library, which other modules cannot import.
+	Internal bool
 	Log      func(format string, args ...any)
 }
 
@@ -79,6 +82,9 @@ func Load(cfg LoadConfig) ([]*Package, error) {
 	}
 	var out []*Package
 	for _, lp := range lps {
+		if !cfg.Internal && lp.Module == nil && stdHidden(lp.PkgPath) {
+			continue
+		}
 		if lp.Types == nil || lp.TypesInfo == nil || len(lp.Syntax) == 0 {
 			if cfg.Log != nil {
 				cfg.Log("skip %s: %v", lp.PkgPath, lp.Errors)
@@ -161,6 +167,20 @@ func newPackage(lp *packages.Package, tags []string) (*Package, error) {
 	p.Doc = d
 	p.Synopsis = d.Synopsis(d.Doc)
 	return p, nil
+}
+
+// stdHidden reports whether a standard library package is internal or
+// vendored.
+func stdHidden(path string) bool {
+	if strings.HasPrefix(path, "vendor/") {
+		return true
+	}
+	for _, elem := range strings.Split(path, "/") {
+		if elem == "internal" {
+			return true
+		}
+	}
+	return false
 }
 
 // parseTests parses the package's _test.go files for their examples.

@@ -1,0 +1,8 @@
+# example.com/demo
+
+> API documentation for the 2 packages of module example.com/demo, generated from source by marmot doc.
+
+## Packages
+
+- [example.com/demo](pkg.md): Package demo is a small package for the documentation tests.
+- [example.com/demo/sub](sub/pkg.md): Package sub uses package demo.
