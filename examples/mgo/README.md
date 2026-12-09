@@ -10,6 +10,7 @@ The file out.golden holds what the program prints.
 | option | an `enum` with type parameters |
 | calc | a calculator: `enum`, `match` and `?` together |
 | cimport | `import NAME "c:HEADER"` imports a C header |
+| vec | vector and matrix math: element-wise operators, swizzles, the matrix product |
 
 Build and run an example with marmot:
 
@@ -30,6 +31,13 @@ Build an example with the go command:
 ```sh
 marmot gen ./examples/mgo/shapes
 go run ./examples/mgo/shapes
+```
+
+The directory vec/plain holds the vec example in plain Go, as marmot gen
+lowers it. Both print the same out.golden:
+
+```sh
+go run ./examples/mgo/vec/plain
 ```
 
 marmot gen writes main.mgo.go next to main.mgo. The outputs of these

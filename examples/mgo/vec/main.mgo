@@ -1,0 +1,60 @@
+// Vector and matrix math with package vec: element-wise operators,
+// swizzles and the matrix product. plain/main.go is the same program in
+// Go, written the way marmot gen lowers this file.
+package main
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/Gaurav-Gosain/marmot/vec"
+)
+
+func main() {
+	a := vec.Vec4{1, 2, 3, 4}
+	b := vec.Vec4{0.5, 1, 1.5, 2}
+
+	// The operators work element by element. A scalar applies to every
+	// element.
+	fmt.Println("a + b     ", a+b)
+	fmt.Println("a - b     ", a-b)
+	fmt.Println("a * b     ", a*b)
+	fmt.Println("a / b     ", a/b)
+	fmt.Println("a*2 + 1   ", a*2+1)
+	fmt.Println("-a        ", -a)
+
+	// Swizzles read and write elements by name.
+	fmt.Println("a.xyz     ", a.xyz)
+	fmt.Println("a.wzyx    ", a.wzyx)
+	n := vec.Vec3{7, 8, 9}
+	a.zyx = n
+	fmt.Println("a.zyx = n ", a)
+
+	// * between matrices is the matrix product, and * between a matrix
+	// and a vector transforms the vector. model scales by 2, turns a
+	// quarter turn about z, then moves 10 along x.
+	z := vec.Vec3{0, 0, 1}
+	model := vec.Mat4Translate(vec.Vec3{10, 0, 0}) * vec.Mat4Rotate(math.Pi/2, z) * vec.Mat4Scale(vec.Vec3{2, 2, 2})
+	fmt.Println("model * p ", round(model*vec.Vec4{1, 0, 0, 1}))
+
+	// A point turns about z in eight steps.
+	step := vec.Mat4Rotate(math.Pi/4, z)
+	p := vec.Vec4{1, 0, 0, 1}
+	for i := range 8 {
+		p = step * p
+		fmt.Println("turn", i+1, round(p).xy)
+	}
+}
+
+// round rounds each element to two decimals, so the output does not
+// depend on the last bits of sin and cos.
+func round(v vec.Vec4) vec.Vec4 {
+	for i, x := range v {
+		r := float32(math.Round(float64(x)*100) / 100)
+		if r == 0 {
+			r = 0 // no negative zero
+		}
+		v[i] = r
+	}
+	return v
+}

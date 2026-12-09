@@ -8,6 +8,25 @@
 // column c and m[c][r] is the element in row r. A Mat4 can go into a GPU
 // uniform buffer as it is.
 //
+// In a .mgo file, the arithmetic operators work element by element on
+// these types, a scalar applies to every element, the selectors x, y, z
+// and w (or r, g, b and a) name elements, and * between matrices is the
+// matrix product:
+//
+//	p := proj * view * model * vec.Vec4{x, y, z, 1}
+//	c := (a + b) * 0.5
+//	n := p.xyz
+//	v.zyx = w
+//
+// marmot gen lowers this to plain Go:
+//
+//	p := proj.Mul(view).Mul(model).MulVec(vec.Vec4{x, y, z, 1})
+//	c := vec.Vec4{(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, ...}
+//	n := [3]float32{p[0], p[1], p[2]}
+//	v[2], v[1], v[0] = w[0], w[1], w[2]
+//
+// In Go, call the methods: Add, Sub, Scale, Mul, MulVec.
+//
 // Every method has a plain Go body that any Go compiler builds. marmot
 // compiles the hot methods (Mul, MulVec, Dot, Cross) to vector code.
 //
