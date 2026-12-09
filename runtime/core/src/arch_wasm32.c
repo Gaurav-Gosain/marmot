@@ -451,12 +451,10 @@ NOINLINE void rt_ctx_host_return(void **save) {
 }
 
 // A context for a host call made while Go runs (the host called an export
-// from inside an import): it runs fn(arg) on the stack below the current
-// one, down to lo. Returns the saved pointer for rt_ctx_host_run; the
-// entry must end with rt_ctx_host_done.
-void *rt_ctx_host_nested(uintptr_t lo, void (*fn)(void *), void *arg) {
-  uintptr_t hi = ((uintptr_t)get_sp() - 256) & ~(uintptr_t)15;
-  if (hi < lo || hi - lo < ((uintptr_t)16 << 10)) rt_throw("wasm: no stack left for a call from the host");
+// from inside an import): it runs fn(arg) on the stack [lo, hi), which
+// wasmhost.c gives each such call. Returns the saved pointer for
+// rt_ctx_host_run; the entry must end with rt_ctx_host_done.
+void *rt_ctx_host_nested(uintptr_t lo, uintptr_t hi, void (*fn)(void *), void *arg) {
   return rt_ctx_init_wasm(lo, hi, fn, arg);
 }
 
