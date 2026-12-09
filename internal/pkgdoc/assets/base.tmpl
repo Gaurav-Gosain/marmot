@@ -36,16 +36,25 @@
 {{define "examples"}}{{range .}}<details class="example" id="{{.ID}}">
 <summary><span class="ex-title">{{.Title}}</span>{{if .Run}}<span class="tag run-tag">Runnable</span>{{end}}</summary>
 <div class="ex-body">
-{{with .Doc}}<div class="prose">{{.}}</div>{{end}}
-<pre class="code"><code>{{.Code}}</code></pre>
-{{if .Run}}<div class="run-bar"><button class="btn run" type="button" data-wasm="{{.Run}}"{{if .Unordered}} data-unordered="1"{{end}}>Run</button><span class="run-status" role="status" aria-live="polite"></span></div>
+{{template "exbody" .}}</div>
+</details>
+{{end}}{{end}}
+
+{{define "exbody"}}{{with .Doc}}<div class="prose">{{.}}</div>{{end}}
+{{if .Mgo}}<div class="pair" data-show="mgo">
+<div class="tabs" role="tablist" aria-label="Language"><button type="button" role="tab" id="{{.ID}}-tab-mgo" aria-controls="{{.ID}}-mgo" aria-selected="true" data-tab="mgo">.mgo</button><button type="button" role="tab" id="{{.ID}}-tab-go" aria-controls="{{.ID}}-go" aria-selected="false" tabindex="-1" data-tab="go">Go</button></div>
+<div class="panes">
+<div class="pane pane-mgo" id="{{.ID}}-mgo" role="tabpanel" aria-labelledby="{{.ID}}-tab-mgo"><p class="pane-label">.mgo</p><pre class="code"><code>{{.Mgo}}</code></pre></div>
+<div class="pane pane-go" id="{{.ID}}-go" role="tabpanel" aria-labelledby="{{.ID}}-tab-go"><p class="pane-label">Lowered Go</p><pre class="code"><code>{{.Code}}</code></pre></div>
+</div>
+</div>
+{{else}}<pre class="code"><code>{{.Code}}</code></pre>
+{{end}}{{if .Run}}<div class="run-bar"><button class="btn run" type="button" data-wasm="{{.Run}}"{{if .Unordered}} data-unordered="1"{{end}}>Run</button><span class="run-status" role="status" aria-live="polite"></span></div>
 <pre class="output run-out" hidden><code></code></pre>
 {{end}}{{if .HasOutput}}<p class="out-label">{{if .Run}}Expected output{{else}}Output{{end}}{{if .Unordered}}, in any order{{end}}</p>
 <pre class="output expected"><code>{{.Output}}</code></pre>{{end}}
 {{with .NoRun}}<p class="norun">{{.}}</p>{{end}}
-</div>
-</details>
-{{end}}{{end}}
+{{end}}
 
 {{define "anchors"}}{{range .IDs}}<span class="anchor" id="{{.}}"></span>{{end}}{{range .Anchors}}<span class="anchor" id="{{.}}"></span>{{end}}{{end}}
 

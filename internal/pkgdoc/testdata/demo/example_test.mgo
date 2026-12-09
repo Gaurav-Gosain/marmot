@@ -1,0 +1,27 @@
+package demo_test
+
+import (
+	"fmt"
+
+	"example.com/demo"
+)
+
+// Size is an enum: it lowers to integer constants with a String method.
+enum Size { Small, Large }
+
+// The side of a square for each size, picked with match.
+func Example_sizes() {
+	for _, s := range []Size{Small, Large} {
+		var side float64
+		match s {
+		case Small:
+			side = 1
+		case Large:
+			side = 3
+		}
+		fmt.Println(s, demo.Area(demo.NewSquare(side)))
+	}
+	// Output:
+	// Small 1
+	// Large 9
+}

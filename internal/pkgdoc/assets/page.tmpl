@@ -29,7 +29,8 @@
 
   <section id="pkg-overview" class="sec">
     <h2>Overview</h2>
-    <div class="prose">{{.Overview}}</div>
+    {{with .Usage}}<div class="usage" id="{{.ID}}"><h3>Usage</h3><div class="ex-body">{{template "exbody" .}}</div></div>
+    {{end}}<div class="prose">{{.Overview}}</div>
     {{template "examples" .PkgExamples}}
   </section>
 

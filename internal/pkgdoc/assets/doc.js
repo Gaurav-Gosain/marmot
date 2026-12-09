@@ -60,6 +60,24 @@
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && side.classList.contains("open")) { setOpen(false); cbtn.focus(); } });
   }
 
+  // Language tabs of .mgo examples (shown when the column is narrow).
+  $$(".pair").forEach(function (pair) {
+    var tabs = $$('[role="tab"]', pair);
+    var pick = function (t, focus) {
+      pair.dataset.show = t.dataset.tab;
+      tabs.forEach(function (b) { var on = b === t; b.setAttribute("aria-selected", on ? "true" : "false"); b.tabIndex = on ? 0 : -1; });
+      if (focus) t.focus();
+    };
+    tabs.forEach(function (b, i) {
+      b.addEventListener("click", function () { pick(b); });
+      b.addEventListener("keydown", function (e) {
+        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+        e.preventDefault();
+        pick(tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length], true);
+      });
+    });
+  });
+
   // Run an example: fetch its module, run it in a worker, compare the output.
   $$("button.run").forEach(function (btn) {
     var body = btn.closest(".ex-body"), out = $(".run-out", body), status = $(".run-status", btn.parentNode);

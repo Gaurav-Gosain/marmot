@@ -59,6 +59,111 @@
 
   <section id="pkg-overview" class="sec">
     <h2>Overview</h2>
+    <div class="usage" id="example-package_sizes"><h3>Usage</h3><div class="ex-body"><div class="prose"><p>The side of a square for each size, picked with match.
+</div>
+<div class="pair" data-show="mgo">
+<div class="tabs" role="tablist" aria-label="Language"><button type="button" role="tab" id="example-package_sizes-tab-mgo" aria-controls="example-package_sizes-mgo" aria-selected="true" data-tab="mgo">.mgo</button><button type="button" role="tab" id="example-package_sizes-tab-go" aria-controls="example-package_sizes-go" aria-selected="false" tabindex="-1" data-tab="go">Go</button></div>
+<div class="panes">
+<div class="pane pane-mgo" id="example-package_sizes-mgo" role="tabpanel" aria-labelledby="example-package_sizes-tab-mgo"><p class="pane-label">.mgo</p><pre class="code"><code><span class="k">package</span> demo_test
+
+<span class="k">import</span> (
+	<span class="s">&#34;fmt&#34;</span>
+
+	<span class="s">&#34;example.com/demo&#34;</span>
+)
+
+<span class="c">// Size is an enum: it lowers to integer constants with a String method.</span>
+<span class="k">enum</span> Size { Small, Large }
+
+<span class="c">// The side of a square for each size, picked with match.</span>
+<span class="k">func</span> Example_sizes() {
+	<span class="k">for</span> _, s := <span class="k">range</span> []Size{Small, Large} {
+		<span class="k">var</span> side float64
+		<span class="k">match</span> s {
+		<span class="k">case</span> Small:
+			side = <span class="m">1</span>
+		<span class="k">case</span> Large:
+			side = <span class="m">3</span>
+		}
+		fmt.Println(s, demo.Area(demo.NewSquare(side)))
+	}
+	<span class="c">// Output:</span>
+	<span class="c">// Small 1</span>
+	<span class="c">// Large 9</span>
+}
+</code></pre></div>
+<div class="pane pane-go" id="example-package_sizes-go" role="tabpanel" aria-labelledby="example-package_sizes-tab-go"><p class="pane-label">Lowered Go</p><pre class="code"><code><span class="k">package</span> demo_test
+
+<span class="k">import</span> (
+	<span class="s">&#34;fmt&#34;</span>
+
+	<span class="s">&#34;example.com/demo&#34;</span>
+)
+
+<span class="c">// Size is an enum: it lowers to integer constants with a String method.</span>
+<span class="k">type</span> Size int
+
+<span class="k">const</span> (
+	Small Size = iota
+	Large
+)
+
+<span class="k">func</span> (x Size) String() string {
+	<span class="k">switch</span> x {
+	<span class="k">case</span> Small:
+		<span class="k">return</span> <span class="s">&#34;Small&#34;</span>
+	<span class="k">case</span> Large:
+		<span class="k">return</span> <span class="s">&#34;Large&#34;</span>
+	}
+	<span class="k">var</span> b [<span class="m">20</span>]byte
+	i := len(b)
+	n := int64(x)
+	u := uint64(n)
+	<span class="k">if</span> n &lt; <span class="m">0</span> {
+		u = -u
+	}
+	<span class="k">for</span> {
+		i--
+		b[i] = byte(<span class="s">&#39;0&#39;</span> + u%<span class="m">10</span>)
+		u /= <span class="m">10</span>
+		<span class="k">if</span> u == <span class="m">0</span> {
+			<span class="k">break</span>
+		}
+	}
+	<span class="k">if</span> n &lt; <span class="m">0</span> {
+		i--
+		b[i] = <span class="s">&#39;-&#39;</span>
+	}
+	<span class="k">return</span> <span class="s">&#34;Size(&#34;</span> + string(b[i:]) + <span class="s">&#34;)&#34;</span>
+}
+
+<span class="c">// The side of a square for each size, picked with match.</span>
+<span class="k">func</span> Example_sizes() {
+	<span class="k">for</span> _, s := <span class="k">range</span> []Size{Small, Large} {
+		<span class="k">var</span> side float64
+		<span class="k">switch</span> s {
+		<span class="k">case</span> Small:
+			side = <span class="m">1</span>
+		<span class="k">case</span> Large:
+			side = <span class="m">3</span>
+		<span class="k">default</span>:
+			panic(<span class="s">&#34;mgo: match on a Size value that is not a variant at example_test.mgo:16&#34;</span>)
+		}
+		fmt.Println(s, demo.Area(demo.NewSquare(side)))
+	}
+	<span class="c">// Output:</span>
+	<span class="c">// Small 1</span>
+	<span class="c">// Large 9</span>
+}
+</code></pre></div>
+</div>
+</div>
+<p class="out-label">Output</p>
+<pre class="output expected"><code>Small 1
+Large 9
+</code></pre>
+
+</div></div>
     <div class="prose"><p>Package demo is a small package for the documentation tests.
 <h3 id="hdr-Shapes">Shapes</h3>
 <p>A <a href="#Shape">Shape</a> has an <a href="#Area">Area</a>. <a href="#NewSquare">NewSquare</a> makes a <a href="#Square">Square</a>, and <a href="#Square.Scale">Square.Scale</a>
@@ -99,7 +204,7 @@ fmt.Println(s.Area())
 
   <section id="pkg-examples" class="sec">
     <h2>Examples</h2>
-    <ul class="ex-index"><li><a href="#example-package">Package</a></li><li><a href="#example-Square_Scale">Square.Scale</a></li><li><a href="#example-Unit_String_short">Unit.String (short)</a></li></ul>
+    <ul class="ex-index"><li><a href="#example-package_sizes">Package (sizes)</a></li><li><a href="#example-package">Package</a></li><li><a href="#example-Square_Scale">Square.Scale</a></li><li><a href="#example-Unit_String_short">Unit.String (short)</a></li></ul>
   </section>
 
   <section id="pkg-constants" class="sec"><h2>Constants</h2><div class="card"><div class="value" id="MaxSide">

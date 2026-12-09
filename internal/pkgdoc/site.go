@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -139,6 +140,7 @@ type pageData struct {
 	Overview           template.HTML
 	Headings           []crumb // headings of the overview
 	PkgExamples        []*exampleView
+	Usage              *exampleView // the first package example written in .mgo, shown first
 	AllExamples        []*exampleView
 	Consts, Vars       []*declView
 	Funcs, Types       []*declView
@@ -202,6 +204,16 @@ func (s *site) pkg(p *Package) (jsonPackage, string, error) {
 		Types:       g.types(p.Doc.Types),
 	}
 	d.Runs = s.opt.Build != nil
+	for i, ex := range d.PkgExamples {
+		if ex.Mgo != "" {
+			d.Usage = ex
+			d.PkgExamples = slices.Delete(slices.Clone(d.PkgExamples), i, i+1)
+			break
+		}
+	}
+	if d.Usage != nil {
+		d.AllExamples = append(d.AllExamples, d.Usage)
+	}
 	d.AllExamples = append(d.AllExamples, d.PkgExamples...)
 	for _, f := range d.Funcs {
 		d.AllExamples = append(d.AllExamples, f.Examples...)

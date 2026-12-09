@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Gaurav-Gosain/marmot/internal/mgo"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -53,6 +54,7 @@ type Package struct {
 
 	syntax []*ast.File
 	objs   map[token.Pos]types.Object // identifier position to object
+	mgo    map[string]*mgoSource      // .mgo test files by the name of their lowered file
 	defs   map[token.Pos]bool         // positions of defining identifiers
 }
 
@@ -96,7 +98,7 @@ func Load(cfg LoadConfig) ([]*Package, error) {
 		if len(lp.Errors) > 0 && cfg.Log != nil {
 			cfg.Log("%s: %v", lp.PkgPath, lp.Errors[0])
 		}
-		p, err := newPackage(lp, cfg.Tags)
+		p, err := newPackage(lp, cfg)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %v", lp.PkgPath, err)
 		}
@@ -117,7 +119,7 @@ func Load(cfg LoadConfig) ([]*Package, error) {
 	return out, nil
 }
 
-func newPackage(lp *packages.Package, tags []string) (*Package, error) {
+func newPackage(lp *packages.Package, cfg LoadConfig) (*Package, error) {
 	p := &Package{
 		Path:   lp.PkgPath,
 		Name:   lp.Name,
@@ -158,7 +160,8 @@ func newPackage(lp *packages.Package, tags []string) (*Package, error) {
 		return nil, err
 	}
 	p.syntax = slices.Clone(files)
-	tests, err := parseTests(lp.Fset, p.Dir, lp.Name, tags)
+	tests, mgos, err := parseTests(lp.Fset, p.Dir, lp.Name, cfg)
+	p.mgo = mgos
 	if err != nil {
 		return nil, err
 	}
@@ -217,21 +220,32 @@ func stdHidden(path string) bool {
 }
 
 // parseTests parses the package's _test.go files for their examples.
-func parseTests(fset *token.FileSet, dir, name string, tags []string) ([]*ast.File, error) {
+func parseTests(fset *token.FileSet, dir, name string, cfg LoadConfig) ([]*ast.File, map[string]*mgoSource, error) {
 	if dir == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	ents, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	ctxt := build.Default
-	ctxt.BuildTags = append(slices.Clone(ctxt.BuildTags), tags...)
+	ctxt.BuildTags = append(slices.Clone(ctxt.BuildTags), cfg.Tags...)
 	var out []*ast.File
+	var mfiles []mgo.File
 	for _, e := range ents {
 		n := e.Name()
+		if strings.HasSuffix(n, "_test"+mgo.Ext) && !e.IsDir() {
+			src, err := os.ReadFile(filepath.Join(dir, n))
+			if err == nil {
+				mfiles = append(mfiles, mgo.File{Name: filepath.Join(dir, n), Src: src})
+			}
+			continue
+		}
 		if !strings.HasSuffix(n, "_test.go") || e.IsDir() {
 			continue
+		}
+		if mgo.IsOutput(n) {
+			continue // marmot gen output: the .mgo file is lowered below
 		}
 		if ok, err := ctxt.MatchFile(dir, n); err != nil || !ok {
 			continue
@@ -245,7 +259,65 @@ func parseTests(fset *token.FileSet, dir, name string, tags []string) ([]*ast.Fi
 		}
 		out = append(out, f)
 	}
-	return out, nil
+	mfs, err := lowerMgo(fset, name, mfiles, cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	m := map[string]*mgoSource{}
+	for _, mf := range mfs {
+		out = append(out, mf.file)
+		m[mf.out] = mf
+	}
+	return out, m, nil
+}
+
+// mgoSource is a test file written in .mgo, the marmot superset of Go,
+// and the Go it lowers to.
+type mgoSource struct {
+	name string // the .mgo file
+	src  []byte
+	out  string // the lowered file's name, NAME.mgo_test.go
+	file *ast.File
+	sm   mgo.SourceMap
+}
+
+// lowerMgo lowers the .mgo test files of a package and parses the Go they
+// lower to, so that go/doc finds their examples. A file that does not
+// lower is left out, with a message to cfg.Log. Build constraints in the
+// names of .mgo files are not checked.
+func lowerMgo(fset *token.FileSet, name string, files []mgo.File, cfg LoadConfig) ([]*mgoSource, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	dir := filepath.Dir(files[0].Name)
+	outs, err := mgo.Gen(files, mgo.PackagesArity(dir, cfg.Env, files))
+	if err != nil {
+		if _, ok := err.(mgo.ErrorList); !ok {
+			return nil, err
+		}
+		if cfg.Log != nil {
+			cfg.Log("%v", err)
+		}
+	}
+	src := map[string][]byte{}
+	for _, f := range files {
+		src[f.Name] = f.Src
+	}
+	var ms []*mgoSource
+	for _, o := range outs {
+		f, err := parser.ParseFile(fset, o.Name, o.Src, parser.ParseComments)
+		if err != nil {
+			if cfg.Log != nil {
+				cfg.Log("%s: lowered Go does not parse: %v", o.Mgo, err)
+			}
+			continue
+		}
+		if pn := f.Name.Name; pn != name && pn != name+"_test" {
+			continue
+		}
+		ms = append(ms, &mgoSource{name: o.Mgo, src: src[o.Mgo], out: o.Name, file: f, sm: o.Map})
+	}
+	return ms, nil
 }
 
 // fileOf returns the syntax tree that holds pos.

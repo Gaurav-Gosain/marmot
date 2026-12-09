@@ -30,6 +30,9 @@ func (s *site) markdown(g *pageGen, d *pageData) string {
 			fmt.Fprintf(&b, "Module %s%s. HTML page: index.html.\n\n", p.Module, v)
 		}
 	}
+	if d.Usage != nil {
+		mdExamples(&b, []*exampleView{d.Usage}, "##")
+	}
 	if md := g.markdown(p.Doc.Doc, 2); md != "" {
 		b.WriteString(md)
 		b.WriteString("\n")
@@ -81,6 +84,9 @@ func (s *site) mdDecl(b *strings.Builder, g *pageGen, v *declView, h string) {
 func mdExamples(b *strings.Builder, exs []*exampleView, h string) {
 	for _, ex := range exs {
 		fmt.Fprintf(b, "%s %s\n\n", h, ex.Title)
+		if ex.MgoText != "" {
+			fmt.Fprintf(b, "In .mgo, the marmot superset of Go:\n\n\x60\x60\x60mgo\n%s\x60\x60\x60\n\nThe Go it lowers to:\n\n", ex.MgoText)
+		}
 		fmt.Fprintf(b, "\x60\x60\x60go\n%s\x60\x60\x60\n\n", ex.Text)
 		if ex.HasOutput {
 			label := "Output"

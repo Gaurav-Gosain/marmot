@@ -170,8 +170,8 @@ func TestRunExamples(t *testing.T) {
 	if err := Generate(pkgs, opt); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 3 {
-		t.Errorf("builder called %d times, want 3", calls)
+	if calls != 4 {
+		t.Errorf("builder called %d times, want 4", calls)
 	}
 	page, _ := os.ReadFile(filepath.Join(out, "example.com/demo/index.html"))
 	for _, want := range []string{
@@ -200,8 +200,8 @@ func TestRunExamples(t *testing.T) {
 	if err := Generate(pkgs, Options{Out: t.TempDir(), Build: build, Run: run, BuildID: "test", CacheDir: cache}); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 3 {
-		t.Errorf("builder called %d times after a cached run, want 3", calls)
+	if calls != 4 {
+		t.Errorf("builder called %d times after a cached run, want 4", calls)
 	}
 }
 
@@ -231,6 +231,93 @@ func TestLoadCgo(t *testing.T) {
 	out := t.TempDir()
 	if err := Generate(pkgs, Options{Out: out}); err != nil {
 		t.Fatal(err)
+	}
+	bad, err := CheckLinks(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range bad {
+		t.Error(b)
+	}
+}
+
+// TestMgoExamples loads a package whose examples are written in .mgo:
+// each example keeps its .mgo text beside the Go it lowers to, the first
+// package example is the usage block, and the markdown page has both.
+func TestMgoExamples(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.24\n",
+		"m.go":   "// Package m has examples in .mgo.\npackage m\n\n// Twice returns 2*x.\nfunc Twice(x int) int { return 2 * x }\n",
+		"m_test.mgo": `package m_test
+
+import (
+	"fmt"
+
+	"example.com/m"
+)
+
+enum Dir { Up, Down }
+
+func Example() {
+	d := Up
+	match d {
+	case Up:
+		fmt.Println(m.Twice(1))
+	case Down:
+		fmt.Println(0)
+	}
+	// Output: 2
+}
+
+func ExampleTwice() {
+	fmt.Println(m.Twice(1))
+	// Output: 2
+}
+`,
+		// An output of marmot gen on disk is read from its .mgo file.
+		"m.mgo_test.go": "package m_test\n\nfunc ExampleStale() {}\n",
+	}
+	for name, src := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off", "GOPROXY=off")
+	pkgs, err := Load(LoadConfig{Dir: dir, Patterns: []string{"."}, Env: env, Log: t.Logf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := Generate(pkgs, Options{Out: out}); err != nil {
+		t.Fatal(err)
+	}
+	page, _ := os.ReadFile(filepath.Join(out, "example.com/m/index.html"))
+	md, _ := os.ReadFile(filepath.Join(out, "example.com/m/pkg.md"))
+	for _, want := range []string{
+		`<div class="usage" id="example-package"><h3>Usage</h3>`,
+		`role="tab" id="example-package-tab-mgo"`,
+		`<span class="k">match</span> d {`,
+		`id="example-Twice-mgo"`,
+	} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("page lacks %s", want)
+		}
+	}
+	for _, bad := range []string{"ExampleStale", "Stale", "line m_test.mgo"} {
+		if strings.Contains(string(page), bad) || strings.Contains(string(md), bad) {
+			t.Errorf("output has %q", bad)
+		}
+	}
+	wantMgo := "d := Up\nmatch d {\ncase Up:\n\tfmt.Println(m.Twice(1))\ncase Down:\n\tfmt.Println(0)\n}\n"
+	if !strings.Contains(string(md), "\x60\x60\x60mgo\n"+wantMgo+"\x60\x60\x60") {
+		t.Errorf("pkg.md lacks the .mgo text of Example:\n%s", md)
+	}
+	if !strings.Contains(string(md), "switch d {") {
+		t.Errorf("pkg.md lacks the lowered Go of Example:\n%s", md)
+	}
+	if i, j := strings.Index(string(md), "\x60\x60\x60mgo"), strings.Index(string(md), "Package m has examples"); i < 0 || j < 0 || i > j {
+		t.Errorf("the usage block does not come before the overview in pkg.md")
 	}
 	bad, err := CheckLinks(out)
 	if err != nil {

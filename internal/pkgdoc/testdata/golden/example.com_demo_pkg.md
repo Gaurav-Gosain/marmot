@@ -4,6 +4,115 @@
 
 Module example.com/demo. HTML page: index.html.
 
+## Example (sizes)
+
+In .mgo, the marmot superset of Go:
+
+```mgo
+package demo_test
+
+import (
+	"fmt"
+
+	"example.com/demo"
+)
+
+// Size is an enum: it lowers to integer constants with a String method.
+enum Size { Small, Large }
+
+// The side of a square for each size, picked with match.
+func Example_sizes() {
+	for _, s := range []Size{Small, Large} {
+		var side float64
+		match s {
+		case Small:
+			side = 1
+		case Large:
+			side = 3
+		}
+		fmt.Println(s, demo.Area(demo.NewSquare(side)))
+	}
+	// Output:
+	// Small 1
+	// Large 9
+}
+```
+
+The Go it lowers to:
+
+```go
+package demo_test
+
+import (
+	"fmt"
+
+	"example.com/demo"
+)
+
+// Size is an enum: it lowers to integer constants with a String method.
+type Size int
+
+const (
+	Small Size = iota
+	Large
+)
+
+func (x Size) String() string {
+	switch x {
+	case Small:
+		return "Small"
+	case Large:
+		return "Large"
+	}
+	var b [20]byte
+	i := len(b)
+	n := int64(x)
+	u := uint64(n)
+	if n < 0 {
+		u = -u
+	}
+	for {
+		i--
+		b[i] = byte('0' + u%10)
+		u /= 10
+		if u == 0 {
+			break
+		}
+	}
+	if n < 0 {
+		i--
+		b[i] = '-'
+	}
+	return "Size(" + string(b[i:]) + ")"
+}
+
+// The side of a square for each size, picked with match.
+func Example_sizes() {
+	for _, s := range []Size{Small, Large} {
+		var side float64
+		switch s {
+		case Small:
+			side = 1
+		case Large:
+			side = 3
+		default:
+			panic("mgo: match on a Size value that is not a variant at example_test.mgo:16")
+		}
+		fmt.Println(s, demo.Area(demo.NewSquare(side)))
+	}
+	// Output:
+	// Small 1
+	// Large 9
+}
+```
+
+Output:
+
+```
+Small 1
+Large 9
+```
+
 Package demo is a small package for the documentation tests.
 
 ## Shapes {#hdr-Shapes}

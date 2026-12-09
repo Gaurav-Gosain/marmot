@@ -203,6 +203,30 @@ pre:hover .copy-code, .copy-code:focus-visible { opacity: 1; }
 .out-label { margin: 0 0 0.3rem; color: var(--muted); font-size: 0.75rem; font-weight: 500; }
 pre.output { background: var(--bg); }
 
+/* .mgo examples: the .mgo source with the Go it lowers to, side by side
+   when the column is wide, as tabs when it is narrow */
+.usage { margin: 0 0 1.5rem; }
+.usage h3 { margin: 0 0 0.5rem; }
+.usage .ex-body { padding: 0; }
+.pair { container-type: inline-size; margin: 0 0 0.75rem; }
+.pair .tabs { display: flex; gap: 0.25rem; margin: 0 0 0.5rem; }
+.pair .tabs button { height: 1.75rem; padding: 0 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: 500 0.8125rem var(--font-mono); cursor: pointer; }
+.pair .tabs button:hover { color: var(--text); }
+.pair .tabs button[aria-selected="true"] { background: var(--fill); border-color: var(--border-strong); color: var(--text); font-weight: 600; }
+.pane pre { margin: 0; }
+.pane-label { display: none; margin: 0 0 0.35rem; color: var(--muted); font: 500 0.75rem var(--font-mono); }
+html:not(.js) .pair .tabs { display: none; }
+html:not(.js) .pane-label { display: block; }
+html:not(.js) .pane + .pane { margin-top: 0.75rem; }
+.js .pair[data-show="mgo"] .pane-go, .js .pair[data-show="go"] .pane-mgo { display: none; }
+@container (min-width: 44rem) {
+  .pair .tabs { display: none; }
+  .pair .panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.75rem; }
+  .js .pair[data-show] .pane { display: block; }
+  .pair .pane-label { display: block; }
+  html:not(.js) .pane + .pane { margin-top: 0; }
+}
+
 /* running examples */
 .run-bar { display: flex; align-items: center; gap: 0.75rem; margin: -0.25rem 0 0.75rem; }
 .btn.run { height: 1.9rem; padding: 0 0.9rem; border-color: var(--accent); background: var(--accent); color: var(--bg); }
