@@ -164,6 +164,9 @@ func (b *build) logf(format string, args ...any) {
 // directory the tests must run in.
 func BuildTest(cfg Config) (exe, dir string, err error) {
 	cfg.Test = true
+	if cfg.Target = ResolveTarget(cfg.Target); isJSTarget(cfg.Target) {
+		cfg = jsConfig(cfg)
+	}
 	b, err := build1(cfg)
 	if b != nil {
 		dir = b.testDir
@@ -174,9 +177,7 @@ func BuildTest(cfg Config) (exe, dir string, err error) {
 // Build compiles the packages and writes the output. It returns the output
 // path.
 func Build(cfg Config) (string, error) {
-	if cfg.Target == "" {
-		cfg.Target = envTarget()
-	}
+	cfg.Target = ResolveTarget(cfg.Target)
 	// -o in a directory that does not exist yet: go build creates it, and
 	// every writer below (the link, llvm-objcopy, -target web and workers)
 	// expects it.

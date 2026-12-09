@@ -257,7 +257,11 @@ func cmdBuild(args []string, run bool) int {
 		rep.OK(exe)
 		return 0
 	}
-	cmd := exec.Command(exe, progArgs...)
+	cmd, err := programCmd(cfg.Target, cfg.Root, exe, progArgs)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "marmot:", err)
+		return 1
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if rep.Mode == diag.ModeJSON && os.Getenv("MARMOT_OUTPUT") == "" {
 		// Agent mode reaches the program: a panic is reported as JSON too.
@@ -459,6 +463,7 @@ type testBuildFlags struct {
 	explore                           exploreFlag
 	schedule                          *string
 	opt, tags, dialect, out, overlay  *string
+	target                            *string
 	printCmd, work, release, compile  *bool
 	race                              *bool
 	cover                             *bool
@@ -471,6 +476,7 @@ func newTestFlags() (*flag.FlagSet, *testBuildFlags) {
 	t := &testBuildFlags{}
 	t.opt = fs.String("O", "", "optimization level: 0, 1, 2, 3, s, z")
 	t.tags = fs.String("tags", "", "comma separated build tags")
+	t.target = fs.String("target", "", "target os/arch (default: GOOS and GOARCH, else the host); js/wasm tests run under Node.js")
 	t.printCmd = fs.Bool("x", false, "print the commands run")
 	t.work = fs.Bool("work", false, "print and keep the temporary work directory")
 	t.release = fs.Bool("release", os.Getenv("MARMOT_RELEASE") == "1", "release build")
@@ -551,7 +557,7 @@ func testOne(buildArgs []string, pkg string, testArgs []string) int {
 	cfg := driver.Config{
 		Root: root, Dir: wd, Output: exe, OptLevel: *opt, OptSet: optSet, Emit: "exe", Work: *work,
 		PrintCmd: *printCmd, Dialect: *dialect, Release: *release, Patterns: []string{pkg}, Stderr: os.Stderr,
-		AllErrors: rep.Mode == diag.ModeJSON, Overlay: overlay, Race: *t.race,
+		AllErrors: rep.Mode == diag.ModeJSON, Overlay: overlay, Race: *t.race, Target: *t.target,
 		Cover: *t.cover || *t.covermode != "" || *t.coverpkg != "" || *t.coverprofile != "", CoverMode: *t.covermode,
 	}
 	if *t.coverpkg != "" {
@@ -572,6 +578,10 @@ func testOne(buildArgs []string, pkg string, testArgs []string) int {
 	}
 	var exStrategy string
 	var exRuns int
+	if t.explore.val != "" && driver.IsJSTarget(driver.ResolveTarget(*t.target)) {
+		fmt.Fprintln(os.Stderr, "marmot: -explore runs native test binaries only, not js/wasm")
+		return 2
+	}
 	if t.explore.val != "" {
 		var ok bool
 		if exStrategy, exRuns, ok = parseExplore(t.explore.val); !ok {
@@ -614,7 +624,11 @@ func testOne(buildArgs []string, pkg string, testArgs []string) int {
 		*t.schedule = s
 		defer fmt.Fprintf(os.Stderr, "marmot: failing schedule %s; replay with marmot test %s-schedule=%s %s\n", s, runFlag(testArgs), s, pkg)
 	}
-	cmd := exec.Command(exe, testArgs...)
+	cmd, err := programCmd(*t.target, root, exe, testArgs)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "marmot:", err)
+		return 1
+	}
 	cmd.Dir = dir
 	if rep.Mode == diag.ModeJSON {
 		return runTestJSON(rep, cmd, pkg, start, *t.schedule)

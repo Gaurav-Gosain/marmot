@@ -196,6 +196,12 @@ with the source, then every test and subtest with its status and time, then a su
 terminal the output is the same as `go test`. `marmot test -watch` runs the tests again after
 every change.
 
+`marmot test -target js/wasm`, or `marmot test` with `GOOS=js GOARCH=wasm` in the environment,
+builds the tests for js/wasm and runs them under Node.js with `lib/wasm/wasm_exec_node.js`, as
+`go test` runs gc's js/wasm tests. `marmot run` runs a js/wasm program the same way. Set `NODE`
+to use a Node.js that is not on the path. The program writes to stdout and stderr, and it cannot
+read files.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/shot-test-dark.png">
   <img alt="marmot test: a failing test shown at the line of its t.Errorf, then every test with its status and time, then the summary" src="img/shot-test-light.png" width="720">

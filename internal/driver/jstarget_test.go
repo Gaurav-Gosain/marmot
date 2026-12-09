@@ -69,6 +69,57 @@ func TestEnvTarget(t *testing.T) {
 	}
 }
 
+// TestJSBuildTest builds a test binary with GOOS=js GOARCH=wasm in the
+// environment: marmot test builds it as a js/wasm module.
+func TestJSBuildTest(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a test binary")
+	}
+	root := os.Getenv("MARMOT_ROOT")
+	if root == "" {
+		r, err := filepath.Abs("../..")
+		if err != nil {
+			t.Fatal(err)
+		}
+		root = r
+	}
+	if _, err := os.Stat(filepath.Join(root, "build", "bin", "marmot-backend")); err != nil {
+		t.Skip("no installed backend")
+	}
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod":     "module example.com/jstest\n\ngo 1.24\n",
+		"p.go":       "package p\n\nfunc Which() string { return which }\n",
+		"p_js.go":    "package p\n\nconst which = \"js\"\n",
+		"p_other.go": "//go:build !js\n\npackage p\n\nconst which = \"other\"\n",
+		"p_test.go":  "package p\n\nimport \"testing\"\n\nfunc TestWhich(t *testing.T) {\n\tif Which() != \"js\" {\n\t\tt.Fatal(Which())\n\t}\n}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("GOOS", "js")
+	t.Setenv("GOARCH", "wasm")
+	out := filepath.Join(dir, "p.test")
+	exe, _, err := BuildTest(Config{Root: root, Dir: dir, Output: out, OptLevel: "2", Emit: "exe", GC: "precise", Dialect: "llvm",
+		Patterns: []string{"."}, Stderr: os.Stderr, NoCache: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(data), "\x00asm") {
+		t.Fatalf("%s is not a wasm module", exe)
+	}
+	mods, err := wasmfile.ImportModules(data)
+	if err != nil || !slices.Contains(mods, "wasi_snapshot_preview1") {
+		t.Errorf("import modules %v, %v: want wasi_snapshot_preview1", mods, err)
+	}
+}
+
 // TestJSTargetFiles builds a program with a js file, a wasip1 file and a
 // file for neither under -target js/wasm. The program must take the js file
 // only, see runtime.GOOS "js", and get std's wasip1 system layer (fmt
