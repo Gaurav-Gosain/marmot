@@ -1,0 +1,10 @@
+sleep at least 20ms: true
+after
+ticks 3
+stopped true
+afterfunc true
+goroutines 1225
+select timeout
+wall clock matches Date.now: true
+monotonic true
+exit 0

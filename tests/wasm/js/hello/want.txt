@@ -1,0 +1,9 @@
+hello from js
+to stderr
+one line in two writes
+args ["first" "sp ace"]
+HARNESS 1
+EMPTY true 0
+UNSET false
+unicode héllo, 世界
+exit 0

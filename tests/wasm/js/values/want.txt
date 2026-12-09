@@ -1,0 +1,38 @@
+global object true
+max 7.5
+parseInt 42
+sqrt(-1) NaN
+big 9.007199254740992e+15 4294967295
+string héllo, 世界 14 string
+nul 3
+number as string <number: 1.5> <boolean: true>
+bool true false true false
+null true null <null>
+undefined true undefined <undefined>
+symbol symbol
+function function
+json {"a":1,"b":"two","c":{"d":[1,"x",null,true,2.5]}}
+keys b,c
+nested x true
+array 5 twenty true 10|twenty|30||50
+instanceof true false
+equal true true false false
+date 1970-01-01T00:00:00.000Z
+eval 42
+deleted true
+copy to js 4 1,2,3,4
+copy to go 4 [1 2 3 4 0 0 0 0]
+copy 1 MiB 1048576 505
+JSON.parse: panic: JavaScript error: Expected property name or '}' in JSON at position 1 (line 1 column 2)
+throw string: panic: %!v(PANIC=Error method: syscall/js: call of Value.Get on string)
+Get on number: panic: syscall/js: call of Value.Get on number
+Int on string: panic: syscall/js: call of Value.Int on string
+call of a non-function: panic: syscall/js: Value.Call: property b is not a function, got string
+ValueOf struct: panic: ValueOf: invalid value
+CopyBytesToGo from an array: panic: syscall/js: CopyBytesToGo: expected src to be a Uint8Array or Uint8ClampedArray
+Length of undefined: panic: syscall/js: call of Value.Length on undefined
+value 0
+value 100000
+value 200000
+many values done
+exit 0

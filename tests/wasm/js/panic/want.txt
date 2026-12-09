@@ -1,0 +1,5 @@
+start
+recovered: assignment to entry in nil map
+panic: boom
+...
+exit 2

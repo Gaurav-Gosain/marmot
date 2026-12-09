@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>harness</title>
+<script src="wasm_exec.js"></script>
+<script>
+(async () => {
+  const go = new Go();
+  go.argv = ["js", "first", "sp ace"];
+  go.env = { HARNESS: "1", EMPTY: "" };
+  let code = 0;
+  go.exit = (c) => { code = c; };
+  const { instance } = await WebAssembly.instantiateStreaming(fetch(WASM_URL), go.importObject);
+  window.harnessGo = go;
+  await go.run(instance);
+  // Let callbacks that the program queued last run first.
+  await new Promise((r) => setTimeout(r, 0));
+  window.harnessDone = { code, exited: go.exited === true, timeouts: go._scheduledTimeouts.size };
+})().catch((e) => { window.harnessDone = { error: String((e && e.stack) || e) }; });
+</script>

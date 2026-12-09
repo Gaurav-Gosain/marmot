@@ -1,0 +1,12 @@
+map 2,4,6
+this 7
+nested d3,d2,d1,bottom
+return 1 ["a",null,false] true
+no return true
+timeout fired
+promise 42
+resolved from a goroutine
+event ping 9
+interval 5
+woken by the page
+exit 0

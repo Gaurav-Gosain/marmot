@@ -1,0 +1,4 @@
+sum 499500
+spinner stopped true
+allocated 200 blocks of 64 KiB
+exit 0
