@@ -1,0 +1,221 @@
+//go:build marmot_web
+
+// The spinning triangle of web/examples/triangle, with its math in .mgo:
+// the vertices and colors are vec values, * multiplies matrices, and
+// swizzles pick components. Build it with MARMOT_MGO=1 marmot build
+// -target web -o web ./web/examples/trianglemgo, then serve the web
+// directory over HTTP. Each frame computes one matrix on the CPU and
+// writes it to a uniform buffer: a vec.Mat4 is column-major, as WGSL's
+// mat4x4<f32> is, so it goes into the buffer as it is.
+package main
+
+import (
+	"fmt"
+	"math"
+	"unsafe"
+
+	"github.com/Gaurav-Gosain/marmot/vec"
+	"github.com/Gaurav-Gosain/marmot/web"
+	"github.com/Gaurav-Gosain/marmot/web/wgpu"
+)
+
+const shader = `
+struct Uniforms { mvp: mat4x4<f32>, tint: vec4<f32> }
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+struct Out {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) color: vec3<f32>,
+}
+
+@vertex
+fn vs_main(@location(0) p: vec2<f32>, @location(1) c: vec3<f32>) -> Out {
+	var o: Out;
+	o.pos = u.mvp * vec4(p, 0.0, 1.0);
+	o.color = c * u.tint.rgb;
+	return o;
+}
+
+@fragment
+fn fs_main(in: Out) -> @location(0) vec4<f32> {
+	return vec4(in.color, 1.0);
+}
+`
+
+// vertex is one corner: a position and a color, 5 float32 values.
+type vertex struct {
+	pos vec.Vec2
+	rgb vec.Vec3
+}
+
+// uniforms is the uniform buffer: the matrix, then the tint.
+type uniforms struct {
+	mvp  vec.Mat4
+	tint vec.Vec4
+}
+
+func corners() []vertex {
+	red := vec.Vec3{1, 0.3, 0.2}
+	green := red.bgr + vec.Vec3{0, 0.5, 0} // swizzle, then element-wise +
+	blue := green.zxy * 0.9 + vec.Vec3{0, 0, 0.6}
+	top := vec.Vec2{0, 0.7}
+	left := vec.Vec2{-0.6, -0.45}
+	right := left * vec.Vec2{-1, 1} // mirror left across the y axis
+	return []vertex{{top, red}, {left, green}, {right, blue}}
+}
+
+// frame returns the uniforms at time t (in seconds) for a canvas aspect.
+func frame(t, aspect float32) uniforms {
+	spin := vec.Mat4Rotate(t, vec.Vec3{0, 0, 1})
+	wobble := vec.Mat4Rotate(0.35*float32(math.Sin(float64(t)*0.7)), vec.Vec3{1, 0, 0})
+	fit := vec.Mat4Scale(vec.Vec3{1 / aspect, 1, 1})
+	pulse := 0.85 + 0.15*float32(math.Sin(float64(t)*2))
+	tint := vec.Vec4{1, 1, 1, 1} * pulse
+	tint.w = 1
+	return uniforms{mvp: fit * wobble * spin, tint: tint}
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Println("triangle:", err)
+		return
+	}
+	select {} // the frames run until the page closes
+}
+
+func run() error {
+	instance := wgpu.CreateInstance(nil)
+	if instance == nil {
+		return fmt.Errorf("this browser has no WebGPU")
+	}
+	surface := instance.CreateSurface(nil)
+	if surface == nil {
+		return fmt.Errorf("the page has no canvas")
+	}
+	adapter, err := instance.RequestAdapter(nil)
+	if err != nil {
+		return err
+	}
+	device, err := adapter.RequestDevice(nil)
+	if err != nil {
+		return err
+	}
+	queue := device.GetQueue()
+	module, err := device.CreateShaderModule(&wgpu.ShaderModuleDescriptor{
+		WGSLDescriptor: &wgpu.ShaderModuleWGSLDescriptor{Code: shader},
+	})
+	if err != nil {
+		return err
+	}
+	caps := surface.GetCapabilities(adapter)
+	width, height, _ := web.CanvasSize("")
+	config := &wgpu.SurfaceConfiguration{
+		Usage:     wgpu.TextureUsageRenderAttachment,
+		Format:    caps.Formats[0],
+		Width:     uint32(width),
+		Height:    uint32(height),
+		AlphaMode: wgpu.CompositeAlphaModeOpaque,
+	}
+	surface.Configure(adapter, device, config)
+
+	verts := corners()
+	vbytes := unsafe.Slice((*byte)(unsafe.Pointer(&verts[0])), len(verts)*int(unsafe.Sizeof(vertex{})))
+	vbuf, err := device.CreateBuffer(&wgpu.BufferDescriptor{
+		Size:  uint64(len(vbytes)),
+		Usage: wgpu.BufferUsageVertex | wgpu.BufferUsageCopyDst,
+	})
+	if err != nil {
+		return err
+	}
+	queue.WriteBuffer(vbuf, 0, vbytes)
+
+	pipeline, err := device.CreateRenderPipeline(&wgpu.RenderPipelineDescriptor{
+		Vertex: wgpu.VertexState{Module: module, EntryPoint: "vs_main", Buffers: []wgpu.VertexBufferLayout{{
+			ArrayStride: uint64(unsafe.Sizeof(vertex{})),
+			StepMode:    wgpu.VertexStepModeVertex,
+			Attributes: []wgpu.VertexAttribute{
+				{Format: wgpu.VertexFormatFloat32x2, Offset: 0, ShaderLocation: 0},
+				{Format: wgpu.VertexFormatFloat32x3, Offset: 8, ShaderLocation: 1},
+			},
+		}}},
+		Primitive: wgpu.PrimitiveState{Topology: wgpu.PrimitiveTopologyTriangleList},
+		Fragment: &wgpu.FragmentState{
+			Module:     module,
+			EntryPoint: "fs_main",
+			Targets:    []wgpu.ColorTargetState{{Format: config.Format, Blend: &wgpu.BlendStateReplace, WriteMask: wgpu.ColorWriteMaskAll}},
+		},
+	})
+	if err != nil {
+		return err
+	}
+	ubuf, err := device.CreateBuffer(&wgpu.BufferDescriptor{
+		Size:  uint64(unsafe.Sizeof(uniforms{})),
+		Usage: wgpu.BufferUsageUniform | wgpu.BufferUsageCopyDst,
+	})
+	if err != nil {
+		return err
+	}
+	group, err := device.CreateBindGroup(&wgpu.BindGroupDescriptor{
+		Layout:  pipeline.GetBindGroupLayout(0),
+		Entries: []wgpu.BindGroupEntry{{Binding: 0, Buffer: ubuf, Size: wgpu.WholeSize}},
+	})
+	if err != nil {
+		return err
+	}
+
+	reported := false
+	report := func(err error) {
+		if !reported {
+			fmt.Println("triangle:", err)
+			reported = true
+		}
+	}
+	web.OnFrame(func(ms float64) {
+		if w, h, ok := web.CanvasSize(""); ok && (uint32(w) != config.Width || uint32(h) != config.Height) {
+			config.Width, config.Height = uint32(w), uint32(h)
+			surface.Configure(adapter, device, config)
+		}
+		u := frame(float32(ms/1000), float32(config.Width)/float32(config.Height))
+		queue.WriteBuffer(ubuf, 0, unsafe.Slice((*byte)(unsafe.Pointer(&u)), unsafe.Sizeof(u)))
+
+		texture, err := surface.GetCurrentTexture()
+		if err != nil {
+			report(err)
+			return
+		}
+		view, err := texture.CreateView(nil)
+		if err != nil {
+			report(err)
+			return
+		}
+		defer view.Release()
+		encoder, err := device.CreateCommandEncoder(nil)
+		if err != nil {
+			report(err)
+			return
+		}
+		defer encoder.Release()
+		pass := encoder.BeginRenderPass(&wgpu.RenderPassDescriptor{
+			ColorAttachments: []wgpu.RenderPassColorAttachment{{
+				View:       view,
+				LoadOp:     wgpu.LoadOpClear,
+				StoreOp:    wgpu.StoreOpStore,
+				ClearValue: wgpu.Color{R: 0.07, G: 0.07, B: 0.09, A: 1},
+			}},
+		})
+		pass.SetPipeline(pipeline)
+		pass.SetBindGroup(0, group, nil)
+		pass.SetVertexBuffer(0, vbuf, 0, wgpu.WholeSize)
+		pass.Draw(3, 1, 0, 0)
+		pass.End()
+		pass.Release()
+		cmd, err := encoder.Finish(nil)
+		if err != nil {
+			report(err)
+			return
+		}
+		queue.Submit(cmd)
+		cmd.Release()
+	})
+	return nil
+}
