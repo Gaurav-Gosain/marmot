@@ -2176,9 +2176,37 @@ static int32_t procs_set(int32_t n, bool dflt) {
     if (atomic_load(&p->status) == P_DEAD) atomic_store(&p->status, P_GCSTOP);
   }
   atomic_store(&sched.nprocs, n);
+  // The caller goes on running on a live P, as gc's procresize moves it to
+  // allp[0]. A caller left on a retired P gave it up and waited for a live
+  // one, and goroutines in loops without calls (no preemption by default)
+  // held every live P for good: the caller never ran again. Its P trades
+  // id and slot with a live one, the one no M holds or else allp[0]; the
+  // M stopped on that one now holds a retired P. All per-P state is in the
+  // P, and the trace sequence goes with the id.
+  rt_m *me = getm();
+  rt_p *mine = me ? me->p : NULL;
+  if (mine && mine->id >= n) {
+    rt_p *q = sched.allp[0];
+    for (int32_t i = 0; i < n; i++) {
+      if (!__atomic_load_n(&sched.allp[i]->m, __ATOMIC_RELAXED)) {
+        q = sched.allp[i];
+        break;
+      }
+    }
+    int32_t a = mine->id, b = q->id;
+    sched.allp[a] = q;
+    sched.allp[b] = mine;
+    q->id = a;
+    mine->id = b;
+#if RT_TRACE
+    uint64_t seq = q->tv2_seq;
+    q->tv2_seq = mine->tv2_seq;
+    mine->tv2_seq = seq;
+#endif
+  }
   spin_unlock(&sched.lock);
-  // The current M may now hold a retired P; it gives it up at its next
-  // scheduling point, as do other Ms.
+  // Other Ms may now hold a retired P; each gives it up at its next
+  // scheduling point.
   start_the_world();
   if (n > 1) sysmon_start();
   // The caller returns on a live P, as gc's procresize moves it to P0, so
