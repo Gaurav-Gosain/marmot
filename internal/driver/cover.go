@@ -92,7 +92,7 @@ func (b *build) coverOverlay() error {
 	}
 	env := append(os.Environ(),
 		"GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -tags="+strings.Join(b.loaderTags(), ",")),
-		"GOOS="+b.goos, "GOARCH="+b.goarch, "GOTOOLCHAIN=local")
+		"GOOS="+b.srcGOOS(), "GOARCH="+b.goarch, "GOTOOLCHAIN=local")
 	list := exec.Command("go", append([]string{"list", "-e", "-json=ImportPath,Name,Dir,GoFiles,Standard,Module"}, pats...)...)
 	list.Dir, list.Env = b.cfg.Dir, env
 	out, err := list.Output()

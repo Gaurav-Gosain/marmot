@@ -122,7 +122,7 @@ func setup(cfg Config) (pcfg *packages.Config, patterns []string, goroot, realRo
 		if v := os.Getenv("MARMOT_LIBSRC"); v != "" {
 			libSrc = v
 		}
-		goroot, err = MergedGOROOT(realRoot, libSrc, filepath.Join(cfg.Root, "build"))
+		goroot, err = MergedGOROOTFor(realRoot, libSrc, filepath.Join(cfg.Root, "build"), cfg.GOOS)
 		if err != nil {
 			return nil, nil, "", "", fmt.Errorf("merged GOROOT: %v", err)
 		}
@@ -473,7 +473,7 @@ func InputFiles(cfg Config) ([]string, string, error) {
 	if v := os.Getenv("MARMOT_LIBSRC"); v != "" {
 		libSrc = v
 	}
-	goroot, err := MergedGOROOT(realRoot, libSrc, filepath.Join(cfg.Root, "build"))
+	goroot, err := MergedGOROOTFor(realRoot, libSrc, filepath.Join(cfg.Root, "build"), cfg.GOOS)
 	if err != nil {
 		return nil, "", err
 	}

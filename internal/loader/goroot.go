@@ -19,11 +19,27 @@ import (
 // package. Stock subdirectories (other packages) stay visible unless they are
 // overlaid too.
 func MergedGOROOT(realRoot, libSrc, cacheDir string) (string, error) {
+	return MergedGOROOTFor(realRoot, libSrc, cacheDir, "")
+}
+
+// MergedGOROOTFor is MergedGOROOT for a target GOOS. GOOS js gets its own
+// tree, in which std packages present their wasip1 files (jsroot.go);
+// every other GOOS gets the common tree.
+func MergedGOROOTFor(realRoot, libSrc, cacheDir, goos string) (string, error) {
 	key, err := overlayKey(realRoot, libSrc)
 	if err != nil {
 		return "", err
 	}
-	dst := filepath.Join(cacheDir, "_goroot-"+key) // "_": go ./... patterns skip it
+	js := goos == "js"
+	name := "_goroot-" + key // "_": go ./... patterns skip it
+	if js {
+		jk, err := jsLibSrcKey(libSrc)
+		if err != nil {
+			return "", err
+		}
+		name = "_goroot-js-" + key + "-" + jk
+	}
+	dst := filepath.Join(cacheDir, name)
 	if _, err := os.Stat(filepath.Join(dst, ".complete")); err == nil {
 		return dst, nil
 	}
@@ -46,7 +62,7 @@ func MergedGOROOT(realRoot, libSrc, cacheDir string) (string, error) {
 			return "", err
 		}
 	}
-	if err := mergeDir(filepath.Join(tmp, "src"), filepath.Join(realRoot, "src"), libSrc); err != nil {
+	if err := mergeDir(filepath.Join(tmp, "src"), filepath.Join(realRoot, "src"), libSrc, js, ""); err != nil {
 		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(tmp, ".complete"), nil, 0o644); err != nil {
@@ -63,8 +79,13 @@ func MergedGOROOT(realRoot, libSrc, cacheDir string) (string, error) {
 }
 
 // mergeDir creates dst as a real directory. stock may not exist; overlay may
-// be "" or not exist.
-func mergeDir(dst, stock, overlay string) error {
+// be "" or not exist. js: the tree of the js target (jsroot.go), rel the
+// directory's path relative to src.
+func mergeDir(dst, stock, overlay string, js bool, rel string) error {
+	link := os.Symlink
+	if js && !jsKeepAsIs(rel) {
+		link = func(src, at string) error { return jsLink(src, filepath.Dir(at), filepath.Base(at)) }
+	}
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err
 	}
@@ -117,12 +138,12 @@ func mergeDir(dst, stock, overlay string) error {
 		name := e.Name()
 		done[name] = true
 		if e.IsDir() {
-			if err := mergeDir(filepath.Join(dst, name), filepath.Join(stock, name), filepath.Join(overlay, name)); err != nil {
+			if err := mergeDir(filepath.Join(dst, name), filepath.Join(stock, name), filepath.Join(overlay, name), js, filepath.Join(rel, name)); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := os.Symlink(filepath.Join(overlay, name), filepath.Join(dst, name)); err != nil {
+		if err := link(filepath.Join(overlay, name), filepath.Join(dst, name)); err != nil {
 			return err
 		}
 	}
@@ -142,6 +163,20 @@ func mergeDir(dst, stock, overlay string) error {
 			continue
 		}
 		if hidden[name] {
+			continue
+		}
+		// The js tree rewrites files below every std directory: a stock
+		// directory becomes a real one, except those that stay as they are.
+		if js && isDir && !jsLinkDir(filepath.Join(rel, name)) {
+			if _, err := jsStockDir(filepath.Join(dst, name), filepath.Join(stock, name), filepath.Join(rel, name)); err != nil {
+				return err
+			}
+			continue
+		}
+		if !isDir {
+			if err := link(filepath.Join(stock, name), filepath.Join(dst, name)); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := os.Symlink(filepath.Join(stock, name), filepath.Join(dst, name)); err != nil {

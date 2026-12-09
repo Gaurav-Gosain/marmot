@@ -36,7 +36,7 @@ func (b *build) defaultGODEBUG(lp *loader.Program) string {
 	}
 	modFile := loader.HostModFlag(loader.Config{Dir: b.cfg.Dir, Root: b.cfg.Root, HostPackages: b.hostPackages()})
 	cmd := godebugList(b.cfg.Dir, b.cfg.Test, b.loaderTags(), modFile, b.cfg.Patterns)
-	cmd.Env = append(os.Environ(), "GOOS="+b.goos, "GOARCH="+b.goarch, "GOFLAGS="+os.Getenv("GOFLAGS"))
+	cmd.Env = append(os.Environ(), "GOOS="+b.srcGOOS(), "GOARCH="+b.goarch, "GOFLAGS="+os.Getenv("GOFLAGS"))
 	out, err := cmd.Output()
 	if err != nil {
 		b.logf("default GODEBUG: go list: %v", err)

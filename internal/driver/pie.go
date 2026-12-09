@@ -271,7 +271,7 @@ func checkBuildMode(m, target string) error {
 	switch m {
 	case "", "exe", "pie":
 		return nil
-	case "c-shared", "workers", "web": // workers, web: set by -target workers (workers.go) and -target web (web.go)
+	case "c-shared", "workers", "web", jsBuildMode: // workers, web, js: set by -target workers (workers.go), web (web.go) and js/wasm (jstarget.go)
 		if target == "wasip1/wasm" {
 			return nil
 		}

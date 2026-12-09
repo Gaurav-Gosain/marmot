@@ -34,7 +34,7 @@ var webIndexHTML string
 // (_initialize in place of _start): -buildmode=c-shared, -target workers
 // and -target web.
 func reactorMode(m string) bool {
-	return m == "c-shared" || m == "workers" || m == "web"
+	return m == "c-shared" || m == "workers" || m == "web" || m == jsBuildMode
 }
 
 // buildWeb implements -target web: the program as a wasip1 reactor in

@@ -224,7 +224,7 @@ func (b *build) buildInfoText(lp *loader.Program) string {
 	if v := os.Getenv("GOEXPERIMENT"); v != "" {
 		set("GOEXPERIMENT", v)
 	}
-	set("GOOS", b.goos)
+	set("GOOS", b.srcGOOS())
 	switch b.goarch {
 	case "amd64":
 		set("GOAMD64", envOr("GOAMD64", "v1"))

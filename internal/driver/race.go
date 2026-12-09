@@ -76,6 +76,10 @@ func (b *build) loaderTags() []string {
 	if b.cfg.BuildMode == "web" {
 		tags = append(slices.Clip(tags), "marmot_web")
 	}
+	// -target js/wasm: lib/src files only for the js target (jstarget.go).
+	if b.cfg.BuildMode == jsBuildMode {
+		tags = append(slices.Clip(tags), "marmot_js")
+	}
 	return b.traceV2Tags(tags)
 }
 

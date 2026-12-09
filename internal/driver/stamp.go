@@ -35,7 +35,7 @@ func fileSig(h interface{ Write([]byte) (int, error) }, path string) {
 // buildStamp returns the stamp of a build, or "" if it cannot be computed.
 func (b *build) buildStamp(goos, goarch string) string {
 	lcfg := loader.Config{
-		Dir: b.cfg.Dir, Root: b.cfg.Root, Tags: b.loaderTags(), GOOS: goos, GOARCH: goarch, Patterns: b.cfg.Patterns,
+		Dir: b.cfg.Dir, Root: b.cfg.Root, Tags: b.loaderTags(), GOOS: b.srcGOOS(), GOARCH: goarch, Patterns: b.cfg.Patterns,
 		ModFlag: b.cfg.ModFlag, Overlay: b.cfg.Overlay, HostPackages: b.hostPackages(), CC: llvmTool("clang"), CCFlags: b.cgoLoaderFlags(),
 	}
 	vcsKey := func() string { return "" }

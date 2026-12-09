@@ -191,6 +191,9 @@ func Build(cfg Config) (string, error) {
 	if cfg.Target == "web" {
 		return buildWeb(cfg)
 	}
+	if isJSTarget(cfg.Target) {
+		return buildJS(cfg)
+	}
 	if dev := cfg.Output; dev != "" {
 		if st, err := os.Stat(dev); err == nil && !st.Mode().IsRegular() && !st.IsDir() {
 			return buildToDevice(cfg, dev)
@@ -396,7 +399,7 @@ func (b *build) run1() (string, error) {
 	var fmaMu sync.Mutex
 	fmaBlocked := map[token.Pos]bool{}
 	lcfg := loader.Config{
-		Dir: cfg.Dir, Root: cfg.Root, Tags: b.loaderTags(), GOOS: goos, GOARCH: goarch, Patterns: cfg.Patterns,
+		Dir: cfg.Dir, Root: cfg.Root, Tags: b.loaderTags(), GOOS: b.srcGOOS(), GOARCH: goarch, Patterns: cfg.Patterns,
 		Log: b.logf, Tests: cfg.Test, AllErrors: cfg.AllErrors, Overlay: cfg.Overlay, ModFlag: cfg.ModFlag, HostPackages: b.hostPackages(), CC: llvmTool("clang"), CCFlags: b.cgoLoaderFlags(),
 		TestmainFiles: b.coverTestmainFiles(),
 		BeforeSSA: func(all []*packages.Package) error {
@@ -1227,7 +1230,7 @@ func parseTarget(t string) (string, string, error) {
 	case "darwin/arm64", "darwin/amd64", "linux/amd64", "linux/arm64", "wasip1/wasm":
 		return parts[0], parts[1], nil
 	}
-	return "", "", fmt.Errorf("unsupported -target %q (darwin/arm64, darwin/amd64, linux/amd64, linux/arm64, wasip1/wasm)", t)
+	return "", "", fmt.Errorf("unsupported -target %q (darwin/arm64, darwin/amd64, linux/amd64, linux/arm64, wasip1/wasm, js/wasm, web, workers)", t)
 }
 
 // cross reports whether the target differs from the host.

@@ -113,6 +113,23 @@ Every binary carries a small runtime in two layers.
 The standard library is Go's own source. marmot replaces only the packages that are tied to
 Go's runtime or written in assembly.
 
+## GOOS=js programs
+
+`-target js/wasm` builds a program written for `GOOS=js`. The program and the standard
+library see different systems.
+
+| Code | GOOS it builds for | What it uses |
+| --- | --- | --- |
+| Packages outside GOROOT | `js` | Files for `js`. `runtime.GOOS` is `"js"`. |
+| `syscall/js`, `internal/goos` | `js` | Their `js` files. |
+| Other standard packages | `wasip1` | The files that `GOOS=wasip1` selects, so `os`, `time` and `net` use WASI. |
+
+The loader lists packages once, with `GOOS=js`. The standard library comes from a separate
+merged GOROOT in which each package shows its `wasip1` files under names and build lines that
+`GOOS=js` selects. The test `TestJSRootMatchesWasip1` checks that every standard package then
+has the same files as under `GOOS=wasip1`. Code generation, the runtime and the link are those
+of `wasip1/wasm`. Every package gets the build tag `marmot_js`.
+
 ## Keeping it correct
 
 A fast compiler is only useful if its output is right. marmot is checked in three ways.

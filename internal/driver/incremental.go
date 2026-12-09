@@ -79,7 +79,7 @@ func wasmWhole(goarch string) bool {
 // this configuration.
 func (b *build) progFlagsPath() string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\n%q\n%s/%s\n", b.cfg.Dir, b.cfg.Patterns, b.goos, b.goarch)
+	fmt.Fprintf(h, "%s\n%q\n%s/%s\n", b.cfg.Dir, b.cfg.Patterns, b.srcGOOS(), b.goarch)
 	return filepath.Join(b.typesCache(), "flags-"+hex.EncodeToString(h.Sum(nil))[:24])
 }
 
