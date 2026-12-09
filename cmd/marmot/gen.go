@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
+	"github.com/Gaurav-Gosain/marmot/internal/driver"
 	"github.com/Gaurav-Gosain/marmot/internal/mgo"
 )
 
@@ -66,7 +67,11 @@ func cmdGen(args []string) int {
 		files = append(files, mgo.File{Name: n, Src: src})
 	}
 	wd, _ := os.Getwd()
-	outs, genErr := mgo.Gen(files, mgo.PackagesArity(wd, os.Environ(), append(all, files...)))
+	// A program outside marmot's module may import its host packages (vec):
+	// the type pass finds them through the root, as a build does.
+	root, _ := driver.FindRoot()
+	all = append(all, files...)
+	outs, genErr := mgo.Gen(files, mgo.PackagesArity(wd, mgo.HostEnv(wd, root, os.Environ(), all), all))
 	if _, ok := genErr.(mgo.ErrorList); genErr != nil && !ok {
 		return rep.Fail(genErr)
 	}

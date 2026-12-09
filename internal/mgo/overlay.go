@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/Gaurav-Gosain/marmot/internal/hostmod"
 )
 
 // ModuleFiles returns the .mgo files of the module that holds dir (or of
@@ -115,13 +117,14 @@ func WriteOverlay(over map[string][]byte, tmp string) (string, error) {
 
 // ModuleOverlay lowers the .mgo files of the module that holds dir that a
 // build of patterns can use (Reached) and returns a build overlay: the
-// path of each output to its text. env is
+// path of each output to its text. root is the marmot root, whose host
+// packages the files may import (HostEnv). env is
 // the environment of the go command for the type pass. cache, when not
 // empty, is the directory of the type pass cache, and salt names what
 // else its answers depend on (the tool and the target). The files with gen
 // errors are left out of the overlay, and their errors returned in errs:
 // they matter only when the build needs their package.
-func ModuleOverlay(dir string, patterns, env []string, cache, salt string) (over map[string][]byte, errs ErrorList, err error) {
+func ModuleOverlay(dir, root string, patterns, env []string, cache, salt string) (over map[string][]byte, errs ErrorList, err error) {
 	files, err := ModuleFiles(dir)
 	if err != nil || len(files) == 0 {
 		return nil, nil, err
@@ -129,7 +132,7 @@ func ModuleOverlay(dir string, patterns, env []string, cache, salt string) (over
 	if files, err = Reached(dir, patterns, files); err != nil || len(files) == 0 {
 		return nil, nil, err
 	}
-	arity := PackagesArity(dir, env, files)
+	arity := PackagesArity(dir, HostEnv(dir, root, env, files), files)
 	if cache != "" {
 		root, err := ModuleRoot(dir)
 		if err != nil {
@@ -181,4 +184,37 @@ func importsC(src []byte) bool {
 		}
 	}
 	return false
+}
+
+// HostEnv returns env for the go command of the type pass. When a file
+// imports a host package of marmot (vec, web, workers) from a module that
+// does not require marmot, GOFLAGS gets the -modfile of package hostmod,
+// as the build's load does: the type pass then resolves the package from
+// any module, on any target.
+func HostEnv(dir, root string, env []string, files []File) []string {
+	if root == "" {
+		return env
+	}
+	var b strings.Builder
+	for _, f := range files {
+		af, err := parser.ParseFile(token.NewFileSet(), "", f.Src, parser.ImportsOnly)
+		if err != nil {
+			continue
+		}
+		for _, is := range af.Imports {
+			b.WriteString(is.Path.Value + "\n")
+		}
+	}
+	flag := hostmod.Retry(dir, root, env, b.String())
+	if flag == "" {
+		return env
+	}
+	out := append([]string{}, env...)
+	for i := len(out) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(out[i], "GOFLAGS="); ok {
+			out[i] = "GOFLAGS=" + strings.TrimSpace(v+" "+flag)
+			return out
+		}
+	}
+	return append(out, "GOFLAGS="+flag)
 }

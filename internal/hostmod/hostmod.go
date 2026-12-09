@@ -1,6 +1,6 @@
 // Package hostmod gives a module that does not require marmot the host
 // packages of a marmot root: package web and its bindings (web/wgpu,
-// web/webgl, web/fetch), package workers. A program in marmot's module finds
+// web/webgl, web/fetch), package workers and package vec. A program in marmot's module finds
 // them as its own packages. A program in another module would need a
 // require of marmot, and the go command would then want every module
 // marmot's tools depend on. So the go command reads another go.mod
@@ -32,14 +32,14 @@ import (
 const Module = "github.com/Gaurav-Gosain/marmot"
 
 // dirs are the directories of the root that the host module holds.
-var dirs = []string{"web", "workers", "internal/hostcall"}
+var dirs = []string{"web", "workers", "vec", "internal/hostcall"}
 
 // hostGo is the go version of the host module: its packages need
 // generics and range over integers.
 const hostGo = "1.22"
 
 // Missing reports whether text (an error, or go list output) names a host
-// package (web, its bindings, web/fetch, workers): the go command can run
+// package (web, its bindings, web/fetch, workers, vec): the go command can run
 // again with the host module (ModFile).
 func Missing(text string) bool {
 	for _, p := range dirs {

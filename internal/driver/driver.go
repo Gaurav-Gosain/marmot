@@ -430,9 +430,9 @@ func (b *build) run1() (string, error) {
 		b.incrementalConfig(&lcfg)
 	}
 	lp, err := loader.Load(lcfg)
-	// A wasip1 program that imports a host package (web/fetch) loads again with the host
-	// packages; a build that imports none loads once, as before.
-	if err != nil && !lcfg.HostPackages && b.goos == "wasip1" && loader.MissingHostPackage(err) {
+	// A program that imports a host package (web/fetch, vec) loads again with the host
+	// packages, on every target; a build that imports none loads once, as before.
+	if err != nil && !lcfg.HostPackages && loader.MissingHostPackage(err) {
 		b.logf("host packages: the program imports one; loading again with them")
 		b.hostImported = true
 		lcfg.HostPackages = true

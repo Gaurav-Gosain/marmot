@@ -71,7 +71,7 @@ func (b *build) mgoOverlay() error {
 	// The type pass answers are cached by content (mgo.CachedArity); the
 	// salt holds the marmot binary, the target and the tags.
 	salt := fmt.Sprintf("%s %s %s %v", toolID(), b.srcGOOS(), b.goarch, b.loaderTags())
-	over, errs, err := mgo.ModuleOverlay(dir, b.cfg.Patterns, env, filepath.Join(b.cfg.Root, "build", "cache", "mgo"), salt)
+	over, errs, err := mgo.ModuleOverlay(dir, b.cfg.Root, b.cfg.Patterns, env, filepath.Join(b.cfg.Root, "build", "cache", "mgo"), salt)
 	if err != nil {
 		return err
 	}
