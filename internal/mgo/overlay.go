@@ -188,7 +188,8 @@ func importsC(src []byte) bool {
 
 // HostEnv returns env for the go command of the type pass. When a file
 // imports a host package of marmot (vec, web, workers) from a module that
-// does not require marmot, GOFLAGS gets the -modfile of package hostmod,
+// does not require marmot, GOFLAGS gets the -modfile of package hostmod
+// (PackagesChecker moves it to the go list command line),
 // as the build's load does: the type pass then resolves the package from
 // any module, on any target.
 func HostEnv(dir, root string, env []string, files []File) []string {

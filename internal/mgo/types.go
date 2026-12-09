@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"golang.org/x/tools/go/packages"
 )
@@ -39,12 +40,14 @@ func PackagesChecker(dir string, env, patterns []string) Checker {
 			over[o.Name] = o.Src
 			byName[filepath.Clean(o.Name)] = o
 		}
+		env, flags := modfileFlag(env)
 		cfg := &packages.Config{
-			Mode:    packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
-			Dir:     dir,
-			Env:     env,
-			Tests:   true,
-			Overlay: over,
+			Mode:       packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
+			Dir:        dir,
+			Env:        env,
+			BuildFlags: flags,
+			Tests:      true,
+			Overlay:    over,
 		}
 		pkgs, err := packages.Load(cfg, patterns...)
 		if err != nil {
@@ -69,4 +72,32 @@ func PackagesChecker(dir string, env, patterns []string) Checker {
 		})
 		return typed, nil
 	}
+}
+
+// modfileFlag moves a -modfile flag from the last GOFLAGS of env to the
+// build flags. go/packages asks the go command its version with
+// GO111MODULE=off, where -modfile in GOFLAGS is an error ("only valid when
+// using modules"); on the command line of go list it works.
+func modfileFlag(env []string) ([]string, []string) {
+	for i := len(env) - 1; i >= 0; i-- {
+		v, ok := strings.CutPrefix(env[i], "GOFLAGS=")
+		if !ok {
+			continue
+		}
+		var keep, flags []string
+		for _, f := range strings.Fields(v) {
+			if strings.HasPrefix(f, "-modfile=") || strings.HasPrefix(f, "--modfile=") {
+				flags = append(flags, f)
+			} else {
+				keep = append(keep, f)
+			}
+		}
+		if flags == nil {
+			return env, nil
+		}
+		out := append([]string{}, env...)
+		out[i] = "GOFLAGS=" + strings.Join(keep, " ")
+		return out, flags
+	}
+	return env, nil
 }
