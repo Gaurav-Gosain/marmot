@@ -1,6 +1,7 @@
 // Package hostmod gives a module that does not require marmot the host
 // packages of a marmot root: package web and its bindings (web/wgpu,
-// web/webgl, web/fetch), package workers and package vec. A program in marmot's module finds
+// web/webgl, web/fetch), package workers, and packages vec, linalg and cpu
+// (Packages). A program in marmot's module finds
 // them as its own packages. A program in another module would need a
 // require of marmot, and the go command would then want every module
 // marmot's tools depend on. So the go command reads another go.mod
@@ -31,15 +32,35 @@ import (
 // Module is the module path of marmot.
 const Module = "github.com/Gaurav-Gosain/marmot"
 
-// dirs are the directories of the root that the host module holds.
-var dirs = []string{"web", "workers", "vec", "internal/hostcall"}
+// Packages are the host packages: the root's library packages, by their path in
+// the root, that a program outside marmot's module may import (and
+// internal/hostcall, which they use). Other lists of host packages derive from
+// this one (deploy/play/playfs.HostPackages); TestPackages checks it against the
+// root's directories.
+var Packages = []string{"web", "web/fetch", "web/webgl", "web/wgpu", "workers", "vec", "linalg", "cpu", "internal/hostcall"}
+
+// dirs are the directories of the root that the host module holds: the
+// packages of Packages that are not inside another one.
+var dirs = func() []string {
+	var ds []string
+	for _, p := range Packages {
+		inside := false
+		for _, q := range Packages {
+			inside = inside || strings.HasPrefix(p, q+"/")
+		}
+		if !inside {
+			ds = append(ds, p)
+		}
+	}
+	return ds
+}()
 
 // hostGo is the go version of the host module: its packages need
 // generics and range over integers.
 const hostGo = "1.22"
 
 // Missing reports whether text (an error, or go list output) names a host
-// package (web, its bindings, web/fetch, workers, vec): the go command can run
+// package (Packages, internal ones aside): the go command can run
 // again with the host module (ModFile).
 func Missing(text string) bool {
 	for _, p := range dirs {

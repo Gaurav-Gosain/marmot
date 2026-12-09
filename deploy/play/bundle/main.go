@@ -5,7 +5,7 @@
 //	/root     a marmot root for MARMOT_ROOT: build/cache/types holds the export data of
 //	          those packages, made by the browser's own marmot-play.wasm (run here under node),
 //	          so the browser type-checks only the program and never the standard library.
-//	          It also holds the source of the host packages of -target web (HostPackages) and
+//	          It also holds the source of the host packages of -target web (playfs.HostPackages) and
 //	          a go.mod for them: a program for a web page replaces marmot's module with /root.
 //
 // Every GOROOT file gets one fixed modification time: the export data cache is keyed by
@@ -31,19 +31,6 @@ import (
 	"github.com/Gaurav-Gosain/marmot/internal/loader"
 )
 
-// Packages are the standard packages a playground program may import (with their
-// dependencies). Others report that they are not in the playground.
-var Packages = strings.Fields(`
-	bufio bytes cmp container/heap container/list container/ring context crypto/md5
-	crypto/sha256 encoding/base64 encoding/binary encoding/csv encoding/hex encoding/json
-	errors fmt hash/crc32 hash/fnv io iter maps math math/big math/bits math/cmplx math/rand
-	math/rand/v2 os path reflect regexp runtime slices sort strconv strings sync sync/atomic
-	text/tabwriter text/template time unicode unicode/utf16 unicode/utf8 unique`)
-
-// HostPackages are the root's packages that a program for a web page may import, with
-// their export data for -target web.
-var HostPackages = []string{"web", "web/wgpu", "web/webgl", "internal/hostcall"}
-
 func main() {
 	wasm := flag.String("wasm", "", "marmot-play.wasm (GOOS=wasip1 GOARCH=wasm go build ./cmd/marmot-play)")
 	out := flag.String("o", "play-fs.tar", "output tar")
@@ -63,11 +50,14 @@ func main() {
 	realRoot := goEnv("GOROOT")
 	abs, err := filepath.Abs(*root)
 	check(err)
+	hostPackages, err := playfs.HostPackages(abs)
+	check(err)
+	fmt.Println("host packages:", strings.Join(hostPackages, " "))
 	merged, err := loader.MergedGOROOT(realRoot, filepath.Join(abs, "lib", "src"), filepath.Join(stage, "merge"))
 	check(err)
 
 	// The packages and their directories, as go list has them for wasip1/wasm.
-	cmd := exec.Command("go", append([]string{"list", "-deps", "-f", "{{if .Standard}}{{.ImportPath}}\t{{.Dir}}{{end}}"}, Packages...)...)
+	cmd := exec.Command("go", append([]string{"list", "-deps", "-f", "{{if .Standard}}{{.ImportPath}}\t{{.Dir}}{{end}}"}, playfs.Packages...)...)
 	cmd.Env = append(os.Environ(), "GOROOT="+merged, "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0",
 		"GOFLAGS=-tags=marmot,purego,noasm,math_big_pure_go", "GOTOOLCHAIN=local", "GOWORK=off")
 	cmd.Dir = stage
@@ -97,7 +87,7 @@ func main() {
 
 	// The host packages, with a go.mod of marmot's module path.
 	hostDir := filepath.Join(dst, "root")
-	for _, p := range HostPackages {
+	for _, p := range hostPackages {
 		_, err := playfs.CopyGoFiles(filepath.Join(abs, filepath.FromSlash(p)), filepath.Join(hostDir, filepath.FromSlash(p)))
 		check(err)
 	}
@@ -113,7 +103,7 @@ func main() {
 	}
 	var b strings.Builder
 	b.WriteString("package main\n\nimport (\n")
-	for _, p := range Packages {
+	for _, p := range playfs.Packages {
 		fmt.Fprintf(&b, "\t_ %q\n", p)
 	}
 	b.WriteString(")\n\nfunc main() {}\n")
@@ -134,12 +124,12 @@ func main() {
 	// build's tags (marmot_web).
 	b.Reset()
 	b.WriteString("package main\n\nimport (\n")
-	for _, p := range HostPackages {
+	for _, p := range hostPackages {
 		if !strings.HasPrefix(p, "internal/") {
 			fmt.Fprintf(&b, "\t_ %q\n", loader.MarmotModule+"/"+p)
 		}
 	}
-	for _, p := range Packages {
+	for _, p := range playfs.Packages {
 		fmt.Fprintf(&b, "\t_ %q\n", p)
 	}
 	b.WriteString(")\n\nfunc main() {}\n")

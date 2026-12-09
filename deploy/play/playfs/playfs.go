@@ -1,18 +1,96 @@
-// Package playfs holds what the browser playground's file system tools (deploy/play/bundle,
-// deploy/play/pack) share: copying a package's Go files and writing a directory as a tar the
-// page loads (memfs.js loadTar).
+// Package playfs holds what the browser playground's tools (deploy/play/bundle,
+// deploy/play/pack, deploy/play/stdobj) share: the packages a playground program may import,
+// copying a package's Go files and writing a directory as a tar the page loads (memfs.js
+// loadTar).
 package playfs
 
 import (
 	"archive/tar"
+	"go/parser"
+	"go/token"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Gaurav-Gosain/marmot/internal/hostmod"
 )
+
+// Packages are the standard packages a playground program may import (with their
+// dependencies). Others report that they are not in the playground.
+var Packages = strings.Fields(`
+	bufio bytes cmp container/heap container/list container/ring context crypto/md5
+	crypto/sha256 encoding/base64 encoding/binary encoding/csv encoding/hex encoding/json
+	errors fmt hash/crc32 hash/fnv io iter maps math math/big math/bits math/cmplx math/rand
+	math/rand/v2 os path reflect regexp runtime slices sort strconv strings sync sync/atomic
+	text/tabwriter text/template time unicode unicode/utf16 unicode/utf8 unique`)
+
+// HostPackages are the host packages (hostmod.Packages, by their path in root) that a
+// program for a web page in the playground may import: those whose imports are all in
+// Packages, unsafe or other such host packages. A host package that needs more (net/http)
+// stays out.
+func HostPackages(root string) ([]string, error) {
+	imports := map[string][]string{}
+	for _, p := range hostmod.Packages {
+		dir := filepath.Join(root, filepath.FromSlash(p))
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range ents {
+			n := e.Name()
+			if e.IsDir() || !strings.HasSuffix(n, ".go") || strings.HasSuffix(n, "_test.go") {
+				continue
+			}
+			// Every file, whatever its build tags: CopyGoFiles copies them all.
+			f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, n), nil, parser.ImportsOnly)
+			if err != nil {
+				return nil, err
+			}
+			for _, im := range f.Imports {
+				path, err := strconv.Unquote(im.Path.Value)
+				if err != nil {
+					return nil, err
+				}
+				imports[p] = append(imports[p], path)
+			}
+		}
+	}
+	ok := map[string]bool{"unsafe": true}
+	for _, p := range Packages {
+		ok[p] = true
+	}
+	in := map[string]bool{}
+	for _, p := range hostmod.Packages {
+		in[p] = true
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, p := range hostmod.Packages {
+			if !in[p] {
+				continue
+			}
+			for _, im := range imports[p] {
+				rel, host := strings.CutPrefix(im, hostmod.Module+"/")
+				if host && !in[rel] || !host && !ok[im] {
+					in[p], changed = false, true
+					break
+				}
+			}
+		}
+	}
+	var out []string
+	for _, p := range hostmod.Packages {
+		if in[p] {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
 
 // FixedTime is the modification time of every source file in the playground's file system:
 // the export data cache is keyed by file sizes and times, and the browser's in-memory file
