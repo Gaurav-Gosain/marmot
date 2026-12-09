@@ -49,7 +49,7 @@
 </div>
 </div>
 {{else}}<pre class="code"><code>{{.Code}}</code></pre>
-{{end}}{{if .Run}}<div class="run-bar"><button class="btn run" type="button" data-wasm="{{.Run}}"{{if .Unordered}} data-unordered="1"{{end}}>Run</button><span class="run-status" role="status" aria-live="polite"></span></div>
+{{end}}{{if .Run}}<div class="run-bar"><button class="btn run" type="button" data-wasm="{{.Run}}"{{if .Unordered}} data-unordered="1"{{end}}{{with .TestPkg}} data-testpkg="{{.}}"{{end}}>Run</button><span class="run-status" role="status" aria-live="polite"></span></div>
 <pre class="output run-out" hidden><code></code></pre>
 {{end}}{{if .HasOutput}}<p class="out-label">{{if .Run}}Expected output{{else}}Output{{end}}{{if .Unordered}}, in any order{{end}}</p>
 <pre class="output expected"><code>{{.Output}}</code></pre>{{end}}

@@ -57,8 +57,12 @@ type exampleView struct {
 	Runnable  bool          // a complete program can be built from it
 	Mgo       template.HTML // the example in .mgo, when it is written in .mgo; Code is the Go it lowers to
 	MgoText   string
-	Run       string // URL of the example's WASI module, relative to the page
-	NoRun     string // why the example cannot run, when examples are built
+	// TestPkg is the package of an example in an external test package,
+	// such as fmt_test. The example runs as package main, so the names of
+	// its types print with main. where its output comment has TestPkg.
+	TestPkg string
+	Run     string // URL of the example's WASI module, relative to the page
+	NoRun   string // why the example cannot run, when examples are built
 
 	play *ast.File // the complete program, or nil
 }
@@ -375,6 +379,9 @@ func (g *pageGen) examples(exs []*doc.Example, owner string) []*exampleView {
 			Unordered: ex.Unordered,
 			Runnable:  ex.Play != nil,
 			play:      ex.Play,
+		}
+		if pn := g.p.testPkg[g.p.Fset.File(ex.Code.Pos()).Name()]; strings.HasSuffix(pn, "_test") {
+			ev.TestPkg = pn
 		}
 		if mgoText != "" {
 			ev.MgoText = mgoText

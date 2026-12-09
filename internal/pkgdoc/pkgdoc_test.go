@@ -177,7 +177,7 @@ func TestRunExamples(t *testing.T) {
 	page, _ := os.ReadFile(filepath.Join(out, "example.com/demo/index.html"))
 	for _, want := range []string{
 		`data-wasm="_ex/example-package.wasm"`,
-		`data-wasm="_ex/example-Square_Scale.wasm"`,
+		`data-wasm="_ex/example-Square_Scale.wasm" data-testpkg="demo_test"`,
 		"does not build for WebAssembly: demo.Millimetre: not supported here</p>",
 	} {
 		if !strings.Contains(string(page), want) {

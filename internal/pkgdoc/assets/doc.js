@@ -128,8 +128,14 @@
           if (m.type === "error") return done("The program did not run: " + m.message, "bad");
           if (!expected) return done(m.code === 0 ? "Exited normally." : "Exit status " + m.code + ".", m.code === 0 ? "ok" : "bad");
           var norm = function (s) { s = s.replace(/\s+$/, "").split("\n").map(function (l) { return l.replace(/\s+$/, ""); }); if (btn.dataset.unordered) s.sort(); return s.join("\n"); };
-          var same = norm(text) === norm(expected.textContent);
-          done(same ? "Output matches." : "Output differs from the expected output.", same ? "ok" : "bad");
+          var want = norm(expected.textContent), got = norm(text), same = got === want, renamed = false;
+          // The example runs as package main: type names that go test
+          // prints as fmt_test.T print as main.T here.
+          if (!same && btn.dataset.testpkg) {
+            renamed = got === want.split(btn.dataset.testpkg + ".").join("main.");
+            same = renamed;
+          }
+          done(same ? (renamed ? "Output matches, with package main in type names." : "Output matches.") : "Output differs from the expected output.", same ? "ok" : "bad");
         }
       };
       fetch(btn.dataset.wasm).then(function (r) {

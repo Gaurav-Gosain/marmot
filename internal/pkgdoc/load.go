@@ -56,6 +56,8 @@ type Package struct {
 	syntax []*ast.File
 	objs   map[token.Pos]types.Object // identifier position to object
 	mgo    map[string]*mgoSource      // .mgo test files by the name of their lowered file
+	// testPkg is the package name of each test file: NAME or NAME_test.
+	testPkg map[string]string
 
 	anchorsOnce sync.Once
 	anchorSet   map[string]bool
@@ -176,6 +178,10 @@ func newPackage(lp *packages.Package, cfg LoadConfig) (*Package, error) {
 	p.mgo = mgos
 	if err != nil {
 		return nil, err
+	}
+	p.testPkg = map[string]string{}
+	for _, f := range tests {
+		p.testPkg[lp.Fset.File(f.Pos()).Name()] = f.Name.Name
 	}
 	files = append(files, tests...)
 	var mode doc.Mode
