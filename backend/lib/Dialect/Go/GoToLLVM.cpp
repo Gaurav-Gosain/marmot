@@ -9,7 +9,11 @@
 // the block or to a panic block. Each function gets one panic block per
 // runtime panic function and argument types; it takes the panic arguments as
 // block arguments, calls the noreturn runtime function, and is unreachable
-// after. The branch is weighted as never taken.
+// after. The branch is weighted as never taken. With MARMOT_PANICSITE=1 each
+// check gets a panic block of its own, with the location of the check, and
+// the panic functions are nomerge: one shared call has one pc, so the pc
+// table can give it only one line, and the panic of every other check in the
+// function reported a wrong line.
 #include <cstdlib>
 #include "marmot/Dialect/Go/Passes.h"
 #include "marmot/Dialect/Go/TargetLayout.h"
@@ -342,21 +346,35 @@ private:
     fn.setPassthroughAttr(b.getArrayAttr(attrs));
   }
 
+  // MARMOT_PANICSITE=1: a panic block per check, and nomerge panic
+  // functions (the file comment).
+  static bool panicSiteOn() {
+    static const bool on = [] {
+      const char *e = std::getenv("MARMOT_PANICSITE");
+      return e && StringRef(e) == "1";
+    }();
+    return on;
+  }
+
   // Declares a noreturn, cold runtime panic function.
   FailureOr<LLVM::LLVMFuncOp> panicFunc(Operation *at, StringRef name,
                                         ArrayRef<Type> params) {
     bool existed = symbols.lookup(("runtime." + name).str()) != nullptr;
     auto fn = runtimeFunc(at, name, Type(), params);
-    if (failed(fn) || existed)
+    if (failed(fn))
       return fn;
-    fn->setPassthroughAttr(b.getArrayAttr(
-        {b.getStringAttr("noreturn"), b.getStringAttr("cold"),
-         b.getStringAttr("nounwind")}));
+    if (!existed)
+      fn->setPassthroughAttr(b.getArrayAttr(
+          {b.getStringAttr("noreturn"), b.getStringAttr("cold"),
+           b.getStringAttr("nounwind")}));
+    if (panicSiteOn())
+      addPassthrough(*fn, "nomerge");
     return fn;
   }
 
   // The shared panic block of the function containing at, for runtime
-  // function name with the given argument types.
+  // function name with the given argument types; with MARMOT_PANICSITE=1 a
+  // new block for each call.
   FailureOr<Block *> panicBlock(Operation *at, StringRef name,
                                 ArrayRef<Type> params) {
     Region *body = &at->getParentOfType<LLVM::LLVMFuncOp>().getBody();
@@ -366,7 +384,7 @@ private:
       os << "," << t;
     }
     auto &slot = panicBlocks[{body, key}];
-    if (slot)
+    if (slot && !panicSiteOn())
       return slot;
     auto fn = panicFunc(at, name, params);
     if (failed(fn))
@@ -957,6 +975,8 @@ private:
       return failure();
     if (!existed)
       addPassthrough(*fn, "noreturn");
+    if (panicSiteOn())
+      addPassthrough(*fn, "nomerge");
     call(op.getLoc(), *fn, {op.getValue()});
     LLVM::UnreachableOp::create(b, op.getLoc());
     op.erase();

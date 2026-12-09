@@ -22,7 +22,8 @@ var sharedEnv = []string{
 	"MARMOT_GPU_REMARKS",
 	"MARMOT_ITABCACHE", // per-site itab caches: codegen (llvm dialect) and GoToLLVM (go dialect)
 	"MARMOT_LOOPNF_ALIGN",
-	"MARMOT_MAX_JOBS", // one job limit for both
+	"MARMOT_MAX_JOBS",  // one job limit for both
+	"MARMOT_PANICSITE", // a panic call per check: codegen (llvm dialect) and GoToLLVM (go dialect)
 	"MARMOT_PCLN_VERSION",
 	// The driver keys, lists or tests these backend switches (stamp.go, its tests).
 	"MARMOT_ESCAPE_ROUNDS", "MARMOT_MAX_MEM_MB", "MARMOT_MAX_SECONDS", "MARMOT_MEMLOG",

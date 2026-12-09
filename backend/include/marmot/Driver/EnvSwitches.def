@@ -25,6 +25,8 @@ MARMOT_ENV_KEY(MARMOT_SPLIT_REACH)
 MARMOT_ENV_KEY(MARMOT_BOXSCALAR)
 // Per-site itab caches in the go.type_assert lowering (GoToLLVM.cpp).
 MARMOT_ENV_KEY(MARMOT_ITABCACHE)
+// A panic block per check and nomerge panic functions (GoToLLVM.cpp).
+MARMOT_ENV_KEY(MARMOT_PANICSITE)
 MARMOT_ENV_KEY(MARMOT_ESCAPE_ROUNDS)
 // Rule V without -par (marmot-backend.cpp, Loops VersionOnlyPass).
 MARMOT_ENV_KEY(MARMOT_LOOPS_VERSION)

@@ -533,6 +533,9 @@ func (m *moduleGen) funcAttrs(fn *ssa.Function, sym string, decl bool) string {
 	if isNoreturn(fn) {
 		pass = append(pass, `"noreturn"`)
 	}
+	if fn.Pkg != nil && fn.Pkg.Pkg.Path() == "runtime" && isPanicSite(fn.Name(), isNoreturn(fn)) {
+		pass = append(pass, `"nomerge"`)
+	}
 	if sym == "rt_setjmp" {
 		pass = append(pass, `"returns_twice"`)
 	}
