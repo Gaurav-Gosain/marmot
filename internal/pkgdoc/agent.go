@@ -207,8 +207,12 @@ func (s *site) jsonPkg(p *Package, d *pageData) jsonPackage {
 			for _, u := range s.used.list(&linker{site: s}, p.Path, n) {
 				users = append(users, u.Name)
 			}
+			sig := v.Sig
+			if s, ok := v.sigs[n]; ok {
+				sig = s
+			}
 			jp.Symbols = append(jp.Symbols, jsonSymbol{
-				Name: n, Kind: v.Kind, Signature: v.Sig, Synopsis: p.Doc.Synopsis(v.doc),
+				Name: n, Kind: v.Kind, Signature: sig, Synopsis: p.Doc.Synopsis(v.doc),
 				HTML: p.Path + "/index.html#" + n, Source: v.SrcLabel, Deprecated: v.Deprecated,
 				UsedBy: users,
 			})

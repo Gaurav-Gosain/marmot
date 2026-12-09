@@ -453,6 +453,76 @@ func TestUsedBy(t *testing.T) {
 	}
 }
 
+// TestExamplesFor: only the packages that -examples=PATTERNS selects
+// have their examples built.
+func TestExamplesFor(t *testing.T) {
+	dir, _ := filepath.Abs("testdata/demo")
+	env := append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off", "GOPROXY=off")
+	pkgs, err := Load(LoadConfig{Dir: dir, Patterns: []string{"./..."}, Env: env})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	build := func(context.Context, string) ([]byte, error) { calls.Add(1); return []byte("\x00asm"), nil }
+	run := fstest.MapFS{"run-worker.js": {Data: []byte("//\n")}}
+	for _, c := range []struct {
+		patterns []string
+		want     int32
+	}{
+		{[]string{"./sub/..."}, 0},
+		{[]string{"example.com/demo/sub", "./sub"}, 0},
+		{[]string{"./..."}, 4},
+		{[]string{"example.com/demo"}, 4},
+		{[]string{"example.com/..."}, 4},
+		{[]string{"std/..."}, 0},
+	} {
+		calls.Store(0)
+		opt := Options{Out: t.TempDir(), Build: build, Run: run, ExamplesFor: MatchPackages(dir, c.patterns)}
+		if err := Generate(pkgs, opt); err != nil {
+			t.Fatal(err)
+		}
+		if n := calls.Load(); n != c.want {
+			t.Errorf("%v: built %d examples, want %d", c.patterns, n, c.want)
+		}
+	}
+}
+
+// TestIndexSignatures: in the index, each name of a constant or variable
+// group has its own short signature, not the whole group, so the index
+// grows with the number of names and not with its square.
+func TestIndexSignatures(t *testing.T) {
+	pkgs, err := Load(LoadConfig{Patterns: []string{"syscall"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := Generate(pkgs, Options{Out: out}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(out, "index.json"))
+	var ji jsonIndex
+	if err := json.Unmarshal(b, &ji); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, p := range ji.Packages {
+		for _, s := range p.Symbols {
+			if s.Kind != "const" && s.Kind != "var" {
+				continue
+			}
+			n++
+			if !strings.HasPrefix(s.Signature, s.Kind+" "+s.Name) || len(s.Signature) > 200 {
+				t.Errorf("%s: signature %.80q", s.Name, s.Signature)
+				break
+			}
+		}
+	}
+	if n < 1000 {
+		t.Errorf("syscall has %d constants and variables, want more than 1000", n)
+	}
+	t.Logf("index.json: %d bytes for %d constants and variables", len(b), n)
+}
+
 // TestDeclLinks checks the links in signatures: to the package's own
 // types, to other packages and to builtins.
 func TestDeclLinks(t *testing.T) {

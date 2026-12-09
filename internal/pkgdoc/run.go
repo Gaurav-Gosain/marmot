@@ -19,6 +19,36 @@ import (
 // preview 1 module, for the Run buttons of examples.
 type Builder func(ctx context.Context, dir string) (wasm []byte, err error)
 
+// MatchPackages returns a test for the packages that match patterns, as
+// the go command matches them: an import path, or a path ending in /...
+// for a tree of packages. A pattern that starts with ./ or ../ names
+// directories relative to dir.
+func MatchPackages(dir string, patterns []string) func(*Package) bool {
+	return func(p *Package) bool {
+		for _, pat := range patterns {
+			pat = strings.TrimSpace(pat)
+			tree := false
+			if pat == "..." {
+				return true
+			}
+			if t, ok := strings.CutSuffix(pat, "/..."); ok {
+				pat, tree = t, true
+			}
+			if pat == "." || pat == ".." || strings.HasPrefix(pat, "./") || strings.HasPrefix(pat, "../") {
+				d := filepath.Join(dir, filepath.FromSlash(pat))
+				if p.Dir == d || tree && strings.HasPrefix(p.Dir, d+string(filepath.Separator)) {
+					return true
+				}
+				continue
+			}
+			if p.Path == pat || tree && strings.HasPrefix(p.Path, pat+"/") {
+				return true
+			}
+		}
+		return false
+	}
+}
+
 // relImport matches the relative module names in a JavaScript module:
 // static imports, dynamic import() calls and any other quoted ./NAME.js.
 var relImport = regexp.MustCompile(`['"]\./([\w.-]+\.js)['"]`)

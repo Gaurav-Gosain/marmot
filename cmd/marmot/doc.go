@@ -19,9 +19,41 @@ import (
 
 type docFlags struct {
 	out, tags, title, serve *string
-	verbose, examples       *bool
+	verbose                 *bool
+	examples                examplesFlag
 	jobs                    *int
 }
+
+// examplesFlag is -examples: alone it selects every package, and
+// -examples=PATTERNS the packages that match the comma-separated patterns.
+type examplesFlag struct {
+	on       bool
+	patterns []string
+}
+
+func (e *examplesFlag) String() string {
+	if e == nil || !e.on {
+		return "false"
+	}
+	if len(e.patterns) == 0 {
+		return "true"
+	}
+	return strings.Join(e.patterns, ",")
+}
+
+func (e *examplesFlag) Set(s string) error {
+	switch s {
+	case "true":
+		e.on, e.patterns = true, nil
+	case "false", "":
+		e.on, e.patterns = false, nil
+	default:
+		e.on, e.patterns = true, strings.Split(s, ",")
+	}
+	return nil
+}
+
+func (e *examplesFlag) IsBoolFlag() bool { return true }
 
 func newDocFlags() (*flag.FlagSet, *docFlags) {
 	fs := flag.NewFlagSet("doc", flag.ContinueOnError)
@@ -30,7 +62,7 @@ func newDocFlags() (*flag.FlagSet, *docFlags) {
 	f.tags = fs.String("tags", "", "comma-separated build tags")
 	f.title = fs.String("title", "", "site title (default: the module path, or Go standard library)")
 	f.verbose = fs.Bool("v", false, "print packages that have errors")
-	f.examples = fs.Bool("examples", false, "build each example that is a complete program to WebAssembly, so its page can run it")
+	fs.Var(&f.examples, "examples", "build the examples that are complete programs to WebAssembly, so their pages can run them; -examples=PATTERNS builds them only for the matching packages")
 	f.jobs = fs.Int("j", 4, "examples built at a time")
 	f.serve = fs.String("serve", "", "serve the site on this address, such as localhost:6060, and rebuild it when a file changes")
 	return fs, f
@@ -81,7 +113,7 @@ func cmdDoc(args []string) int {
 		}
 	}
 	opt := pkgdoc.Options{Out: *f.out, Title: title, GoVersion: goRelease()}
-	if *f.examples {
+	if f.examples.on {
 		exe, err := os.Executable()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "marmot doc:", err)
@@ -91,6 +123,9 @@ func cmdDoc(args []string) int {
 		opt.Run = play.RunAssets()
 		opt.BuildID = buildID(exe)
 		opt.Jobs = *f.jobs
+		if len(f.examples.patterns) > 0 {
+			opt.ExamplesFor = pkgdoc.MatchPackages(wd, f.examples.patterns)
+		}
 		if d, err := os.UserCacheDir(); err == nil {
 			opt.CacheDir = filepath.Join(d, "marmot", "doc-examples")
 		}

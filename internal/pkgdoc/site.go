@@ -38,6 +38,9 @@ type Options struct {
 	BuildID  string // names the builder in the cache key, such as its version
 	CacheDir string // keeps built examples between runs; "" for none
 	Jobs     int    // examples built at a time; 0 means 4
+	// ExamplesFor, when set, selects the packages whose examples Build
+	// compiles. nil selects every package.
+	ExamplesFor func(*Package) bool
 }
 
 type site struct {
@@ -88,7 +91,9 @@ func Generate(pkgs []*Package, opt Options) error {
 	if err := s.write("llms-full.txt", []byte(full.String())); err != nil {
 		return err
 	}
-	j, err := json.MarshalIndent(jsonIndex{Generator: "marmot doc", Go: opt.GoVersion, Packages: idx}, "", "  ")
+	// Compact: the index of a large site must stay small enough for static
+	// hosts with a size limit per file.
+	j, err := json.Marshal(jsonIndex{Generator: "marmot doc", Go: opt.GoVersion, Packages: idx})
 	if err != nil {
 		return err
 	}
@@ -205,7 +210,8 @@ func (s *site) pkg(p *Package) (jsonPackage, string, error) {
 		Funcs:       g.funcs(p.Doc.Funcs, "func"),
 		Types:       g.types(p.Doc.Types),
 	}
-	d.Runs = s.opt.Build != nil
+	runs := s.opt.Build != nil && (s.opt.ExamplesFor == nil || s.opt.ExamplesFor(p))
+	d.Runs = runs
 	attach := func(v *declView) {
 		v.UsedBy = s.used.list(g.l, p.Path, append([]string{v.ID}, v.IDs...)...)
 	}
@@ -241,7 +247,7 @@ func (s *site) pkg(p *Package) (jsonPackage, string, error) {
 			d.AllExamples = append(d.AllExamples, f.Examples...)
 		}
 	}
-	if s.opt.Build != nil {
+	if runs {
 		if err := s.buildExamples(p, d.AllExamples); err != nil {
 			return jsonPackage{}, "", err
 		}

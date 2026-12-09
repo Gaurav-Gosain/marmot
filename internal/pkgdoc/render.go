@@ -19,11 +19,14 @@ import (
 // declView is one documented declaration: a group of constants or
 // variables, a function, a type or a method.
 type declView struct {
-	ID         string     // anchor
-	IDs        []string   // more anchors, for the other names of a group
-	UsedBy     []usedView // the packages of the site that use it
-	Anchors    []string   // anchors of interface methods and struct fields: Type.Name
-	Kind       string     // const, var, func, type, method
+	ID     string     // anchor
+	IDs    []string   // more anchors, for the other names of a group
+	UsedBy []usedView // the packages of the site that use it
+	// sigs is the signature of each name of a constant or variable group,
+	// for the index: one line per name, not the whole group.
+	sigs       map[string]string
+	Anchors    []string // anchors of interface methods and struct fields: Type.Name
+	Kind       string   // const, var, func, type, method
 	Name       string
 	Recv       string        // the receiver type of a method, such as *Buffer
 	Sig        string        // a one-line signature for the index
@@ -250,6 +253,20 @@ func (g *pageGen) values(vs []*doc.Value, kind string) []*declView {
 			dv.Sig = kind + " " + v.Names[0]
 		} else {
 			dv.Sig = kind + " (" + strings.Join(v.Names, ", ") + ")"
+		}
+		dv.sigs = map[string]string{}
+		for _, s := range v.Decl.Specs {
+			vs, ok := s.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			typ := ""
+			if vs.Type != nil {
+				typ = " " + types.ExprString(vs.Type)
+			}
+			for _, n := range vs.Names {
+				dv.sigs[n.Name] = kind + " " + n.Name + typ
+			}
 		}
 		dv.Src, dv.SrcLabel = g.src(v.Decl.Pos())
 		out = append(out, dv)

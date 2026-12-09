@@ -23,6 +23,7 @@ marmot follows the `go` command where it can. Run it inside a Go module.
 | `marmot sysroot add linux/arm64` | Fetch the C headers of a target and build marmot's runtime for it, to cross compile. |
 | `marmot runtime add linux/arm64` | Build marmot's runtime for a target again (`sysroot add` does it for you). |
 | `marmot cgo show main.go` | List a file's C functions with their prototypes and call paths, its C types and exports. |
+| `marmot doc [packages]` | Write a static documentation site for packages, with pages for people and files for coding agents (see [Package documentation](#package-documentation)). |
 | `marmot bind HEADER` | Generate Go bindings (a plain cgo file) from a C header; see [Bindings from C headers](#bindings-from-c-headers). |
 | `marmot doctor` | Check the installation and the environment and say what to fix. |
 | `marmot env`, `marmot list`, `marmot mod` | Run `go env`, `go list` or `go mod` with the same arguments, for tools that run marmot in place of `go` (see [marmot in place of go](#marmot-in-place-of-go)). |
@@ -875,6 +876,39 @@ goroutine of a bubble runs at a time, and at every channel operation, select, `g
 specific preemptions). It stops at the first failing schedule (a failed test, a panic, or a
 deadlock of the bubble) and prints how to run it again: `marmot test -run TestX -schedule=random:17`.
 In JSON the failing test line carries `"schedule"`.
+
+## Package documentation
+
+`marmot doc` writes a static site for the packages that you name. Each package gets an HTML page, a markdown page (`pkg.md`) and an entry in `llms.txt` and `index.json`. Each symbol shows its source and the packages of the site that use it.
+
+```
+marmot doc -o site ./...
+marmot doc -o site ./... std
+marmot doc -serve localhost:6060 ./...
+```
+
+The second command adds the standard library to the site. With `-serve`, marmot serves the site and writes it again when a file changes.
+
+| Flag | Meaning |
+| --- | --- |
+| `-o dir` | Output directory. The default is `doc`. |
+| `-title text` | Site title. The default is the module path. |
+| `-examples` | Compile each example that is a complete program to WebAssembly. Its page then has a Run button. |
+| `-examples=patterns` | Compile the examples of the matching packages only, for example `-examples=./...`. Use this for a site that includes `std`. |
+| `-j n` | Number of examples that compile at the same time. The default is 4. |
+| `-tags a,b` | Build tags. |
+| `-v` | Print the packages that have errors. |
+
+Example files in `.mgo` show the `.mgo` source first, with the Go that it lowers to next to it.
+
+### Publish a module site
+
+1. Write the site: `marmot doc -examples -o site ./...`.
+2. Copy the `site` directory to a static host, for example GitHub Pages, Cloudflare Pages or an S3 bucket.
+
+All links are relative. The site works at any base path, for example `https://example.com/pkg/`. The pages also open from the disk without a server. The Run button needs HTTP, because the browser loads the example modules with `fetch`.
+
+Each module gets its own `llms.txt` at `MODULE/llms.txt`. Point coding agents to it, or to `index.json` for the whole site.
 
 ## Coding agents
 
