@@ -12,10 +12,10 @@
       {{if .Vars}}<li><a href="#pkg-variables">Variables</a></li>{{end}}
     </ul>
     {{if .Funcs}}<p class="grp">Functions</p>
-    <ul>{{range .Funcs}}<li data-sym="{{.Name}}"><a class="sym" href="#{{.ID}}">{{.Name}}</a></li>{{end}}</ul>{{end}}
+    <ul>{{range .Funcs}}<li data-sym="{{.Name}}"><a class="sym k-func" href="#{{.ID}}">{{.Name}}</a></li>{{end}}</ul>{{end}}
     {{if .Types}}<p class="grp">Types</p>
-    <ul>{{range .Types}}<li data-sym="{{.Name}}"><a class="sym" href="#{{.ID}}">{{.Name}}</a>{{if or .Funcs .Methods}}
-      <ul class="sub">{{range .Funcs}}<li data-sym="{{.Name}}"><a class="sym" href="#{{.ID}}">{{.Name}}</a></li>{{end}}{{range .Methods}}<li data-sym="{{.ID}}"><a class="sym" href="#{{.ID}}">{{.Name}}</a></li>{{end}}</ul>{{end}}</li>{{end}}</ul>{{end}}
+    <ul>{{range .Types}}<li data-sym="{{.Name}}"><a class="sym k-type" href="#{{.ID}}">{{.Name}}</a>{{if or .Funcs .Methods}}
+      <ul class="sub">{{range .Funcs}}<li data-sym="{{.Name}}"><a class="sym k-func" href="#{{.ID}}">{{.Name}}</a></li>{{end}}{{range .Methods}}<li data-sym="{{.ID}}"><a class="sym k-method" href="#{{.ID}}">{{.Name}}</a></li>{{end}}</ul>{{end}}</li>{{end}}</ul>{{end}}
     <ul class="sec-links"><li><a href="#pkg-files">Source files</a></li></ul>
   </nav>
 </aside>

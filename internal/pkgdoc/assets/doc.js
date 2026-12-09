@@ -10,8 +10,10 @@
   var themeBtn = $("#theme");
   function showTheme() {
     var t = document.documentElement.dataset.theme || "auto";
-    themeBtn.textContent = t.charAt(0).toUpperCase() + t.slice(1);
-    themeBtn.setAttribute("aria-label", "Color theme: " + t);
+    var name = t === "auto" ? "automatic" : t;
+    themeBtn.dataset.mode = t;
+    themeBtn.setAttribute("aria-label", "Color theme: " + name);
+    themeBtn.title = "Color theme: " + name;
   }
   if (themeBtn) {
     showTheme();

@@ -58,7 +58,7 @@ code, pre, kbd { font-family: var(--font-mono); font-variant-ligatures: none; }
 .top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 1rem; height: var(--top); padding: 0 1.25rem; background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: saturate(1.8) blur(10px); -webkit-backdrop-filter: saturate(1.8) blur(10px); border-bottom: 1px solid var(--border); }
 .brand { display: flex; align-items: center; gap: 0.55rem; color: var(--text); font-weight: 600; font-size: 0.95rem; letter-spacing: -0.01em; white-space: nowrap; }
 .brand:hover { text-decoration: none; }
-.mark-sq { width: 0.6rem; height: 0.6rem; border-radius: 2px; background: var(--accent); }
+.brand .mark { width: 1.35rem; height: 1.35rem; color: var(--text); }
 .crumbs ol { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; font-family: var(--font-mono); font-size: 0.8125rem; }
 .crumbs li + li::before { content: "/"; margin: 0 0.4em; color: var(--border-strong); }
 .crumbs a { color: var(--text-2); }
@@ -80,6 +80,11 @@ code, pre, kbd { font-family: var(--font-mono); font-variant-ligatures: none; }
 .btn:hover { background: var(--fill); border-color: var(--border-strong); }
 .btn.ghost { border-color: transparent; background: transparent; }
 .btn.ghost:hover { background: var(--fill); }
+.btn.icon { display: inline-grid; place-items: center; width: 2rem; padding: 0; color: var(--muted); }
+.btn.icon:hover { color: var(--text); }
+.btn.icon svg { width: 1rem; height: 1rem; }
+#theme svg { display: none; }
+#theme[data-mode="auto"] .i-auto, #theme[data-mode="light"] .i-light, #theme[data-mode="dark"] .i-dark { display: block; }
 
 /* layout */
 .layout { display: grid; grid-template-columns: 16.5rem minmax(0, 1fr); }
@@ -91,6 +96,11 @@ code, pre, kbd { font-family: var(--font-mono); font-variant-ligatures: none; }
 .toc a { display: block; padding: 0.2rem 0.6rem; border-radius: var(--radius-sm); color: var(--text-2); font-size: 0.875rem; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toc a.sym { font-family: var(--font-mono); font-size: 0.8125rem; }
 .toc .sub a.sym { color: var(--muted); }
+/* Kind markers: a small letter in a square before each symbol. */
+.toc a.sym::before { display: inline-grid; place-items: center; width: 1rem; height: 1rem; margin-right: 0.5rem; border-radius: 4px; font-family: var(--font-sans); font-size: 0.625rem; font-weight: 600; line-height: 1; vertical-align: 0.05rem; }
+.toc a.k-func::before { content: "F"; color: var(--c-def); background: color-mix(in srgb, var(--c-def) 12%, transparent); }
+.toc a.k-type::before { content: "T"; color: var(--c-num); background: color-mix(in srgb, var(--c-num) 12%, transparent); }
+.toc a.k-method::before { content: "M"; color: var(--muted); background: var(--fill); }
 .toc a:hover { background: var(--fill); color: var(--text); text-decoration: none; }
 .toc a.on, .rail a.on { background: var(--accent-tint); color: var(--text); font-weight: 600; }
 .grp { margin: 1.1rem 0 0.3rem; padding: 0 0.6rem; color: var(--muted); font-size: 0.75rem; font-weight: 500; }
@@ -114,7 +124,7 @@ main > * { max-width: 52rem; }
 .pkg-head { margin-bottom: 2.5rem; }
 .kicker { margin: 0 0 0.5rem; color: var(--muted); font-size: 0.8125rem; font-weight: 500; }
 .kicker a { color: inherit; }
-h1 { margin: 0 0 1.25rem; color: var(--text); font-size: 2.25rem; font-weight: 600; line-height: 1.15; letter-spacing: -0.025em; }
+h1 { margin: 0 0 1.25rem; color: var(--text); font-size: 2.875rem; font-weight: 600; line-height: 1.1; letter-spacing: -0.03em; }
 h1.file { font-family: var(--font-mono); font-size: 1.6rem; font-weight: 500; letter-spacing: -0.01em; }
 .import { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.25rem 0.25rem 0.85rem; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 8px; }
 .import code { color: var(--text); font-size: 0.8125rem; }
@@ -228,7 +238,7 @@ pre.source .l:target { background: var(--accent-tint); }
   .top { gap: 0.6rem; padding: 0 0.9rem; }
   .crumbs { display: none; }
   .search { width: auto; flex: 1; }
-  h1 { font-size: 1.9rem; }
+  h1 { font-size: 2.25rem; }
   .card { padding: 0.9rem 0.9rem 0.3rem; }
   .members { margin: 1rem -0.9rem 0; }
   .member > summary { padding: 0.55rem 0.9rem; }
