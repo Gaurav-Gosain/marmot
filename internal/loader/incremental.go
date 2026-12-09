@@ -913,7 +913,7 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 			return err
 		}
 		if ov != nil {
-			// 测试变体可能共享源文件路径，生成的覆盖只用于当前变体。
+			// Test variants can share source paths. Keep generated rewrites local to each variant.
 			p.CompiledGoFiles = append(p.CompiledGoFiles, helpers...)
 			if files, err = st.parseFiles(p, ov); err != nil {
 				return err
