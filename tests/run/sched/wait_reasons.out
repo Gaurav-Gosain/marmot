@@ -1,0 +1,13 @@
+receive: chan receive
+send: chan send
+select: select
+empty select: select (no cases)
+receive from nil: chan receive (nil chan)
+send to nil: chan send (nil chan)
+sleep: sleep
+Mutex.Lock: sync.Mutex.Lock
+RWMutex.RLock: sync.RWMutex.RLock
+RWMutex.Lock: sync.RWMutex.Lock
+WaitGroup.Wait: sync.WaitGroup.Wait
+Cond.Wait: sync.Cond.Wait
+pipe read: IO wait

@@ -1069,6 +1069,7 @@ static void execute(rt_m *m, rt_g *g) {
   }
   m->curg = g;
   g->m = m;
+  g->waitreason = WAIT_NONE;  // a park that names no reason must not show the last one
   dit_switch(m, g);
 #if RT_TRACE
   if (tv2_active()) tv2_ev(m, TV2_EV_GO_START, 2, (uint64_t)g->id, ++g->tv2_seq, 0, 0);

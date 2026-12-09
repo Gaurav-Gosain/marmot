@@ -350,6 +350,10 @@ const (
 	waitReasonIOWait
 	waitReasonCoroutine
 	waitReasonSynctestWait
+	waitReasonSyncMutexLock
+	waitReasonSyncRWMutexRLock
+	waitReasonSyncRWMutexLock
+	waitReasonSyncWaitGroupWait
 )
 
 var waitReasonNames = [...]string{
@@ -366,4 +370,8 @@ var waitReasonNames = [...]string{
 	waitReasonIOWait:             "IO wait",
 	waitReasonCoroutine:          "coroutine",
 	waitReasonSynctestWait:       "synctest.Wait",
+	waitReasonSyncMutexLock:      "sync.Mutex.Lock",
+	waitReasonSyncRWMutexRLock:   "sync.RWMutex.RLock",
+	waitReasonSyncRWMutexLock:    "sync.RWMutex.Lock",
+	waitReasonSyncWaitGroupWait:  "sync.WaitGroup.Wait",
 }

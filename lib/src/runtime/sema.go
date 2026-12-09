@@ -46,7 +46,7 @@ const (
 	semaMutexProfile
 )
 
-func semacquire1(addr *uint32, lifo bool, profile int) {
+func semacquire1(addr *uint32, lifo bool, profile int, reason waitReason) {
 	if cansemacquire(addr) {
 		return
 	}
@@ -80,9 +80,9 @@ func semacquire1(addr *uint32, lifo bool, profile int) {
 		root.tail = s
 	}
 	if getg().parkDurable {
-		goparkunlockDurable(&root.lock, waitReasonSemacquire)
+		goparkunlockDurable(&root.lock, reason)
 	} else {
-		goparkunlock(&root.lock, waitReasonSemacquire)
+		goparkunlock(&root.lock, reason)
 	}
 	// semrelease handed the unit to this waiter.
 	releaseSudog(gp, s)

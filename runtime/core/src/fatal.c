@@ -303,7 +303,7 @@ static void fatal_other(int sig, siginfo_t *info, void *ctx) {
 static const char *const wait_names[] = {
     "waiting",       "chan receive", "chan send", "select",         "select (no cases)", "chan receive (nil chan)",
     "chan send (nil chan)", "sleep", "semacquire", "sync.Cond.Wait", "IO wait",           "coroutine",
-    "synctest.Wait",
+    "synctest.Wait", "sync.Mutex.Lock", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.WaitGroup.Wait",
 };
 
 // One goroutine of the SIGQUIT dump, as gc prints it: the header with the
