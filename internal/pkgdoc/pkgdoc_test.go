@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -159,7 +160,12 @@ func TestRunExamples(t *testing.T) {
 		return append([]byte("\x00asm"), src[:8]...), nil
 	}
 	out, cache := t.TempDir(), t.TempDir()
-	run := fstest.MapFS{"run-worker.js": {Data: []byte("//w")}, "wasi.js": {Data: []byte("//x")}}
+	run := fstest.MapFS{
+		"run-worker.js": {Data: []byte("import { runWasi } from './wasi.js';\n")},
+		"wasi.js":       {Data: []byte("import { MemFS } from './memfs.js';\n")},
+		"memfs.js":      {Data: []byte("export class MemFS {}\n")},
+		"build.js":      {Data: []byte("// not imported by the worker\n")},
+	}
 	opt := Options{Out: out, Build: build, Run: run, BuildID: "test", CacheDir: cache}
 	if err := Generate(pkgs, opt); err != nil {
 		t.Fatal(err)
@@ -177,10 +183,18 @@ func TestRunExamples(t *testing.T) {
 			t.Errorf("page lacks %s", want)
 		}
 	}
-	for _, f := range []string{"example.com/demo/_ex/example-package.wasm", "_static/run/run-worker.js", "_static/run/wasi.js"} {
+	for _, f := range []string{"example.com/demo/_ex/example-package.wasm", "_static/run/run-worker.js", "_static/run/wasi.js", "_static/run/memfs.js"} {
 		if _, err := os.Stat(filepath.Join(out, f)); err != nil {
 			t.Error(err)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(out, "_static/run/build.js")); err == nil {
+		t.Error("build.js copied, but the worker does not import it")
+	}
+	// A module that imports a missing module is an error, not a broken page.
+	bad := fstest.MapFS{"run-worker.js": {Data: []byte("import { x } from './gone.js';\n")}}
+	if err := Generate(pkgs, Options{Out: t.TempDir(), Build: build, Run: bad, BuildID: "test", CacheDir: cache}); err == nil || !strings.Contains(err.Error(), "gone.js") {
+		t.Errorf("Generate with a missing import: %v, want an error naming gone.js", err)
 	}
 	// A second run takes every result from the cache.
 	if err := Generate(pkgs, Options{Out: t.TempDir(), Build: build, Run: run, BuildID: "test", CacheDir: cache}); err != nil {
@@ -188,6 +202,42 @@ func TestRunExamples(t *testing.T) {
 	}
 	if calls != 3 {
 		t.Errorf("builder called %d times after a cached run, want 3", calls)
+	}
+}
+
+// TestLoadCgo loads standard packages with cgo files. The go command
+// hands their syntax over as cgo output whose names do not end in .go;
+// the documentation must come from the source files.
+func TestLoadCgo(t *testing.T) {
+	cc, _ := exec.Command("go", "env", "CC").Output()
+	if _, err := exec.LookPath(strings.TrimSpace(string(cc))); err != nil {
+		t.Skip("no C compiler")
+	}
+	env := append(os.Environ(), "CGO_ENABLED=1")
+	pkgs, err := Load(LoadConfig{Patterns: []string{"runtime/cgo", "os/user"}, Env: env})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkgs) != 2 {
+		t.Fatalf("loaded %d packages, want 2", len(pkgs))
+	}
+	for _, p := range pkgs {
+		for _, f := range p.syntax {
+			if name := p.Fset.File(f.Pos()).Name(); !strings.HasSuffix(name, ".go") || !strings.HasPrefix(name, p.Dir) {
+				t.Errorf("%s: syntax from %s, want a source file of the package", p.Path, name)
+			}
+		}
+	}
+	out := t.TempDir()
+	if err := Generate(pkgs, Options{Out: out}); err != nil {
+		t.Fatal(err)
+	}
+	bad, err := CheckLinks(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range bad {
+		t.Error(b)
 	}
 }
 

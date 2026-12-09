@@ -106,14 +106,8 @@ func (s *site) write(name string, data []byte) error {
 // static writes the style sheet, the script and the fonts.
 func (s *site) static() error {
 	if s.opt.Run != nil {
-		for _, n := range []string{"run-worker.js", "wasi.js"} {
-			b, err := fs.ReadFile(s.opt.Run, n)
-			if err != nil {
-				return err
-			}
-			if err := s.write("_static/run/"+n, b); err != nil {
-				return err
-			}
+		if err := s.runFiles("run-worker.js", map[string]bool{}); err != nil {
+			return err
 		}
 	}
 	return fs.WalkDir(assets, "assets", func(name string, d fs.DirEntry, err error) error {

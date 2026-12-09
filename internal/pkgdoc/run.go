@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"go/format"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 )
@@ -16,6 +18,31 @@ import (
 // A Builder compiles the program in dir (main.go and go.mod) to a WASI
 // preview 1 module, for the Run buttons of examples.
 type Builder func(ctx context.Context, dir string) (wasm []byte, err error)
+
+// relImport matches the relative imports of a JavaScript module.
+var relImport = regexp.MustCompile(`(?m)^\s*import\b[^'"]*['"]\./([\w.-]+\.js)['"]`)
+
+// runFiles copies the module name of Options.Run and every module it
+// imports, directly or not, to _static/run.
+func (s *site) runFiles(name string, seen map[string]bool) error {
+	if seen[name] {
+		return nil
+	}
+	seen[name] = true
+	b, err := fs.ReadFile(s.opt.Run, name)
+	if err != nil {
+		return fmt.Errorf("run assets: %v", err)
+	}
+	if err := s.write("_static/run/"+name, b); err != nil {
+		return err
+	}
+	for _, m := range relImport.FindAllSubmatch(b, -1) {
+		if err := s.runFiles(string(m[1]), seen); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // buildExamples compiles the examples of package p that are complete
 // programs and writes their modules next to the page. It sets Run on each
