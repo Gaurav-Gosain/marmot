@@ -16,13 +16,13 @@
   --border-strong: #d4d4d8;
   --text: #09090b;
   --text-2: #3f3f46;
-  --muted: #71717a;
+  --muted: #6a6a73;
   --accent: #2563eb;
   --accent-tint: rgb(37 99 235 / 0.09);
-  --danger: #dc2626;
+  --danger: #b91c1c;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.04);
   --code-bg: #fafafa;
-  --c-kw: #cf222e; --c-str: #0a3069; --c-num: #0550ae; --c-com: #6e7781; --c-def: #8250df; --c-text: #1f2328;
+  --c-kw: #cf222e; --c-str: #0a3069; --c-num: #0550ae; --c-com: #59636e; --c-def: #8250df; --c-text: #1f2328;
   --radius: 10px;
   --radius-sm: 6px;
   --top: 3.5rem;
@@ -205,7 +205,7 @@ pre.output { background: var(--bg); }
 
 /* running examples */
 .run-bar { display: flex; align-items: center; gap: 0.75rem; margin: -0.25rem 0 0.75rem; }
-.btn.run { height: 1.9rem; padding: 0 0.9rem; border-color: var(--accent); background: var(--accent); color: #fff; }
+.btn.run { height: 1.9rem; padding: 0 0.9rem; border-color: var(--accent); background: var(--accent); color: var(--bg); }
 .btn.run:hover { background: color-mix(in srgb, var(--accent) 88%, #000); border-color: transparent; }
 .btn.run:disabled { opacity: 0.6; cursor: progress; }
 .run-status { color: var(--muted); font-size: 0.8125rem; }
