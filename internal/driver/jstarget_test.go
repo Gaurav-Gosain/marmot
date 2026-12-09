@@ -3,6 +3,7 @@ package driver
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -37,6 +38,34 @@ func TestJSTargetConfig(t *testing.T) {
 	w := &build{goos: "wasip1", goarch: "wasm"}
 	if g := w.srcGOOS(); g != "wasip1" || slices.Contains(w.loaderTags(), "marmot_js") {
 		t.Errorf("wasip1/wasm: srcGOOS %q, tags %v", g, w.loaderTags())
+	}
+}
+
+// TestEnvTarget checks that GOOS and GOARCH in the environment select the
+// target as for the go command, the js target included.
+func TestEnvTarget(t *testing.T) {
+	for _, c := range []struct{ goos, goarch, want string }{
+		{"", "", ""},
+		{runtime.GOOS, runtime.GOARCH, ""},
+		{runtime.GOOS, "", ""},
+		{"js", "wasm", "js/wasm"},
+		{"wasip1", "wasm", "wasip1/wasm"},
+	} {
+		t.Setenv("GOOS", c.goos)
+		t.Setenv("GOARCH", c.goarch)
+		if got := envTarget(); got != c.want {
+			t.Errorf("GOOS=%q GOARCH=%q: envTarget %q, want %q", c.goos, c.goarch, got, c.want)
+		}
+	}
+	t.Setenv("GOOS", "js")
+	t.Setenv("GOARCH", "wasm")
+	if !isJSTarget(envTarget()) {
+		t.Error("GOOS=js GOARCH=wasm is not the js target")
+	}
+	t.Setenv("GOOS", "plan9")
+	t.Setenv("GOARCH", "")
+	if _, _, err := parseTarget(envTarget()); err == nil || !strings.Contains(err.Error(), "from GOOS and GOARCH") {
+		t.Errorf("GOOS=plan9: %v", err)
 	}
 }
 
@@ -86,9 +115,12 @@ func main() {
 		}
 	}
 	t.Setenv("TMPDIR", t.TempDir())
+	// GOOS and GOARCH select the target, as go build reads them.
+	t.Setenv("GOOS", "js")
+	t.Setenv("GOARCH", "wasm")
 	out := filepath.Join(dir, "prog.wasm")
 	if _, err := Build(Config{Root: root, Dir: dir, Output: out, OptLevel: "2", Emit: "exe", GC: "precise", Dialect: "llvm",
-		Target: "js/wasm", Patterns: []string{"."}, Stderr: os.Stderr, NoCache: true}); err != nil {
+		Patterns: []string{"."}, Stderr: os.Stderr, NoCache: true}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(out)

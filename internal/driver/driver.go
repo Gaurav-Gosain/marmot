@@ -174,6 +174,9 @@ func BuildTest(cfg Config) (exe, dir string, err error) {
 // Build compiles the packages and writes the output. It returns the output
 // path.
 func Build(cfg Config) (string, error) {
+	if cfg.Target == "" {
+		cfg.Target = envTarget()
+	}
 	// -o in a directory that does not exist yet: go build creates it, and
 	// every writer below (the link, llvm-objcopy, -target web and workers)
 	// expects it.
@@ -1217,6 +1220,27 @@ func copyFile(src, dst string) error {
 	return os.WriteFile(dst, data, 0o644)
 }
 
+// envTarget is the target that GOOS and GOARCH in the environment select, as
+// for the go command: "" when both are unset or name the host, else
+// GOOS/GOARCH (an unset one is the host's). GOOS=js GOARCH=wasm is the js
+// target.
+func envTarget() string {
+	goos, goarch := os.Getenv("GOOS"), os.Getenv("GOARCH")
+	if goos == "" && goarch == "" {
+		return ""
+	}
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	if goarch == "" {
+		goarch = runtime.GOARCH
+	}
+	if goos == runtime.GOOS && goarch == runtime.GOARCH {
+		return ""
+	}
+	return goos + "/" + goarch
+}
+
 // parseTarget turns "-target os/arch" (or "") into GOOS and GOARCH.
 func parseTarget(t string) (string, string, error) {
 	if t == "" {
@@ -1230,7 +1254,11 @@ func parseTarget(t string) (string, string, error) {
 	case "darwin/arm64", "darwin/amd64", "linux/amd64", "linux/arm64", "wasip1/wasm":
 		return parts[0], parts[1], nil
 	}
-	return "", "", fmt.Errorf("unsupported -target %q (darwin/arm64, darwin/amd64, linux/amd64, linux/arm64, wasip1/wasm, js/wasm, web, workers)", t)
+	why := ""
+	if t == envTarget() {
+		why = " from GOOS and GOARCH"
+	}
+	return "", "", fmt.Errorf("unsupported -target %q%s (darwin/arm64, darwin/amd64, linux/amd64, linux/arm64, wasip1/wasm, js/wasm, web, workers)", t, why)
 }
 
 // cross reports whether the target differs from the host.
