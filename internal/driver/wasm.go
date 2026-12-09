@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -42,9 +43,27 @@ func asyncifyFlagsFor(exports bool) []string {
 	if !exports {
 		return asyncifyFlags
 	}
-	f := slices.Clone(asyncifyFlags)
-	f[len(f)-1] += ",ctx_run_host"
+	return asyncifyRemove(asyncifyFlags, "ctx_run_host")
+}
+
+// asyncifyRemove is flags (asyncifyFlags or asyncifyFlagsFor) with name
+// kept out of the rewrite too.
+func asyncifyRemove(flags []string, name string) []string {
+	f := slices.Clone(flags)
+	f[len(f)-1] += "," + name
 	return f
+}
+
+// stackOverflowLinked reports whether the link map of a module lists
+// rt_stack_overflow, the call of the stack limit checks (the backend's
+// WasmStackCheck.cpp). Asyncify must not rewrite it: it runs below the
+// stack limit and leaves that stack before anything else, and treating it
+// as a function that may switch would rewrite every function with a check.
+// A program without checks does not link it, and the pass warns about a
+// name that matches no function.
+func stackOverflowLinked(linkMap string) bool {
+	b, err := os.ReadFile(linkMap)
+	return err == nil && regexp.MustCompile(`(?m)\srt_stack_overflow$`).Match(b)
 }
 
 // wasmKeep lists the exports that stay in the module: the entry
@@ -122,7 +141,11 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 			inMap, outMap = "", ""
 		}
 	}
-	oargs := append([]string{raw, "-o", out}, asyncifyFlagsFor(reactor || len(exports) > 0)...)
+	aflags := asyncifyFlagsFor(reactor || len(exports) > 0)
+	if stackOverflowLinked(linkMap) {
+		aflags = asyncifyRemove(aflags, "rt_stack_overflow")
+	}
+	oargs := append([]string{raw, "-o", out}, aflags...)
 	switch {
 	case b.cfg.Release:
 		oargs = append(oargs, "-Oz")

@@ -217,12 +217,15 @@ export const simdSupported = () => WebAssembly.validate(new Uint8Array([0, 97, 1
 
 // asyncify: the runtime's Asyncify pass (internal/driver/wasm.go asyncifyFlags), no optimization.
 // exports: the host enters the program through exports (a reactor): ctx_run_host stays out of
-// the rewrite too (asyncifyFlagsFor).
+// the rewrite too (asyncifyFlagsFor). rt_stack_overflow, the call of every stack limit check,
+// stays out when the program has it (asyncifyRemove).
 export function asyncify(binaryen, bytes, exports = false) {
   const m = binaryen.readBinary(bytes);
   try {
     binaryen.setPassArgument('asyncify-imports', 'asyncify.start_unwind');
-    binaryen.setPassArgument('asyncify-removelist', exports ? 'ctx_run,ctx_run_host' : 'ctx_run');
+    const remove = exports ? ['ctx_run', 'ctx_run_host'] : ['ctx_run'];
+    if (m.getFunction('rt_stack_overflow')) remove.push('rt_stack_overflow');
+    binaryen.setPassArgument('asyncify-removelist', remove.join(','));
     binaryen.setOptimizeLevel(0);
     // names stay (as wasm-opt -g in the driver): stack traces of traps name the functions
     binaryen.setDebugInfo(true);

@@ -173,6 +173,7 @@ var Table = []Var{
 	{Name: "MARMOT_ITABCACHE", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-31", Note: "=1 assertions to non-empty interfaces check a per-site itab cache inline (codegen and GoToLLVM)"},
 	{Name: "MARMOT_FLOATREF", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-31", Note: "=1 wasm, =all every target: float aggregate params over 32 bytes by reference"},
 	{Name: "MARMOT_WASM_SIMD", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-31", Note: "=1 uses simd128 (128-bit SIMD) in wasm code"},
+	{Name: "MARMOT_WASM_STACKCHECK", Kind: Switch, Default: "on", Area: "wasm", Due: "2026-12-31", Note: "stack limit checks in functions with a frame; =0 off"},
 	{Name: "MARMOT_WASM_EXNREF", Kind: Switch, Default: "on", Area: "wasm", Due: "2026-12-31", Note: "standard exnref exception handling; =0 off"},
 	{Name: "MARMOT_FRONTEND", Kind: Switch, Default: "off", Area: "play", Due: "2026-12-18", Note: "=1 with -emit mlir: browser playground front-end-only build"},
 	{Name: "MARMOT_ALLOC_REPORT", Kind: Config, Area: "driver", Note: "FILE for allocation decisions (JSON lines)"},

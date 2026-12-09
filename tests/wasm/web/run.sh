@@ -105,6 +105,18 @@ for mode in $modes; do
 		cat "$work/triangle.out"
 		pixels triangle "$mode"
 	fi
+	# A recursion past the stack stops with gc's report and exit status 2
+	# (the stack limit checks, as tests/wasm/stack checks under WASI).
+	if build stack ./tests/wasm/web/stack "$mode"; then
+		"$NODE" $H run "$work/stack-$mode" > "$work/stack.out" 2>&1
+		if grep -q '"code": 2' "$work/stack.out" && grep -q 'stderr: fatal error: stack overflow' "$work/stack.out"; then
+			echo "ok   stack $mode: the stack overflow report"
+		else
+			echo "FAIL stack $mode"
+			cat "$work/stack.out"
+			fail=1
+		fi
+	fi
 	if build callcost ./tests/wasm/web/callcost "$mode"; then
 		echo "calls marmot $mode:"
 		"$NODE" $H bench "$work/callcost-$mode" || fail=1

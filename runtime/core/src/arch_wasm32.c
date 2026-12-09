@@ -26,12 +26,43 @@
 // The stack of a goroutine [lo, hi) holds, from the top: the context, the
 // Asyncify buffer (the upper half) and the shadow stack, growing down from
 // the middle. The saved stack pointer points to a word holding the
-// context, below everything that is live, so a conservative scan of
-// [saved sp, hi) covers the shadow stack and the buffer.
+// context, below everything that is live. A conservative scan reads the
+// shadow stack [saved sp, mid) and the part of the buffer that the last
+// unwind wrote, [start, top) (rt_ctx_scan_wasm).
+//
+// The stack limit: WASI has no guard pages, so a frame below the bottom of
+// the stack would overwrite the memory there. The wasm global
+// __marmot_stack_limit holds the lowest stack pointer the running context
+// allows: the bottom of its shadow stack plus RT_WASM_STACK_MARGIN. Every
+// compiled function with a frame compares its stack pointer with it after
+// its prologue and calls rt_stack_overflow below it (the backend,
+// WasmStackCheck.cpp). Each switch to another stack sets the global first.
+// The margin holds the frames that have no check: leaves with small frames
+// (at most 512 bytes) and, in dev builds, the C runtime's.
 
 #include "internal.h"
 
 #if RT_ARCH_WASM32
+
+#define RT_WASM_STACK_MARGIN ((uintptr_t)4 << 10)
+
+__asm__(".globl __marmot_stack_limit\n.globaltype __marmot_stack_limit, i32\n__marmot_stack_limit:\n");
+
+__attribute__((unused)) static inline uintptr_t get_limit(void) {
+  uintptr_t v;
+  __asm__ volatile("global.get __marmot_stack_limit\n\tlocal.set %0" : "=r"(v));
+  return v;
+}
+
+static inline void set_limit(uintptr_t v) {
+  __asm__ volatile("local.get %0\n\tglobal.set __marmot_stack_limit" ::"r"(v));
+}
+
+// The limit of a stack [lo, ...).
+static inline uintptr_t limit_of(uintptr_t lo) { return lo + RT_WASM_STACK_MARGIN; }
+
+// The bottom of the program's own stack (wasm-ld).
+extern char __stack_low[];
 
 #if !RT_WASM_JSPI
 
@@ -49,6 +80,7 @@ typedef struct wctx {
   void (*fn)(void *);  // entry, called again to rewind
   void *arg;
   uint32_t started;
+  uintptr_t limit;     // the stack limit while it runs
 } wctx;
 
 static wctx *cur;    // running
@@ -88,7 +120,25 @@ void *rt_ctx_init_wasm(uintptr_t lo, uintptr_t hi, void (*fn)(void *), void *arg
   c->fn = fn;
   c->arg = arg;
   c->started = 0;
+  c->limit = limit_of(lo);
   return saved_sp(c, (void *)mid);
+}
+
+// The parts of the stack [lo, hi) that a conservative scan reads, for a
+// context saved at sp: the shadow stack [sp, mid) and the part of the
+// buffer that the last unwind wrote, [start, top). The rest of the buffer,
+// [top, end), holds stale words of earlier unwinds or of an earlier
+// goroutine on the same stack. A stack that holds no context made by
+// rt_ctx_init_wasm at its top is read whole.
+void rt_ctx_scan_wasm(uintptr_t sp, uintptr_t lo, uintptr_t hi, void (*scan)(uintptr_t lo, uintptr_t hi)) {
+  wctx *c = (wctx *)((hi - sizeof(wctx)) & ~(uintptr_t)15);
+  if (c->end != (uintptr_t)c || c->start < lo || c->start > (uintptr_t)c || c->top < c->start ||
+      c->top > c->end || sp > c->start) {
+    scan(sp, hi);
+    return;
+  }
+  scan(sp, c->start);
+  scan(c->start, c->top);
 }
 
 // Other targets get only the top; on wasm every caller knows the bottom
@@ -134,6 +184,7 @@ NOINLINE void *rt_spill_regs(void *buf) {
 NOINLINE NORETURN void ctx_run(wctx *c) {
   for (;;) {
     cur = c;
+    set_limit(c->limit);
     set_sp(c->sp);
     if (c->started) {
       rewinding = 1;
@@ -197,6 +248,7 @@ typedef struct wctx {
   void *arg;
   uint32_t started;    // 0 until an engine stack runs it
   struct estack *es;   // the engine stack it runs on (NULL: _start's)
+  uintptr_t limit;     // the stack limit while it runs
 } wctx;
 
 // One engine stack entered through marmot_gorun. Never freed: there are at
@@ -247,7 +299,13 @@ void *rt_ctx_init_wasm(uintptr_t lo, uintptr_t hi, void (*fn)(void *), void *arg
   c->arg = arg;
   c->started = 0;
   c->es = NULL;
+  c->limit = limit_of(lo);
   return saved_sp(c, (void *)((uintptr_t)c & ~(uintptr_t)15));
+}
+
+// The whole stack is shadow stack.
+void rt_ctx_scan_wasm(uintptr_t sp, uintptr_t lo, uintptr_t hi, void (*scan)(uintptr_t lo, uintptr_t hi)) {
+  scan(sp, hi);
 }
 
 void *rt_ctx_init(void *top, void (*fn)(void *), void *arg) {
@@ -296,12 +354,14 @@ NOINLINE void rt_ctx_switch(void **save, void *to) {
     c->es = NULL;
     run_ctx((wctx *)es, t, es);
     // Taken for a new context: back to the loop of this stack.
+    set_limit((uintptr_t)es->frame);
     es_run = es;
     __wasm_longjmp(es->jb, 1);
   }
   run_ctx(c, t, NULL);
-  // Resumed: other stacks ran and moved the stack pointer.
+  // Resumed: other stacks ran and moved the stack pointer and the limit.
   cur = c;
+  set_limit(c->limit);
   set_sp(c->sp);
 }
 
@@ -309,6 +369,7 @@ NOINLINE void rt_ctx_switch(void **save, void *to) {
 static NORETURN void gorun_next(void) {
   wctx *c = es_run->next;
   cur = c;
+  set_limit(c->limit);
   set_sp(c->sp);
   c->fn(c->arg);
   rt_throw("goroutine entry returned");
@@ -321,6 +382,7 @@ static NORETURN void gorun_next(void) {
 __attribute__((export_name("marmot_gorun"))) NORETURN void marmot_gorun(wctx *c) {
   estack *es = c->es;
   es_run = es;
+  set_limit((uintptr_t)es->frame);
   set_sp(es->frame + sizeof es->frame);
   jspi_gorun_loop(es->jb, gorun_next);
   rt_throw("goroutine loop returned");
@@ -331,6 +393,26 @@ __attribute__((export_name("marmot_gorun"))) NORETURN void marmot_gorun(wctx *c)
 NOINLINE void *rt_spill_regs(void *buf) { return (void *)(((uintptr_t)get_sp() - 16) & ~(uintptr_t)15); }
 
 #endif // RT_WASM_JSPI
+
+// ---- stack overflow ----
+//
+// A compiled function whose frame passed the limit calls rt_stack_overflow
+// after its prologue. Its frame lies anywhere below the limit, so the
+// report runs on a stack of its own. rt_stack_overflow has no frame (the
+// backend gives it no check, and the drivers keep it out of Asyncify's
+// rewrite): it reads the stack pointer and moves to that stack before
+// anything else.
+
+static uint8_t overflow_stack[16 << 10] __attribute__((aligned(16)));
+
+NOINLINE NORETURN void rt_stack_overflow_report(uintptr_t sp);  // sched.c
+
+RT_API NOINLINE NORETURN void rt_stack_overflow(void) {
+  uintptr_t sp = (uintptr_t)get_sp();
+  set_limit(0);
+  set_sp(overflow_stack + sizeof overflow_stack);
+  rt_stack_overflow_report(sp);
+}
 
 // ---- setjmp and longjmp (defer frames, panics) ----
 //
@@ -383,6 +465,7 @@ static wctx main_ctx;
 void rt_ctx_start(void (*fn)(void *), void *arg) {
   main_ctx.start = main_ctx.cur = main_ctx.top = (uintptr_t)main_buf;
   main_ctx.end = (uintptr_t)main_buf + sizeof main_buf;
+  main_ctx.limit = limit_of((uintptr_t)__stack_low);
   saved_sp(&main_ctx, get_sp());
   main_ctx.fn = fn;
   main_ctx.arg = arg;
@@ -406,6 +489,7 @@ static wctx *host_done;  // the nested call context whose entry returned
 NOINLINE void ctx_run_host(wctx *c, wctx *target) {
   for (;;) {
     cur = c;
+    set_limit(c->limit);
     set_sp(c->sp);
     if (c->started) {
       rewinding = 1;
@@ -432,10 +516,12 @@ NOINLINE void ctx_run_host(wctx *c, wctx *target) {
 void rt_ctx_host_run(void *saved, void *target) {
   wctx *c0 = cur, *n0 = next;
   void *sp = get_sp();
+  uintptr_t limit = get_limit();
   ctx_run_host(ctx_of(saved), target);
   cur = c0;
   next = n0;
   set_sp(sp);
+  set_limit(limit);
 }
 
 // Save the current context (g0) at *save and return to the host: the
@@ -461,21 +547,24 @@ void *rt_ctx_host_nested(uintptr_t lo, uintptr_t hi, void (*fn)(void *), void *a
 void rt_ctx_host_done(void) { host_done = cur; }
 
 // The first context of a reactor (_initialize): as rt_ctx_start, on the
-// stack [stack_top - size, stack_top), and back to the host when the
-// scheduler hands control back. The host's own stack stays for the frames
-// of later calls from the host.
-void rt_ctx_start_host(void (*fn)(void *), void *arg, void *stack_top) {
+// stack [lo, hi), and back to the host when the scheduler hands control
+// back. The host's own stack stays for the frames of later calls from the
+// host.
+void rt_ctx_start_host(void (*fn)(void *), void *arg, uintptr_t lo, uintptr_t hi) {
   wctx *c0 = cur, *n0 = next;
   void *sp = get_sp();
+  uintptr_t limit = get_limit();
   main_ctx.start = main_ctx.cur = main_ctx.top = (uintptr_t)main_buf;
   main_ctx.end = (uintptr_t)main_buf + sizeof main_buf;
-  saved_sp(&main_ctx, stack_top);
+  main_ctx.limit = limit_of(lo);
+  saved_sp(&main_ctx, (void *)hi);
   main_ctx.fn = fn;
   main_ctx.arg = arg;
   ctx_run_host(&main_ctx, NULL);
   cur = c0;
   next = n0;
   set_sp(sp);
+  set_limit(limit);
 }
 
 #else
@@ -484,6 +573,8 @@ void rt_ctx_start_host(void (*fn)(void *), void *arg, void *stack_top) {
 static wctx main_ctx;
 
 void rt_ctx_start(void (*fn)(void *), void *arg) {
+  main_ctx.limit = limit_of((uintptr_t)__stack_low);
+  set_limit(main_ctx.limit);
   saved_sp(&main_ctx, get_sp());
   main_ctx.fn = fn;
   main_ctx.arg = arg;

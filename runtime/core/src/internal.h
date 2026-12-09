@@ -378,6 +378,8 @@ void *rt_spill_regs(void *buf);
 // wasm (arch_wasm32.c): rt_ctx_init with the stack's bottom too, and the
 // start of the first context on the program's stack (never returns).
 void *rt_ctx_init_wasm(uintptr_t lo, uintptr_t hi, void (*fn)(void *), void *arg);
+// The parts of a goroutine stack [lo, hi) saved at sp that hold roots.
+void rt_ctx_scan_wasm(uintptr_t sp, uintptr_t lo, uintptr_t hi, void (*scan)(uintptr_t lo, uintptr_t hi));
 void rt_ctx_start(void (*fn)(void *), void *arg) NORETURN;
 #endif
 

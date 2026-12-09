@@ -1,0 +1,54 @@
+#!/bin/sh
+# run.sh: the stack limit checks on wasip1/wasm. Builds tests/wasm/stack/overflow
+# with marmot in each mode and runs it under Node's WASI (tests/wasm/run.mjs):
+# the overflow cases must stop with gc's report ("goroutine stack exceeds",
+# "fatal error: stack overflow") and exit status 2, and the ok case must
+# print its sum with no report. Every case runs with 64 KiB stacks, the main
+# goroutine's too. Exit status 0 when every case passes.
+#
+#   sh tests/wasm/stack/run.sh [MODE...]   modes: dev (default), O2, release
+#
+# MARMOT_BIN names the marmot binary (default build/bin/marmot). NODE names
+# node (default node on PATH).
+set -u
+cd "$(dirname "$0")/../../.." || exit 2
+MARMOT=${MARMOT_BIN:-build/bin/marmot}
+NODE=${NODE:-node}
+modes=${*:-dev}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fail=0
+for mode in $modes; do
+	case $mode in dev) flags= ;; O2) flags="-O 2" ;; release) flags=-release ;; *) echo "run.sh: unknown mode $mode"; exit 2 ;; esac
+	w=$work/$mode.wasm
+	# shellcheck disable=SC2086
+	if ! "$MARMOT" build -target wasip1/wasm $flags -o "$w" ./tests/wasm/stack/overflow > "$work/$mode.build" 2>&1; then
+		echo "FAIL $mode: marmot build"
+		cat "$work/$mode.build"
+		fail=1
+		continue
+	fi
+	for c in main goroutine bigframe; do
+		o=$work/$mode-$c.out
+		MARMOT_STACKSIZE=64k MARMOT_MAINSTACKSIZE=64k "$NODE" tests/wasm/run.mjs "$w" $c > "$o" 2>&1
+		st=$?
+		if [ $st = 2 ] && grep -q '^runtime: goroutine stack exceeds 65536-byte limit$' "$o" && grep -q '^fatal error: stack overflow$' "$o"; then
+			echo "ok   $mode $c"
+		else
+			echo "FAIL $mode $c: exit $st, want 2 and the stack overflow report"
+			head -20 "$o"
+			fail=1
+		fi
+	done
+	o=$work/$mode-ok.out
+	MARMOT_STACKSIZE=64k MARMOT_MAINSTACKSIZE=64k "$NODE" tests/wasm/run.mjs "$w" ok > "$o" 2>&1
+	st=$?
+	if [ $st = 0 ] && grep -q '^ok [0-9]' "$o" && ! grep -q 'stack' "$o"; then
+		echo "ok   $mode ok"
+	else
+		echo "FAIL $mode ok: exit $st"
+		head -20 "$o"
+		fail=1
+	fi
+done
+exit $fail

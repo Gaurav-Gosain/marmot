@@ -3264,8 +3264,38 @@ static void scan_g(rt_g *g, void (*scan)(uintptr_t lo, uintptr_t hi)) {
   }
 #endif
   if (fp) scan_frames(lo, g->stack_hi, fp, pc, scan);
+#if RT_ARCH_WASM32
+  else rt_ctx_scan_wasm(lo, g->stack_lo, g->stack_hi, scan);
+#else
   else scan(lo, g->stack_hi);
+#endif
 }
+
+#if RT_ARCH_WASM32
+// A frame passed the stack limit (arch_wasm32.c rt_stack_overflow, on a
+// stack of its own): gc's report, as for a fault in a guard page.
+NOINLINE NORETURN void rt_stack_overflow_report(uintptr_t sp) {
+  rt_m *m = getm();
+  rt_g *g = m ? m->curg : NULL;
+  rt_crash_begin();
+  if (!rt_output_json()) {
+    rt_print("runtime: goroutine stack exceeds ");
+    rt_printu(g ? g->stack_hi - g->stack_lo : 0);
+    rt_print("-byte limit\n");
+    rt_print("runtime: sp=");
+    rt_printx(sp);
+    if (g) {
+      rt_print(" stack=[");
+      rt_printx(g->stack_lo);
+      rt_print(", ");
+      rt_printx(g->stack_hi);
+      rt_print("]");
+    }
+    rt_print("\n");
+  }
+  rt_throw("stack overflow");
+}
+#endif
 
 // World stopped.
 void sched_scan_roots(void (*scan)(uintptr_t lo, uintptr_t hi)) {

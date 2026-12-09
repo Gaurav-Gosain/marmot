@@ -27,6 +27,8 @@ MARMOT_ENV_KEY(MARMOT_BOXSCALAR)
 MARMOT_ENV_KEY(MARMOT_ITABCACHE)
 // A panic block per check and nomerge panic functions (GoToLLVM.cpp).
 MARMOT_ENV_KEY(MARMOT_PANICSITE)
+// wasm stack limit checks off (WasmStackCheck.cpp).
+MARMOT_ENV_KEY(MARMOT_WASM_STACKCHECK)
 MARMOT_ENV_KEY(MARMOT_ESCAPE_ROUNDS)
 // Rule V without -par (marmot-backend.cpp, Loops VersionOnlyPass).
 MARMOT_ENV_KEY(MARMOT_LOOPS_VERSION)

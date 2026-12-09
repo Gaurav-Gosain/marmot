@@ -369,7 +369,7 @@ RT_API void _start(void) { rt_ctx_start(wasi_main, NULL); }
 
 #if !RT_WASM_JSPI
 extern bool rt_wasm_reactor;
-void rt_ctx_start_host(void (*fn)(void *), void *arg, void *stack_top);
+void rt_ctx_start_host(void (*fn)(void *), void *arg, uintptr_t lo, uintptr_t hi);
 
 // The entry of a reactor (-buildmode=c-shared, wasmhost.c): start the
 // runtime and run the package initializers, then return to the host. The
@@ -381,7 +381,7 @@ RT_API void _initialize(void) {
   rt_wasm_reactor = true;
   char *st = grow(HOST_G0_STACK);
   if (!st) os_exit(2);
-  rt_ctx_start_host(wasi_main, NULL, st + HOST_G0_STACK);
+  rt_ctx_start_host(wasi_main, NULL, (uintptr_t)st, (uintptr_t)st + HOST_G0_STACK);
 }
 #endif
 
