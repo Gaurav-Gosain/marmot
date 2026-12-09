@@ -8,20 +8,19 @@ import (
 
 // In a .mgo file, the arithmetic operators work element by element on
 // vectors and matrices, a scalar applies to every element, x, y, z and w
-// name elements, and * between matrices is the matrix product. marmot gen
-// lowers each form to the Go in the comment beside it.
+// name elements, and * between matrices is the matrix product.
 func Example() {
 	a := vec.Vec4{1, 2, 3, 4}
 	b := vec.Vec4{4, 3, 2, 1}
-	fmt.Println(a + b) // vec.Vec4{a[0] + b[0], a[1] + b[1], ...}
-	fmt.Println(a * 2) // vec.Vec4{a[0] * 2, a[1] * 2, ...}
-	fmt.Println(a.zyx) // [3]float32{a[2], a[1], a[0]}
+	fmt.Println(a + b)
+	fmt.Println(a * 2)
+	fmt.Println(a.zyx)
 
-	a.xy = vec.Vec2{9, 8} // a[0], a[1] = 9, 8
+	a.xy = vec.Vec2{9, 8}
 	fmt.Println(a)
 
-	m := vec.Mat4Translate(vec.Vec3{10, 20, 30}) * vec.Mat4Scale(vec.Vec3{2, 2, 2}) // .Mul(...)
-	fmt.Println(m * vec.Vec4{1, 1, 1, 1})                                            // m.MulVec(...)
+	m := vec.Mat4Translate(vec.Vec3{10, 20, 30}) * vec.Mat4Scale(vec.Vec3{2, 2, 2})
+	fmt.Println(m * vec.Vec4{1, 1, 1, 1})
 	// Output:
 	// [5 5 5 5]
 	// [2 4 6 8]
