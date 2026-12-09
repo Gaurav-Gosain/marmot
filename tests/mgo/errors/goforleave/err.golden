@@ -1,0 +1,6 @@
+main.mgo:11:4: [M0411] break cannot leave a go for body: every iteration runs
+main.mgo:14:4: [M0411] a go for body cannot return: each iteration runs as a call of its own
+main.mgo:16:3: [M0411] a go for body cannot defer: each iteration runs as a call of its own
+main.mgo:17:6: [M0411] ? cannot return from a go for body: each iteration runs as a call of its own
+main.mgo:35:4: [M0411] goto cannot leave a go for body
+main.mgo:43:5: [M0411] continue cannot go to a loop outside a go for body

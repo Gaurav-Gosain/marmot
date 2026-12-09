@@ -1,0 +1,3 @@
+main.mgo:5:2: [M0420] declare the variables of a go for with :=
+main.mgo:7:2: [M0420] go for needs a range clause, as in go for i := range n
+main.mgo:10:2: [M0420] go for needs a range clause, as in go for i := range n

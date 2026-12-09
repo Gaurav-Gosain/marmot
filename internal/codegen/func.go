@@ -20,6 +20,10 @@ import (
 type funcGen struct {
 	m  *moduleGen
 	fn *ssa.Function
+	// goForLatch is the block that closes an iteration of the go for loop
+	// when fn is a go for body (gofor.go); goForSeen is set once it is known.
+	goForLatch *ssa.BasicBlock
+	goForSeen  bool
 	// InitSnapshot: the package init's guard and the instruction after which
 	// it calls rt_snap_enter (snapshot.go).
 	snapGuard      *ssa.Global
@@ -262,9 +266,18 @@ func (f *funcGen) gen(sym string, shared bool) {
 			fields = append(fields, f.tm.memType(fvt[i]))
 		}
 		st := mlir.Struct(fields...)
+		goFor := f.m.p.isGoForBody(fn)
 		for i, fv := range fn.FreeVars {
 			p := f.gep(f.ctx, st, 0, i+1)
 			f.vals[fv] = f.load(p, fvt[i])
+			if goFor && !byv[i] && goForInvariant(fv) {
+				// Loaded once, before the go for loop (gofor.go).
+				f.vals[fv] = f.load(f.vals[fv], fv.Type().(*types.Pointer).Elem())
+				if f.fvValue == nil {
+					f.fvValue = map[ssa.Value]bool{}
+				}
+				f.fvValue[fv] = true
+			}
 		}
 	}
 

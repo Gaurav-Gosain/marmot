@@ -65,3 +65,17 @@ func TestFormatCanonical(t *testing.T) {
 		}
 	}
 }
+
+// TestFormatGoFor checks that marmot fmt keeps go for, with any spacing
+// and at any depth.
+func TestFormatGoFor(t *testing.T) {
+	in := "package p\n\nfunc f(x []int) {\n  go   for i := range x {\n  if i > 0 {\n  go for j := range i { _ = j }\n  }\n  }\n}\n"
+	want := "package p\n\nfunc f(x []int) {\n\tgo for i := range x {\n\t\tif i > 0 {\n\t\t\tgo for j := range i {\n\t\t\t\t_ = j\n\t\t\t}\n\t\t}\n\t}\n}\n"
+	got, err := Format("a.mgo", []byte(in), gofmt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+}

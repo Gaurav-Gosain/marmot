@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -32,7 +33,26 @@ func Format(name string, src []byte, goFmt func([]byte) ([]byte, error)) ([]byte
 		return nil, err
 	}
 	out = bytes.ReplaceAll(out, []byte(tryMarker), []byte("?"))
+	out = unmarkLabels(out)
 	return unmarkMatches(out), nil
+}
+
+// labelMarks are the statements that mark.go writes as a labeled Go
+// statement, and the .mgo word that goes back before each. gofmt puts a
+// label on its own line, one indent to the left of the statement.
+var labelMarks = []struct {
+	re   *regexp.Regexp
+	word string
+}{
+	{regexp.MustCompile("(?m)^[ \t]*" + regexp.QuoteMeta(goForMarker) + "\n([ \t]*)for\\b"), "${1}go for"},
+}
+
+// unmarkLabels turns the go for markers back into .mgo.
+func unmarkLabels(src []byte) []byte {
+	for _, lm := range labelMarks {
+		src = lm.re.ReplaceAll(src, []byte(lm.word))
+	}
+	return src
 }
 
 // unmarkMatches turns switch mgoMatch_(X) { back into match X {.

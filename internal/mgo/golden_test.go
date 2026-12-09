@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/Gaurav-Gosain/marmot/internal/hostmod"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
@@ -71,7 +73,7 @@ func TestGolden(t *testing.T) {
 			for _, o := range outs {
 				os.WriteFile(filepath.Join(tmp, filepath.Base(o.Name)), o.Src, 0o644)
 			}
-			cmd := exec.Command("go", "run", ".")
+			cmd := exec.Command("go", goRunArgs(t, tmp, outs)...)
 			cmd.Dir, cmd.Env = tmp, goEnv()
 			got, err := cmd.CombinedOutput()
 			if err != nil {
@@ -148,6 +150,27 @@ func itoa(i int) string {
 			return string(b[n:])
 		}
 	}
+}
+
+// goRunArgs is the go command line that runs the program in dir. When an
+// output imports the support package, the go command finds it in the host
+// module of this marmot tree.
+func goRunArgs(t *testing.T, dir string, outs []Output) []string {
+	t.Helper()
+	for _, o := range outs {
+		if bytes.Contains(o.Src, []byte(strconv.Quote(SupportPath))) {
+			root, err := filepath.Abs(filepath.Join("..", ".."))
+			if err != nil {
+				t.Fatal(err)
+			}
+			mf, err := hostmod.ModFile(dir, root, "")
+			if err != nil || mf == "" {
+				t.Fatalf("host module: %q, %v", mf, err)
+			}
+			return []string{"run", "-modfile=" + mf, "."}
+		}
+	}
+	return []string{"run", "."}
 }
 
 func copyGoFiles(t *testing.T, from, to string) {

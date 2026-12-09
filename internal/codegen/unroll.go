@@ -200,9 +200,21 @@ func naturalLoop(h, b *ssa.BasicBlock) map[*ssa.BasicBlock]bool {
 // loopAttr is the attribute dictionary of the branch that ends b, with a
 // leading space, or "".
 func (f *funcGen) loopAttr(b *ssa.BasicBlock) string {
-	n := f.unroll[b]
-	if n == 0 {
+	var parts []string
+	if n := f.unroll[b]; n != 0 {
+		parts = append(parts, fmt.Sprintf("unroll = #llvm.loop_unroll<count = %d : i32>", n))
+	}
+	if !f.goForSeen {
+		f.goForSeen = true
+		if f.m.p.isGoForBody(f.fn) {
+			f.goForLatch = goForLatch(f.fn)
+		}
+	}
+	if b == f.goForLatch {
+		parts = append(parts, goForAccesses(f.fn))
+	}
+	if len(parts) == 0 {
 		return ""
 	}
-	return fmt.Sprintf(" {loop_annotation = #llvm.loop_annotation<unroll = #llvm.loop_unroll<count = %d : i32>>}", n)
+	return " {loop_annotation = #llvm.loop_annotation<" + strings.Join(parts, ", ") + ">}"
 }

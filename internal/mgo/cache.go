@@ -218,7 +218,7 @@ func (k *keyer) key(dir string, sites []Site) (string, error) {
 		return "", k.err
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "mgo arity 3\n%s\n%s", k.salt, k.module)
+	fmt.Fprintf(h, "mgo arity 4\n%s\n%s", k.salt, k.module)
 	for _, s := range sites {
 		fmt.Fprintf(h, "site %s %d %d %q\n", s.File, s.Line, s.Col, s.Call)
 	}

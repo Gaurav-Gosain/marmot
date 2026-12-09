@@ -533,10 +533,16 @@ func (m *moduleGen) funcAttrs(fn *ssa.Function, sym string, decl bool) string {
 	if local {
 		pr = m.p.pragmas[fn]
 	}
-	if pr&pragmaNoinline != 0 {
+	goFor := local && len(fn.Blocks) > 0 && m.p.isGoForBody(fn)
+	if pr&pragmaNoinline != 0 || goFor {
 		attrs = append(attrs, "no_inline")
 	}
 	var pass []string
+	if goFor {
+		// The backend's loop parallelizer takes the iterations of this
+		// function's loop as independent (gofor.go).
+		pass = append(pass, `"marmot-go-for"`)
+	}
 	if isNoreturn(fn) {
 		pass = append(pass, `"noreturn"`)
 	}

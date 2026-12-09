@@ -21,9 +21,16 @@ void registerLLVMPasses(PassBuilder &pb, const Options &opts) {
         if (opts.parallel) {
           addIdioms(mpm, opts);
           addParallelize(mpm, opts);
-        } else if (opts.versionOnly && opts.versioning) {
-          addVersionOnly(mpm, opts);
+          return;
         }
+        // Parallel-for is opt-in, but a go for loop (.mgo) asks for it in
+        // the source: parallelize those loops only. A module without one is
+        // left as it is.
+        Options goFor = opts;
+        goFor.goForOnly = true;
+        addParallelize(mpm, goFor);
+        if (opts.versionOnly && opts.versioning)
+          addVersionOnly(mpm, opts);
       });
   // Jam chunk loops before the vectorizers, so the SLP vectorizer sees the
   // jammed inner loop.

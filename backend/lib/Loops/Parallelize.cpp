@@ -353,6 +353,28 @@ private:
   Function *outline(Plan &P, StructType *ctxTy);
 };
 
+// goForLoop reports whether L is the loop of a go for statement: a loop
+// whose own loop ID carries llvm.loop.parallel_accesses, in a function that
+// codegen marks "marmot-go-for" (internal/codegen/gofor.go). Only that
+// loop's iterations are asserted independent. The claim is on the loop ID,
+// not the function: when a transform unrolls the go for loop away, its
+// inner loops and the loops before it become outermost, and they keep their
+// own loop IDs, without the claim, and are analyzed as usual.
+bool goForLoop(Loop *L) {
+  if (L->getParentLoop() || !L->getHeader()->getParent()->hasFnAttribute("marmot-go-for"))
+    return false;
+  MDNode *id = L->getLoopID();
+  if (!id)
+    return false;
+  for (const MDOperand &op : drop_begin(id->operands()))
+    if (auto *n = dyn_cast<MDNode>(op))
+      if (n->getNumOperands() > 0)
+        if (auto *s = dyn_cast<MDString>(n->getOperand(0)))
+          if (s->getString() == "llvm.loop.parallel_accesses")
+            return true;
+  return false;
+}
+
 // Loops are marked on their latch terminator once decided, so that the
 // restart after a transform does not look at them again.
 constexpr const char *DoneMD = "marmot.par";
@@ -477,7 +499,8 @@ bool Parallelizer::visit(Loop *L) {
       if (opts.gpu)
         gpuNote = P.gpuOK ? (P.gpu2 ? ", GPU kernel (2-D)" : ", GPU kernel")
                           : ", not offered to the GPU: " + P.gpuWhy;
-      remark(L, "parallel, " + Twine(P.reds.size()) + " reductions, " +
+      remark(L, Twine(goForLoop(L) ? "parallel (go for), " : "parallel, ") +
+                    Twine(P.reds.size()) + " reductions, " +
                     Twine(P.leChecks.size() + P.overlaps.size()) +
                     " run time checks, cost/iter " + Twine(P.costPerIter) + gpuNote);
       markDecided(L);
@@ -1338,6 +1361,11 @@ bool Parallelizer::gpuInner(Loop *L, Plan &P) {
 // object some iteration writes.
 bool Parallelizer::analyzeMemory(Loop *L, Plan &P, std::vector<Access> &accs) {
   Type *ity = DL.getIntPtrType(F.getContext());
+  // A go for loop (.mgo, marked by codegen): the source asserts that its
+  // iterations are independent, so no conflict between accesses rejects it
+  // and none needs a run time check. Its accesses are still analyzed for the
+  // GPU offer.
+  const bool asserted = goForLoop(L);
   for (Access &a : accs) {
     const SCEV *s = SE.getSCEV(a.ptr);
     const SCEV *base = SE.getPointerBase(s);
@@ -1360,7 +1388,7 @@ bool Parallelizer::analyzeMemory(Loop *L, Plan &P, std::vector<Access> &accs) {
     if (!a.affine && a.priv < 0)
       rowAccess(L, P, a);
   for (Access &a : accs)
-    if (a.store && !a.affine && a.family < 0 && a.priv < 0) {
+    if (!asserted && a.store && !a.affine && a.family < 0 && a.priv < 0) {
       softMemReject = true;
       std::string t;
       raw_string_ostream os(t);
@@ -1369,11 +1397,11 @@ bool Parallelizer::analyzeMemory(Loop *L, Plan &P, std::vector<Access> &accs) {
                     "or its base pointer changes in the loop [" + t + "]");
     }
   for (Family &f : P.families)
-    if (f.written && !f.perIter)
+    if (!asserted && f.written && !f.perIter)
       return reject("every iteration writes the same rows");
 
   // Same base: iteration windows of width |coef| must hold every access.
-  for (size_t i = 0; i < accs.size(); i++) {
+  for (size_t i = 0; i < accs.size() && !asserted; i++) {
     Access &x = accs[i];
     if (!x.store || !x.affine)
       continue;
@@ -1432,6 +1460,7 @@ bool Parallelizer::analyzeMemory(Loop *L, Plan &P, std::vector<Access> &accs) {
     int family = -1;
     bool store = false;
     bool variant = false;
+    bool unknownSign = false; // go for: a stride of unknown sign, no range
     const SCEV *s = nullptr, *e = nullptr;
     std::vector<Access *> accs;
   };
@@ -1469,8 +1498,14 @@ bool Parallelizer::analyzeMemory(Loop *L, Plan &P, std::vector<Access> &accs) {
       g->base = a.baseValue;
     }
     if (!a.coef || (!SE.isKnownNonNegative(a.coef) && !SE.isKnownNegative(a.coef) &&
-                    !positiveOrChecked(L, P, a.coef)))
-      return reject("stride of unknown sign");
+                    (asserted || !positiveOrChecked(L, P, a.coef)))) {
+      if (!asserted)
+        return reject("stride of unknown sign");
+      g->unknownSign = true;
+      g->store |= a.store;
+      g->accs.push_back(&a);
+      continue;
+    }
     auto [s, e] = range(a);
     g->s = g->s ? SE.getUMinExpr(g->s, s) : s;
     g->e = g->e ? SE.getUMaxExpr(g->e, e) : e;
@@ -1492,7 +1527,13 @@ bool Parallelizer::analyzeMemory(Loop *L, Plan &P, std::vector<Access> &accs) {
     return true;
   };
   std::vector<bool> inSet(units.size(), false);
-  for (size_t i = 0; i < units.size(); i++) {
+  if (asserted)
+    for (size_t i = 0; i < accs.size(); i++)
+      if (accs[i].store)
+        for (size_t j = 0; j < accs.size(); j++)
+          if (j != i)
+            P.pairs.push_back({int(i), int(j), "asserted"});
+  for (size_t i = 0; i < units.size() && !asserted; i++) {
     Unit &u = units[i];
     if (!u.store)
       continue;
@@ -1557,7 +1598,11 @@ bool Parallelizer::analyzeMemory(Loop *L, Plan &P, std::vector<Access> &accs) {
   for (Unit &u : units) {
     if (!P.gpuOK)
       break;
-    if (u.family >= 0 || u.variant || !u.s || !u.e) {
+    // A go for unit whose stride has an unknown sign has no range
+    // (unknownSign): it is not offered, as an access through a pointer
+    // computed in the loop (a scatter, variant) is not. The CPU path needs
+    // no range for them.
+    if (u.family >= 0 || u.variant || u.unknownSign || !u.s || !u.e) {
       P.gpuOK = false;
       P.gpuWhy = u.family >= 0 ? "row family ([][]T rows)"
                  : u.variant  ? "access through a pointer computed in the loop"
@@ -2352,7 +2397,8 @@ public:
     std::vector<Function *> fns;
     for (Function &F : M)
       if (!F.isDeclaration() && !F.hasAvailableExternallyLinkage() &&
-          !F.hasOptNone() && !F.hasFnAttribute("marmot-par-body"))
+          !F.hasOptNone() && !F.hasFnAttribute("marmot-par-body") &&
+          (!opts.goForOnly || F.hasFnAttribute("marmot-go-for")))
         fns.push_back(&F);
     bool changed = false;
     for (Function *F : fns) {
@@ -2371,7 +2417,7 @@ public:
         Parallelizer par(*F, LI, SE, DT, AA, opts);
         bool did = false;
         for (Loop *L : LI)
-          if (par.visit(L)) {
+          if ((!opts.goForOnly || goForLoop(L)) && par.visit(L)) {
             did = true;
             break;
           }
@@ -2394,7 +2440,7 @@ public:
     for (Function &G : M)
       if (G.hasFnAttribute("marmot-par-body") && verifyFunction(G, &errs()))
         report_fatal_error("loops: invalid chunk function " + G.getName());
-    if (multiversion(M, opts))
+    if (!opts.goForOnly && multiversion(M, opts))
       changed = true;
     // Drop our markers.
     for (Function *F : fns)

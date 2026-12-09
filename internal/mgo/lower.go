@@ -49,6 +49,8 @@ type lowered struct {
 	tries   []try
 	enums   []*enumDecl
 	matches []*matchSite
+	goFors  []goFor
+	pkgEnd  int  // end of the package name, where the support import goes
 	cgo     bool // the file imports a C header (cimport.go)
 	// arrays is set when the file has an expression the array lowering
 	// may take (arrays.go): Gen then asks the type pass about the file.
@@ -121,6 +123,7 @@ func lowerFile(f File) (*lowered, ErrorList) {
 	l.tf = tf
 	l.arrays = arrayShaped(af)
 	off := func(p token.Pos) int { return m.orig(tf.Offset(p)) }
+	l.pkgEnd = off(af.Name.End())
 	var stack []ast.Node
 	n := 0
 	ast.Inspect(af, func(nd ast.Node) bool {
@@ -142,6 +145,10 @@ func lowerFile(f File) (*lowered, ErrorList) {
 					l.enums = append(l.enums, e)
 					l.edits = append(l.edits, l.enumEdits(e)...)
 				}
+			}
+		case *ast.LabeledStmt:
+			if x.Label.Name == "mgoGoFor_" && m.inMarker(tf.Offset(x.Label.Pos())) {
+				errs = append(errs, l.goForSite(x, stack, off)...)
 			}
 		case *ast.SwitchStmt:
 			if c, ok := x.Tag.(*ast.CallExpr); ok && len(c.Args) == 1 {
@@ -167,6 +174,10 @@ func lowerFile(f File) (*lowered, ErrorList) {
 		t := try{q: q, call: off(call.Pos()), rparen: off(call.Rparen)}
 		if !l.siteForm(&t, stack, c, off) {
 			errs = append(errs, m.errAt(q, CodeNested, "use ? only at the end of a statement"))
+			return true
+		}
+		if l.inGoFor(stack) {
+			errs = append(errs, m.errAt(q, CodeGoForLeave, "? cannot return from a go for body: each iteration runs as a call of its own"))
 			return true
 		}
 		ft := enclosingFunc(stack)
@@ -297,7 +308,7 @@ func (l *lowered) sites() []Site {
 			s = append(s, Site{File: l.file.Name, Line: line, Col: col, Call: string(l.m.src[t.call : t.rparen+1])})
 		}
 	}
-	return s
+	return append(s, l.goForSites()...)
 }
 
 // tryEdits returns the edits of every ?. info gives the result counts of
@@ -340,6 +351,9 @@ func (l *lowered) tryEdits(info map[Site]Result, typePass bool) ([]edit, ErrorLi
 
 func (l *lowered) finish(info map[Site]Result) ([]byte, SourceMap, ErrorList) {
 	eds, errs := l.tryEdits(info, false)
+	geds, gerrs := l.goForEdits(info, false)
+	errs = append(errs, gerrs...)
+	eds = append(eds, geds...)
 	var arr []Edit
 	if l.arrays {
 		r := info[arraysSite(l.file)]
@@ -390,6 +404,8 @@ func (l *lowered) typePass(arr []Edit) ([]byte, SourceMap, ErrorList) {
 	if errs != nil {
 		return nil, SourceMap{}, errs
 	}
+	geds, _ := l.goForEdits(nil, true)
+	eds = append(eds, geds...)
 	src, sm := apply(l.file.Name, l.file.Src, l.m, withArrays(append(l.edits, eds...), arr))
 	return src, sm, nil
 }

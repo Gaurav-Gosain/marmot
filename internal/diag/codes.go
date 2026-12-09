@@ -77,6 +77,8 @@ const (
 	CodeMgoRedundant = "M0402"
 	CodeMgoNoOutput  = "M0405"
 	CodeMgoParen     = "M0406"
+	CodeMgoGoFor     = "M0411"
+	CodeMgoGoForForm = "M0420"
 )
 
 // CodeInfo describes one code for marmot explain.
@@ -183,6 +185,18 @@ var codeTable = []CodeInfo{
 		Text:  "In a .mgo file, `import NAME \"c:HEADER?OPTIONS\"` imports a C header through cgo. The options are pkg-config, cflags and ldflags. Each one becomes a #cgo line. The file uses NAME for the C names, so the import needs a name other than _ or the dot.",
 		Fix:   "Use one of the options pkg-config, cflags or ldflags, and give the import a name.",
 		match: lazy(`^(bad C header name|bad C import options|unknown C import option|a C import needs a name|a \.mgo file with a C import builds)`)},
+	{Code: CodeMgoGoFor, Title: "go for body leaves the loop",
+		Wrong: "go for i := range xs {\n\tif xs[i] < 0 {\n\t\tbreak\n\t}\n\txs[i] *= 2\n}",
+		Right: "go for i := range xs {\n\tif xs[i] < 0 {\n\t\tcontinue\n\t}\n\txs[i] *= 2\n}",
+		Text:  "The iterations of a go for run in any order and at the same time. Each one runs as a call of its own. So the body cannot break out of the loop, return, use goto or ? to leave it, or defer. continue ends the iteration.",
+		Fix:   "Use continue to skip an iteration. Find a result first with a plain for loop, then run the go for.",
+		match: lazy(`^(break cannot leave a go for body|a go for body cannot (return|defer)|\? cannot return from a go for body|goto cannot leave a go for body|continue cannot go to a loop outside a go for body)`)},
+	{Code: CodeMgoGoForForm, Title: "bad go for statement",
+		Wrong: "go for i = range n {",
+		Right: "go for i := range n {",
+		Text:  "A go for is a for range loop over an integer, a slice or an array. It declares its variables with :=, or has none.",
+		Fix:   "Write go for i := range n, or go for i, v := range s.",
+		match: lazy(`^(go for needs a range clause|declare the variables of a go for|go for ranges over an integer)`)},
 	{Code: CodeMgoTryCall, Title: "? on something other than a call with an error result",
 		Wrong: "n := strconv.Itoa(1)?",
 		Right: "n := strconv.Atoi(s)?",

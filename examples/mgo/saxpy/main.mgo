@@ -1,0 +1,35 @@
+// saxpy: y = a*x + y over 1M float32 values with go for.
+//
+// Under gc the iterations run on goroutines. marmot runs the loop on its
+// loop parallelizer, and with -gpu on an NVIDIA GPU when one is present.
+// Each element is computed the same way everywhere, so the output is the
+// same.
+package main
+
+import "fmt"
+
+const n = 1 << 20
+
+func saxpy(a float32, x, y []float32) {
+	go for i := range len(y) {
+		y[i] = a*x[i] + y[i]
+	}
+}
+
+func main() {
+	x := make([]float32, n)
+	y := make([]float32, n)
+	for i := range n {
+		x[i] = float32(i%1000) / 8
+		y[i] = float32(i % 7)
+	}
+	for range 10 {
+		saxpy(0.5, x, y)
+	}
+	var sum float64
+	for _, v := range y {
+		sum += float64(v)
+	}
+	fmt.Printf("y[0]=%g y[1]=%g y[%d]=%g\n", y[0], y[1], n-1, y[n-1])
+	fmt.Printf("sum=%.17g\n", sum)
+}

@@ -14,6 +14,10 @@ import (
 // so call?.mgoTry_() keeps the precedence of the call.
 const tryMarker = ".mgoTry_()"
 
+// goForMarker replaces the go of a go for statement: the loop becomes a
+// for statement with this label, which lower.go finds.
+const goForMarker = "mgoGoFor_:"
+
 // segment is one replaced region: mLen bytes at mStart of the marked text
 // stand for oLen bytes at oStart of the original.
 type segment struct{ mStart, mLen, oStart, oLen int }
@@ -94,6 +98,12 @@ func mark(name string, src []byte) (*marked, ErrorList) {
 				errs = append(errs, m.errAt(at(k+1).off, CodeAfterTry, "nothing may follow ? yet"))
 			}
 			add(t.off, 1, tryMarker)
+		case token.GO:
+			// go for: a go statement needs a call, so no Go statement
+			// starts with these two tokens. The marker labels the loop.
+			if depth > 0 && isStmtStart(at(k-1).tok) && at(k+1).tok == token.FOR {
+				add(t.off, len("go"), goForMarker)
+			}
 		case token.IDENT:
 			switch {
 			case t.lit == "enum" && depth == 0 && (k == 0 || at(k-1).tok == token.SEMICOLON) &&

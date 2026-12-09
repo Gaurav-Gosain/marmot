@@ -20,6 +20,10 @@ namespace loops {
 struct Options {
   bool enable = true;   // master switch (-no-loops turns it off)
   bool parallel = true; // loop-parallelize: outline loops onto rt_parallel_for (-no-par)
+  // Without parallel: loop-parallelize only the go for loops of .mgo
+  // programs, whose source asserts that their iterations are independent.
+  // Set by registerLLVMPasses; other loops and functions are not visited.
+  bool goForOnly = false;
   bool versioning = true; // bounds check versioning (-no-bcv)
   bool versionOnly = false; // rule V without -par (MARMOT_LOOPS_VERSION=1); opt in
   bool typeAlias = false; // go-type-alias: alias metadata from Go type classes (-type-alias); off until validated

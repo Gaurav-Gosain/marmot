@@ -15,6 +15,12 @@ func (f *funcGen) call(c *ssa.CallCommon, instr ssa.Instruction) string {
 	if c.IsInvoke() {
 		return f.invoke(c)
 	}
+	if call, ok := instr.(*ssa.Call); ok {
+		if fn := f.m.p.goForBody(call); fn != nil {
+			f.goForCall(call, fn)
+			return ""
+		}
+	}
 	if pl := f.regionCalls[instr]; pl != nil {
 		return f.regionCall(c, pl)
 	}

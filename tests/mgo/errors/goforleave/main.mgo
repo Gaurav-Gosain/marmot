@@ -1,0 +1,54 @@
+package main
+
+import "os"
+
+func f() (int, error) { return 0, nil }
+
+func g(n int) error {
+	xs := make([]int, n)
+	go for i := range n {
+		if i == 3 {
+			break
+		}
+		if i == 4 {
+			return nil
+		}
+		defer println(i)
+		f()?
+		for j := range 2 {
+			if j == 1 {
+				break // leaves the inner loop only
+			}
+		}
+		switch {
+		case i == 5:
+			break // leaves the switch only
+		}
+		go func() {
+			return // a call of its own
+		}()
+	inner:
+		for range 2 {
+			break inner
+		}
+		if i == 6 {
+			goto out
+		}
+		xs[i] = i
+	}
+out:
+	for range 2 {
+		go for j := range n {
+			if j == 1 {
+				continue out
+			}
+			if j == 2 {
+				continue
+			}
+		}
+	}
+	os.Exit(0)
+	return nil
+}
+
+func main() {}

@@ -229,6 +229,7 @@ func Answer(files []File, sites []Site, check Checker) (map[Site]Result, error) 
 			return true
 		})
 	}
+	answerGPU(typed, sites, res)
 	return res, nil
 }
 

@@ -55,10 +55,12 @@ func runModule(t *testing.T, from string, names []string, srcs [][]byte) []byte 
 		mod += "\nrequire " + vecPath + " v0.0.0\n\nreplace " + vecPath + " => ./vec\n"
 	}
 	os.WriteFile(filepath.Join(tmp, "go.mod"), []byte(mod), 0o644)
+	var outs []Output
 	for i, n := range names {
 		os.WriteFile(filepath.Join(tmp, n), srcs[i], 0o644)
+		outs = append(outs, Output{Name: n, Src: srcs[i]})
 	}
-	cmd := exec.Command("go", "run", ".")
+	cmd := exec.Command("go", goRunArgs(t, tmp, outs)...)
 	cmd.Dir, cmd.Env = tmp, goEnv()
 	got, err := cmd.CombinedOutput()
 	if err != nil {

@@ -1,0 +1,16 @@
+package main
+
+func main() {
+	i := 0
+	go for i = range 10 {
+	}
+	go for i < 10 {
+		i++
+	}
+	go for j := 0; j < 3; j++ {
+	}
+	go for k := range "text" {
+		_ = k
+	}
+	go func() {}()
+}

@@ -1,0 +1,52 @@
+// mandelbrot: the escape count of every pixel of a 1024x768 image, one
+// go for iteration per pixel. It prints the total count and a small
+// picture made from the counts.
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+const (
+	w, h    = 1024, 768
+	maxIter = 200
+)
+
+func render(counts []int32) {
+	go for p := range len(counts) {
+		cr := float64(p%w)*(3.0/w) - 2.2
+		ci := float64(p/w)*(2.4/h) - 1.2
+		zr, zi := 0.0, 0.0
+		k := 0
+		for ; k < maxIter; k++ {
+			zr2, zi2 := zr*zr, zi*zi
+			if zr2+zi2 > 4 {
+				break
+			}
+			zi = 2*zr*zi + ci
+			zr = zr2 - zi2 + cr
+		}
+		counts[p] = int32(k)
+	}
+}
+
+func main() {
+	counts := make([]int32, w*h)
+	render(counts)
+	total := 0
+	for _, c := range counts {
+		total += int(c)
+	}
+	fmt.Println("total", total)
+	shades := " .:-=+*#%@"
+	var b strings.Builder
+	for y := 0; y < h; y += h / 24 {
+		for x := 0; x < w; x += w / 64 {
+			c := counts[y*w+x]
+			b.WriteByte(shades[int(c)*(len(shades)-1)/maxIter])
+		}
+		b.WriteByte('\n')
+	}
+	fmt.Print(b.String())
+}

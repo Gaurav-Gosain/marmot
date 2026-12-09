@@ -11,6 +11,8 @@ The file out.golden holds what the program prints.
 | calc | a calculator: `enum`, `match` and `?` together |
 | cimport | `import NAME "c:HEADER"` imports a C header |
 | vec | vector and matrix math: element-wise operators, swizzles, the matrix product |
+| saxpy | `go for` runs the iterations of a loop in parallel |
+| mandelbrot | `go for` over the pixels of an image |
 
 Build and run an example with marmot:
 

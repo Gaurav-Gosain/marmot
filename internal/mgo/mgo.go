@@ -108,6 +108,10 @@ const (
 // lowering depends on the count; it returns, by position, the count and
 // whether the last result is an error. A position it does not know is
 // lowered as a call with one result.
+//
+// A Site whose Call starts with "range " is the range expression of a go
+// for: its Result gives the kind of the expression (Range). Gen lowers a
+// go for over an expression of unknown kind as one over an integer.
 type Arity func(sites []Site) (map[Site]Result, error)
 
 // Site is the position of the closing parenthesis of a call in a .mgo
@@ -128,6 +132,9 @@ type Result struct {
 	Arrays bool      `json:",omitempty"`
 	Edits  []Edit    `json:",omitempty"`
 	Errs   ErrorList `json:",omitempty"`
+	// Range is the kind of a go for's range expression (RangeInt and the
+	// others), for a Site whose Call starts with "range ".
+	Range string `json:",omitempty"`
 }
 
 // Output is the lowered text of one .mgo file.

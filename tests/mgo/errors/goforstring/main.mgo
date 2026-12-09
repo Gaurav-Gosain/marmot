@@ -1,0 +1,14 @@
+package main
+
+func main() {
+	m := map[string]int{}
+	go for k := range "text" {
+		_ = k
+	}
+	go for k := range m {
+		_ = k
+	}
+	go for i := range 3 {
+		_ = i
+	}
+}

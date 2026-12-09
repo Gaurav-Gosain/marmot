@@ -89,6 +89,10 @@ type Options struct {
 	// AllocReport, when not nil, receives one JSON line per allocation
 	// decision (allocreport.go). Writes are serialized by the Program.
 	AllocReport io.Writer
+	// GoForGoroutines keeps the goroutines of go for loops (mgo.ParallelFor
+	// calls): the build's backend has no loop parallelizer (tier0, dev
+	// builds), so the loop would otherwise run on one thread (gofor.go).
+	GoForGoroutines bool
 	// Race: functions of the packages gc instruments for the race detector
 	// get sanitize_thread, and the backend's ThreadSanitizer pass
 	// instruments them (marmot build -race; race.go).
@@ -174,6 +178,8 @@ type Program struct {
 	// packages whose API exposes generic code (genapi, locs.go).
 	hasReflect bool            // reflect is part of the program (type links)
 	genericPkg map[string]bool // by package path
+
+	goForSites sync.Map // *ssa.Function -> *ssa.Call: the ParallelFor call of a go for literal (gofor.go)
 
 	escMu     sync.Mutex
 	recWrap   map[*ssa.Function]bool

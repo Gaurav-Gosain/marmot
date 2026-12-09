@@ -1,0 +1,13 @@
+[12 24 36 48 60]
+[0 1 4 9 16 25]
+abcdefgh
+bcdefghi
+cdefghij
+defghijk
+[0 2 0 4 0 6]
+30
+[[0 0 0] [0 1 2] [0 2 4]]
+100
+iteration 500
+runtime error: index out of range [64] with length 64 -1
+---

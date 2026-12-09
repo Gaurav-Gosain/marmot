@@ -1,0 +1,2 @@
+main.mgo:5:20: [M0420] go for ranges over an integer, a slice or an array
+main.mgo:8:20: [M0420] go for ranges over an integer, a slice or an array

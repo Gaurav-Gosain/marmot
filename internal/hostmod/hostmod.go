@@ -1,7 +1,8 @@
 // Package hostmod gives a module that does not require marmot the host
 // packages of a marmot root: package web and its bindings (web/wgpu,
-// web/webgl, web/fetch), package workers, and packages vec, linalg and cpu
-// (Packages). A program in marmot's module finds
+// web/webgl, web/fetch), package workers, packages vec, linalg and cpu, and
+// package mgo, the support package of .mgo lowerings (Packages). A program
+// in marmot's module finds
 // them as its own packages. A program in another module would need a
 // require of marmot, and the go command would then want every module
 // marmot's tools depend on. So the go command reads another go.mod
@@ -37,7 +38,7 @@ const Module = "github.com/Gaurav-Gosain/marmot"
 // internal/hostcall, which they use). Other lists of host packages derive from
 // this one (deploy/play/playfs.HostPackages); TestPackages checks it against the
 // root's directories.
-var Packages = []string{"web", "web/fetch", "web/webgl", "web/wgpu", "workers", "vec", "linalg", "cpu", "internal/hostcall"}
+var Packages = []string{"web", "web/fetch", "web/webgl", "web/wgpu", "workers", "vec", "linalg", "cpu", "mgo", "internal/hostcall"}
 
 // dirs are the directories of the root that the host module holds: the
 // packages of Packages that are not inside another one.

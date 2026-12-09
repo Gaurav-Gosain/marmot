@@ -8,7 +8,8 @@ package main
 //     RuleP.windows_disjoint holds both ways with the same coef; for "strided" the condition
 //     of RuleP.strided_disjoint holds.
 // It cannot confirm that the numbers describe the IR; reasons "noalias", "runtime", "rows"
-// and "private" are taken as stated (the pass's alias analysis or a run time check).
+// and "private" are taken as stated (the pass's alias analysis or a run time check), and
+// "asserted" is the source's own claim (a go for loop of a .mgo file).
 
 import (
 	"bufio"
@@ -139,7 +140,7 @@ func CheckLoop(r LoopReport) (bad, unverified []string) {
 			} else if why != "" {
 				bad = append(bad, fmt.Sprintf("pair %s/%s strided: %s", p.A, p.B, why))
 			}
-		case "noalias", "runtime", "rows", "private":
+		case "noalias", "runtime", "rows", "private", "asserted":
 		default:
 			bad = append(bad, fmt.Sprintf("pair %s/%s: unknown reason %q", p.A, p.B, p.Why))
 		}

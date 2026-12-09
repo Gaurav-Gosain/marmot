@@ -1,0 +1,13 @@
+// A go for with a data race: every iteration adds to total. The race
+// detector reports it in the gc build of the lowering.
+package main
+
+import "fmt"
+
+func main() {
+	total := 0
+	go for i := range 1000 {
+		total += i
+	}
+	fmt.Println(total > 0)
+}

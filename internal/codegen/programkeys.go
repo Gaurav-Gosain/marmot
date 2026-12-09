@@ -31,6 +31,7 @@ var programKeys = map[string][2]string{
 	"locFiles":   {"neutral: a memo of file names, from the file and the trim options (flags)", "neutral: a memo of file names, from the file and the trim options (flags)"},
 	"wrDone":     {"neutral: a memo of paramWritten summaries over code the module may read", "neutral: a memo of paramWritten summaries over code the module may read"},
 	"panicMemo":  {"neutral: a memo over the function's own code", "neutral: a memo over the function's own code"},
+	"goForSites": {"neutral: a memo over the code of the literal's parent, in the same package", "neutral: a memo over the code of the literal's parent, in the same package"},
 
 	// The build configuration and the escape checker's inputs: flags and
 	// MARMOT_* variables are in the key base (driver initKeyBase).
