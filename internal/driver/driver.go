@@ -722,6 +722,18 @@ func (b *build) run1() (string, error) {
 		}
 		objs = append(objs, obj)
 	}
+	// The link tools (ld, wasm-ld, wasm-opt) run next and need none of
+	// the program: drop it and give its memory back first (linkdrop.go).
+	var alive []func() (string, bool)
+	if linkDropCheck != nil {
+		alive = weakRefs(lp, cg)
+	}
+	lp, cg, mods, pkgs, mainSSA, root, files, infos, ssaPkgs = nil, nil, nil, nil, nil, nil, nil, nil, nil
+	b.parts = nil
+	freeForLink(b.logf)
+	if linkDropCheck != nil {
+		linkDropCheck(len(alive), stillReachable(alive))
+	}
 	if err := b.link(objs, out); err != nil {
 		return "", asmLinkError(err, b.asmFuncs)
 	}
