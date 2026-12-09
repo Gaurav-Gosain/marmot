@@ -1,0 +1,8 @@
+-decls_amd64.go
+-decls_arm64.go
+-decls_wasm.go
+-simd_emulated.go
+-simd_types_emulated.go
+-tofrom_128.go
+-tofrom_amd64.go
+-tofrom_emulated.go

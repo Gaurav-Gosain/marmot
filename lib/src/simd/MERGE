@@ -1,0 +1,10 @@
+-simd_stubs.go
+-midway_common.go
+-midway_amd64.go
+-midway_arm64.go
+-midway_wasm.go
+-tofrom_amd64.go
+-tofrom_arm64.go
+-tofrom_wasm.go
+-dummy.s
+-sum_amd64_test.go
