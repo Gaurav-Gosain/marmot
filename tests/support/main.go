@@ -166,7 +166,7 @@ var features = []feature{
 var staticFeatures = [][3]string{
 	{"Race detector (-race)", "works", "348 of 362 Opt-in, native linux/amd64 only. docs/usage.md lists the races not found yet."},
 	{"plugin package", "missing", "non-goal for v1"},
-	{"DWARF debug info", "missing", "non-goal for v1"},
+	{"DWARF debug info", "works, partly", "Linux, opt-in: `MARMOT_DWARF=1` writes DWARF line tables and function entries from the pc table, so gdb and lldb stop at file:line and `perf report` shows function names and lines. There is no variable or type information, so Delve does not work. macOS and wasm binaries have no DWARF."},
 	{"Windows", "missing", "non-goal for v1"},
 }
 
@@ -440,7 +440,7 @@ func main() {
 	w("\nStress modes used by the conformance runner: `gcstress` (`MARMOT_GCSTRESS=1`), `poison` (`MARMOT_POISON=1`), `lifetime` (`MARMOT_LIFETIME=all`).\n\n")
 
 	w("## Targets\n\n| Target | Status | Tested |\n| --- | --- | --- |\n")
-	w("| darwin/arm64 | primary | all tiers above |\n")
+	w("| darwin/arm64 | primary. Builds target the Apple M1 or later, also when the host reports a generic CPU (a macOS virtual machine). | all tiers above |\n")
 	if *flLinux == "none" {
 		// left out on purpose
 	} else if lr := load(*flLinux); lr == nil {
@@ -455,9 +455,9 @@ func main() {
 				}
 			}
 		}
-		w("| linux/amd64 | built and run natively on a Linux test host (scripts/linux/at.sh) | %d of %d conformance tests pass (tree `%s`) |\n", c.pass, c.total, lr.Git)
+		w("| linux/amd64 | built and run natively on a Linux test host (scripts/linux/at.sh). Executables link with ld.lld when it is installed; `MARMOT_LD=bfd` selects GNU ld. | %d of %d conformance tests pass (tree `%s`) |\n", c.pass, c.total, lr.Git)
 	}
-	w("| linux/arm64 | not tested | |\n\n")
+	w("| linux/arm64 | cross-built from linux/amd64: `marmot sysroot add -libc musl linux/arm64` once, then `marmot build -static -target linux/arm64`. A tuios built this way (`-release -static`) runs on an emulated aarch64 guest. | no tests run on arm64 in CI |\n\n")
 
 	w("## Tools\n\n")
 	w("- `marmot build [flags] [packages or files]`: `-o`, `-O {0,1,2,3,s,z}` (default 2), `-release` (whole program, `-O3`, loop and library specializations), `-emit {mlir,llvm,obj,exe}`, `-dialect {llvm,go}`, `-gc {precise,none}`, `-target`, `-tags`, `-nocache`, `-v`, `-x`, `-work`.\n")
@@ -474,7 +474,8 @@ func main() {
 	w("- Slice growth capacities and map iteration order are not guaranteed to equal gc's.\n")
 	w("- Evaluation order: variables are read after the calls of the same expression; open cases are tracked in `tests/run/audit/evalorder_gaps`.\n")
 	w("- Unexported methods of embedded types from different packages with the same name: see `world/audit_unexported` under open failures.\n")
-	w("- Plugins, DWARF and Windows are not supported. The race detector (`-race`) is opt-in.\n")
+	w("- Plugins and Windows are not supported. DWARF is line tables only (Linux, `MARMOT_DWARF=1`). The race detector (`-race`) is opt-in.\n")
+	w("- Pulls of gc runtime internals with `//go:linkname`: marmot defines the symbols of gc's linkname list that modules use (`tests/std/linknames_status.txt`). It does not support code that depends on gc's runtime layout. The JIT of `github.com/bytedance/sonic` reads gc's heap spans and module data, so it does not run. `github.com/agiledragon/gomonkey` patches through offsets in gc's type descriptors, so its pulls are refused at compile time with the reason.\n")
 	w("- `reflect`: see the open failures below for the current gaps.\n\n")
 
 	kb, err := os.ReadFile(*flKnown)
@@ -489,7 +490,8 @@ func main() {
 				continue
 			}
 			name, why, _ := strings.Cut(l, "#")
-			open = append(open, fmt.Sprintf("- `%s`: %s", strings.TrimSpace(name), strings.TrimSpace(why)))
+			why = ownerRE.ReplaceAllString(strings.TrimSpace(why), "")
+			open = append(open, fmt.Sprintf("- `%s`: %s", strings.TrimSpace(name), why))
 		}
 		if len(open) > 0 {
 			w("## Open failures\n\nListed in `tests/known_failures.txt`; a test that passes is removed from the list.\n\n%s\n", strings.Join(open, "\n"))
@@ -505,6 +507,10 @@ func main() {
 	}
 	fmt.Printf("wrote %s (%d tests, tree %s)\n", *flOut, all.total, rep.Git)
 }
+
+// ownerRE matches the note at the end of a known failure that names who fixes it.
+// The support matrix is published, so it leaves the note out.
+var ownerRE = regexp.MustCompile(`[;.]?\s*\w+ owns the fix\.?$`)
 
 func uniq(a []string) []string {
 	var out []string

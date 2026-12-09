@@ -22,6 +22,10 @@ forced on. Update a row when the switch or the default changes.
 | Constructor results in a slot of the caller's frame (ctorslot.go) | MARMOT_CTORSLOT (=0 turns it off) | on |
 | Dead initializer removal (staticinit.go) | MARMOT_DEADINIT | off |
 | Build info for runtime/debug.ReadBuildInfo and go version -m (buildinfo.go) | MARMOT_BUILDINFO (=0 turns it off) | on |
+| Up-to-date check reads the commit from the .git files and runs git status alone, beside the input hashing (vcsfast.go) | MARMOT_VCS_FAST (=0 turns it off) | on |
+| go env runs once per variable in a build (loader) | MARMOT_FASTSTART (=0 turns it off) | on |
+| A value stored into a variable that closures capture escapes only if a load of it or a capturing closure escapes (esccapture.go) | MARMOT_ESC_CAPTURE | off |
+| Per-site itab caches for assertions to non-empty interfaces (itabcache.go) | MARMOT_ITABCACHE | off |
 | Allocation without zeroing (rtcore rt_alloc_nozero, 569d095; poison fill c8e0a15) | callers only | on |
 | API module keys of incremental dev builds (driver/stamp.go moduleKey) | MARMOT_API_KEYS=0 turns off | on |
 
