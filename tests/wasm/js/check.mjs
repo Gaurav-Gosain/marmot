@@ -1,6 +1,8 @@
 // check.mjs OUT.json WANT.txt: compares what harness.mjs saw with WANT.txt.
 // The text that the page saw is the console text of each entry, without its
-// type (gc logs standard error with console.log), then "exit N" (or the
+// type (gc logs standard error with console.log), split into lines (one
+// write can carry several lines, and gc's fake fs logs up to the last
+// newline of each write), then "exit N" (or the
 // page's error), then one "exception: ..." line per uncaught exception.
 // In WANT.txt a line "..." matches any number of lines (also none), and every
 // other line must match a whole line exactly. On a difference it prints both
@@ -9,7 +11,7 @@ import { readFileSync } from "node:fs";
 
 const [outFile, wantFile] = process.argv.slice(2);
 const out = JSON.parse(readFileSync(outFile, "utf8"));
-const got = out.console.map((l) => l.replace(/^[a-z]+: /, ""));
+const got = out.console.flatMap((l) => l.replace(/^[a-z]+: /, "").split("\n"));
 const r = out.result || {};
 if (r.error) got.push("error: " + r.error.split("\n")[0]);
 else if (out.ready) got.push("exit " + r.code);

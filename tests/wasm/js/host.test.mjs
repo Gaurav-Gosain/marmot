@@ -195,6 +195,22 @@ test("fd_write sends each write to fs.writeSync once, with its fd", async () => 
   assert.deepEqual(written, [[2, "héllo world\n"]]);
 });
 
+test("fds 0 to 2 are not terminals: the runtime reads filetype 2 as one and colours its output", async () => {
+  const { go, run } = start({
+    start: (c) => {
+      for (const fd of [0, 1, 2]) {
+        c.mem().setUint8(64, 0xff);
+        assert.equal(c.wasi.fd_fdstat_get(fd, 64), 0);
+        assert.notEqual(c.mem().getUint8(64), 2, "fd " + fd + " is a character device");
+      }
+      assert.equal(c.wasi.fd_fdstat_get(3, 64), 8); // EBADF
+      c.wasi.proc_exit(0);
+    },
+  });
+  go.exit = () => {};
+  await run();
+});
+
 test("the returned nanoseconds schedule one timer that calls marmot_js_tick", async () => {
   const t0 = performance.now();
   let tickAt;
