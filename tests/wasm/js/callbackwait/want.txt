@@ -1,0 +1,9 @@
+idle 5
+idle sleep rested true
+nested handoff 42
+nested sleep rested true
+inner 2 outer
+call to released function
+released true
+exit 0
+...

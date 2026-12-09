@@ -1,0 +1,5 @@
+main waits
+called
+fatal error: all goroutines are asleep - deadlock!
+...
+exit 2
