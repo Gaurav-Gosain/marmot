@@ -37,7 +37,9 @@ func (p *Program) verifyEnv() *ssacheck.Env {
 			NoEscapePragma: func(fn *ssa.Function) bool {
 				return p.pragmas[fn]&pragmaNoescape != 0
 			},
-			NoEscapeFunc: noEscapeFn,
+			NoEscapeFunc:  noEscapeFn,
+			ROConv:        optROConv,
+			ImportWritten: p.importWritten,
 		}
 	})
 	return p.verifyEnvV

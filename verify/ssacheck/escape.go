@@ -66,11 +66,34 @@ type Env struct {
 	// pointer it hides does not outlive them (its body, a uintptr round trip, would make
 	// every argument escape).
 	NoEscapeFunc func(fn *ssa.Function) bool
+	// ROConv: MARMOT_ROCONV: a []byte(s) argument of a callee that only reads it aliases the
+	// string (ReadOnlyBytes).
+	ROConv bool
+	// ImportWritten: the written-parameter bits of fn, compiled in another unit (bit i set:
+	// parameter i may be written through); ok is false when fn has none.
+	ImportWritten func(fn *ssa.Function) (uint64, bool)
 
 	// Summaries that did not depend on a recursive assumption depend on the code alone, so
 	// every function of the compile shares them (they were recomputed per function).
-	mu   sync.Mutex
-	done map[sumKey]bool
+	mu    sync.Mutex
+	done  map[sumKey]bool
+	wdone map[wrKey]bool // paramWritten results (roconv.go)
+}
+
+func (e *Env) lookupWritten(k wrKey) (bool, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r, ok := e.wdone[k]
+	return r, ok
+}
+
+func (e *Env) storeWritten(k wrKey, r bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.wdone == nil {
+		e.wdone = map[wrKey]bool{}
+	}
+	e.wdone[k] = r
 }
 
 func (e *Env) lookup(k sumKey) (bool, bool) {

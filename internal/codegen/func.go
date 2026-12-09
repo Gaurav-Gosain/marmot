@@ -51,6 +51,7 @@ type funcGen struct {
 	bigTemps          []string                          // copies made by tempFor (MARMOT_PASSCHECK=bigval)
 	frameDefers       []*ssa.Defer                      // defers whose record is in this frame (MARMOT_PASSCHECK=escape)
 	frameBufs         []ssa.Value                       // conversions and makes with a frame buffer (stackconv.go)
+	roConvs           []*ssa.Convert                    // []byte(s) conversions that alias the string (readOnlyBytes)
 	region            string                            // region clone: the rt_region parameter
 	ctorSlot          string                            // slot clone (ctorslot.go): the slot parameter
 	ctorSites         map[ssa.Value]bool                // slot clone: the instructions that build the object in the slot
@@ -426,6 +427,11 @@ func (f *funcGen) gen(sym string, shared bool) {
 		f.m.vc.Buf.Add(int64(n))
 		if len(bad) > 0 {
 			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a frame buffer: "+strings.Join(bad, "; ")))
+		}
+		n, bad = ssacheck.ReadOnlyBytes(fn, f.roConvs, f.m.p.verifyEnv())
+		f.m.vc.ROConv.Add(int64(n))
+		if len(bad) > 0 {
+			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a []byte(s) view of a string: "+strings.Join(bad, "; ")))
 		}
 	}
 	if f.m.p.passcheck.On("bigval") {
@@ -859,6 +865,7 @@ func (f *funcGen) instr(instr ssa.Instruction) {
 			x := f.value(v.X)
 			n := f.extractRaw(x, tString, 1)
 			f.vals[v] = f.build(tSlice, f.extractRaw(x, tString, 0), n, n) // no copy
+			f.roConvs = append(f.roConvs, v)
 			break
 		}
 		if bs, ok := v.X.Type().Underlying().(*types.Slice); ok && isString(v.Type()) && !isRuneElem(bs.Elem()) && tempString(v) {
