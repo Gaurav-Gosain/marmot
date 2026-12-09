@@ -118,12 +118,14 @@ func main() {
 	// GOOS and GOARCH select the target, as go build reads them.
 	t.Setenv("GOOS", "js")
 	t.Setenv("GOARCH", "wasm")
-	out := filepath.Join(dir, "prog.wasm")
-	if _, err := Build(Config{Root: root, Dir: dir, Output: out, OptLevel: "2", Emit: "exe", GC: "precise", Dialect: "llvm",
+	// The markers, from the module of package main: a js program links as a
+	// reactor, and until the start export exists nothing calls main.
+	mod := filepath.Join(dir, "main.mlir")
+	if _, err := Build(Config{Root: root, Dir: dir, Output: mod, OptLevel: "0", Emit: "mlir", GC: "precise", Dialect: "llvm",
 		Patterns: []string{"."}, Stderr: os.Stderr, NoCache: true}); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(out)
+	data, err := os.ReadFile(mod)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +140,17 @@ func main() {
 			t.Errorf("the module has %q", bad)
 		}
 	}
-	mods, err := wasmfile.ImportModules(data)
+	// The linked module: std's wasip1 layer imports WASI, not gc's gojs.
+	out := filepath.Join(dir, "prog.wasm")
+	if _, err := Build(Config{Root: root, Dir: dir, Output: out, OptLevel: "2", Emit: "exe", GC: "precise", Dialect: "llvm",
+		Patterns: []string{"."}, Stderr: os.Stderr, NoCache: true}); err != nil {
+		t.Fatal(err)
+	}
+	wasm, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mods, err := wasmfile.ImportModules(wasm)
 	if err != nil {
 		t.Fatal(err)
 	}
