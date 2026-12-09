@@ -7,12 +7,16 @@ import (
 	"encoding/hex"
 	"fmt"
 	"go/format"
+	"go/version"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
+
+	"golang.org/x/mod/modfile"
 )
 
 // A Builder compiles the program in dir (main.go and go.mod) to a WASI
@@ -176,16 +180,72 @@ func (s *site) buildExample(p *Package, ex *exampleView) (wasm []byte, why strin
 
 // exampleModule is the go.mod (and go.sum) of an example's program. A
 // module's own examples use the module through a replace directive.
+//
+// The go.mod is complete as the go command checks it with -mod=readonly,
+// its default: since Go 1.17 a main module lists every module that
+// provides a package of its build, so the example's go.mod also requires
+// what the documented module requires, at the same versions, with the
+// same replacements and its go version.
 func exampleModule(p *Package) (gomod, gosum string) {
-	var b strings.Builder
-	b.WriteString("module marmotdocexample\n\ngo 1.24\n")
+	goVersion := "1.24"
+	var reqs, repls []string
 	if p.ModDir != "" {
-		fmt.Fprintf(&b, "\nrequire %s v0.0.0-00010101000000-000000000000\n\nreplace %s => %s\n", p.Module, p.Module, p.ModDir)
+		reqs = append(reqs, p.Module+" v0.0.0-00010101000000-000000000000")
+		repls = append(repls, p.Module+" => "+modPath(p.ModDir))
+		gm := p.GoMod
+		if gm == "" {
+			gm = filepath.Join(p.ModDir, "go.mod")
+		}
+		if data, err := os.ReadFile(gm); err == nil {
+			if f, err := modfile.ParseLax(gm, data, nil); err == nil {
+				if f.Go != nil && version.Compare("go"+f.Go.Version, "go"+goVersion) > 0 {
+					goVersion = f.Go.Version
+				}
+				for _, r := range f.Require {
+					reqs = append(reqs, r.Mod.Path+" "+r.Mod.Version)
+				}
+				for _, r := range f.Replace {
+					old := r.Old.Path
+					if r.Old.Version != "" {
+						old += " " + r.Old.Version
+					}
+					repl := r.New.Path
+					if r.New.Version != "" {
+						repl += " " + r.New.Version
+					} else if !filepath.IsAbs(repl) {
+						// A directory: relative to the documented module.
+						repl = modPath(filepath.Join(p.ModDir, repl))
+					}
+					repls = append(repls, old+" => "+repl)
+				}
+			}
+		}
 		if sum, err := os.ReadFile(filepath.Join(p.ModDir, "go.sum")); err == nil {
 			gosum = string(sum)
 		}
 	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "module marmotdocexample\n\ngo %s\n", goVersion)
+	if len(reqs) > 0 {
+		b.WriteString("\nrequire (\n")
+		for _, r := range reqs {
+			fmt.Fprintf(&b, "\t%s\n", r)
+		}
+		b.WriteString(")\n\nreplace (\n")
+		for _, r := range repls {
+			fmt.Fprintf(&b, "\t%s\n", r)
+		}
+		b.WriteString(")\n")
+	}
 	return b.String(), gosum
+}
+
+// modPath quotes a directory for a go.mod line when it needs quotes.
+func modPath(dir string) string {
+	if strings.ContainsAny(dir, " \t\"'`") {
+		return strconv.Quote(dir)
+	}
+	return dir
 }
 
 func firstLine(s string) string {

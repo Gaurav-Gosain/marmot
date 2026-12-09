@@ -154,7 +154,7 @@ func TestRunExamples(t *testing.T) {
 			return nil, err
 		}
 		mod, _ := os.ReadFile(filepath.Join(d, "go.mod"))
-		if !strings.Contains(string(mod), "replace example.com/demo => "+dir) {
+		if !strings.Contains(string(mod), "\texample.com/demo => "+dir+"\n") {
 			t.Errorf("go.mod of an example lacks the replace directive:\n%s", mod)
 		}
 		if strings.Contains(string(src), "Millimetre") {
@@ -521,6 +521,29 @@ func TestIndexSignatures(t *testing.T) {
 		t.Errorf("syscall has %d constants and variables, want more than 1000", n)
 	}
 	t.Logf("index.json: %d bytes for %d constants and variables", len(b), n)
+}
+
+// TestExampleModuleComplete: the go.mod of an example program passes the
+// go command's check with -mod=readonly, its default, also when the
+// documented module has requirements of its own. The marmot module has
+// many, and vec and linalg are documented with runnable examples.
+func TestExampleModuleComplete(t *testing.T) {
+	root, _ := filepath.Abs("../..")
+	env := append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=readonly", "GOPROXY=off")
+	pkgs, err := Load(LoadConfig{Dir: root, Patterns: []string{"./vec", "./linalg"}, Env: env})
+	if err != nil || len(pkgs) == 0 {
+		t.Fatal(err, len(pkgs))
+	}
+	gomod, gosum := exampleModule(pkgs[0])
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte(gomod), 0o644)
+	os.WriteFile(filepath.Join(dir, "go.sum"), []byte(gosum), 0o644)
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nimport (\n\t_ \"github.com/Gaurav-Gosain/marmot/linalg\"\n\t_ \"github.com/Gaurav-Gosain/marmot/vec\"\n)\n\nfunc main() {}\n"), 0o644)
+	cmd := exec.Command("go", "list", "-deps", ".")
+	cmd.Dir, cmd.Env = dir, env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go list in the example module: %v\n%s\ngo.mod:\n%s", err, out, gomod)
+	}
 }
 
 // TestDeclLinks checks the links in signatures: to the package's own
