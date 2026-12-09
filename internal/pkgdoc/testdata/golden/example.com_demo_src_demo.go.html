@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>demo.go - example.com/demo - example.com/demo</title>
+<meta name="generator" content="marmot doc">
+<meta name="doc-root" content="../../../">
+
+<link rel="stylesheet" href="../../../_static/doc.css">
+<script>try{var t=localStorage.getItem("marmot-doc-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<script defer src="../../../_static/doc.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="../../../index.html"><span class="mark-sq" aria-hidden="true"></span>example.com/demo</a>
+  <nav class="crumbs" aria-label="Breadcrumb"><ol><li><span>example.com</span></li><li><a href="../../../example.com/demo/index.html">demo</a></li><li><span>demo.go</span></li></ol></nav>
+  <div class="search" role="search">
+    <input id="q" type="search" placeholder="Search packages and symbols" aria-label="Search packages and symbols" autocomplete="off" spellcheck="false" aria-controls="results" aria-expanded="false">
+    <kbd aria-hidden="true">/</kbd>
+    <ul id="results" role="listbox" aria-label="Search results" hidden></ul>
+  </div>
+  <button id="theme" class="btn" type="button" aria-label="Color theme: auto">Auto</button>
+</header>
+
+<main id="main" class="src-main">
+  <div class="pkg-head">
+    <p class="kicker">Source <span class="dot" aria-hidden="true"></span> <a href="../index.html">package demo</a></p>
+    <h1 class="file">demo.go</h1>
+  </div>
+  <pre class="code src"><code><span class="l" id="L1"><a class="ln" href="#L1" aria-hidden="true" tabindex="-1" data-n="1"></a><span class="c">// Package demo is a small package for the documentation tests.</span></span>
+<span class="l" id="L2"><a class="ln" href="#L2" aria-hidden="true" tabindex="-1" data-n="2"></a><span class="c">//</span></span>
+<span class="l" id="L3"><a class="ln" href="#L3" aria-hidden="true" tabindex="-1" data-n="3"></a><span class="c">// # Shapes</span></span>
+<span class="l" id="L4"><a class="ln" href="#L4" aria-hidden="true" tabindex="-1" data-n="4"></a><span class="c">//</span></span>
+<span class="l" id="L5"><a class="ln" href="#L5" aria-hidden="true" tabindex="-1" data-n="5"></a><span class="c">// A [Shape] has an [Area]. [NewSquare] makes a [Square], and [Square.Scale]</span></span>
+<span class="l" id="L6"><a class="ln" href="#L6" aria-hidden="true" tabindex="-1" data-n="6"></a><span class="c">// grows it. See also [fmt.Stringer] and [example.com/demo/sub].</span></span>
+<span class="l" id="L7"><a class="ln" href="#L7" aria-hidden="true" tabindex="-1" data-n="7"></a><span class="c">//</span></span>
+<span class="l" id="L8"><a class="ln" href="#L8" aria-hidden="true" tabindex="-1" data-n="8"></a><span class="c">//	s := demo.NewSquare(2)</span></span>
+<span class="l" id="L9"><a class="ln" href="#L9" aria-hidden="true" tabindex="-1" data-n="9"></a><span class="c">//	fmt.Println(s.Area())</span></span>
+<span class="l" id="L10"><a class="ln" href="#L10" aria-hidden="true" tabindex="-1" data-n="10"></a><span class="k">package</span> demo</span>
+<span class="l" id="L11"><a class="ln" href="#L11" aria-hidden="true" tabindex="-1" data-n="11"></a></span>
+<span class="l" id="L12"><a class="ln" href="#L12" aria-hidden="true" tabindex="-1" data-n="12"></a><span class="k">import</span> (</span>
+<span class="l" id="L13"><a class="ln" href="#L13" aria-hidden="true" tabindex="-1" data-n="13"></a>	<span class="s">&#34;fmt&#34;</span></span>
+<span class="l" id="L14"><a class="ln" href="#L14" aria-hidden="true" tabindex="-1" data-n="14"></a>	<span class="s">&#34;io&#34;</span></span>
+<span class="l" id="L15"><a class="ln" href="#L15" aria-hidden="true" tabindex="-1" data-n="15"></a>)</span>
+<span class="l" id="L16"><a class="ln" href="#L16" aria-hidden="true" tabindex="-1" data-n="16"></a></span>
+<span class="l" id="L17"><a class="ln" href="#L17" aria-hidden="true" tabindex="-1" data-n="17"></a><span class="c">// Units of length.</span></span>
+<span class="l" id="L18"><a class="ln" href="#L18" aria-hidden="true" tabindex="-1" data-n="18"></a><span class="k">const</span> (</span>
+<span class="l" id="L19"><a class="ln" href="#L19" aria-hidden="true" tabindex="-1" data-n="19"></a>	<a href="../../../example.com/demo/index.html#Millimetre" class="d">Millimetre</a> <a href="../../../example.com/demo/index.html#Unit">Unit</a> = <a href="https://pkg.go.dev/builtin#iota">iota</a> <span class="c">// one thousandth of a metre</span></span>
+<span class="l" id="L20"><a class="ln" href="#L20" aria-hidden="true" tabindex="-1" data-n="20"></a>	<a href="../../../example.com/demo/index.html#Metre" class="d">Metre</a>                  <span class="c">// the SI unit</span></span>
+<span class="l" id="L21"><a class="ln" href="#L21" aria-hidden="true" tabindex="-1" data-n="21"></a>	<span class="d">unexported</span></span>
+<span class="l" id="L22"><a class="ln" href="#L22" aria-hidden="true" tabindex="-1" data-n="22"></a>)</span>
+<span class="l" id="L23"><a class="ln" href="#L23" aria-hidden="true" tabindex="-1" data-n="23"></a></span>
+<span class="l" id="L24"><a class="ln" href="#L24" aria-hidden="true" tabindex="-1" data-n="24"></a><span class="c">// MaxSide is the largest side a [Square] may have.</span></span>
+<span class="l" id="L25"><a class="ln" href="#L25" aria-hidden="true" tabindex="-1" data-n="25"></a><span class="k">const</span> <a href="../../../example.com/demo/index.html#MaxSide" class="d">MaxSide</a> = <span class="m">1</span> &lt;&lt; <span class="m">20</span></span>
+<span class="l" id="L26"><a class="ln" href="#L26" aria-hidden="true" tabindex="-1" data-n="26"></a></span>
+<span class="l" id="L27"><a class="ln" href="#L27" aria-hidden="true" tabindex="-1" data-n="27"></a><span class="c">// ErrTooBig is returned when a side passes [MaxSide].</span></span>
+<span class="l" id="L28"><a class="ln" href="#L28" aria-hidden="true" tabindex="-1" data-n="28"></a><span class="k">var</span> <a href="../../../example.com/demo/index.html#ErrTooBig" class="d">ErrTooBig</a> = <a href="https://pkg.go.dev/fmt">fmt</a>.<a href="https://pkg.go.dev/fmt#Errorf">Errorf</a>(<span class="s">&#34;demo: side too big&#34;</span>)</span>
+<span class="l" id="L29"><a class="ln" href="#L29" aria-hidden="true" tabindex="-1" data-n="29"></a></span>
+<span class="l" id="L30"><a class="ln" href="#L30" aria-hidden="true" tabindex="-1" data-n="30"></a><span class="c">// Unit is a unit of length.</span></span>
+<span class="l" id="L31"><a class="ln" href="#L31" aria-hidden="true" tabindex="-1" data-n="31"></a><span class="k">type</span> <a href="../../../example.com/demo/index.html#Unit" class="d">Unit</a> <a href="https://pkg.go.dev/builtin#int">int</a></span>
+<span class="l" id="L32"><a class="ln" href="#L32" aria-hidden="true" tabindex="-1" data-n="32"></a></span>
+<span class="l" id="L33"><a class="ln" href="#L33" aria-hidden="true" tabindex="-1" data-n="33"></a><span class="c">// String returns the unit&#39;s name.</span></span>
+<span class="l" id="L34"><a class="ln" href="#L34" aria-hidden="true" tabindex="-1" data-n="34"></a><span class="k">func</span> (<span class="d">u</span> <a href="../../../example.com/demo/index.html#Unit">Unit</a>) <span class="d">String</span>() <a href="https://pkg.go.dev/builtin#string">string</a> {</span>
+<span class="l" id="L35"><a class="ln" href="#L35" aria-hidden="true" tabindex="-1" data-n="35"></a>	<span class="k">if</span> <a href="../../../example.com/demo/src/demo.go.html#L34">u</a> == <a href="../../../example.com/demo/index.html#Metre">Metre</a> {</span>
+<span class="l" id="L36"><a class="ln" href="#L36" aria-hidden="true" tabindex="-1" data-n="36"></a>		<span class="k">return</span> <span class="s">&#34;m&#34;</span></span>
+<span class="l" id="L37"><a class="ln" href="#L37" aria-hidden="true" tabindex="-1" data-n="37"></a>	}</span>
+<span class="l" id="L38"><a class="ln" href="#L38" aria-hidden="true" tabindex="-1" data-n="38"></a>	<span class="k">return</span> <span class="s">&#34;mm&#34;</span></span>
+<span class="l" id="L39"><a class="ln" href="#L39" aria-hidden="true" tabindex="-1" data-n="39"></a>}</span>
+<span class="l" id="L40"><a class="ln" href="#L40" aria-hidden="true" tabindex="-1" data-n="40"></a></span>
+<span class="l" id="L41"><a class="ln" href="#L41" aria-hidden="true" tabindex="-1" data-n="41"></a><span class="c">// Shape is anything with an area.</span></span>
+<span class="l" id="L42"><a class="ln" href="#L42" aria-hidden="true" tabindex="-1" data-n="42"></a><span class="k">type</span> <a href="../../../example.com/demo/index.html#Shape" class="d">Shape</a> <span class="k">interface</span> {</span>
+<span class="l" id="L43"><a class="ln" href="#L43" aria-hidden="true" tabindex="-1" data-n="43"></a>	<span class="d">Area</span>() <a href="https://pkg.go.dev/builtin#float64">float64</a></span>
+<span class="l" id="L44"><a class="ln" href="#L44" aria-hidden="true" tabindex="-1" data-n="44"></a>}</span>
+<span class="l" id="L45"><a class="ln" href="#L45" aria-hidden="true" tabindex="-1" data-n="45"></a></span>
+<span class="l" id="L46"><a class="ln" href="#L46" aria-hidden="true" tabindex="-1" data-n="46"></a><span class="c">// Square is a square with sides of length Side.</span></span>
+<span class="l" id="L47"><a class="ln" href="#L47" aria-hidden="true" tabindex="-1" data-n="47"></a><span class="k">type</span> <a href="../../../example.com/demo/index.html#Square" class="d">Square</a> <span class="k">struct</span> {</span>
+<span class="l" id="L48"><a class="ln" href="#L48" aria-hidden="true" tabindex="-1" data-n="48"></a>	<span class="d">Side</span> <a href="https://pkg.go.dev/builtin#float64">float64</a> <span class="c">// in Unit</span></span>
+<span class="l" id="L49"><a class="ln" href="#L49" aria-hidden="true" tabindex="-1" data-n="49"></a>	<span class="d">Unit</span> <a href="../../../example.com/demo/index.html#Unit">Unit</a></span>
+<span class="l" id="L50"><a class="ln" href="#L50" aria-hidden="true" tabindex="-1" data-n="50"></a>	<span class="d">note</span> <a href="https://pkg.go.dev/builtin#string">string</a></span>
+<span class="l" id="L51"><a class="ln" href="#L51" aria-hidden="true" tabindex="-1" data-n="51"></a>}</span>
+<span class="l" id="L52"><a class="ln" href="#L52" aria-hidden="true" tabindex="-1" data-n="52"></a></span>
+<span class="l" id="L53"><a class="ln" href="#L53" aria-hidden="true" tabindex="-1" data-n="53"></a><span class="c">// NewSquare returns a square with the given side, in metres.</span></span>
+<span class="l" id="L54"><a class="ln" href="#L54" aria-hidden="true" tabindex="-1" data-n="54"></a><span class="k">func</span> <a href="../../../example.com/demo/index.html#NewSquare" class="d">NewSquare</a>(<span class="d">side</span> <a href="https://pkg.go.dev/builtin#float64">float64</a>) *<a href="../../../example.com/demo/index.html#Square">Square</a> {</span>
+<span class="l" id="L55"><a class="ln" href="#L55" aria-hidden="true" tabindex="-1" data-n="55"></a>	<span class="k">return</span> &amp;<a href="../../../example.com/demo/index.html#Square">Square</a>{<a href="../../../example.com/demo/src/demo.go.html#L48">Side</a>: <a href="../../../example.com/demo/src/demo.go.html#L54">side</a>, <a href="../../../example.com/demo/src/demo.go.html#L49">Unit</a>: <a href="../../../example.com/demo/index.html#Metre">Metre</a>}</span>
+<span class="l" id="L56"><a class="ln" href="#L56" aria-hidden="true" tabindex="-1" data-n="56"></a>}</span>
+<span class="l" id="L57"><a class="ln" href="#L57" aria-hidden="true" tabindex="-1" data-n="57"></a></span>
+<span class="l" id="L58"><a class="ln" href="#L58" aria-hidden="true" tabindex="-1" data-n="58"></a><span class="c">// Area returns the side squared.</span></span>
+<span class="l" id="L59"><a class="ln" href="#L59" aria-hidden="true" tabindex="-1" data-n="59"></a><span class="k">func</span> (<span class="d">s</span> *<a href="../../../example.com/demo/index.html#Square">Square</a>) <span class="d">Area</span>() <a href="https://pkg.go.dev/builtin#float64">float64</a> { <span class="k">return</span> <a href="../../../example.com/demo/src/demo.go.html#L59">s</a>.<a href="../../../example.com/demo/src/demo.go.html#L48">Side</a> * <a href="../../../example.com/demo/src/demo.go.html#L59">s</a>.<a href="../../../example.com/demo/src/demo.go.html#L48">Side</a> }</span>
+<span class="l" id="L60"><a class="ln" href="#L60" aria-hidden="true" tabindex="-1" data-n="60"></a></span>
+<span class="l" id="L61"><a class="ln" href="#L61" aria-hidden="true" tabindex="-1" data-n="61"></a><span class="c">// Scale multiplies the side by k and returns s.</span></span>
+<span class="l" id="L62"><a class="ln" href="#L62" aria-hidden="true" tabindex="-1" data-n="62"></a><span class="k">func</span> (<span class="d">s</span> *<a href="../../../example.com/demo/index.html#Square">Square</a>) <span class="d">Scale</span>(<span class="d">k</span> <a href="https://pkg.go.dev/builtin#float64">float64</a>) *<a href="../../../example.com/demo/index.html#Square">Square</a> {</span>
+<span class="l" id="L63"><a class="ln" href="#L63" aria-hidden="true" tabindex="-1" data-n="63"></a>	<a href="../../../example.com/demo/src/demo.go.html#L62">s</a>.<a href="../../../example.com/demo/src/demo.go.html#L48">Side</a> *= <a href="../../../example.com/demo/src/demo.go.html#L62">k</a></span>
+<span class="l" id="L64"><a class="ln" href="#L64" aria-hidden="true" tabindex="-1" data-n="64"></a>	<span class="k">return</span> <a href="../../../example.com/demo/src/demo.go.html#L62">s</a></span>
+<span class="l" id="L65"><a class="ln" href="#L65" aria-hidden="true" tabindex="-1" data-n="65"></a>}</span>
+<span class="l" id="L66"><a class="ln" href="#L66" aria-hidden="true" tabindex="-1" data-n="66"></a></span>
+<span class="l" id="L67"><a class="ln" href="#L67" aria-hidden="true" tabindex="-1" data-n="67"></a><span class="c">// WriteTo writes a description of s to w.</span></span>
+<span class="l" id="L68"><a class="ln" href="#L68" aria-hidden="true" tabindex="-1" data-n="68"></a><span class="k">func</span> (<span class="d">s</span> *<a href="../../../example.com/demo/index.html#Square">Square</a>) <span class="d">WriteTo</span>(<span class="d">w</span> <a href="https://pkg.go.dev/io">io</a>.<a href="https://pkg.go.dev/io#Writer">Writer</a>) (<a href="https://pkg.go.dev/builtin#int64">int64</a>, <a href="https://pkg.go.dev/builtin#error">error</a>) {</span>
+<span class="l" id="L69"><a class="ln" href="#L69" aria-hidden="true" tabindex="-1" data-n="69"></a>	<span class="d">n</span>, <span class="d">err</span> := <a href="https://pkg.go.dev/fmt">fmt</a>.<a href="https://pkg.go.dev/fmt#Fprintf">Fprintf</a>(<a href="../../../example.com/demo/src/demo.go.html#L68">w</a>, <span class="s">&#34;square %g%v&#34;</span>, <a href="../../../example.com/demo/src/demo.go.html#L68">s</a>.<a href="../../../example.com/demo/src/demo.go.html#L48">Side</a>, <a href="../../../example.com/demo/src/demo.go.html#L68">s</a>.<a href="../../../example.com/demo/src/demo.go.html#L49">Unit</a>)</span>
+<span class="l" id="L70"><a class="ln" href="#L70" aria-hidden="true" tabindex="-1" data-n="70"></a>	<span class="k">return</span> <a href="https://pkg.go.dev/builtin#int64">int64</a>(<a href="../../../example.com/demo/src/demo.go.html#L69">n</a>), <a href="../../../example.com/demo/src/demo.go.html#L69">err</a></span>
+<span class="l" id="L71"><a class="ln" href="#L71" aria-hidden="true" tabindex="-1" data-n="71"></a>}</span>
+<span class="l" id="L72"><a class="ln" href="#L72" aria-hidden="true" tabindex="-1" data-n="72"></a></span>
+<span class="l" id="L73"><a class="ln" href="#L73" aria-hidden="true" tabindex="-1" data-n="73"></a><span class="c">// Area returns the area of sh, or 0 for nil. It calls [Shape.Area], which</span></span>
+<span class="l" id="L74"><a class="ln" href="#L74" aria-hidden="true" tabindex="-1" data-n="74"></a><span class="c">// for a [Square] reads [Square.Side].</span></span>
+<span class="l" id="L75"><a class="ln" href="#L75" aria-hidden="true" tabindex="-1" data-n="75"></a><span class="k">func</span> <a href="../../../example.com/demo/index.html#Area" class="d">Area</a>(<span class="d">sh</span> <a href="../../../example.com/demo/index.html#Shape">Shape</a>) <a href="https://pkg.go.dev/builtin#float64">float64</a> {</span>
+<span class="l" id="L76"><a class="ln" href="#L76" aria-hidden="true" tabindex="-1" data-n="76"></a>	<span class="k">if</span> <a href="../../../example.com/demo/src/demo.go.html#L75">sh</a> == <a href="https://pkg.go.dev/builtin#nil">nil</a> {</span>
+<span class="l" id="L77"><a class="ln" href="#L77" aria-hidden="true" tabindex="-1" data-n="77"></a>		<span class="k">return</span> <span class="m">0</span></span>
+<span class="l" id="L78"><a class="ln" href="#L78" aria-hidden="true" tabindex="-1" data-n="78"></a>	}</span>
+<span class="l" id="L79"><a class="ln" href="#L79" aria-hidden="true" tabindex="-1" data-n="79"></a>	<span class="k">return</span> <a href="../../../example.com/demo/src/demo.go.html#L75">sh</a>.<a href="../../../example.com/demo/index.html#Shape.Area">Area</a>()</span>
+<span class="l" id="L80"><a class="ln" href="#L80" aria-hidden="true" tabindex="-1" data-n="80"></a>}</span>
+<span class="l" id="L81"><a class="ln" href="#L81" aria-hidden="true" tabindex="-1" data-n="81"></a></span>
+<span class="l" id="L82"><a class="ln" href="#L82" aria-hidden="true" tabindex="-1" data-n="82"></a><span class="c">// Pair holds two values of any type.</span></span>
+<span class="l" id="L83"><a class="ln" href="#L83" aria-hidden="true" tabindex="-1" data-n="83"></a><span class="k">type</span> <a href="../../../example.com/demo/index.html#Pair" class="d">Pair</a>[<span class="d">K</span> <a href="https://pkg.go.dev/builtin#comparable">comparable</a>, <span class="d">V</span> <a href="https://pkg.go.dev/builtin#any">any</a>] <span class="k">struct</span> {</span>
+<span class="l" id="L84"><a class="ln" href="#L84" aria-hidden="true" tabindex="-1" data-n="84"></a>	<span class="d">Key</span>   <a href="../../../example.com/demo/src/demo.go.html#L83">K</a></span>
+<span class="l" id="L85"><a class="ln" href="#L85" aria-hidden="true" tabindex="-1" data-n="85"></a>	<span class="d">Value</span> <a href="../../../example.com/demo/src/demo.go.html#L83">V</a></span>
+<span class="l" id="L86"><a class="ln" href="#L86" aria-hidden="true" tabindex="-1" data-n="86"></a>}</span>
+<span class="l" id="L87"><a class="ln" href="#L87" aria-hidden="true" tabindex="-1" data-n="87"></a></span>
+<span class="l" id="L88"><a class="ln" href="#L88" aria-hidden="true" tabindex="-1" data-n="88"></a><span class="c">// Swap returns the pair with key and value swapped.</span></span>
+<span class="l" id="L89"><a class="ln" href="#L89" aria-hidden="true" tabindex="-1" data-n="89"></a><span class="k">func</span> <a href="../../../example.com/demo/index.html#Swap" class="d">Swap</a>[<span class="d">K</span>, <span class="d">V</span> <a href="https://pkg.go.dev/builtin#comparable">comparable</a>](<span class="d">p</span> <a href="../../../example.com/demo/index.html#Pair">Pair</a>[<a href="../../../example.com/demo/src/demo.go.html#L89">K</a>, <a href="../../../example.com/demo/src/demo.go.html#L89">V</a>]) <a href="../../../example.com/demo/index.html#Pair">Pair</a>[<a href="../../../example.com/demo/src/demo.go.html#L89">V</a>, <a href="../../../example.com/demo/src/demo.go.html#L89">K</a>] {</span>
+<span class="l" id="L90"><a class="ln" href="#L90" aria-hidden="true" tabindex="-1" data-n="90"></a>	<span class="k">return</span> <a href="../../../example.com/demo/index.html#Pair">Pair</a>[<a href="../../../example.com/demo/src/demo.go.html#L89">V</a>, <a href="../../../example.com/demo/src/demo.go.html#L89">K</a>]{<a href="../../../example.com/demo/src/demo.go.html#L84">Key</a>: <a href="../../../example.com/demo/src/demo.go.html#L89">p</a>.<a href="../../../example.com/demo/src/demo.go.html#L85">Value</a>, <a href="../../../example.com/demo/src/demo.go.html#L85">Value</a>: <a href="../../../example.com/demo/src/demo.go.html#L89">p</a>.<a href="../../../example.com/demo/src/demo.go.html#L84">Key</a>}</span>
+<span class="l" id="L91"><a class="ln" href="#L91" aria-hidden="true" tabindex="-1" data-n="91"></a>}</span>
+<span class="l" id="L92"><a class="ln" href="#L92" aria-hidden="true" tabindex="-1" data-n="92"></a></span>
+<span class="l" id="L93"><a class="ln" href="#L93" aria-hidden="true" tabindex="-1" data-n="93"></a><span class="c">// Old is the old name of [Area].</span></span>
+<span class="l" id="L94"><a class="ln" href="#L94" aria-hidden="true" tabindex="-1" data-n="94"></a><span class="c">//</span></span>
+<span class="l" id="L95"><a class="ln" href="#L95" aria-hidden="true" tabindex="-1" data-n="95"></a><span class="c">// Deprecated: use [Area].</span></span>
+<span class="l" id="L96"><a class="ln" href="#L96" aria-hidden="true" tabindex="-1" data-n="96"></a><span class="k">func</span> <a href="../../../example.com/demo/index.html#Old" class="d">Old</a>(<span class="d">sh</span> <a href="../../../example.com/demo/index.html#Shape">Shape</a>) <a href="https://pkg.go.dev/builtin#float64">float64</a> { <span class="k">return</span> <a href="../../../example.com/demo/index.html#Area">Area</a>(<a href="../../../example.com/demo/src/demo.go.html#L96">sh</a>) }</span>
+<span class="l" id="L97"><a class="ln" href="#L97" aria-hidden="true" tabindex="-1" data-n="97"></a></span></code></pre>
+  <footer class="foot"><p>Generated by marmot doc. <a href="../../../llms.txt">llms.txt</a> · <a href="../../../index.json">index.json</a></p></footer>
+</body>
+</html>
+
+</main>

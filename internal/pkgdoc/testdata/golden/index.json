@@ -1,0 +1,180 @@
+{
+  "generator": "marmot doc",
+  "packages": [
+    {
+      "path": "example.com/demo",
+      "name": "demo",
+      "module": "example.com/demo",
+      "synopsis": "Package demo is a small package for the documentation tests.",
+      "html": "example.com/demo/index.html",
+      "markdown": "example.com/demo/pkg.md",
+      "imports": [
+        "fmt",
+        "io"
+      ],
+      "importedBy": [
+        "example.com/demo/sub"
+      ],
+      "symbols": [
+        {
+          "name": "MaxSide",
+          "kind": "const",
+          "signature": "const MaxSide",
+          "synopsis": "MaxSide is the largest side a Square may have.",
+          "html": "example.com/demo/index.html#MaxSide",
+          "source": "demo.go:25"
+        },
+        {
+          "name": "ErrTooBig",
+          "kind": "var",
+          "signature": "var ErrTooBig",
+          "synopsis": "ErrTooBig is returned when a side passes MaxSide.",
+          "html": "example.com/demo/index.html#ErrTooBig",
+          "source": "demo.go:28"
+        },
+        {
+          "name": "Area",
+          "kind": "func",
+          "signature": "func Area(sh Shape) float64",
+          "synopsis": "Area returns the area of sh, or 0 for nil.",
+          "html": "example.com/demo/index.html#Area",
+          "source": "demo.go:75"
+        },
+        {
+          "name": "Old",
+          "kind": "func",
+          "signature": "func Old(sh Shape) float64",
+          "synopsis": "Old is the old name of Area.",
+          "html": "example.com/demo/index.html#Old",
+          "source": "demo.go:96",
+          "deprecated": true
+        },
+        {
+          "name": "Pair",
+          "kind": "type",
+          "signature": "type Pair",
+          "synopsis": "Pair holds two values of any type.",
+          "html": "example.com/demo/index.html#Pair",
+          "source": "demo.go:83"
+        },
+        {
+          "name": "Swap",
+          "kind": "func",
+          "signature": "func Swap[K, V comparable](p Pair[K, V]) Pair[V, K]",
+          "synopsis": "Swap returns the pair with key and value swapped.",
+          "html": "example.com/demo/index.html#Swap",
+          "source": "demo.go:89"
+        },
+        {
+          "name": "Shape",
+          "kind": "type",
+          "signature": "type Shape",
+          "synopsis": "Shape is anything with an area.",
+          "html": "example.com/demo/index.html#Shape",
+          "source": "demo.go:42"
+        },
+        {
+          "name": "Square",
+          "kind": "type",
+          "signature": "type Square",
+          "synopsis": "Square is a square with sides of length Side.",
+          "html": "example.com/demo/index.html#Square",
+          "source": "demo.go:47"
+        },
+        {
+          "name": "NewSquare",
+          "kind": "func",
+          "signature": "func NewSquare(side float64) *Square",
+          "synopsis": "NewSquare returns a square with the given side, in metres.",
+          "html": "example.com/demo/index.html#NewSquare",
+          "source": "demo.go:54"
+        },
+        {
+          "name": "Square.Area",
+          "kind": "method",
+          "signature": "func (s *Square) Area() float64",
+          "synopsis": "Area returns the side squared.",
+          "html": "example.com/demo/index.html#Square.Area",
+          "source": "demo.go:59"
+        },
+        {
+          "name": "Square.Scale",
+          "kind": "method",
+          "signature": "func (s *Square) Scale(k float64) *Square",
+          "synopsis": "Scale multiplies the side by k and returns s.",
+          "html": "example.com/demo/index.html#Square.Scale",
+          "source": "demo.go:62"
+        },
+        {
+          "name": "Square.WriteTo",
+          "kind": "method",
+          "signature": "func (s *Square) WriteTo(w io.Writer) (int64, error)",
+          "synopsis": "WriteTo writes a description of s to w.",
+          "html": "example.com/demo/index.html#Square.WriteTo",
+          "source": "demo.go:68"
+        },
+        {
+          "name": "Unit",
+          "kind": "type",
+          "signature": "type Unit",
+          "synopsis": "Unit is a unit of length.",
+          "html": "example.com/demo/index.html#Unit",
+          "source": "demo.go:31"
+        },
+        {
+          "name": "Millimetre",
+          "kind": "const",
+          "signature": "const (Millimetre, Metre)",
+          "synopsis": "Units of length.",
+          "html": "example.com/demo/index.html#Millimetre",
+          "source": "demo.go:18"
+        },
+        {
+          "name": "Metre",
+          "kind": "const",
+          "signature": "const (Millimetre, Metre)",
+          "synopsis": "Units of length.",
+          "html": "example.com/demo/index.html#Metre",
+          "source": "demo.go:18"
+        },
+        {
+          "name": "Unit.String",
+          "kind": "method",
+          "signature": "func (u Unit) String() string",
+          "synopsis": "String returns the unit's name.",
+          "html": "example.com/demo/index.html#Unit.String",
+          "source": "demo.go:34"
+        }
+      ]
+    },
+    {
+      "path": "example.com/demo/sub",
+      "name": "sub",
+      "module": "example.com/demo",
+      "synopsis": "Package sub uses package demo.",
+      "html": "example.com/demo/sub/index.html",
+      "markdown": "example.com/demo/sub/pkg.md",
+      "imports": [
+        "example.com/demo"
+      ],
+      "symbols": [
+        {
+          "name": "Unit",
+          "kind": "const",
+          "signature": "const Unit",
+          "synopsis": "Unit is the unit that sub uses.",
+          "html": "example.com/demo/sub/index.html#Unit",
+          "source": "sub.go:7"
+        },
+        {
+          "name": "Total",
+          "kind": "func",
+          "signature": "func Total(shapes ...demo.Shape) float64",
+          "synopsis": "Total returns the sum of the areas.",
+          "html": "example.com/demo/sub/index.html#Total",
+          "source": "sub.go:10"
+        }
+      ]
+    }
+  ]
+}

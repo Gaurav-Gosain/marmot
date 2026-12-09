@@ -1,0 +1,342 @@
+package pkgdoc
+
+import (
+	"bytes"
+	"go/ast"
+	"go/doc"
+	"go/doc/comment"
+	"go/format"
+	"go/printer"
+	"go/token"
+	"go/types"
+	"html/template"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// declView is one documented declaration: a group of constants or
+// variables, a function, a type or a method.
+type declView struct {
+	ID         string   // anchor
+	IDs        []string // more anchors, for the other names of a group
+	Anchors    []string // anchors of interface methods and struct fields: Type.Name
+	Kind       string   // const, var, func, type, method
+	Name       string
+	Recv       string // the receiver type of a method, such as *Buffer
+	Sig        string // a one-line signature for the index
+	Code       template.HTML
+	Doc        template.HTML
+	Src        string // URL of the source line
+	SrcLabel   string // file:line
+	Deprecated bool
+	Examples   []*exampleView
+
+	text string // the declaration as text
+	doc  string // the doc comment
+
+	// For types:
+	Consts, Vars   []*declView
+	Funcs, Methods []*declView
+}
+
+// exampleView is one example function.
+type exampleView struct {
+	ID        string
+	Title     string
+	For       string // what the example is for: a symbol, or "" for the package
+	Doc       template.HTML
+	Code      template.HTML
+	Text      string // the code as text, for markdown
+	Output    string
+	HasOutput bool
+	Unordered bool
+	Runnable  bool // a complete program can be built from it
+}
+
+// pageGen renders the parts of one package's documentation.
+type pageGen struct {
+	p *Package
+	l *linker
+}
+
+// html renders a doc comment as HTML.
+func (g *pageGen) html(text string) template.HTML {
+	if text == "" {
+		return ""
+	}
+	pr := g.p.Doc.Printer()
+	pr.DocLinkURL = g.docLink
+	pr.HeadingLevel = 3
+	return template.HTML(pr.HTML(g.p.Doc.Parser().Parse(text)))
+}
+
+// markdown renders a doc comment as markdown, with headings at level.
+func (g *pageGen) markdown(text string, level int) string {
+	if text == "" {
+		return ""
+	}
+	pr := g.p.Doc.Printer()
+	pr.DocLinkURL = g.docLink
+	pr.HeadingLevel = level
+	return string(pr.Markdown(g.p.Doc.Parser().Parse(text)))
+}
+
+func (g *pageGen) docLink(link *comment.DocLink) string {
+	path := link.ImportPath
+	if path == "" {
+		path = g.p.Path
+	}
+	return g.l.symURL(path, link.Recv, link.Name)
+}
+
+// declText prints a declaration without its doc comment and body, and
+// returns its identifiers in the order they are printed.
+func (g *pageGen) declText(d ast.Decl) ([]byte, []*ast.Ident) {
+	var n ast.Node
+	switch d := d.(type) {
+	case *ast.FuncDecl:
+		c := *d
+		c.Doc, c.Body = nil, nil
+		n = &c
+	case *ast.GenDecl:
+		c := *d
+		c.Doc = nil
+		n = &c
+	default:
+		return nil, nil
+	}
+	var node any = n
+	if f := g.p.fileOf(d.Pos()); f != nil {
+		node = &printer.CommentedNode{Node: n, Comments: f.Comments}
+	}
+	var buf bytes.Buffer
+	cfg := printer.Config{Mode: printer.UseSpaces | printer.TabIndent, Tabwidth: 4}
+	if err := cfg.Fprint(&buf, g.p.Fset, node); err != nil {
+		return nil, nil
+	}
+	// Filtered specs leave blank lines before the closing parenthesis.
+	text := blankBeforeParen.ReplaceAll(buf.Bytes(), []byte("\n)"))
+	var ids []*ast.Ident
+	ast.Inspect(n, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			ids = append(ids, id)
+		}
+		return true
+	})
+	return text, ids
+}
+
+var blankBeforeParen = regexp.MustCompile(`\n[ \t]*\n\)`)
+
+// decl renders a declaration as linked, highlighted HTML.
+func (g *pageGen) decl(d ast.Decl) template.HTML {
+	src, ids := g.declText(d)
+	bad := false
+	return template.HTML(highlight(src, func(i, _ int, name string) (string, string) {
+		if bad || i >= len(ids) || ids[i].Name != name {
+			bad = true // the printer and the tree disagree: stop linking
+			return "", ""
+		}
+		pos := ids[i].Pos()
+		obj := g.p.objs[pos]
+		if g.p.defs[pos] {
+			if declared(obj) {
+				return "", "d"
+			}
+			return "", ""
+		}
+		return g.l.objURL(obj, false), ""
+	}, false))
+}
+
+// oneLine is a declaration's text on one line, for the index.
+func oneLine(src []byte) string {
+	s := strings.Join(strings.Fields(string(src)), " ")
+	s = strings.ReplaceAll(s, "( ", "(")
+	s = strings.ReplaceAll(s, ", )", ")")
+	return s
+}
+
+func (g *pageGen) src(pos token.Pos) (string, string) {
+	u := g.l.srcURL(g.p, pos)
+	if u == "" {
+		return "", ""
+	}
+	at := g.p.Fset.Position(pos)
+	return u, filepath.Base(at.Filename) + ":" + strconv.Itoa(at.Line)
+}
+
+func deprecated(text string) bool {
+	return strings.HasPrefix(text, "Deprecated: ") || strings.Contains(text, "\nDeprecated: ")
+}
+
+func (g *pageGen) values(vs []*doc.Value, kind string) []*declView {
+	var out []*declView
+	for _, v := range vs {
+		if len(v.Names) == 0 {
+			continue
+		}
+		dv := &declView{
+			ID:         v.Names[0],
+			IDs:        v.Names[1:],
+			Kind:       kind,
+			Name:       strings.Join(v.Names, ", "),
+			Code:       g.decl(v.Decl),
+			Doc:        g.html(v.Doc),
+			Deprecated: deprecated(v.Doc),
+			doc:        v.Doc,
+		}
+		txt, _ := g.declText(v.Decl)
+		dv.text = string(txt)
+		if len(v.Names) == 1 {
+			dv.Sig = kind + " " + v.Names[0]
+		} else {
+			dv.Sig = kind + " (" + strings.Join(v.Names, ", ") + ")"
+		}
+		dv.Src, dv.SrcLabel = g.src(v.Decl.Pos())
+		out = append(out, dv)
+	}
+	return out
+}
+
+func (g *pageGen) funcs(fs []*doc.Func, kind string) []*declView {
+	var out []*declView
+	for _, f := range fs {
+		dv := &declView{
+			ID:         f.Name,
+			Kind:       kind,
+			Name:       f.Name,
+			Code:       g.decl(f.Decl),
+			Doc:        g.html(f.Doc),
+			Deprecated: deprecated(f.Doc),
+			doc:        f.Doc,
+		}
+		if f.Recv != "" {
+			dv.Recv = f.Recv
+			base := strings.TrimPrefix(f.Recv, "*")
+			if i := strings.IndexByte(base, '['); i >= 0 {
+				base = base[:i]
+			}
+			dv.ID = base + "." + f.Name
+		}
+		txt, _ := g.declText(f.Decl)
+		dv.Sig = oneLine(txt)
+		dv.text = string(txt)
+		dv.Src, dv.SrcLabel = g.src(f.Decl.Pos())
+		dv.Examples = g.examples(f.Examples, dv.ID)
+		out = append(out, dv)
+	}
+	return out
+}
+
+func (g *pageGen) types(ts []*doc.Type) []*declView {
+	var out []*declView
+	for _, t := range ts {
+		dv := &declView{
+			ID:         t.Name,
+			Kind:       "type",
+			Name:       t.Name,
+			Sig:        "type " + t.Name,
+			Code:       g.decl(t.Decl),
+			Doc:        g.html(t.Doc),
+			Deprecated: deprecated(t.Doc),
+			Consts:     g.values(t.Consts, "const"),
+			Vars:       g.values(t.Vars, "var"),
+			Funcs:      g.funcs(t.Funcs, "func"),
+			Methods:    g.funcs(t.Methods, "method"),
+			doc:        t.Doc,
+		}
+		txt, _ := g.declText(t.Decl)
+		dv.text = string(txt)
+		dv.Src, dv.SrcLabel = g.src(t.Decl.Pos())
+		dv.Examples = g.examples(t.Examples, t.Name)
+		dv.Anchors = memberAnchors(g.p.Types.Scope().Lookup(t.Name))
+		out = append(out, dv)
+	}
+	return out
+}
+
+// memberAnchors are the anchors of the exported methods of an interface
+// type and the exported fields of a struct type, which doc links such as
+// [io.Writer.Write] name.
+func memberAnchors(obj types.Object) []string {
+	tn, ok := obj.(*types.TypeName)
+	if !ok {
+		return nil
+	}
+	var out []string
+	switch u := tn.Type().Underlying().(type) {
+	case *types.Interface:
+		for i := range u.NumMethods() {
+			if m := u.Method(i); m.Exported() {
+				out = append(out, tn.Name()+"."+m.Name())
+			}
+		}
+	case *types.Struct:
+		for i := range u.NumFields() {
+			if f := u.Field(i); f.Exported() {
+				out = append(out, tn.Name()+"."+f.Name())
+			}
+		}
+	}
+	return out
+}
+
+// examples renders examples. owner is the anchor of what they belong to,
+// or "" for the package.
+func (g *pageGen) examples(exs []*doc.Example, owner string) []*exampleView {
+	var out []*exampleView
+	for _, ex := range exs {
+		id := "example-" + ex.Name
+		if ex.Name == "" || strings.HasPrefix(ex.Name, "_") {
+			id = "example-package" + ex.Name
+		}
+		title := "Example"
+		if ex.Suffix != "" {
+			title += " (" + ex.Suffix + ")"
+		}
+		text := exampleText(g.p.Fset, ex)
+		out = append(out, &exampleView{
+			ID:        id,
+			Title:     title,
+			For:       owner,
+			Doc:       g.html(ex.Doc),
+			Code:      template.HTML(highlight([]byte(text), nil, false)),
+			Text:      text,
+			Output:    ex.Output,
+			HasOutput: ex.Output != "" || ex.EmptyOutput,
+			Unordered: ex.Unordered,
+			Runnable:  ex.Play != nil,
+		})
+	}
+	return out
+}
+
+// exampleText is an example's body without braces, indentation or its
+// output comment.
+func exampleText(fset *token.FileSet, ex *doc.Example) string {
+	var buf bytes.Buffer
+	if err := format.Node(&buf, fset, &printer.CommentedNode{Node: ex.Code, Comments: ex.Comments}); err != nil {
+		return ""
+	}
+	s := buf.String()
+	if _, ok := ex.Code.(*ast.BlockStmt); !ok {
+		return s
+	}
+	s = strings.TrimSpace(s)
+	s = strings.TrimSuffix(strings.TrimPrefix(s, "{"), "}")
+	var lines []string
+	for _, line := range strings.Split(strings.Trim(s, "\n"), "\n") {
+		line = strings.TrimPrefix(line, "\t")
+		low := strings.ToLower(strings.TrimSpace(line))
+		if strings.HasPrefix(low, "// output:") || strings.HasPrefix(low, "// unordered output:") {
+			if !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
+				break
+			}
+		}
+		lines = append(lines, line)
+	}
+	return strings.TrimRight(strings.Join(lines, "\n"), "\n \t") + "\n"
+}

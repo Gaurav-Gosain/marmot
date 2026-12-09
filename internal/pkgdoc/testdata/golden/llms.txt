@@ -1,0 +1,9 @@
+# example.com/demo
+
+> API documentation for 2 Go packages, generated from source by marmot doc. Each package has a markdown page (pkg.md) and an HTML page (index.html). llms-full.txt holds every markdown page, and index.json lists every symbol.
+
+## example.com/demo
+
+- [example.com/demo](example.com/demo/pkg.md): Package demo is a small package for the documentation tests.
+- [example.com/demo/sub](example.com/demo/sub/pkg.md): Package sub uses package demo.
+

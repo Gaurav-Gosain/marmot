@@ -1,0 +1,322 @@
+package pkgdoc
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"fmt"
+	"go/token"
+	"html/template"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+//go:embed assets
+var assets embed.FS
+
+var tmpl = template.Must(template.New("").Funcs(template.FuncMap{
+	"join": strings.Join,
+}).ParseFS(assets, "assets/*.tmpl"))
+
+// Options control the generated site.
+type Options struct {
+	Out   string // output directory
+	Title string // site title; default "Go packages"
+	// Theme holds tokens.css and fonts/ for the site; nil leaves them out.
+	Theme fs.FS
+	// GoVersion names the Go release of the standard library, such as go1.27.4.
+	GoVersion string
+}
+
+type site struct {
+	pkgs   []*Package
+	byPath map[string]*Package
+	opt    Options
+}
+
+// Generate writes the documentation site for pkgs to opt.Out.
+func Generate(pkgs []*Package, opt Options) error {
+	if opt.Title == "" {
+		opt.Title = "Go packages"
+	}
+	s := &site{pkgs: pkgs, byPath: map[string]*Package{}, opt: opt}
+	for _, p := range pkgs {
+		s.byPath[p.Path] = p
+	}
+	if err := s.static(); err != nil {
+		return err
+	}
+	var idx []jsonPackage
+	var full strings.Builder
+	for _, p := range pkgs {
+		jp, md, err := s.pkg(p)
+		if err != nil {
+			return fmt.Errorf("%s: %v", p.Path, err)
+		}
+		idx = append(idx, jp)
+		full.WriteString(md)
+		full.WriteString("\n")
+	}
+	if err := s.home(); err != nil {
+		return err
+	}
+	if err := s.write("llms.txt", []byte(s.llms())); err != nil {
+		return err
+	}
+	if err := s.write("llms-full.txt", []byte(full.String())); err != nil {
+		return err
+	}
+	j, err := json.MarshalIndent(jsonIndex{Generator: "marmot doc", Go: opt.GoVersion, Packages: idx}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := s.write("index.json", append(j, '\n')); err != nil {
+		return err
+	}
+	return s.write("_static/search-index.js", searchIndex(idx))
+}
+
+func (s *site) write(name string, data []byte) error {
+	p := filepath.Join(s.opt.Out, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p, data, 0o644)
+}
+
+func (s *site) static() error {
+	for _, n := range []string{"doc.css", "doc.js"} {
+		b, err := assets.ReadFile("assets/" + n)
+		if err != nil {
+			return err
+		}
+		if err := s.write("_static/"+n, b); err != nil {
+			return err
+		}
+	}
+	if s.opt.Theme == nil {
+		return nil
+	}
+	return fs.WalkDir(s.opt.Theme, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		if name != "tokens.css" && !strings.HasPrefix(name, "fonts/") {
+			return nil
+		}
+		b, err := fs.ReadFile(s.opt.Theme, name)
+		if err != nil {
+			return err
+		}
+		return s.write("_static/"+name, b)
+	})
+}
+
+// crumb is one step of the breadcrumb.
+type crumb struct{ Name, URL string }
+
+// pageData is what the page templates see.
+type pageData struct {
+	Root, Title, Description string
+	SiteTitle                string
+	GoVersion                string
+	Theme                    bool // tokens.css is in _static
+	Crumbs                   []crumb
+	MD                       string // the markdown form of the page
+
+	Pkg                *Package
+	IsCommand          bool
+	Overview           template.HTML
+	PkgExamples        []*exampleView
+	AllExamples        []*exampleView
+	Consts, Vars       []*declView
+	Funcs, Types       []*declView
+	Files              []crumb
+	Imports, Importers []crumb
+
+	// Source pages:
+	File string
+	Code template.HTML
+
+	// The home page:
+	Modules []moduleView
+}
+
+type moduleView struct {
+	Path, Version string
+	Pkgs          []*Package
+	Rel           map[string]string
+}
+
+func (s *site) crumbs(root, pkgPath string) []crumb {
+	var out []crumb
+	parts := strings.Split(pkgPath, "/")
+	for i, p := range parts {
+		c := crumb{Name: p}
+		if q := strings.Join(parts[:i+1], "/"); s.byPath[q] != nil {
+			c.URL = root + q + "/index.html"
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func (s *site) render(name string, d *pageData) ([]byte, error) {
+	d.Theme = s.opt.Theme != nil
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, name, d); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (s *site) pkg(p *Package) (jsonPackage, string, error) {
+	root := relRoot(p.Path)
+	g := &pageGen{p: p, l: &linker{site: s, pkg: p, root: root, here: true}}
+	d := &pageData{
+		Root:        root,
+		Title:       p.Path + " - " + s.opt.Title,
+		Description: p.Synopsis,
+		SiteTitle:   s.opt.Title,
+		GoVersion:   s.opt.GoVersion,
+		Crumbs:      s.crumbs(root, p.Path),
+		MD:          "pkg.md",
+		Pkg:         p,
+		IsCommand:   p.Name == "main",
+		Overview:    g.html(p.Doc.Doc),
+		PkgExamples: g.examples(p.Doc.Examples, ""),
+		Consts:      g.values(p.Doc.Consts, "const"),
+		Vars:        g.values(p.Doc.Vars, "var"),
+		Funcs:       g.funcs(p.Doc.Funcs, "func"),
+		Types:       g.types(p.Doc.Types),
+	}
+	d.AllExamples = append(d.AllExamples, d.PkgExamples...)
+	for _, f := range d.Funcs {
+		d.AllExamples = append(d.AllExamples, f.Examples...)
+	}
+	for _, t := range d.Types {
+		d.AllExamples = append(d.AllExamples, t.Examples...)
+		for _, f := range append(append([]*declView{}, t.Funcs...), t.Methods...) {
+			d.AllExamples = append(d.AllExamples, f.Examples...)
+		}
+	}
+	for _, f := range p.Files {
+		b := filepath.Base(f)
+		d.Files = append(d.Files, crumb{Name: b, URL: "src/" + b + ".html"})
+	}
+	for _, imp := range p.Imports {
+		d.Imports = append(d.Imports, crumb{Name: imp, URL: g.l.pkgURL(imp)})
+	}
+	for _, imp := range p.ImportedBy {
+		d.Importers = append(d.Importers, crumb{Name: imp, URL: g.l.pkgURL(imp)})
+	}
+	page, err := s.render("page", d)
+	if err != nil {
+		return jsonPackage{}, "", err
+	}
+	if err := s.write(p.Path+"/index.html", page); err != nil {
+		return jsonPackage{}, "", err
+	}
+	for _, f := range p.Files {
+		if err := s.source(p, f); err != nil {
+			return jsonPackage{}, "", err
+		}
+	}
+	mg := &pageGen{p: p, l: &linker{site: s, pkg: p, root: root, md: true, here: true}}
+	md := s.markdown(mg, d)
+	if err := s.write(p.Path+"/pkg.md", []byte(md)); err != nil {
+		return jsonPackage{}, "", err
+	}
+	return s.jsonPkg(p, d), md, nil
+}
+
+// source writes the page of one source file, with every identifier linked
+// to its documentation or definition.
+func (s *site) source(p *Package, name string) error {
+	src, err := os.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	root := relRoot(p.Path + "/src")
+	l := &linker{site: s, pkg: p, root: root}
+	var base int = -1
+	p.Fset.Iterate(func(f *token.File) bool {
+		if f.Name() == name {
+			base = f.Base()
+			return false
+		}
+		return true
+	})
+	code := highlight(src, func(_, off int, _ string) (string, string) {
+		if base < 0 {
+			return "", ""
+		}
+		pos := token.Pos(base + off)
+		obj := p.objs[pos]
+		if obj == nil {
+			return "", ""
+		}
+		if p.defs[pos] {
+			if obj.Exported() && obj.Parent() == p.Types.Scope() {
+				return l.objURL(obj, false), "d"
+			}
+			return "", "d"
+		}
+		return l.objURL(obj, true), ""
+	}, true)
+	b := filepath.Base(name)
+	d := &pageData{
+		Root:      root,
+		Title:     b + " - " + p.Path + " - " + s.opt.Title,
+		SiteTitle: s.opt.Title,
+		Crumbs:    append(s.crumbs(root, p.Path), crumb{Name: b}),
+		Pkg:       p,
+		File:      b,
+		Code:      template.HTML(code),
+	}
+	page, err := s.render("source", d)
+	if err != nil {
+		return err
+	}
+	return s.write(path.Join(p.Path, "src", b+".html"), page)
+}
+
+func (s *site) modules() []moduleView {
+	var mods []moduleView
+	at := map[string]int{}
+	for _, p := range s.pkgs {
+		i, ok := at[p.Module]
+		if !ok {
+			i = len(mods)
+			at[p.Module] = i
+			mods = append(mods, moduleView{Path: p.Module, Version: p.Version})
+		}
+		mods[i].Pkgs = append(mods[i].Pkgs, p)
+	}
+	sort.SliceStable(mods, func(i, j int) bool {
+		// The standard library goes last.
+		if (mods[i].Path == "std") != (mods[j].Path == "std") {
+			return mods[j].Path == "std"
+		}
+		return mods[i].Path < mods[j].Path
+	})
+	return mods
+}
+
+func (s *site) home() error {
+	d := &pageData{
+		Title:     s.opt.Title,
+		SiteTitle: s.opt.Title,
+		MD:        "llms.txt",
+		Modules:   s.modules(),
+	}
+	page, err := s.render("home", d)
+	if err != nil {
+		return err
+	}
+	return s.write("index.html", page)
+}

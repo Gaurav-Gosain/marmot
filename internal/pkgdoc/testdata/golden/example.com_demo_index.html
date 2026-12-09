@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>example.com/demo - example.com/demo</title>
+<meta name="description" content="Package demo is a small package for the documentation tests.">
+<meta name="generator" content="marmot doc">
+<meta name="doc-root" content="../../">
+
+<link rel="stylesheet" href="../../_static/doc.css">
+<link rel="alternate" type="text/markdown" href="pkg.md">
+<script>try{var t=localStorage.getItem("marmot-doc-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<script defer src="../../_static/doc.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="../../index.html"><span class="mark-sq" aria-hidden="true"></span>example.com/demo</a>
+  <nav class="crumbs" aria-label="Breadcrumb"><ol><li><span>example.com</span></li><li><a href="../../example.com/demo/index.html">demo</a></li></ol></nav>
+  <div class="search" role="search">
+    <input id="q" type="search" placeholder="Search packages and symbols" aria-label="Search packages and symbols" autocomplete="off" spellcheck="false" aria-controls="results" aria-expanded="false">
+    <kbd aria-hidden="true">/</kbd>
+    <ul id="results" role="listbox" aria-label="Search results" hidden></ul>
+  </div>
+  <button id="theme" class="btn" type="button" aria-label="Color theme: auto">Auto</button>
+</header>
+
+<div class="layout">
+<aside class="side" aria-label="Package contents">
+  <div class="side-filter"><input id="filter" type="search" placeholder="Filter this package" aria-label="Filter this package" autocomplete="off" spellcheck="false"></div>
+  <nav class="toc" aria-label="On this page">
+    <ul>
+      <li><a href="#pkg-overview">Overview</a></li>
+      <li><a href="#pkg-index">Index</a></li>
+      <li><a href="#pkg-examples">Examples</a></li>
+      <li><a href="#pkg-constants">Constants</a></li>
+      <li><a href="#pkg-variables">Variables</a></li>
+    </ul>
+    <p class="grp">Functions</p>
+    <ul><li data-sym="Area"><a class="sym" href="#Area">Area</a></li><li data-sym="Old"><a class="sym" href="#Old">Old</a></li></ul>
+    <p class="grp">Types</p>
+    <ul><li data-sym="Pair"><a class="sym" href="#Pair">Pair</a>
+      <ul class="sub"><li data-sym="Swap"><a class="sym" href="#Swap">Swap</a></li></ul></li><li data-sym="Shape"><a class="sym" href="#Shape">Shape</a></li><li data-sym="Square"><a class="sym" href="#Square">Square</a>
+      <ul class="sub"><li data-sym="NewSquare"><a class="sym" href="#NewSquare">NewSquare</a></li><li data-sym="Square.Area"><a class="sym" href="#Square.Area">Area</a></li><li data-sym="Square.Scale"><a class="sym" href="#Square.Scale">Scale</a></li><li data-sym="Square.WriteTo"><a class="sym" href="#Square.WriteTo">WriteTo</a></li></ul></li><li data-sym="Unit"><a class="sym" href="#Unit">Unit</a>
+      <ul class="sub"><li data-sym="Unit.String"><a class="sym" href="#Unit.String">String</a></li></ul></li></ul>
+    <ul><li><a href="#pkg-files">Source files</a></li></ul>
+  </nav>
+</aside>
+<main id="main">
+  <div class="pkg-head">
+    <p class="kicker">Package <span class="dot" aria-hidden="true"></span> example.com/demo</p>
+    <h1>demo</h1>
+    <p class="lead">Package demo is a small package for the documentation tests.</p>
+    <div class="import"><code>import "example.com/demo"</code><button class="btn copy" type="button" data-copy="import &quot;example.com/demo&quot;">Copy</button></div>
+    <p class="alt">For agents: <a href="pkg.md">pkg.md</a> <span class="dot" aria-hidden="true"></span> <a href="../../llms.txt">llms.txt</a> <span class="dot" aria-hidden="true"></span> <a href="../../index.json">index.json</a></p>
+  </div>
+
+  <section id="pkg-overview" class="sec">
+    <h2>Overview</h2>
+    <div class="prose"><p>Package demo is a small package for the documentation tests.
+<h3 id="hdr-Shapes">Shapes</h3>
+<p>A <a href="#Shape">Shape</a> has an <a href="#Area">Area</a>. <a href="#NewSquare">NewSquare</a> makes a <a href="#Square">Square</a>, and <a href="#Square.Scale">Square.Scale</a>
+grows it. See also <a href="https://pkg.go.dev/fmt#Stringer">fmt.Stringer</a> and <a href="../../example.com/demo/sub/index.html">example.com/demo/sub</a>.
+<pre>s := demo.NewSquare(2)
+fmt.Println(s.Area())
+</pre>
+</div>
+    <details class="example" id="example-package">
+<summary><span class="ex-title">Example</span></summary>
+<div class="ex-body">
+
+<pre class="code"><code>s := demo.NewSquare(<span class="m">3</span>)
+fmt.Println(s.Area())
+</code></pre>
+<p class="out-label">Output</p>
+<pre class="output"><code>9
+</code></pre>
+</div>
+</details>
+
+  </section>
+
+  <section id="pkg-index" class="sec">
+    <div class="sec-head"><h2>Index</h2><button id="toggle-all" class="btn" type="button">Collapse methods</button></div>
+    <ul class="index">
+      <li><a href="#pkg-constants">Constants</a></li>
+      <li><a href="#pkg-variables">Variables</a></li>
+      <li data-sym="Area"><a href="#Area"><code>func Area(sh Shape) float64</code></a></li><li data-sym="Old"><a href="#Old"><code>func Old(sh Shape) float64</code></a></li>
+      <li data-sym="Pair"><a href="#Pair"><code>type Pair</code></a>
+        <ul><li data-sym="Swap"><a href="#Swap"><code>func Swap[K, V comparable](p Pair[K, V]) Pair[V, K]</code></a></li></ul></li><li data-sym="Shape"><a href="#Shape"><code>type Shape</code></a></li><li data-sym="Square"><a href="#Square"><code>type Square</code></a>
+        <ul><li data-sym="NewSquare"><a href="#NewSquare"><code>func NewSquare(side float64) *Square</code></a></li><li data-sym="Square.Area"><a href="#Square.Area"><code>func (s *Square) Area() float64</code></a></li><li data-sym="Square.Scale"><a href="#Square.Scale"><code>func (s *Square) Scale(k float64) *Square</code></a></li><li data-sym="Square.WriteTo"><a href="#Square.WriteTo"><code>func (s *Square) WriteTo(w io.Writer) (int64, error)</code></a></li></ul></li><li data-sym="Unit"><a href="#Unit"><code>type Unit</code></a>
+        <ul><li data-sym="Unit.String"><a href="#Unit.String"><code>func (u Unit) String() string</code></a></li></ul></li>
+    </ul>
+    <p class="filter-empty" hidden>No symbol matches the filter.</p>
+  </section>
+
+  <section id="pkg-examples" class="sec">
+    <h2>Examples</h2>
+    <ul class="ex-index"><li><a href="#example-package">Package</a></li><li><a href="#example-Square_Scale">Square.Scale</a></li><li><a href="#example-Unit_String_short">Unit.String (short)</a></li></ul>
+  </section>
+
+  <section id="pkg-constants" class="sec"><h2>Constants</h2><article class="decl" id="MaxSide">
+
+<div class="decl-meta"><a class="src" href="../../example.com/demo/src/demo.go.html#L25">demo.go:25</a></div>
+<pre class="code sig"><code><span class="k">const</span> <span class="d">MaxSide</span> = <span class="m">1</span> &lt;&lt; <span class="m">20</span></code></pre>
+<div class="prose"><p>MaxSide is the largest side a <a href="#Square">Square</a> may have.
+</div>
+
+</article>
+</section>
+  <section id="pkg-variables" class="sec"><h2>Variables</h2><article class="decl" id="ErrTooBig">
+
+<div class="decl-meta"><a class="src" href="../../example.com/demo/src/demo.go.html#L28">demo.go:28</a></div>
+<pre class="code sig"><code><span class="k">var</span> <span class="d">ErrTooBig</span> = <a href="https://pkg.go.dev/fmt">fmt</a>.<a href="https://pkg.go.dev/fmt#Errorf">Errorf</a>(<span class="s">&#34;demo: side too big&#34;</span>)</code></pre>
+<div class="prose"><p>ErrTooBig is returned when a side passes <a href="#MaxSide">MaxSide</a>.
+</div>
+
+</article>
+</section>
+  <section id="pkg-functions" class="sec"><h2>Functions</h2><article class="decl" id="Area">
+
+<header class="decl-head"><h3><a class="self" href="#Area"><span class="kw">func</span> Area</a></h3><a class="src" href="../../example.com/demo/src/demo.go.html#L75">demo.go:75</a></header>
+<pre class="code sig"><code><span class="k">func</span> <span class="d">Area</span>(sh <a href="#Shape">Shape</a>) <a href="https://pkg.go.dev/builtin#float64">float64</a></code></pre>
+<div class="prose"><p>Area returns the area of sh, or 0 for nil. It calls <a href="#Shape.Area">Shape.Area</a>, which
+for a <a href="#Square">Square</a> reads <a href="#Square.Side">Square.Side</a>.
+</div>
+
+</article>
+<article class="decl is-deprecated" id="Old">
+
+<header class="decl-head"><h3><a class="self" href="#Old"><span class="kw">func</span> Old</a></h3><span class="tag warn">Deprecated</span><a class="src" href="../../example.com/demo/src/demo.go.html#L96">demo.go:96</a></header>
+<pre class="code sig"><code><span class="k">func</span> <span class="d">Old</span>(sh <a href="#Shape">Shape</a>) <a href="https://pkg.go.dev/builtin#float64">float64</a></code></pre>
+<div class="prose"><p>Old is the old name of <a href="#Area">Area</a>.
+<p>Deprecated: use <a href="#Area">Area</a>.
+</div>
+
+</article>
+</section>
+  <section id="pkg-types" class="sec"><h2>Types</h2>
+  <div class="type-block">
+    <article class="decl" id="Pair">
+<span class="anchor" id="Pair.Key"></span><span class="anchor" id="Pair.Value"></span>
+<header class="decl-head"><h3><a class="self" href="#Pair"><span class="kw">type</span> Pair</a></h3><a class="src" href="../../example.com/demo/src/demo.go.html#L83">demo.go:83</a></header>
+<pre class="code sig"><code><span class="k">type</span> <span class="d">Pair</span>[K <a href="https://pkg.go.dev/builtin#comparable">comparable</a>, V <a href="https://pkg.go.dev/builtin#any">any</a>] <span class="k">struct</span> {
+	Key   K
+	Value V
+}</code></pre>
+<div class="prose"><p>Pair holds two values of any type.
+</div>
+
+</article>
+
+    
+    
+    <details class="member" id="Swap" open>
+<summary><h4><span class="kw">func</span> Swap</h4><a class="src" href="../../example.com/demo/src/demo.go.html#L89">demo.go:89</a></summary>
+<pre class="code sig"><code><span class="k">func</span> <span class="d">Swap</span>[K, V <a href="https://pkg.go.dev/builtin#comparable">comparable</a>](p <a href="#Pair">Pair</a>[K, V]) <a href="#Pair">Pair</a>[V, K]</code></pre>
+<div class="prose"><p>Swap returns the pair with key and value swapped.
+</div>
+
+</details>
+
+    
+  </div><div class="type-block">
+    <article class="decl" id="Shape">
+<span class="anchor" id="Shape.Area"></span>
+<header class="decl-head"><h3><a class="self" href="#Shape"><span class="kw">type</span> Shape</a></h3><a class="src" href="../../example.com/demo/src/demo.go.html#L42">demo.go:42</a></header>
+<pre class="code sig"><code><span class="k">type</span> <span class="d">Shape</span> <span class="k">interface</span> {
+	<span class="d">Area</span>() <a href="https://pkg.go.dev/builtin#float64">float64</a>
+}</code></pre>
+<div class="prose"><p>Shape is anything with an area.
+</div>
+
+</article>
+
+    
+    
+    
+    
+  </div><div class="type-block">
+    <article class="decl" id="Square">
+<span class="anchor" id="Square.Side"></span><span class="anchor" id="Square.Unit"></span>
+<header class="decl-head"><h3><a class="self" href="#Square"><span class="kw">type</span> Square</a></h3><a class="src" href="../../example.com/demo/src/demo.go.html#L47">demo.go:47</a></header>
+<pre class="code sig"><code><span class="k">type</span> <span class="d">Square</span> <span class="k">struct</span> {
+	Side <a href="https://pkg.go.dev/builtin#float64">float64</a> <span class="c">// in Unit</span>
+	Unit <a href="#Unit">Unit</a>
+	<span class="c">// contains filtered or unexported fields</span>
+}</code></pre>
+<div class="prose"><p>Square is a square with sides of length Side.
+</div>
+
+</article>
+
+    
+    
+    <details class="member" id="NewSquare" open>
+<summary><h4><span class="kw">func</span> NewSquare</h4><a class="src" href="../../example.com/demo/src/demo.go.html#L54">demo.go:54</a></summary>
+<pre class="code sig"><code><span class="k">func</span> <span class="d">NewSquare</span>(side <a href="https://pkg.go.dev/builtin#float64">float64</a>) *<a href="#Square">Square</a></code></pre>
+<div class="prose"><p>NewSquare returns a square with the given side, in metres.
+</div>
+
+</details>
+
+    <div class="methods"><details class="member" id="Square.Area" open>
+<summary><h4><span class="kw">func</span> <span class="recv">(*Square)</span> Area</h4><a class="src" href="../../example.com/demo/src/demo.go.html#L59">demo.go:59</a></summary>
+<pre class="code sig"><code><span class="k">func</span> (s *<a href="#Square">Square</a>) <span class="d">Area</span>() <a href="https://pkg.go.dev/builtin#float64">float64</a></code></pre>
+<div class="prose"><p>Area returns the side squared.
+</div>
+
+</details>
+<details class="member" id="Square.Scale" open>
+<summary><h4><span class="kw">func</span> <span class="recv">(*Square)</span> Scale</h4><a class="src" href="../../example.com/demo/src/demo.go.html#L62">demo.go:62</a></summary>
+<pre class="code sig"><code><span class="k">func</span> (s *<a href="#Square">Square</a>) <span class="d">Scale</span>(k <a href="https://pkg.go.dev/builtin#float64">float64</a>) *<a href="#Square">Square</a></code></pre>
+<div class="prose"><p>Scale multiplies the side by k and returns s.
+</div>
+<details class="example" id="example-Square_Scale">
+<summary><span class="ex-title">Example</span></summary>
+<div class="ex-body">
+
+<pre class="code"><code><span class="c">// Doubling the side gives four times the area.</span>
+s := demo.NewSquare(<span class="m">1</span>).Scale(<span class="m">2</span>)
+fmt.Println(demo.Area(s))
+</code></pre>
+<p class="out-label">Output</p>
+<pre class="output"><code>4
+</code></pre>
+</div>
+</details>
+
+</details>
+<details class="member" id="Square.WriteTo" open>
+<summary><h4><span class="kw">func</span> <span class="recv">(*Square)</span> WriteTo</h4><a class="src" href="../../example.com/demo/src/demo.go.html#L68">demo.go:68</a></summary>
+<pre class="code sig"><code><span class="k">func</span> (s *<a href="#Square">Square</a>) <span class="d">WriteTo</span>(w <a href="https://pkg.go.dev/io">io</a>.<a href="https://pkg.go.dev/io#Writer">Writer</a>) (<a href="https://pkg.go.dev/builtin#int64">int64</a>, <a href="https://pkg.go.dev/builtin#error">error</a>)</code></pre>
+<div class="prose"><p>WriteTo writes a description of s to w.
+</div>
+
+</details>
+</div>
+  </div><div class="type-block">
+    <article class="decl" id="Unit">
+
+<header class="decl-head"><h3><a class="self" href="#Unit"><span class="kw">type</span> Unit</a></h3><a class="src" href="../../example.com/demo/src/demo.go.html#L31">demo.go:31</a></header>
+<pre class="code sig"><code><span class="k">type</span> <span class="d">Unit</span> <a href="https://pkg.go.dev/builtin#int">int</a></code></pre>
+<div class="prose"><p>Unit is a unit of length.
+</div>
+
+</article>
+
+    <article class="decl" id="Millimetre">
+<span class="anchor" id="Metre"></span>
+<div class="decl-meta"><a class="src" href="../../example.com/demo/src/demo.go.html#L18">demo.go:18</a></div>
+<pre class="code sig"><code><span class="k">const</span> (
+	<span class="d">Millimetre</span> <a href="#Unit">Unit</a> = <a href="https://pkg.go.dev/builtin#iota">iota</a> <span class="c">// one thousandth of a metre</span>
+	<span class="d">Metre</span>                  <span class="c">// the SI unit</span>
+)</code></pre>
+<div class="prose"><p>Units of length.
+</div>
+
+</article>
+
+    
+    
+    <div class="methods"><details class="member" id="Unit.String" open>
+<summary><h4><span class="kw">func</span> <span class="recv">(Unit)</span> String</h4><a class="src" href="../../example.com/demo/src/demo.go.html#L34">demo.go:34</a></summary>
+<pre class="code sig"><code><span class="k">func</span> (u <a href="#Unit">Unit</a>) <span class="d">String</span>() <a href="https://pkg.go.dev/builtin#string">string</a></code></pre>
+<div class="prose"><p>String returns the unit&apos;s name.
+</div>
+<details class="example" id="example-Unit_String_short">
+<summary><span class="ex-title">Example (short)</span></summary>
+<div class="ex-body">
+
+<pre class="code"><code>fmt.Println(demo.Metre, demo.Millimetre)
+</code></pre>
+<p class="out-label">Output</p>
+<pre class="output"><code>m mm
+</code></pre>
+</div>
+</details>
+
+</details>
+</div>
+  </div>
+  </section>
+
+  <section id="pkg-files" class="sec">
+    <h2>Source files</h2>
+    <ul class="files"><li><a href="src/demo.go.html">demo.go</a></li></ul>
+    <h3 class="sub-h">Imports</h3>
+    <ul class="pkgs"><li><a href="https://pkg.go.dev/fmt">fmt</a></li><li><a href="https://pkg.go.dev/io">io</a></li></ul>
+    <h3 class="sub-h">Imported by</h3>
+    <ul class="pkgs"><li><a href="../../example.com/demo/sub/index.html">example.com/demo/sub</a></li></ul>
+  </section>
+  <footer class="foot"><p>Generated by marmot doc. <a href="../../llms.txt">llms.txt</a> · <a href="../../index.json">index.json</a></p></footer>
+</body>
+</html>
+
+</main>
+</div>
