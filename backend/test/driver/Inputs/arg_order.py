@@ -6,8 +6,10 @@
 # Op::create(b, loc, bytes(len), bytes(cap)) emit the instructions in another
 # order, and the backend's output depends on the compiler that built it (the
 # dist build used GCC: backend/test/go/bool-pack.mlir failed there).
-# An argument builds IR when it calls ::create(, .Create*(, create<...>( or a
-# local lambda whose body does. A braced list {a, b} is evaluated in order,
+# An argument builds IR when it calls ::create(, .Create*(, create<...>(, or
+# a local lambda or a function or method of the same file whose body does
+# (helpers such as icmp, call, condValue): a helper counts when its body
+# builds IR directly or calls another helper that does. A braced list {a, b} is evaluated in order,
 # so it counts as one argument. Prints each call found and a summary line.
 import os, re, sys
 
@@ -24,16 +26,35 @@ def strip(src):
     return src
 
 
+# A function or method definition: a name, a parameter list, maybe const,
+# override, noexcept or a trailing return type, then its body. Control
+# statements (if, for, while, switch, catch) are not definitions.
+FUNC = re.compile(r'\b([A-Za-z_]\w*)\s*\(([^;{}()]|\([^;{}()]*\))*\)\s*(?:const\s*)?(?:override\s*)?(?:noexcept\s*)?(?:->\s*[\w:<>,\s*&]+?\s*)?\{')
+NOTFUNC = {'if', 'for', 'while', 'switch', 'catch', 'return', 'sizeof', 'decltype', 'alignof'}
+
+
+def body(src, start):
+    i, d = start, 1
+    while i < len(src) and d:
+        d += {'{': 1, '}': -1}.get(src[i], 0)
+        i += 1
+    return src[start:i]
+
+
 def lambdas(src):
-    names = set()
+    defs = {}
     for m in LAMBDA.finditer(src):
-        i, d = m.end(), 1
-        while i < len(src) and d:
-            d += {'{': 1, '}': -1}.get(src[i], 0)
-            i += 1
-        if BUILDS.search(src[m.end():i]):
-            names.add(m.group(1))
-    return names
+        defs.setdefault(m.group(1), []).append(body(src, m.end()))
+    for m in FUNC.finditer(src):
+        if m.group(1) not in NOTFUNC:
+            defs.setdefault(m.group(1), []).append(body(src, m.end()))
+    names = {n for n, bs in defs.items() if any(BUILDS.search(b) for b in bs)}
+    while True:  # helpers that call helpers that build
+        call = re.compile(r'(?:^|[^\w.>:])(' + '|'.join(sorted(names)) + r')\s*\(') if names else None
+        more = {n for n, bs in defs.items() if n not in names and call and any(call.search(b) for b in bs)}
+        if not more:
+            return names
+        names |= more
 
 
 def scan(src):

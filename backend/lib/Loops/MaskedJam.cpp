@@ -620,18 +620,24 @@ void MaskedJammer::buildVectorW(BasicBlock *mh, BasicBlock *mw, BasicBlock *ma,
         continue;
       Value *nv;
       if (auto *bo = dyn_cast<BinaryOperator>(&I)) {
-        nv = wb.CreateBinOp(bo->getOpcode(), W(bo->getOperand(0)), W(bo->getOperand(1)));
+        Value *x = W(bo->getOperand(0));
+        Value *y = W(bo->getOperand(1));
+        nv = wb.CreateBinOp(bo->getOpcode(), x, y);
         cast<Instruction>(nv)->copyIRFlags(bo);
       } else if (auto *uo = dyn_cast<UnaryOperator>(&I)) {
         nv = wb.CreateUnOp(uo->getOpcode(), W(uo->getOperand(0)));
         cast<Instruction>(nv)->copyIRFlags(uo);
       } else if (auto *ci = dyn_cast<CmpInst>(&I)) {
-        nv = wb.CreateCmp(ci->getPredicate(), W(ci->getOperand(0)), W(ci->getOperand(1)));
+        Value *x = W(ci->getOperand(0));
+        Value *y = W(ci->getOperand(1));
+        nv = wb.CreateCmp(ci->getPredicate(), x, y);
         if (isa<FPMathOperator>(nv))
           cast<Instruction>(nv)->copyFastMathFlags(ci);
       } else if (auto *si = dyn_cast<SelectInst>(&I)) {
-        nv = wb.CreateSelect(W(si->getCondition()), W(si->getTrueValue()),
-                             W(si->getFalseValue()));
+        Value *c = W(si->getCondition());
+        Value *t = W(si->getTrueValue());
+        Value *f = W(si->getFalseValue());
+        nv = wb.CreateSelect(c, t, f);
       } else if (auto *ca = dyn_cast<CastInst>(&I)) {
         nv = wb.CreateCast(ca->getOpcode(), W(ca->getOperand(0)), vty(ca->getType()));
         cast<Instruction>(nv)->copyIRFlags(ca);
