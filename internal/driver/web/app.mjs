@@ -53,6 +53,7 @@ class Exit extends Error {
 const ESUCCESS = 0, EBADF = 8, ENOSYS = 52;
 const lines = ["", "", ""];
 let onOutput = null; // run's output option
+let terminal = false; // run's terminal option
 const nowNs = () => BigInt(Math.round(performance.now() * 1e6));
 const wasi = {
   args_sizes_get(pn, pb) {
@@ -103,10 +104,13 @@ const wasi = {
   fd_close: () => ESUCCESS,
   fd_seek: () => ESUCCESS,
   fd_sync: () => ESUCCESS,
+  // fds 0 to 2 are character devices (2), which the runtime takes for a
+  // terminal, only when run's terminal option says the output goes to one.
+  // Otherwise their type is unknown (0), and a panic report is plain text.
   fd_fdstat_get(fd, p) {
     if (fd > 2) return EBADF;
     const v = view();
-    v.setUint8(p, 2);
+    v.setUint8(p, terminal ? 2 : 0);
     v.setUint16(p + 2, 0, true);
     v.setBigUint64(p + 8, 0xffffffffffffffffn, true);
     v.setBigUint64(p + 16, 0xffffffffffffffffn, true);
@@ -709,12 +713,14 @@ const rt = {
 // (an element or a selector: the program's canvas, which the selector
 // "canvas" finds), signal (an AbortSignal that stops the program),
 // afterFrame(t) (called after each frame of Go's, while the canvas still
-// holds what the frame drew). It
+// holds what the frame drew), terminal (true when output goes to a
+// terminal emulator: the program then sees a terminal on fds 0 to 2). It
 // resolves to the instance's exports when main has started; exit resolves
 // to the exit code when the program ends.
 export async function run(options = {}) {
   const url = options.url || new URL("app.wasm", import.meta.url);
   onOutput = options.output || null;
+  terminal = !!options.terminal;
   pageCanvas = options.canvas || null;
   afterFrame = options.afterFrame || null;
   if (options.signal) options.signal.addEventListener("abort", () => stop());

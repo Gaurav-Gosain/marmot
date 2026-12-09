@@ -107,10 +107,12 @@ const wasi = {
   fd_close: () => ESUCCESS,
   fd_seek: () => ESUCCESS,
   fd_sync: () => ESUCCESS,
+  // fds 0 to 2 are of unknown type (0): output goes to the log, not to a
+  // terminal, and the runtime takes a character device (2) for a terminal.
   fd_fdstat_get(fd, p) {
     if (fd > 2) return EBADF;
     const v = view();
-    v.setUint8(p, 2);
+    v.setUint8(p, 0);
     v.setUint16(p + 2, 0, true);
     v.setBigUint64(p + 8, 0xffffffffffffffffn, true);
     v.setBigUint64(p + 16, 0xffffffffffffffffn, true);
