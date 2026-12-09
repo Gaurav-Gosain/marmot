@@ -72,6 +72,8 @@ MARMOT_ENV_KEY(MARMOT_REPARSE_BC)
 // -release summaries without body hashes, cached apart as "sumnh" (WholeProgram.cpp).
 // On by default; =0 turns it off (the driver's package keys hold it too, writeNoFlags).
 MARMOT_ENV_KEY(MARMOT_WPO_NOHASH)
+// Small float arrays as vectors across direct calls (VecForm.cpp).
+MARMOT_ENV_KEY(MARMOT_VECFORM)
 
 MARMOT_ENV_OWN(MARMOT_PARKCLEAR)
 MARMOT_ENV_OWN(MARMOT_BACKEND_FLAGS)

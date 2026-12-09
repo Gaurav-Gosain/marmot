@@ -10,6 +10,7 @@
 #include "marmot/Driver/Targets.h"
 #include "marmot/Driver/Gpu.h"
 #include "marmot/Driver/Directives.h"
+#include "marmot/Driver/VecForm.h"
 #include "marmot/Dialect/Go/Passes.h"
 
 #include "mlir/Bytecode/BytecodeWriter.h"
@@ -484,6 +485,13 @@ void runLLVMPipeline(llvm::Module &m, llvm::TargetMachine &tm, char level,
     pb.registerOptimizerEarlyEPCallback(
         [gpuArch](llvm::ModulePassManager &mpm, llvm::OptimizationLevel,
                   llvm::ThinOrFullLTOPhase) { mpm.addPass(GpuLoopsPass(gpuArch)); });
+    // MARMOT_VECFORM=1: small float arrays become vectors across direct
+    // calls, after the inliner and before the vectorizers (VecForm.h).
+    if (vecFormEnabled())
+      pb.registerOptimizerEarlyEPCallback(
+          [](llvm::ModulePassManager &mpm, llvm::OptimizationLevel, llvm::ThinOrFullLTOPhase) {
+            mpm.addPass(VecFormPass());
+          });
     mpm = pb.buildPerModuleDefaultPipeline(ol);
   }
   mpm.run(m, mam);

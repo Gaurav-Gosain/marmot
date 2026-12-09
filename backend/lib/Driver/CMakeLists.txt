@@ -12,6 +12,7 @@ add_library(MarmotDriver STATIC
   Pipeline.cpp
   RuntimeBitcode.cpp
   Targets.cpp
+  VecForm.cpp
   Watchdog.cpp
   WholeProgram.cpp
   Gpu.cpp

@@ -124,6 +124,7 @@ var Table = []Var{
 	{Name: "MARMOT_NOHUGE", Kind: Switch, Default: "on", Area: "runtime-c", Due: "2026-12-31", Note: "Linux: no THP for card table and heap metadata; =0 allows"},
 	{Name: "MARMOT_RACE_NOSTOP", Kind: Switch, Default: "on", Area: "runtime-c", Due: "2026-12-31", Note: "race mode does not stop at the first report; =0 stops"},
 	{Name: "MARMOT_GPU_COPY", Kind: Switch, Default: "staged", Area: "runtime-c", Due: "2026-12-18", Note: "=direct copies pageable memory directly"},
+	{Name: "MARMOT_VECFORM", Kind: Switch, Default: "off", Area: "backend", Due: "2026-12-31", Note: "=1 passes small float arrays as vectors between internal functions"},
 	{Name: "MARMOT_BOXSCALAR", Kind: Switch, Default: "off", Area: "backend", Due: "2026-12-18", Note: "=1 boxes scalars via staticuint64s/convT* in GoToLLVM"},
 	{Name: "MARMOT_CARDSTUB_CALL", Kind: Switch, Default: "off", Area: "backend", Due: "2026-12-18", Note: "=1 every card stub site calls rt_cardt_<reg>"},
 	{Name: "MARMOT_LOOPNF_ALIGN", Kind: Switch, Default: "off", Area: "backend", Due: "2026-12-18", Note: "=N aligns loop tops after jmp/ret/trap"},
