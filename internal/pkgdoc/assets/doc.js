@@ -33,12 +33,29 @@
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
   }
   $$("button.copy").forEach(function (b) { b.addEventListener("click", function () { copy(b.dataset.copy, b); }); });
+  // Each code block goes in a box that does not scroll: it holds the copy
+  // button and the fade that marks a side with more code to scroll to.
+  var edges = function (box, pre) {
+    box.classList.toggle("more-right", pre.scrollLeft + pre.clientWidth < pre.scrollWidth - 1);
+    box.classList.toggle("more-left", pre.scrollLeft > 0);
+  };
+  var sized = window.ResizeObserver ? new ResizeObserver(function (es) {
+    es.forEach(function (e) { edges(e.target.parentNode, e.target); });
+  }) : null;
   $$("pre.code:not(.source), .prose pre, pre.output").forEach(function (pre) {
+    var box = document.createElement("div");
+    box.className = "codebox";
+    pre.parentNode.insertBefore(box, pre);
+    box.appendChild(pre);
+    if (pre.hidden) box.hidden = true;
     var b = document.createElement("button");
     b.type = "button"; b.className = "btn copy-code"; b.textContent = "Copy";
     b.setAttribute("aria-label", "Copy code");
     b.addEventListener("click", function () { copy($("code", pre).innerText, b); });
-    pre.appendChild(b);
+    box.appendChild(b);
+    pre.addEventListener("scroll", function () { edges(box, pre); }, { passive: true });
+    if (sized) sized.observe(pre);
+    edges(box, pre);
   });
 
   // Open the collapsed parents of the target of a link.
@@ -85,6 +102,7 @@
     btn.addEventListener("click", function () {
       var code = $("code", out), text = "", timer = null;
       code.textContent = ""; out.hidden = false; btn.disabled = true;
+      if (out.parentNode.classList.contains("codebox")) out.parentNode.hidden = false;
       status.className = "run-status"; status.textContent = "Running";
       var done = function (msg, cls) {
         clearTimeout(timer); btn.disabled = false; btn.textContent = "Run again";

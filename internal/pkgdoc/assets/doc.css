@@ -188,9 +188,23 @@ pre.code a:hover { color: var(--accent); text-decoration: underline; text-decora
 .m { color: var(--c-num); }
 .c { color: var(--c-com); }
 .d { color: var(--c-def); }
-.copy-code { position: absolute; top: 0.45rem; right: 0.45rem; height: 1.6rem; padding: 0 0.5rem; font-size: 0.7rem; opacity: 0.0; }
-pre:hover .copy-code, .copy-code:focus-visible { opacity: 1; }
-@media (hover: none) { .copy-code { opacity: 0.85; } }
+/* A code block in its box: the box does not scroll, so the copy button
+   stays in place, and a fade marks each side with more code. */
+.codebox { position: relative; margin: 0 0 1rem; }
+.codebox > pre.code, .codebox > pre.output, .prose .codebox > pre { margin: 0; }
+pre.code, pre.output { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.codebox::before, .codebox::after { content: ""; position: absolute; top: 1px; bottom: 1px; width: 2.5rem; pointer-events: none; opacity: 0; transition: opacity 0.15s; }
+.codebox::before { left: 1px; border-radius: var(--radius-sm) 0 0 var(--radius-sm); background: linear-gradient(to left, transparent, var(--code-bg)); }
+.codebox::after { right: 1px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: linear-gradient(to right, transparent, var(--code-bg)); }
+.codebox.more-left::before, .codebox.more-right::after { opacity: 1; }
+.copy-code { position: absolute; z-index: 1; top: 0.45rem; right: 0.45rem; height: 1.6rem; padding: 0 0.5rem; font-size: 0.7rem; opacity: 0.0; }
+.codebox:hover .copy-code, .copy-code:focus-visible { opacity: 1; }
+/* Without hover the copy button always shows: it gets a strip of its own
+   above the first line, so it covers no code. */
+@media (hover: none) {
+  .copy-code { opacity: 0.85; top: 0.3rem; height: 1.45rem; }
+  .codebox > pre.code, .codebox > pre.output, .prose .codebox > pre { padding-top: 2.1rem; }
+}
 
 /* examples */
 .example { margin: 0 0 0.9rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
@@ -199,7 +213,8 @@ pre:hover .copy-code, .copy-code:focus-visible { opacity: 1; }
 .example[open] > summary::before { transform: rotate(45deg); }
 .example > summary:hover { background: var(--bg-subtle); }
 .ex-body { padding: 0 0.8rem 0.1rem; }
-.ex-body pre.code, .ex-body pre.output { margin-bottom: 0.75rem; }
+.ex-body pre.code, .ex-body pre.output, .ex-body .codebox { margin-bottom: 0.75rem; }
+.ex-body .codebox > pre { margin-bottom: 0; }
 .out-label { margin: 0 0 0.3rem; color: var(--muted); font-size: 0.75rem; font-weight: 500; }
 pre.output { background: var(--bg); }
 
@@ -213,7 +228,10 @@ pre.output { background: var(--bg); }
 .pair .tabs button { height: 1.75rem; padding: 0 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: 500 0.8125rem var(--font-mono); cursor: pointer; }
 .pair .tabs button:hover { color: var(--text); }
 .pair .tabs button[aria-selected="true"] { background: var(--fill); border-color: var(--border-strong); color: var(--text); font-weight: 600; }
-.pane pre { margin: 0; }
+.pane pre, .pane .codebox { margin: 0; }
+/* The two forms of a .mgo example are read side by side: they wrap, so
+   no part of a line is out of sight. */
+.pair pre.code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pane-label { display: none; margin: 0 0 0.35rem; color: var(--muted); font: 500 0.75rem var(--font-mono); }
 html:not(.js) .pair .tabs { display: none; }
 html:not(.js) .pane-label { display: block; }
