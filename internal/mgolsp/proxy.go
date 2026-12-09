@@ -391,6 +391,15 @@ func (p *proxy) typePass(root string) {
 	}
 	p.mu.Lock()
 	for s, r := range res {
+		if s.IsArrays() {
+			// The array answer of a file is keyed by a hash of its text:
+			// drop the answers for its older texts.
+			for k := range p.arity {
+				if strings.HasPrefix(k, s.File+"\x00arrays ") {
+					delete(p.arity, k)
+				}
+			}
+		}
 		p.arity[s.File+"\x00"+s.Call] = r
 	}
 	p.mu.Unlock()
