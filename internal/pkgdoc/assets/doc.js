@@ -60,6 +60,52 @@
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && side.classList.contains("open")) { setOpen(false); cbtn.focus(); } });
   }
 
+  // Run an example: fetch its module, run it in a worker, compare the output.
+  $$("button.run").forEach(function (btn) {
+    var body = btn.closest(".ex-body"), out = $(".run-out", body), status = $(".run-status", btn.parentNode);
+    var expected = $(".expected", body);
+    btn.addEventListener("click", function () {
+      var code = $("code", out), text = "", timer = null;
+      code.textContent = ""; out.hidden = false; btn.disabled = true;
+      status.className = "run-status"; status.textContent = "Running";
+      var done = function (msg, cls) {
+        clearTimeout(timer); btn.disabled = false; btn.textContent = "Run again";
+        status.className = "run-status" + (cls ? " " + cls : ""); status.textContent = msg;
+      };
+      var worker;
+      try {
+        worker = new Worker(root + "_static/run/run-worker.js", { type: "module" });
+      } catch (e) {
+        return done("Open the site through a web server to run examples, for example with marmot doc -serve.", "bad");
+      }
+      worker.onerror = function () { worker.terminate(); done("Open the site through a web server to run examples, for example with marmot doc -serve.", "bad"); };
+      timer = setTimeout(function () { worker.terminate(); done("Stopped after 10 seconds.", "bad"); }, 10000);
+      worker.onmessage = function (e) {
+        var m = e.data;
+        if (m.type === "stdout" || m.type === "stderr") {
+          text += m.text;
+          var span = document.createElement("span");
+          if (m.type === "stderr") span.className = "err";
+          span.textContent = m.text; code.appendChild(span);
+        } else if (m.type === "exit" || m.type === "error") {
+          worker.terminate();
+          if (m.type === "error") return done("The program did not run: " + m.message, "bad");
+          if (!expected) return done(m.code === 0 ? "Exited normally." : "Exit status " + m.code + ".", m.code === 0 ? "ok" : "bad");
+          var norm = function (s) { s = s.replace(/\s+$/, "").split("\n").map(function (l) { return l.replace(/\s+$/, ""); }); if (btn.dataset.unordered) s.sort(); return s.join("\n"); };
+          var same = norm(text) === norm(expected.textContent);
+          done(same ? "Output matches." : "Output differs from the expected output.", same ? "ok" : "bad");
+        }
+      };
+      fetch(btn.dataset.wasm).then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        return r.arrayBuffer();
+      }).then(function (b) { worker.postMessage({ bytes: b }); }, function () {
+        worker.terminate();
+        done("Open the site through a web server to run examples, for example with marmot doc -serve.", "bad");
+      });
+    });
+  });
+
   // Collapse or expand every method.
   var toggle = $("#toggle-all");
   if (toggle) {

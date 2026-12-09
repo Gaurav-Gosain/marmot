@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -13,11 +14,13 @@ import (
 	"syscall"
 
 	"github.com/Gaurav-Gosain/marmot/internal/pkgdoc"
+	"github.com/Gaurav-Gosain/marmot/internal/play"
 )
 
 type docFlags struct {
 	out, tags, title, serve *string
-	verbose                 *bool
+	verbose, examples       *bool
+	jobs                    *int
 }
 
 func newDocFlags() (*flag.FlagSet, *docFlags) {
@@ -27,6 +30,8 @@ func newDocFlags() (*flag.FlagSet, *docFlags) {
 	f.tags = fs.String("tags", "", "comma-separated build tags")
 	f.title = fs.String("title", "", "site title (default: the module path, or Go standard library)")
 	f.verbose = fs.Bool("v", false, "print packages that have errors")
+	f.examples = fs.Bool("examples", false, "build each example that is a complete program to WebAssembly, so its page can run it")
+	f.jobs = fs.Int("j", 4, "examples built at a time")
 	f.serve = fs.String("serve", "", "serve the site on this address, such as localhost:6060, and rebuild it when a file changes")
 	return fs, f
 }
@@ -76,6 +81,20 @@ func cmdDoc(args []string) int {
 		}
 	}
 	opt := pkgdoc.Options{Out: *f.out, Title: title, GoVersion: goRelease()}
+	if *f.examples {
+		exe, err := os.Executable()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "marmot doc:", err)
+			return 1
+		}
+		opt.Build = exampleBuilder(exe)
+		opt.Run = play.RunAssets()
+		opt.BuildID = buildID(exe)
+		opt.Jobs = *f.jobs
+		if d, err := os.UserCacheDir(); err == nil {
+			opt.CacheDir = filepath.Join(d, "marmot", "doc-examples")
+		}
+	}
 	if *f.serve != "" {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -96,6 +115,35 @@ func cmdDoc(args []string) int {
 	}
 	fmt.Printf("marmot doc: wrote %d package%s to %s\n", n, s, filepath.Join(*f.out, "index.html"))
 	return 0
+}
+
+// exampleBuilder builds an example program with this marmot for
+// wasip1/wasm, the target the pages run.
+func exampleBuilder(exe string) pkgdoc.Builder {
+	return func(ctx context.Context, dir string) ([]byte, error) {
+		cmd := exec.CommandContext(ctx, exe, "build", "-target", "wasip1/wasm", "-o", "example.wasm", ".")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "MARMOT_OUTPUT=plain", "GOWORK=off", "GOFLAGS=-mod=mod")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			msg := strings.TrimSpace(string(out))
+			if msg == "" {
+				msg = err.Error()
+			}
+			return nil, errors.New(msg)
+		}
+		return os.ReadFile(filepath.Join(dir, "example.wasm"))
+	}
+}
+
+// buildID names this marmot binary for the example cache: its version,
+// size and modification time.
+func buildID(exe string) string {
+	id := version
+	if fi, err := os.Stat(exe); err == nil {
+		id += fmt.Sprintf(" %d %d", fi.Size(), fi.ModTime().UnixNano())
+	}
+	return id
 }
 
 // goRelease is the release of the go command, such as go1.27.4, without

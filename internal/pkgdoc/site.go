@@ -28,6 +28,15 @@ type Options struct {
 	Title string // site title; default "Go packages"
 	// GoVersion names the Go release of the standard library, such as go1.27.4.
 	GoVersion string
+
+	// Build, when set, compiles the examples that are complete programs to
+	// WebAssembly, so the page can run them. Run holds the files that run
+	// them in the browser (run-worker.js and wasi.js).
+	Build    Builder
+	Run      fs.FS
+	BuildID  string // names the builder in the cache key, such as its version
+	CacheDir string // keeps built examples between runs; "" for none
+	Jobs     int    // examples built at a time; 0 means 4
 }
 
 type site struct {
@@ -96,6 +105,17 @@ func (s *site) write(name string, data []byte) error {
 
 // static writes the style sheet, the script and the fonts.
 func (s *site) static() error {
+	if s.opt.Run != nil {
+		for _, n := range []string{"run-worker.js", "wasi.js"} {
+			b, err := fs.ReadFile(s.opt.Run, n)
+			if err != nil {
+				return err
+			}
+			if err := s.write("_static/run/"+n, b); err != nil {
+				return err
+			}
+		}
+	}
 	return fs.WalkDir(assets, "assets", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || strings.HasSuffix(name, ".tmpl") {
 			return err
@@ -116,6 +136,7 @@ type pageData struct {
 	Root, Title, Description string
 	SiteTitle                string
 	GoVersion                string
+	Runs                     bool // examples have Run buttons
 	Crumbs                   []crumb
 	MD                       string // the markdown form of the page
 
@@ -186,6 +207,7 @@ func (s *site) pkg(p *Package) (jsonPackage, string, error) {
 		Funcs:       g.funcs(p.Doc.Funcs, "func"),
 		Types:       g.types(p.Doc.Types),
 	}
+	d.Runs = s.opt.Build != nil
 	d.AllExamples = append(d.AllExamples, d.PkgExamples...)
 	for _, f := range d.Funcs {
 		d.AllExamples = append(d.AllExamples, f.Examples...)
@@ -194,6 +216,11 @@ func (s *site) pkg(p *Package) (jsonPackage, string, error) {
 		d.AllExamples = append(d.AllExamples, t.Examples...)
 		for _, f := range append(append([]*declView{}, t.Funcs...), t.Methods...) {
 			d.AllExamples = append(d.AllExamples, f.Examples...)
+		}
+	}
+	if s.opt.Build != nil {
+		if err := s.buildExamples(p, d.AllExamples); err != nil {
+			return jsonPackage{}, "", err
 		}
 	}
 	for _, f := range p.Files {

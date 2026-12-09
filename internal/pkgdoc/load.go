@@ -39,6 +39,8 @@ type Package struct {
 	Dir      string
 	Module   string // module path; "std" for the standard library
 	Version  string // module version, if known
+	ModDir   string // module root directory, "" for the standard library
+	GoMod    string // the module's go.mod file
 	Synopsis string
 	Files    []string // Go source files (absolute), sorted
 	Imports  []string // import paths, sorted
@@ -128,6 +130,7 @@ func newPackage(lp *packages.Package, tags []string) (*Package, error) {
 	}
 	if lp.Module != nil {
 		p.Module, p.Version = lp.Module.Path, lp.Module.Version
+		p.ModDir, p.GoMod = lp.Module.Dir, lp.Module.GoMod
 	}
 	for _, f := range lp.GoFiles {
 		p.Files = append(p.Files, f)

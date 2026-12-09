@@ -54,6 +54,16 @@ import (
 //go:embed static
 var static embed.FS
 
+// RunAssets returns the files that run a WASI module in a browser:
+// run-worker.js, a module worker, and wasi.js, the host it imports.
+func RunAssets() fs.FS {
+	sub, err := fs.Sub(static, "static/run")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}
+
 // Limits bound the work of one request.
 type Limits struct {
 	Timeout    time.Duration // wall clock of each compile (and of a local run)

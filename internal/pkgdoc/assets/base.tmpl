@@ -34,12 +34,15 @@
 {{end}}
 
 {{define "examples"}}{{range .}}<details class="example" id="{{.ID}}">
-<summary><span class="ex-title">{{.Title}}</span></summary>
+<summary><span class="ex-title">{{.Title}}</span>{{if .Run}}<span class="tag run-tag">Runnable</span>{{end}}</summary>
 <div class="ex-body">
 {{with .Doc}}<div class="prose">{{.}}</div>{{end}}
 <pre class="code"><code>{{.Code}}</code></pre>
-{{if .HasOutput}}<p class="out-label">Output{{if .Unordered}}, in any order{{end}}</p>
-<pre class="output"><code>{{.Output}}</code></pre>{{end}}
+{{if .Run}}<div class="run-bar"><button class="btn run" type="button" data-wasm="{{.Run}}"{{if .Unordered}} data-unordered="1"{{end}}>Run</button><span class="run-status" role="status" aria-live="polite"></span></div>
+<pre class="output run-out" hidden><code></code></pre>
+{{end}}{{if .HasOutput}}<p class="out-label">{{if .Run}}Expected output{{else}}Output{{end}}{{if .Unordered}}, in any order{{end}}</p>
+<pre class="output expected"><code>{{.Output}}</code></pre>{{end}}
+{{with .NoRun}}<p class="norun">{{.}}</p>{{end}}
 </div>
 </details>
 {{end}}{{end}}

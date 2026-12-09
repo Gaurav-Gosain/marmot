@@ -203,6 +203,18 @@ pre:hover .copy-code, .copy-code:focus-visible { opacity: 1; }
 .out-label { margin: 0 0 0.3rem; color: var(--muted); font-size: 0.75rem; font-weight: 500; }
 pre.output { background: var(--bg); }
 
+/* running examples */
+.run-bar { display: flex; align-items: center; gap: 0.75rem; margin: -0.25rem 0 0.75rem; }
+.btn.run { height: 1.9rem; padding: 0 0.9rem; border-color: var(--accent); background: var(--accent); color: #fff; }
+.btn.run:hover { background: color-mix(in srgb, var(--accent) 88%, #000); border-color: transparent; }
+.btn.run:disabled { opacity: 0.6; cursor: progress; }
+.run-status { color: var(--muted); font-size: 0.8125rem; }
+.run-status.ok { color: var(--c-str); }
+.run-status.bad { color: var(--danger); }
+.run-out code .err { color: var(--danger); }
+.run-tag { margin-left: 0.25rem; }
+.norun { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.8125rem; }
+
 /* index */
 .index, .index ul { margin: 0; padding: 0; list-style: none; }
 .index.card { padding: 0.75rem 1.25rem; }

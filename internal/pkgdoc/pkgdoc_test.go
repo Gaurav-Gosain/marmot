@@ -2,11 +2,14 @@ package pkgdoc
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
@@ -126,6 +129,65 @@ func TestBuiltinAnchors(t *testing.T) {
 	}
 	for _, b := range bad {
 		t.Error("broken link:", b)
+	}
+}
+
+// TestRunExamples builds the demo examples with a stand-in builder and
+// checks the Run buttons, the modules, the reasons for examples that do
+// not run, and the cache.
+func TestRunExamples(t *testing.T) {
+	dir, _ := filepath.Abs("testdata/demo")
+	env := append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off", "GOPROXY=off")
+	pkgs, err := Load(LoadConfig{Dir: dir, Patterns: []string{"."}, Env: env})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	build := func(_ context.Context, d string) ([]byte, error) {
+		calls++
+		src, err := os.ReadFile(filepath.Join(d, "main.go"))
+		if err != nil {
+			return nil, err
+		}
+		mod, _ := os.ReadFile(filepath.Join(d, "go.mod"))
+		if !strings.Contains(string(mod), "replace example.com/demo => "+dir) {
+			t.Errorf("go.mod of an example lacks the replace directive:\n%s", mod)
+		}
+		if strings.Contains(string(src), "Millimetre") {
+			return nil, errors.New("demo.Millimetre: not supported here\nmore detail")
+		}
+		return append([]byte("\x00asm"), src[:8]...), nil
+	}
+	out, cache := t.TempDir(), t.TempDir()
+	run := fstest.MapFS{"run-worker.js": {Data: []byte("//w")}, "wasi.js": {Data: []byte("//x")}}
+	opt := Options{Out: out, Build: build, Run: run, BuildID: "test", CacheDir: cache}
+	if err := Generate(pkgs, opt); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 3 {
+		t.Errorf("builder called %d times, want 3", calls)
+	}
+	page, _ := os.ReadFile(filepath.Join(out, "example.com/demo/index.html"))
+	for _, want := range []string{
+		`data-wasm="_ex/example-package.wasm"`,
+		`data-wasm="_ex/example-Square_Scale.wasm"`,
+		"does not build for WebAssembly: demo.Millimetre: not supported here</p>",
+	} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("page lacks %s", want)
+		}
+	}
+	for _, f := range []string{"example.com/demo/_ex/example-package.wasm", "_static/run/run-worker.js", "_static/run/wasi.js"} {
+		if _, err := os.Stat(filepath.Join(out, f)); err != nil {
+			t.Error(err)
+		}
+	}
+	// A second run takes every result from the cache.
+	if err := Generate(pkgs, Options{Out: t.TempDir(), Build: build, Run: run, BuildID: "test", CacheDir: cache}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 3 {
+		t.Errorf("builder called %d times after a cached run, want 3", calls)
 	}
 }
 

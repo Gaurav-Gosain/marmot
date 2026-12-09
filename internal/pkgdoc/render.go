@@ -54,7 +54,11 @@ type exampleView struct {
 	Output    string
 	HasOutput bool
 	Unordered bool
-	Runnable  bool // a complete program can be built from it
+	Runnable  bool   // a complete program can be built from it
+	Run       string // URL of the example's WASI module, relative to the page
+	NoRun     string // why the example cannot run, when examples are built
+
+	play *ast.File // the complete program, or nil
 }
 
 // pageGen renders the parts of one package's documentation.
@@ -349,6 +353,7 @@ func (g *pageGen) examples(exs []*doc.Example, owner string) []*exampleView {
 			HasOutput: ex.Output != "" || ex.EmptyOutput,
 			Unordered: ex.Unordered,
 			Runnable:  ex.Play != nil,
+			play:      ex.Play,
 		})
 	}
 	return out
