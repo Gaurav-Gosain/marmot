@@ -263,6 +263,7 @@ var Table = []Var{
 	{Name: "MARMOT_MERGED_GOROOT", Kind: Path, Area: "loader", Note: "prebuilt merged GOROOT (play)"},
 	{Name: "MARMOT_INSTALLSTD_FACTS", Kind: Path, Area: "driver", Note: "facts file written by install-std builds"},
 	{Name: "MARMOT_ROOT", Kind: Path, Default: "found from executable", Area: "driver", Note: "marmot root"},
+	{Name: "MARMOT_WASM_EXEC", Kind: Path, Default: "<root>/lib/wasm/wasm_exec.js", Area: "cmd", Note: "marmot env prints it: the wasm_exec.js for js/wasm programs; not read from the environment"},
 	{Name: "MARMOT_SLOTS_DIR", Kind: Path, Default: "/tmp/marmot-slots", Area: "driver", Note: "directory of build slot locks"},
 	{Name: "MARMOT_CHECK", Kind: Path, Default: "next to marmot", Area: "cmd", Note: "marmot-check tool"},
 	{Name: "MARMOT_GOPLS", Kind: Path, Default: "gopls", Area: "cmd", Note: "gopls command for marmot lsp"},
