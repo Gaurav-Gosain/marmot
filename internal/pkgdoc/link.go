@@ -1,6 +1,7 @@
 package pkgdoc
 
 import (
+	"go/doc"
 	"go/token"
 	"go/types"
 	"path/filepath"
@@ -30,6 +31,45 @@ func (l *linker) pkgURL(path string) string {
 		return ""
 	}
 	return "https://pkg.go.dev/" + path
+}
+
+// anchors returns the anchors of the symbols on the package's page: the
+// names of its constants, variables, functions and types, Type.Method for
+// methods, and Type.Field and Type.Method for the fields of struct types
+// and the methods of interface types.
+func (p *Package) anchors() map[string]bool {
+	p.anchorsOnce.Do(func() {
+		set := map[string]bool{}
+		values := func(vs []*doc.Value) {
+			for _, v := range vs {
+				for _, n := range v.Names {
+					set[n] = true
+				}
+			}
+		}
+		funcs := func(prefix string, fs []*doc.Func) {
+			for _, f := range fs {
+				set[prefix+f.Name] = true
+			}
+		}
+		values(p.Doc.Consts)
+		values(p.Doc.Vars)
+		funcs("", p.Doc.Funcs)
+		for _, t := range p.Doc.Types {
+			set[t.Name] = true
+			values(t.Consts)
+			values(t.Vars)
+			funcs("", t.Funcs)
+			funcs(t.Name+".", t.Methods)
+			if p.Types != nil {
+				for _, a := range memberAnchors(p.Types.Scope().Lookup(t.Name)) {
+					set[a] = true
+				}
+			}
+		}
+		p.anchorSet = set
+	})
+	return p.anchorSet
 }
 
 // symURL is the URL of a documented symbol: Name or Recv.Name.

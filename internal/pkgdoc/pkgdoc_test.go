@@ -328,6 +328,68 @@ func ExampleTwice() {
 	}
 }
 
+// TestMissingDocLinks: a doc link to a symbol that its package does not
+// declare links the package page, or nothing within the package itself,
+// so no link is broken.
+func TestMissingDocLinks(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod":     "module example.com/m\n\ngo 1.24\n",
+		"m.go":       "// Package m links [example.com/m/sub.Here], [example.com/m/sub.Gone] and [example.com/m/sub.T.Gone].\npackage m\n",
+		"sub/sub.go": "// Package sub is linked.\npackage sub\n\n// Here is here.\nfunc Here() {}\n\n// T is a type.\ntype T int\n",
+	}
+	for name, src := range files {
+		p := filepath.Join(dir, name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off", "GOPROXY=off")
+	pkgs, err := Load(LoadConfig{Dir: dir, Patterns: []string{"./..."}, Env: env})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := Generate(pkgs, Options{Out: out}); err != nil {
+		t.Fatal(err)
+	}
+	bad, err := CheckLinks(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range bad {
+		t.Error(b)
+	}
+	page, _ := os.ReadFile(filepath.Join(out, "example.com/m/index.html"))
+	for _, want := range []string{
+		`<a href="../../example.com/m/sub/index.html#Here">example.com/m/sub.Here</a>`,
+		`<a href="../../example.com/m/sub/index.html">example.com/m/sub.Gone</a>`,
+		`<a href="../../example.com/m/sub/index.html">example.com/m/sub.T.Gone</a>`,
+	} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("page lacks %s", want)
+		}
+	}
+}
+
+// TestLoadUnsafe: package unsafe, which go/packages gives no syntax for,
+// has a page with its declarations.
+func TestLoadUnsafe(t *testing.T) {
+	pkgs, err := Load(LoadConfig{Patterns: []string{"unsafe"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkgs) != 1 {
+		t.Fatalf("loaded %d packages, want 1", len(pkgs))
+	}
+	for _, name := range []string{"Pointer", "Sizeof", "String"} {
+		if !pkgs[0].anchors()[name] {
+			t.Errorf("unsafe has no %s", name)
+		}
+	}
+}
+
 // TestDeclLinks checks the links in signatures: to the package's own
 // types, to other packages and to builtins.
 func TestDeclLinks(t *testing.T) {

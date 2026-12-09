@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mgo"
 	"golang.org/x/tools/go/packages"
@@ -55,7 +56,10 @@ type Package struct {
 	syntax []*ast.File
 	objs   map[token.Pos]types.Object // identifier position to object
 	mgo    map[string]*mgoSource      // .mgo test files by the name of their lowered file
-	defs   map[token.Pos]bool         // positions of defining identifiers
+
+	anchorsOnce sync.Once
+	anchorSet   map[string]bool
+	defs        map[token.Pos]bool // positions of defining identifiers
 }
 
 // Load type-checks the packages that match cfg.Patterns and reads their
@@ -88,6 +92,14 @@ func Load(cfg LoadConfig) ([]*Package, error) {
 	for _, lp := range lps {
 		if !cfg.Internal && lp.Module == nil && stdHidden(lp.PkgPath) {
 			continue
+		}
+		if lp.Types != nil && len(lp.Syntax) == 0 && len(lp.GoFiles) > 0 {
+			// Package unsafe: go/packages gives its types (types.Unsafe)
+			// but neither syntax nor type information. Its documentation
+			// is in its source file.
+			if err := parseOwn(lp); err != nil {
+				return nil, fmt.Errorf("%s: %v", lp.PkgPath, err)
+			}
 		}
 		if lp.Types == nil || lp.TypesInfo == nil || len(lp.Syntax) == 0 {
 			if cfg.Log != nil {
@@ -177,6 +189,25 @@ func newPackage(lp *packages.Package, cfg LoadConfig) (*Package, error) {
 	p.Doc = d
 	p.Synopsis = d.Synopsis(d.Doc)
 	return p, nil
+}
+
+// parseOwn parses the Go files of a package that go/packages gave no
+// syntax for, with empty type information.
+func parseOwn(lp *packages.Package) error {
+	if lp.Fset == nil {
+		lp.Fset = token.NewFileSet()
+	}
+	for _, name := range lp.GoFiles {
+		f, err := parser.ParseFile(lp.Fset, name, nil, parser.ParseComments)
+		if err != nil {
+			return err
+		}
+		lp.Syntax = append(lp.Syntax, f)
+	}
+	if lp.TypesInfo == nil {
+		lp.TypesInfo = &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
+	}
+	return nil
 }
 
 // sourceFiles returns the syntax trees of the package's own files. The go

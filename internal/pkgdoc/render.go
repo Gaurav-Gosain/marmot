@@ -124,6 +124,21 @@ func (g *pageGen) docLink(link *comment.DocLink) string {
 	if path == "" {
 		path = g.p.Path
 	}
+	// A doc comment can name a symbol that its package does not declare
+	// (a typo, or a name of another GOOS): link the package instead, or
+	// nothing within the package itself.
+	if q := g.l.site.byPath[path]; q != nil && link.Name != "" {
+		id := link.Name
+		if link.Recv != "" {
+			id = link.Recv + "." + id
+		}
+		if !q.anchors()[id] {
+			if q == g.p {
+				return ""
+			}
+			return g.l.pkgURL(path)
+		}
+	}
 	return g.l.symURL(path, link.Recv, link.Name)
 }
 
