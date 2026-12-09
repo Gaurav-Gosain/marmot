@@ -1,0 +1,70 @@
+// gpumatmul multiplies two 256x256 float32 matrices with 16x16 tiles: each
+// block loads one tile of a and one of b into shared memory, waits at a
+// barrier, and adds the products. Go checks every element of the result,
+// and of the CPU device's result, against a plain loop. It runs as a WGSL compute shader in the browser and on the CPU
+// elsewhere.
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+const tile = 16
+
+kernel func matmul(t gpu.Thread, n uint32, a, b, c []float32) {
+	shared var ta [tile * tile]float32
+	shared var tb [tile * tile]float32
+	row := t.Group.Y*tile + t.Local.Y
+	col := t.Group.X*tile + t.Local.X
+	lx, ly := t.Local.X, t.Local.Y
+	var sum float32
+	for k0 := uint32(0); k0 < n; k0 += tile {
+		ta[ly*tile+lx] = a[row*n+k0+lx]
+		tb[ly*tile+lx] = b[(k0+ly)*n+col]
+		t.Barrier()
+		for k := range uint32(tile) {
+			sum += ta[ly*tile+k] * tb[k*tile+lx]
+		}
+		t.Barrier()
+	}
+	c[row*n+col] = sum
+}
+
+func main() {
+	const n = 256
+	a := make([]float32, n*n)
+	b := make([]float32, n*n)
+	for i := range a {
+		a[i] = float32(i%5) - 2 // small integers: every sum is exact
+		b[i] = float32(i%3) - 1
+	}
+	c := make([]float32, n*n)
+	<-gpu.Launch(matmul, gpu.Grid{X: n / tile, Y: n / tile}, gpu.Block{X: tile, Y: tile}, n, a, b, c)
+	cc := make([]float32, n*n)
+	<-gpu.LaunchOn(gpu.CPU(), matmul, gpu.Grid{X: n / tile, Y: n / tile}, gpu.Block{X: tile, Y: tile}, n, a, b, cc)
+	bad := 0
+	var sum float64
+	for i := range n {
+		for j := range n {
+			var want float32
+			for k := range n {
+				want += a[i*n+k] * b[k*n+j]
+			}
+			if c[i*n+j] != want || cc[i*n+j] != want {
+				if bad < 5 {
+					fmt.Printf("c[%d][%d] = %v, want %v\n", i, j, c[i*n+j], want)
+				}
+				bad++
+			}
+			sum += float64(c[i*n+j])
+		}
+	}
+	fmt.Fprintln(os.Stderr, "device:", gpu.Default().Name(), "and cpu")
+	fmt.Printf("n=%d bad=%d sum=%.0f\n", n, bad, sum)
+	if bad > 0 {
+		os.Exit(1)
+	}
+}

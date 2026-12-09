@@ -1,0 +1,26 @@
+package main
+
+import (
+	"fmt"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+kernel func wide(t gpu.Thread, n int, x []float64) {
+	x[t.Global.X] = 1
+}
+
+kernel func body(t gpu.Thread, y []float32) {
+	var d float64 = 2
+	fmt.Println(d)
+	go func() {}()
+	y[0] = float32(len(y))
+	y[1] = y[0]
+}
+
+kernel func noThread(y []float32) {
+}
+
+func main() {
+	fmt.Println(wide, body, noThread)
+}

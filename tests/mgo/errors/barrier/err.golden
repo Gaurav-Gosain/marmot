@@ -1,0 +1,3 @@
+main.mgo:15:2: [M0422] t.Barrier() must run in every thread of the block, but a condition before it depends on the thread
+main.mgo:21:3: [M0422] t.Barrier() must run in every thread of the block, but a condition before it depends on the thread
+main.mgo:47:3: [M0422] t.Barrier() must run in every thread of the block, but a condition before it depends on the thread

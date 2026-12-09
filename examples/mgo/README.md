@@ -13,6 +13,9 @@ The file out.golden holds what the program prints.
 | vec | vector and matrix math: element-wise operators, swizzles, the matrix product |
 | saxpy | `go for` runs the iterations of a loop in parallel |
 | mandelbrot | `go for` over the pixels of an image |
+| gpusaxpy | a `kernel func` runs on the GPU with `gpu.Launch` |
+| gpureduce | `shared var` and `t.Barrier()`: a block reduction |
+| gpumatmul | a 16x16 tiled matrix product in shared memory |
 
 Build and run an example with marmot:
 
@@ -40,6 +43,13 @@ lowers it. Both print the same out.golden:
 
 ```sh
 go run ./examples/mgo/vec/plain
+```
+
+The GPU examples run as WGSL compute shaders in a browser with WebGPU.
+Elsewhere they run on the CPU. Build one for the browser:
+
+```sh
+MARMOT_MGO=1 marmot build -target web -o out ./examples/mgo/gpumatmul
 ```
 
 marmot gen writes main.mgo.go next to main.mgo. The outputs of these

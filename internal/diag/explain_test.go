@@ -100,6 +100,8 @@ var explainSkip = map[string]string{
 	CodeMgoParen:     "reported by marmot gen",
 	CodeMgoGoFor:     "reported by marmot gen",
 	CodeMgoGoForForm: "reported by marmot gen",
+	CodeMgoKernel:    "reported by marmot gen",
+	CodeMgoBarrier:   "reported by marmot gen",
 }
 
 // TestExplainExamples type checks a program for every explain example and

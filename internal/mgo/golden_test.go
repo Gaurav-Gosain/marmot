@@ -158,7 +158,7 @@ func itoa(i int) string {
 func goRunArgs(t *testing.T, dir string, outs []Output) []string {
 	t.Helper()
 	for _, o := range outs {
-		if bytes.Contains(o.Src, []byte(strconv.Quote(SupportPath))) {
+		if bytes.Contains(o.Src, []byte(strconv.Quote(SupportPath))) || bytes.Contains(o.Src, []byte(strconv.Quote(GPUPath))) {
 			root, err := filepath.Abs(filepath.Join("..", ".."))
 			if err != nil {
 				t.Fatal(err)

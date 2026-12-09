@@ -1,0 +1,33 @@
+package main
+
+import (
+	"fmt"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+func notKernel() {
+	shared var s [4]int32
+	fmt.Println(s)
+}
+
+kernel func inBranch(t gpu.Thread, x []float32) {
+	if t.Global.X == 0 {
+		shared var s [4]float32
+		x[0] = s[0]
+	}
+}
+
+kernel func scalar(t gpu.Thread, x []float32) {
+	shared var s float32
+	x[0] = s
+}
+
+kernel func blank(_ gpu.Thread, x []float32) {
+	shared var s [4]float32
+	x[0] = s[0]
+}
+
+func main() {
+	fmt.Println(inBranch, scalar, blank)
+}

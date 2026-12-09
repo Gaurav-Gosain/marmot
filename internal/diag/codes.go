@@ -79,6 +79,8 @@ const (
 	CodeMgoParen     = "M0406"
 	CodeMgoGoFor     = "M0411"
 	CodeMgoGoForForm = "M0420"
+	CodeMgoKernel    = "M0421"
+	CodeMgoBarrier   = "M0422"
 )
 
 // CodeInfo describes one code for marmot explain.
@@ -197,6 +199,18 @@ var codeTable = []CodeInfo{
 		Text:  "A go for is a for range loop over an integer, a slice or an array. It declares its variables with :=, or has none.",
 		Fix:   "Write go for i := range n, or go for i, v := range s.",
 		match: lazy(`^(go for needs a range clause|declare the variables of a go for|go for ranges over an integer)`)},
+	{Code: CodeMgoBarrier, Title: "barrier in non-uniform control flow",
+		Wrong: "if t.Global.X >= n {\n\treturn\n}\ntile[t.Local.X] = x[t.Global.X]\nt.Barrier()",
+		Right: "var v float32\nif t.Global.X < n {\n\tv = x[t.Global.X]\n}\ntile[t.Local.X] = v\nt.Barrier()",
+		Text:  "Every thread of a block must reach each t.Barrier(). WGSL checks this as uniform control flow. A barrier cannot follow an if or for whose condition depends on the thread: t.Local, t.Global, shared variables, slices the kernel writes, or values computed from them. A return, break or continue in such a branch makes the rest of the kernel non-uniform too.",
+		Fix:   "Keep every thread running to the barrier. Guard the work with the condition, not the barrier. Conditions on t.Group, t.Grid, scalar parameters and constants are uniform.",
+		match: lazy(`^t\.Barrier\(\) must run in every thread`)},
+	{Code: CodeMgoKernel, Title: "kernel uses what the GPU lacks",
+		Wrong: "kernel func scale(t gpu.Thread, a float64, x []float64) {\n\tx[t.Global.X] *= a\n}",
+		Right: "kernel func scale(t gpu.Thread, a float32, x []float32) {\n\tx[t.Global.X] *= a\n}",
+		Text:  "A kernel runs as a WGSL compute shader. WGSL has 32-bit integers and floats only: int32, uint32, float32 and bool. It has no int, int64, float64, strings, maps, pointers, interfaces or calls to Go functions. A kernel uses its parameters, its own variables, if, for, min, max, len of a parameter slice and the math functions of package gpu.",
+		Fix:   "Use int32, uint32 or float32. Move other work out of the kernel into the Go code that launches it.",
+		match: lazy(`^(a kernel |a shared variable is an array|the first parameter of a kernel|call t\.Barrier|the constant \S+ overflows float32)`)},
 	{Code: CodeMgoTryCall, Title: "? on something other than a call with an error result",
 		Wrong: "n := strconv.Itoa(1)?",
 		Right: "n := strconv.Atoi(s)?",

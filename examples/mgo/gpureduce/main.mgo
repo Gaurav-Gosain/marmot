@@ -1,0 +1,62 @@
+// gpureduce adds 1M float32 values with a block reduction: each block of
+// 256 threads loads its values into shared memory and adds them as a tree,
+// with a barrier between the levels. Go adds the block sums, checks the
+// total, and compares each block sum with the CPU device's. It runs as a WGSL compute shader in the browser and on the CPU
+// elsewhere.
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+const block = 256
+
+kernel func blockSum(t gpu.Thread, x []float32, sums []float32) {
+	shared var part [block]float32
+	i, l := t.Global.X, t.Local.X
+	var v float32
+	if i < uint32(len(x)) {
+		v = x[i]
+	}
+	part[l] = v
+	t.Barrier()
+	for s := uint32(block / 2); s > 0; s /= 2 {
+		if l < s {
+			part[l] += part[l+s]
+		}
+		t.Barrier()
+	}
+	if l == 0 {
+		sums[t.Group.X] = part[0]
+	}
+}
+
+func main() {
+	const n = 1 << 20
+	x := make([]float32, n)
+	var want float64
+	for i := range x {
+		x[i] = float32(i%10) - 3 // every partial sum is exact in float32
+		want += float64(x[i])
+	}
+	sums := make([]float32, n/block)
+	<-gpu.Launch(blockSum, gpu.Grid{X: n / block}, gpu.Block{X: block}, x, sums)
+	cpu := make([]float32, n/block)
+	<-gpu.LaunchOn(gpu.CPU(), blockSum, gpu.Grid{X: n / block}, gpu.Block{X: block}, x, cpu)
+	var got float64
+	differ := 0
+	for i, s := range sums {
+		got += float64(s)
+		if s != cpu[i] {
+			differ++
+		}
+	}
+	fmt.Fprintln(os.Stderr, "device:", gpu.Default().Name(), "and cpu")
+	fmt.Printf("n=%d blocks=%d sum=%.0f want=%.0f differ=%d\n", n, len(sums), got, want, differ)
+	if got != want || differ > 0 {
+		os.Exit(1)
+	}
+}

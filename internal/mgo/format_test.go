@@ -79,3 +79,16 @@ func TestFormatGoFor(t *testing.T) {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
 }
+
+// TestFormatKernel checks that marmot fmt keeps kernel and shared var.
+func TestFormatKernel(t *testing.T) {
+	in := "package p\n\nimport \"github.com/Gaurav-Gosain/marmot/gpu\"\n\nfunc plain() {}\n\nkernel   func k(t gpu.Thread, x []float32) {\n  shared   var a [4]float32\n  a[t.Local.X] = x[t.Global.X]\n}\n\nkernel func k2(t gpu.Thread) {}\n"
+	want := "package p\n\nimport \"github.com/Gaurav-Gosain/marmot/gpu\"\n\nfunc plain() {}\n\nkernel func k(t gpu.Thread, x []float32) {\n\tshared var a [4]float32\n\ta[t.Local.X] = x[t.Global.X]\n}\n\nkernel func k2(t gpu.Thread) {}\n"
+	got, err := Format("a.mgo", []byte(in), gofmt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+}

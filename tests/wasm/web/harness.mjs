@@ -40,7 +40,8 @@ async function adapterInfo() {
   }
   if (!a) return "no adapter";
   const i = a.info || {};
-  return [i.vendor, i.architecture, i.description].filter(Boolean).join(" ") || "adapter";
+  const fallback = i.isFallbackAdapter !== undefined ? i.isFallbackAdapter : a.isFallbackAdapter;
+  return ([i.vendor, i.architecture, i.description].filter(Boolean).join(" ") || "adapter") + (fallback ? " (fallback adapter)" : "");
 }
 const post = (r) => fetch("/result", { method: "POST", body: JSON.stringify(r) });
 `;

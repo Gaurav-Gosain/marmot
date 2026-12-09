@@ -4,6 +4,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"sort"
+	"strconv"
 )
 
 // Pass 1 markers. enum and match are contextual keywords: they start a
@@ -35,6 +36,10 @@ type marked struct {
 	// cimport is set when a string starts with c:, which a C header
 	// import does (cimport.go).
 	cimport bool
+	// kernels are the offsets of the func keywords of kernel funcs.
+	kernels []int
+	// gpu is set when the file imports package gpu.
+	gpu bool
 }
 
 // mark runs pass 1 over a .mgo file.
@@ -83,6 +88,9 @@ func mark(name string, src []byte) (*marked, ErrorList) {
 			if len(t.lit) > 3 && t.lit[1:3] == "c:" {
 				m.cimport = true
 			}
+			if t.lit == strconv.Quote(GPUPath) {
+				m.gpu = true // gpu.Launch of a kernel lowers to its typed Launch
+			}
 		case token.ILLEGAL:
 			if t.lit != "?" {
 				break
@@ -111,6 +119,15 @@ func mark(name string, src []byte) (*marked, ErrorList) {
 				end, e := markEnum(m, at, k, add)
 				errs = append(errs, e...)
 				k = end // the closing brace: depth is unchanged
+			case t.lit == "kernel" && depth == 0 && (k == 0 || at(k-1).tok == token.SEMICOLON) && at(k+1).tok == token.FUNC:
+				// kernel func: an identifier cannot come before func at the
+				// top level of a Go file.
+				add(t.off, len("kernel"), "")
+				m.kernels = append(m.kernels, at(k+1).off)
+			case t.lit == "shared" && depth > 0 && isStmtStart(at(k-1).tok) && at(k+1).tok == token.VAR:
+				// shared var: a statement cannot start with an identifier
+				// followed by var. The marker labels the declaration.
+				add(t.off, len("shared"), sharedMarker)
 			case t.lit == "match" && depth > 0 && isStmtStart(at(k-1).tok):
 				if open := matchOpen(at, k); open > 0 {
 					// The brace after a subject such as T{1} or a func literal

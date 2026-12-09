@@ -1,0 +1,53 @@
+package main
+
+import (
+	"fmt"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+kernel func early(t gpu.Thread, x []float32) {
+	shared var s [64]float32
+	if t.Global.X >= uint32(len(x)) {
+		return
+	}
+	s[t.Local.X] = x[t.Global.X]
+	t.Barrier()
+	x[t.Global.X] = s[63-t.Local.X]
+}
+
+kernel func branch(t gpu.Thread, x []float32) {
+	if x[t.Global.X] > 0 {
+		t.Barrier()
+	}
+}
+
+kernel func uniform(t gpu.Thread, n uint32, x []float32) {
+	shared var s [64]float32
+	if n > 4 {
+		return
+	}
+	for i := uint32(0); i < n; i++ {
+		s[t.Local.X] = x[i]
+		t.Barrier()
+	}
+	if t.Group.X == 0 {
+		t.Barrier()
+	}
+}
+
+kernel func carried(t gpu.Thread, x []float32) {
+	k := uint32(0)
+	for i := range uint32(4) {
+		if i == 2 {
+			k = t.Local.X
+		}
+	}
+	for j := uint32(0); j < k; j++ {
+		t.Barrier()
+	}
+}
+
+func main() {
+	fmt.Println(early, branch, uniform, carried)
+}

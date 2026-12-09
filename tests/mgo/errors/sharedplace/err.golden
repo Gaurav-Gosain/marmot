@@ -1,0 +1,4 @@
+main.mgo:10:2: [M0421] a kernel declares shared var in its body, outside if and for
+main.mgo:16:3: [M0421] a kernel declares shared var in its body, outside if and for
+main.mgo:22:2: [M0421] a shared variable is an array, as in shared var tile [256]float32
+main.mgo:27:2: [M0421] a kernel with shared var names its gpu.Thread parameter

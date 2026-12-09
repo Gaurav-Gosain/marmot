@@ -1,0 +1,2 @@
+device: cpu and cpu
+n=256 bad=0 sum=2

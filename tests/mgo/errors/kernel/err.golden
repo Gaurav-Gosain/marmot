@@ -1,0 +1,6 @@
+main.mgo:9:32: [M0421] a kernel cannot use int: WGSL has no 64-bit integers. Use int32 or uint32
+main.mgo:9:39: [M0421] a kernel cannot use float64: WGSL has no 64-bit floats. Use float32
+main.mgo:14:6: [M0421] a kernel cannot use float64: WGSL has no 64-bit floats. Use float32
+main.mgo:15:2: [M0421] a kernel cannot call this function: it calls min, max, len and the math functions of package gpu
+main.mgo:16:2: [M0421] a kernel cannot use this statement: it has assignments, if, for, break, continue and return only
+main.mgo:21:22: [M0421] the first parameter of a kernel is a gpu.Thread

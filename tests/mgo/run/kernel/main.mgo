@@ -1,0 +1,75 @@
+package main
+
+import (
+	"fmt"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+kernel func saxpy(t gpu.Thread, a float32, x, y []float32) {
+	i := t.Global.X
+	if i < uint32(len(y)) {
+		y[i] = a*x[i] + y[i]
+	}
+}
+
+kernel func collatz(t gpu.Thread, n int32, steps []uint32) {
+	v := int32(t.Global.X) + 1
+	if v > n {
+		return
+	}
+	var k uint32
+	for v != 1 {
+		if v%2 == 0 {
+			v /= 2
+		} else {
+			v = 3*v + 1
+		}
+		k++
+	}
+	steps[v-1+int32(t.Global.X)] = k
+}
+
+kernel func shifts(t gpu.Thread, s uint32, out []int32) {
+	var a [4]int32
+	for j := range int32(4) {
+		a[j] = -8 >> (s + uint32(j)*16)
+	}
+	out[t.Global.X] = a[t.Global.X%4] << s
+}
+
+kernel func negate(t gpu.Thread, x []uint32, n []uint32) {
+	i := t.Global.X
+	if i < uint32(len(x)) {
+		x[i] = -x[i]
+	}
+	if i == 0 {
+		x[0] += uint32(len(n)) // n is empty
+	}
+}
+
+func main() {
+	const n = 1000
+	x := make([]float32, n)
+	y := make([]float32, n)
+	for i := range n {
+		x[i], y[i] = float32(i), 1
+	}
+	<-gpu.Launch(saxpy, gpu.Grid{X: (n + 63) / 64}, gpu.Block{X: 64}, 0.5, x, y)
+	fmt.Println("saxpy", y[0], y[1], y[999])
+
+	steps := make([]uint32, 30)
+	<-gpu.Launch(collatz, gpu.Grid{X: 1}, gpu.Block{X: 32}, int32(len(steps)), steps)
+	fmt.Println("collatz", steps)
+
+	out := make([]int32, 8)
+	<-gpu.Launch(shifts, gpu.Grid{X: 2}, gpu.Block{X: 4}, 1, out)
+	fmt.Println("shifts", out)
+
+	u := []uint32{1, 2, 3}
+	<-gpu.Launch(negate, gpu.Grid{X: 1}, gpu.Block{X: 4}, u, nil)
+	fmt.Println("negate", u)
+
+	defer func() { fmt.Println("recovered:", recover()) }()
+	<-gpu.Launch(saxpy, gpu.Grid{X: 1}, gpu.Block{X: 4}, 1, x[:2], y[:4])
+}

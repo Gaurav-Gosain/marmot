@@ -271,22 +271,27 @@ func rangeKind(t types.Type) string {
 	return RangeOther
 }
 
-// answerGPU answers the go for range sites from the checked files. A
-// range site is at the last byte of the range expression; its answer is
-// the kind of the widest expression that ends there, the range expression
-// itself.
+// answerGPU answers the go for range sites and the kernel sites from the
+// checked files. A range site is at the last byte of the range
+// expression; its answer is the kind of the widest expression that ends
+// there, the range expression itself. A kernel site names its func; its
+// answer is the kernel's WGSL or its errors.
 func answerGPU(typed []Typed, sites []Site, res map[Site]Result) {
 	type pos struct {
 		file      string
 		line, col int
 	}
 	ranges := map[pos]Site{}
+	kernels := map[string]Site{} // by file and name
 	for _, s := range sites {
-		if strings.HasPrefix(s.Call, rangePrefix) {
+		switch {
+		case strings.HasPrefix(s.Call, rangePrefix):
 			ranges[pos{cleanPath(s.File), s.Line, s.Col}] = s
+		case strings.HasPrefix(s.Call, kernelPrefix):
+			kernels[cleanPath(s.File)+" "+s.Call] = s
 		}
 	}
-	if len(ranges) == 0 {
+	if len(ranges) == 0 && len(kernels) == 0 {
 		return
 	}
 	widest := map[Site]token.Pos{}
@@ -305,6 +310,16 @@ func answerGPU(typed []Typed, sites []Site, res map[Site]Result) {
 					widest[s] = e.Pos()
 					res[s] = Result{Range: rangeKind(tv.Type)}
 				}
+			}
+		}
+		for _, d := range t.File.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil || len(kernels) == 0 {
+				continue
+			}
+			at := t.Fset.Position(fd.Pos())
+			if s, ok := kernels[cleanPath(at.Filename)+" "+kernelPrefix+fd.Name.Name]; ok {
+				res[s] = Result{Kernel: emitKernel(t.Fset, t.Info, fd)}
 			}
 		}
 	}

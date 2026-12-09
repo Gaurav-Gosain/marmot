@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // Format formats a .mgo file as gofmt formats Go. It marks the file
@@ -34,6 +35,7 @@ func Format(name string, src []byte, goFmt func([]byte) ([]byte, error)) ([]byte
 	}
 	out = bytes.ReplaceAll(out, []byte(tryMarker), []byte("?"))
 	out = unmarkLabels(out)
+	out = unmarkKernels(out, kernelNames(src, m.kernels))
 	return unmarkMatches(out), nil
 }
 
@@ -45,14 +47,51 @@ var labelMarks = []struct {
 	word string
 }{
 	{regexp.MustCompile("(?m)^[ \t]*" + regexp.QuoteMeta(goForMarker) + "\n([ \t]*)for\\b"), "${1}go for"},
+	{regexp.MustCompile("(?m)^[ \t]*" + regexp.QuoteMeta(sharedMarker) + "\n([ \t]*)var\\b"), "${1}shared var"},
 }
 
-// unmarkLabels turns the go for markers back into .mgo.
+// unmarkLabels turns the go for and shared var markers back into .mgo.
 func unmarkLabels(src []byte) []byte {
 	for _, lm := range labelMarks {
 		src = lm.re.ReplaceAll(src, []byte(lm.word))
 	}
 	return src
+}
+
+// kernelNames reads the name of each kernel func from the source, at the
+// offsets of their func keywords.
+func kernelNames(src []byte, offs []int) map[string]bool {
+	names := map[string]bool{}
+	for _, off := range offs {
+		rest := bytes.TrimLeft(src[off+len("func"):], " \t")
+		n := 0
+		for n < len(rest) && (rest[n] == '_' || unicode.IsLetter(rune(rest[n])) || unicode.IsDigit(rune(rest[n])) || rest[n] >= 0x80) {
+			n++
+		}
+		names[string(rest[:n])] = true
+	}
+	return names
+}
+
+// unmarkKernels puts kernel back before the top-level func of each kernel:
+// mark.go removes the word, and gofmt starts a top-level func at the start
+// of a line.
+func unmarkKernels(src []byte, names map[string]bool) []byte {
+	if len(names) == 0 {
+		return src
+	}
+	lines := bytes.SplitAfter(src, []byte("\n"))
+	for i, l := range lines {
+		if !bytes.HasPrefix(l, []byte("func ")) {
+			continue
+		}
+		rest := l[len("func "):]
+		n := bytes.IndexAny(rest, "([ ")
+		if n > 0 && names[string(rest[:n])] {
+			lines[i] = append([]byte("kernel "), l...)
+		}
+	}
+	return bytes.Join(lines, nil)
 }
 
 // unmarkMatches turns switch mgoMatch_(X) { back into match X {.

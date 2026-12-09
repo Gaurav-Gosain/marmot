@@ -1,0 +1,50 @@
+// gpusaxpy runs y = a*x + y on 1M float32 values as a kernel: a WGSL
+// compute shader in the browser (marmot build -target web), and a loop
+// over the threads on the CPU elsewhere. It runs the kernel on the CPU
+// device too, and Go checks every value of both.
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+kernel func saxpy(t gpu.Thread, a float32, x, y []float32) {
+	i := t.Global.X + t.Global.Y*t.Grid.X*t.GroupSize.X
+	if i < uint32(len(y)) {
+		y[i] = a*x[i] + y[i]
+	}
+}
+
+func main() {
+	const n = 1 << 20
+	x := make([]float32, n)
+	y := make([]float32, n)
+	for i := range n {
+		x[i] = float32(i % 1024) // every product and sum is exact
+		y[i] = float32(i % 7)
+	}
+	const block = 256
+	cy := append([]float32(nil), y...)
+	<-gpu.Launch(saxpy, gpu.Grid{X: n / block}, gpu.Block{X: block}, 0.5, x, y)
+	<-gpu.LaunchOn(gpu.CPU(), saxpy, gpu.Grid{X: n / block}, gpu.Block{X: block}, 0.5, x, cy)
+	bad := 0
+	var sum float64
+	for i := range n {
+		want := 0.5*float32(i%1024) + float32(i%7)
+		if y[i] != want || cy[i] != want {
+			if bad < 5 {
+				fmt.Printf("y[%d] = %v, want %v\n", i, y[i], want)
+			}
+			bad++
+		}
+		sum += float64(y[i])
+	}
+	fmt.Fprintln(os.Stderr, "device:", gpu.Default().Name(), "and cpu")
+	fmt.Printf("n=%d bad=%d sum=%.1f\n", n, bad, sum)
+	if bad > 0 {
+		os.Exit(1)
+	}
+}

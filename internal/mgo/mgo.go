@@ -135,6 +135,9 @@ type Result struct {
 	// Range is the kind of a go for's range expression (RangeInt and the
 	// others), for a Site whose Call starts with "range ".
 	Range string `json:",omitempty"`
+	// Kernel is the WGSL of a kernel func or its errors, for a Site whose
+	// Call starts with "kernel ".
+	Kernel *KernelResult `json:",omitempty"`
 }
 
 // Output is the lowered text of one .mgo file.

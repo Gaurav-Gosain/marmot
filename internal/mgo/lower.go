@@ -42,16 +42,19 @@ type try struct {
 // lowered is a .mgo file after pass 2: the edits that are known without
 // types, and the ? sites whose lowering needs the result count.
 type lowered struct {
-	file    File
-	m       *marked
-	tf      *token.File // the marked text, parsed
-	edits   []edit
-	tries   []try
-	enums   []*enumDecl
-	matches []*matchSite
-	goFors  []goFor
-	pkgEnd  int  // end of the package name, where the support import goes
-	cgo     bool // the file imports a C header (cimport.go)
+	file     File
+	m        *marked
+	tf       *token.File // the marked text, parsed
+	edits    []edit
+	tries    []try
+	enums    []*enumDecl
+	matches  []*matchSite
+	goFors   []goFor
+	kernels  []kernelDecl
+	launches []launchSite
+	nshared  int  // shared var declarations so far
+	pkgEnd   int  // end of the package name, where the support import goes
+	cgo      bool // the file imports a C header (cimport.go)
 	// arrays is set when the file has an expression the array lowering
 	// may take (arrays.go): Gen then asks the type pass about the file.
 	arrays bool
@@ -82,8 +85,19 @@ func lowerAll(files []File) ([]*lowered, ErrorList) {
 			}
 		}
 	}
+	kernels := map[string]map[string]bool{} // dir, kernel name
+	for _, l := range lows {
+		d := filepath.Dir(l.file.Name)
+		for _, k := range l.kernels {
+			if kernels[d] == nil {
+				kernels[d] = map[string]bool{}
+			}
+			kernels[d][k.name] = true
+		}
+	}
 	ok := lows[:0]
 	for _, l := range lows {
+		l.edits = append(l.edits, l.launchEdits(kernels[filepath.Dir(l.file.Name)])...)
 		var fe ErrorList
 		for k, s := range l.matches {
 			eds, e := l.matchEdits(s, l.tf, enums[filepath.Dir(l.file.Name)], k+1)
@@ -106,7 +120,7 @@ func lowerFile(f File) (*lowered, ErrorList) {
 		return nil, errs
 	}
 	l := &lowered{file: f, m: m}
-	if len(m.segs) == 0 && !m.cimport {
+	if len(m.segs) == 0 && !m.cimport && !m.gpu {
 		// No construct: the file is Go, and lowers to itself unless the type
 		// pass finds array sites. go/parser and gc report its errors.
 		if af, err := parser.ParseFile(token.NewFileSet(), f.Name, m.text, parser.SkipObjectResolution); err == nil {
@@ -149,6 +163,9 @@ func lowerFile(f File) (*lowered, ErrorList) {
 		case *ast.LabeledStmt:
 			if x.Label.Name == "mgoGoFor_" && m.inMarker(tf.Offset(x.Label.Pos())) {
 				errs = append(errs, l.goForSite(x, stack, off)...)
+			}
+			if x.Label.Name == "mgoShared_" && m.inMarker(tf.Offset(x.Label.Pos())) {
+				errs = append(errs, l.sharedVar(x, stack, off)...)
 			}
 		case *ast.SwitchStmt:
 			if c, ok := x.Tag.(*ast.CallExpr); ok && len(c.Args) == 1 {
@@ -193,6 +210,9 @@ func lowerFile(f File) (*lowered, ErrorList) {
 	})
 	if len(errs) > 0 {
 		return nil, errs
+	}
+	if e := l.kernelScan(af, tf, off); e != nil {
+		return nil, e
 	}
 	if m.cimport {
 		eds, e := l.cImports(af, tf)
@@ -308,7 +328,8 @@ func (l *lowered) sites() []Site {
 			s = append(s, Site{File: l.file.Name, Line: line, Col: col, Call: string(l.m.src[t.call : t.rparen+1])})
 		}
 	}
-	return append(s, l.goForSites()...)
+	s = append(s, l.goForSites()...)
+	return append(s, l.kernelSites()...)
 }
 
 // tryEdits returns the edits of every ?. info gives the result counts of
@@ -354,6 +375,9 @@ func (l *lowered) finish(info map[Site]Result) ([]byte, SourceMap, ErrorList) {
 	geds, gerrs := l.goForEdits(info, false)
 	errs = append(errs, gerrs...)
 	eds = append(eds, geds...)
+	keds, kerrs := l.kernelEdits(info, false)
+	errs = append(errs, kerrs...)
+	eds = append(eds, keds...)
 	var arr []Edit
 	if l.arrays {
 		r := info[arraysSite(l.file)]
@@ -406,6 +430,8 @@ func (l *lowered) typePass(arr []Edit) ([]byte, SourceMap, ErrorList) {
 	}
 	geds, _ := l.goForEdits(nil, true)
 	eds = append(eds, geds...)
+	keds, _ := l.kernelEdits(nil, true)
+	eds = append(eds, keds...)
 	src, sm := apply(l.file.Name, l.file.Src, l.m, withArrays(append(l.edits, eds...), arr))
 	return src, sm, nil
 }

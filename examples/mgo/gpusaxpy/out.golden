@@ -1,0 +1,2 @@
+device: cpu and cpu
+n=1048576 bad=0 sum=271319034.0

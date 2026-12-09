@@ -1,0 +1,2 @@
+device: cpu and cpu
+n=1048576 blocks=4096 sum=1572852 want=1572852 differ=0
