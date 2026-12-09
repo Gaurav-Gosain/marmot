@@ -739,6 +739,24 @@ source or a list of strings are not available.
 The package is generated from WebGL's Web IDL by `internal/webidl`.
 `go generate ./web/webgl` generates it again.
 
+### js/wasm
+
+`marmot build -target js/wasm`, or `marmot build` with `GOOS=js GOARCH=wasm` in the
+environment, builds a program for the js/wasm target of gc. This target is experimental. Package
+`syscall/js` is the package of gc, so a program written for `GOOS=js` builds without changes.
+A page loads the program with `wasm_exec.js`, as with gc. `marmot env MARMOT_WASM_EXEC` prints
+the path of the marmot copy. A build script that copies the file of gc changes only that path:
+
+```sh
+GOOS=js GOARCH=wasm marmot build -o main.wasm .
+cp "$(marmot env MARMOT_WASM_EXEC)" .
+```
+
+`marmot run` and `marmot test` run a js/wasm program under Node.js. See
+[Tests, benchmarks and profiles](#tests-benchmarks-and-profiles). A large program can use all of
+its goroutine stack. For such a program, set `MARMOT_STACKSIZE=1M`. You need this setting until
+wasm builds check the stack limit.
+
 ## Cached code generation
 
 `marmot generate ./...` runs `//go:generate` directives like `go generate`, and remembers what
