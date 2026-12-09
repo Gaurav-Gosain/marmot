@@ -179,7 +179,7 @@ MARMOT_RELEASE=1
 
 ## marmot in place of go
 
-Some tools run the `go` command to build Go code. Give them the path of marmot instead. marmot builds the program. `marmot env`, `marmot list` and `marmot mod` run the go command with the same arguments, so the tool sees the same packages that marmot compiles. `marmot build` takes the go flags `-overlay`, `-mod`, `-trimpath`, `-buildvcs` and `-tags`. It accepts `-asmflags` and does not use it. With `GO111MODULE=off`, `marmot build` runs `go build`, because marmot does not build in GOPATH mode.
+Some tools run the `go` command to build Go code. Give them the path of marmot instead. marmot builds the program. `marmot env`, `marmot list` and `marmot mod` run the go command with the same arguments, so the tool sees the same packages that marmot compiles. `marmot env` also prints two variables of its own: `MARMOT_ROOT`, the marmot root, and `MARMOT_WASM_EXEC`, the `wasm_exec.js` that a page loads with a js/wasm program that marmot built (gc's is `$(go env GOROOT)/lib/wasm/wasm_exec.js`). `marmot build` takes the go flags `-overlay`, `-mod`, `-trimpath`, `-buildvcs` and `-tags`. It accepts `-asmflags` and does not use it. With `GO111MODULE=off`, `marmot build` runs `go build`, because marmot does not build in GOPATH mode.
 
 Next.js Go route handlers (`route.go`, Next.js 16.5 and later):
 
