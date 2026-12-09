@@ -1,9 +1,10 @@
 {{define "page"}}{{template "head" .}}
 <div class="layout">
-<aside class="side" aria-label="Package contents">
+<button id="contents" class="btn contents-btn" type="button" aria-expanded="false" aria-controls="side">Contents</button>
+<aside class="side" id="side" aria-label="Package contents">
   <div class="side-filter"><input id="filter" type="search" placeholder="Filter this package" aria-label="Filter this package" autocomplete="off" spellcheck="false"></div>
   <nav class="toc" aria-label="On this page">
-    <ul>
+    <ul class="sec-links">
       <li><a href="#pkg-overview">Overview</a></li>
       <li><a href="#pkg-index">Index</a></li>
       {{if .AllExamples}}<li><a href="#pkg-examples">Examples</a></li>{{end}}
@@ -15,16 +16,15 @@
     {{if .Types}}<p class="grp">Types</p>
     <ul>{{range .Types}}<li data-sym="{{.Name}}"><a class="sym" href="#{{.ID}}">{{.Name}}</a>{{if or .Funcs .Methods}}
       <ul class="sub">{{range .Funcs}}<li data-sym="{{.Name}}"><a class="sym" href="#{{.ID}}">{{.Name}}</a></li>{{end}}{{range .Methods}}<li data-sym="{{.ID}}"><a class="sym" href="#{{.ID}}">{{.Name}}</a></li>{{end}}</ul>{{end}}</li>{{end}}</ul>{{end}}
-    <ul><li><a href="#pkg-files">Source files</a></li></ul>
+    <ul class="sec-links"><li><a href="#pkg-files">Source files</a></li></ul>
   </nav>
 </aside>
 <main id="main">
   <div class="pkg-head">
     <p class="kicker">{{if .IsCommand}}Command{{else}}Package{{end}} <span class="dot" aria-hidden="true"></span> {{if eq .Pkg.Module "std"}}Standard library{{with .GoVersion}} {{.}}{{end}}{{else}}{{.Pkg.Module}}{{with .Pkg.Version}} {{.}}{{end}}{{end}}</p>
     <h1>{{.Pkg.Name}}</h1>
-    {{with .Pkg.Synopsis}}<p class="lead">{{.}}</p>{{end}}
     <div class="import"><code>import "{{.Pkg.Path}}"</code><button class="btn copy" type="button" data-copy="import &quot;{{.Pkg.Path}}&quot;">Copy</button></div>
-    <p class="alt">For agents: <a href="pkg.md">pkg.md</a> <span class="dot" aria-hidden="true"></span> <a href="{{.Root}}llms.txt">llms.txt</a> <span class="dot" aria-hidden="true"></span> <a href="{{.Root}}index.json">index.json</a></p>
+    <p class="alt"><span class="alt-label">For agents</span> <a href="pkg.md">pkg.md</a> <span class="dot" aria-hidden="true"></span> <a href="{{.Root}}llms.txt">llms.txt</a> <span class="dot" aria-hidden="true"></span> <a href="{{.Root}}index.json">index.json</a></p>
   </div>
 
   <section id="pkg-overview" class="sec">
@@ -34,13 +34,13 @@
   </section>
 
   <section id="pkg-index" class="sec">
-    <div class="sec-head"><h2>Index</h2><button id="toggle-all" class="btn" type="button">Collapse methods</button></div>
-    <ul class="index">
+    <div class="sec-head"><h2>Index</h2><button id="toggle-all" class="btn" type="button">Expand all methods</button></div>
+    <ul class="index card">
       {{if .Consts}}<li><a href="#pkg-constants">Constants</a></li>{{end}}
       {{if .Vars}}<li><a href="#pkg-variables">Variables</a></li>{{end}}
-      {{range .Funcs}}<li data-sym="{{.Name}}"><a href="#{{.ID}}"><code>{{.Sig}}</code></a></li>{{end}}
-      {{range .Types}}<li data-sym="{{.Name}}"><a href="#{{.ID}}"><code>{{.Sig}}</code></a>{{if or .Funcs .Methods}}
-        <ul>{{range .Funcs}}<li data-sym="{{.Name}}"><a href="#{{.ID}}"><code>{{.Sig}}</code></a></li>{{end}}{{range .Methods}}<li data-sym="{{.ID}}"><a href="#{{.ID}}"><code>{{.Sig}}</code></a></li>{{end}}</ul>{{end}}</li>{{end}}
+      {{range .Funcs}}<li data-sym="{{.Name}}"><a href="#{{.ID}}"><code>{{.SigHTML}}</code></a></li>{{end}}
+      {{range .Types}}<li data-sym="{{.Name}}"><a href="#{{.ID}}"><code>{{.SigHTML}}</code></a>{{if or .Funcs .Methods}}
+        <ul>{{range .Funcs}}<li data-sym="{{.Name}}"><a href="#{{.ID}}"><code>{{.SigHTML}}</code></a></li>{{end}}{{range .Methods}}<li data-sym="{{.ID}}"><a href="#{{.ID}}"><code>{{.SigHTML}}</code></a></li>{{end}}</ul>{{end}}</li>{{end}}
     </ul>
     <p class="filter-empty" hidden>No symbol matches the filter.</p>
   </section>
@@ -50,18 +50,10 @@
     <ul class="ex-index">{{range .AllExamples}}<li><a href="#{{.ID}}">{{if .For}}{{.For}}{{else}}Package{{end}}{{if ne .Title "Example"}} {{slice .Title 8}}{{end}}</a></li>{{end}}</ul>
   </section>{{end}}
 
-  {{if .Consts}}<section id="pkg-constants" class="sec"><h2>Constants</h2>{{range .Consts}}{{template "decl" .}}{{end}}</section>{{end}}
-  {{if .Vars}}<section id="pkg-variables" class="sec"><h2>Variables</h2>{{range .Vars}}{{template "decl" .}}{{end}}</section>{{end}}
+  {{if .Consts}}<section id="pkg-constants" class="sec"><h2>Constants</h2><div class="card">{{range .Consts}}{{template "value" .}}{{end}}</div></section>{{end}}
+  {{if .Vars}}<section id="pkg-variables" class="sec"><h2>Variables</h2><div class="card">{{range .Vars}}{{template "value" .}}{{end}}</div></section>{{end}}
   {{if .Funcs}}<section id="pkg-functions" class="sec"><h2>Functions</h2>{{range .Funcs}}{{template "decl" .}}{{end}}</section>{{end}}
-  {{if .Types}}<section id="pkg-types" class="sec"><h2>Types</h2>
-  {{range .Types}}<div class="type-block">
-    {{template "decl" .}}
-    {{range .Consts}}{{template "decl" .}}{{end}}
-    {{range .Vars}}{{template "decl" .}}{{end}}
-    {{range .Funcs}}{{template "member" .}}{{end}}
-    {{if .Methods}}<div class="methods">{{range .Methods}}{{template "member" .}}{{end}}</div>{{end}}
-  </div>{{end}}
-  </section>{{end}}
+  {{if .Types}}<section id="pkg-types" class="sec"><h2>Types</h2>{{range .Types}}{{template "decl" .}}{{end}}</section>{{end}}
 
   <section id="pkg-files" class="sec">
     <h2>Source files</h2>
@@ -73,6 +65,20 @@
   </section>
   {{template "foot" .}}
 </main>
+<nav class="rail" aria-label="On this page">
+  <p class="grp">On this page</p>
+  <ul>
+    <li><a href="#pkg-overview">Overview</a>{{if .Headings}}
+      <ul>{{range .Headings}}<li><a href="{{.URL}}">{{.Name}}</a></li>{{end}}</ul>{{end}}</li>
+    <li><a href="#pkg-index">Index</a></li>
+    {{if .AllExamples}}<li><a href="#pkg-examples">Examples</a></li>{{end}}
+    {{if .Consts}}<li><a href="#pkg-constants">Constants</a></li>{{end}}
+    {{if .Vars}}<li><a href="#pkg-variables">Variables</a></li>{{end}}
+    {{if .Funcs}}<li><a href="#pkg-functions">Functions</a></li>{{end}}
+    {{if .Types}}<li><a href="#pkg-types">Types</a></li>{{end}}
+    <li><a href="#pkg-files">Source files</a></li>
+  </ul>
+</nav>
 </div>
 {{end}}
 
@@ -82,7 +88,7 @@
     <p class="kicker">Source <span class="dot" aria-hidden="true"></span> <a href="../index.html">package {{.Pkg.Name}}</a></p>
     <h1 class="file">{{.File}}</h1>
   </div>
-  <pre class="code src"><code>{{.Code}}</code></pre>
+  <pre class="code source"><code>{{.Code}}</code></pre>
   {{template "foot" .}}
 </main>
 {{end}}

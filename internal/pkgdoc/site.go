@@ -26,8 +26,6 @@ var tmpl = template.Must(template.New("").Funcs(template.FuncMap{
 type Options struct {
 	Out   string // output directory
 	Title string // site title; default "Go packages"
-	// Theme holds tokens.css and fonts/ for the site; nil leaves them out.
-	Theme fs.FS
 	// GoVersion names the Go release of the standard library, such as go1.27.4.
 	GoVersion string
 }
@@ -88,31 +86,17 @@ func (s *site) write(name string, data []byte) error {
 	return os.WriteFile(p, data, 0o644)
 }
 
+// static writes the style sheet, the script and the fonts.
 func (s *site) static() error {
-	for _, n := range []string{"doc.css", "doc.js"} {
-		b, err := assets.ReadFile("assets/" + n)
+	return fs.WalkDir(assets, "assets", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || strings.HasSuffix(name, ".tmpl") {
+			return err
+		}
+		b, err := assets.ReadFile(name)
 		if err != nil {
 			return err
 		}
-		if err := s.write("_static/"+n, b); err != nil {
-			return err
-		}
-	}
-	if s.opt.Theme == nil {
-		return nil
-	}
-	return fs.WalkDir(s.opt.Theme, ".", func(name string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		if name != "tokens.css" && !strings.HasPrefix(name, "fonts/") {
-			return nil
-		}
-		b, err := fs.ReadFile(s.opt.Theme, name)
-		if err != nil {
-			return err
-		}
-		return s.write("_static/"+name, b)
+		return s.write("_static/"+strings.TrimPrefix(name, "assets/"), b)
 	})
 }
 
@@ -124,13 +108,13 @@ type pageData struct {
 	Root, Title, Description string
 	SiteTitle                string
 	GoVersion                string
-	Theme                    bool // tokens.css is in _static
 	Crumbs                   []crumb
 	MD                       string // the markdown form of the page
 
 	Pkg                *Package
 	IsCommand          bool
 	Overview           template.HTML
+	Headings           []crumb // headings of the overview
 	PkgExamples        []*exampleView
 	AllExamples        []*exampleView
 	Consts, Vars       []*declView
@@ -166,7 +150,6 @@ func (s *site) crumbs(root, pkgPath string) []crumb {
 }
 
 func (s *site) render(name string, d *pageData) ([]byte, error) {
-	d.Theme = s.opt.Theme != nil
 	var buf bytes.Buffer
 	if err := tmpl.ExecuteTemplate(&buf, name, d); err != nil {
 		return nil, err
@@ -188,6 +171,7 @@ func (s *site) pkg(p *Package) (jsonPackage, string, error) {
 		Pkg:         p,
 		IsCommand:   p.Name == "main",
 		Overview:    g.html(p.Doc.Doc),
+		Headings:    g.headings(p.Doc.Doc),
 		PkgExamples: g.examples(p.Doc.Examples, ""),
 		Consts:      g.values(p.Doc.Consts, "const"),
 		Vars:        g.values(p.Doc.Vars, "var"),

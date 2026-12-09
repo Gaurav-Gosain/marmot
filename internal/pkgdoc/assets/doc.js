@@ -31,7 +31,7 @@
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
   }
   $$("button.copy").forEach(function (b) { b.addEventListener("click", function () { copy(b.dataset.copy, b); }); });
-  $$("pre.code:not(.src)").forEach(function (pre) {
+  $$("pre.code:not(.source), .prose pre, pre.output").forEach(function (pre) {
     var b = document.createElement("button");
     b.type = "button"; b.className = "btn copy-code"; b.textContent = "Copy";
     b.setAttribute("aria-label", "Copy code");
@@ -49,6 +49,15 @@
   reveal();
   if (location.hash) { var t = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (t) t.scrollIntoView(); }
 
+  // On narrow screens the contents list opens as a sheet.
+  var cbtn = $("#contents"), side = $("#side");
+  if (cbtn && side) {
+    var setOpen = function (open) { side.classList.toggle("open", open); cbtn.setAttribute("aria-expanded", String(open)); };
+    cbtn.addEventListener("click", function () { setOpen(!side.classList.contains("open")); });
+    side.addEventListener("click", function (e) { if (e.target.closest("a")) setOpen(false); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && side.classList.contains("open")) { setOpen(false); cbtn.focus(); } });
+  }
+
   // Collapse or expand every method.
   var toggle = $("#toggle-all");
   if (toggle) {
@@ -57,7 +66,7 @@
     toggle.addEventListener("click", function () {
       var open = members.some(function (d) { return d.open; });
       members.forEach(function (d) { d.open = !open; });
-      toggle.textContent = open ? "Expand methods" : "Collapse methods";
+      toggle.textContent = open ? "Expand all methods" : "Collapse all methods";
     });
   }
 
@@ -81,30 +90,32 @@
 
   // Mark the contents entry of the section in view.
   // The entry is the last section that starts above a line near the top.
-  var toc = $(".toc");
-  if (toc) {
+  // Each list (the contents and the rail) marks its own entry.
+  var spies = $$(".toc, .rail").map(function (box) {
     var links = {};
-    $$("a", toc).forEach(function (a) { links[decodeURIComponent(a.getAttribute("href").slice(1))] = a; });
+    $$("a", box).forEach(function (a) { links[decodeURIComponent(a.getAttribute("href").slice(1))] = a; });
     var targets = Object.keys(links).map(function (id) { return document.getElementById(id); }).filter(Boolean);
     targets.sort(function (a, b) { return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1; });
-    var current = null, queued = false;
-    var spy = function () {
-      queued = false;
+    var current = null, scroller = box.closest(".side") || box;
+    return function () {
       var best = targets[0];
       for (var i = 0; i < targets.length; i++) {
-        if (targets[i].getBoundingClientRect().top > 140) break;
+        if (targets[i].getBoundingClientRect().top > 170) break;
         best = targets[i];
       }
       var a = best && links[best.id];
       if (!a || a === current) return;
       if (current) { current.classList.remove("on"); current.removeAttribute("aria-current"); }
       current = a; a.classList.add("on"); a.setAttribute("aria-current", "location");
-      var side = $(".side"), r = a.getBoundingClientRect(), s = side.getBoundingClientRect();
-      if (r.top < s.top + 40 || r.bottom > s.bottom - 20) side.scrollTop += r.top - s.top - s.height / 3;
+      if (!scroller.offsetParent) return;
+      var r = a.getBoundingClientRect(), s = scroller.getBoundingClientRect();
+      if (r.top < s.top + 40 || r.bottom > s.bottom - 20) scroller.scrollTop += r.top - s.top - s.height / 3;
     };
-    window.addEventListener("scroll", function () { if (!queued) { queued = true; requestAnimationFrame(spy); } }, { passive: true });
-    spy();
-  }
+  });
+  var queued = false;
+  var spy = function () { queued = false; spies.forEach(function (f) { f(); }); };
+  window.addEventListener("scroll", function () { if (!queued) { queued = true; requestAnimationFrame(spy); } }, { passive: true });
+  spy();
 
   // Search across the site.
   var q = $("#q"), results = $("#results"), data = null, sel = -1, hits = [];

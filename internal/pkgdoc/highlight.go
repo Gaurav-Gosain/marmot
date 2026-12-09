@@ -100,8 +100,8 @@ func (h *hl) emit(text, class, href string) {
 			return
 		}
 		if h.lines {
+			// Each line is a block, so no newline goes between them.
 			h.close()
-			h.b.WriteString("\n")
 			h.open()
 		} else {
 			h.b.WriteString("\n")

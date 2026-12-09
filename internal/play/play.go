@@ -54,16 +54,6 @@ import (
 //go:embed static
 var static embed.FS
 
-// Theme returns the design tokens (tokens.css) and fonts that marmot's
-// web pages share.
-func Theme() fs.FS {
-	sub, err := fs.Sub(static, "static")
-	if err != nil {
-		panic(err)
-	}
-	return sub
-}
-
 // Limits bound the work of one request.
 type Limits struct {
 	Timeout    time.Duration // wall clock of each compile (and of a local run)

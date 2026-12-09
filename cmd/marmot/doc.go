@@ -1,21 +1,23 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/Gaurav-Gosain/marmot/internal/pkgdoc"
-	"github.com/Gaurav-Gosain/marmot/internal/play"
 )
 
 type docFlags struct {
-	out, tags, title *string
-	verbose          *bool
+	out, tags, title, serve *string
+	verbose                 *bool
 }
 
 func newDocFlags() (*flag.FlagSet, *docFlags) {
@@ -25,6 +27,7 @@ func newDocFlags() (*flag.FlagSet, *docFlags) {
 	f.tags = fs.String("tags", "", "comma-separated build tags")
 	f.title = fs.String("title", "", "site title (default: the module path, or Go standard library)")
 	f.verbose = fs.Bool("v", false, "print packages that have errors")
+	f.serve = fs.String("serve", "", "serve the site on this address, such as localhost:6060, and rebuild it when a file changes")
 	return fs, f
 }
 
@@ -72,7 +75,16 @@ func cmdDoc(args []string) int {
 			}
 		}
 	}
-	opt := pkgdoc.Options{Out: *f.out, Title: title, Theme: play.Theme(), GoVersion: goRelease()}
+	opt := pkgdoc.Options{Out: *f.out, Title: title, GoVersion: goRelease()}
+	if *f.serve != "" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := pkgdoc.Serve(ctx, *f.serve, cfg, opt, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "marmot doc:", err)
+			return 1
+		}
+		return 0
+	}
 	if err := pkgdoc.Generate(pkgs, opt); err != nil {
 		fmt.Fprintln(os.Stderr, "marmot doc:", err)
 		return 1

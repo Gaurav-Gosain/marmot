@@ -24,8 +24,10 @@ type declView struct {
 	Anchors    []string // anchors of interface methods and struct fields: Type.Name
 	Kind       string   // const, var, func, type, method
 	Name       string
-	Recv       string // the receiver type of a method, such as *Buffer
-	Sig        string // a one-line signature for the index
+	Recv       string        // the receiver type of a method, such as *Buffer
+	Sig        string        // a one-line signature for the index
+	SigHTML    template.HTML // Sig, highlighted
+	Synopsis   string        // the first sentence of the doc comment
 	Code       template.HTML
 	Doc        template.HTML
 	Src        string // URL of the source line
@@ -70,6 +72,34 @@ func (g *pageGen) html(text string) template.HTML {
 	pr.DocLinkURL = g.docLink
 	pr.HeadingLevel = 3
 	return template.HTML(pr.HTML(g.p.Doc.Parser().Parse(text)))
+}
+
+// headings lists the headings of a doc comment with their anchors.
+func (g *pageGen) headings(text string) []crumb {
+	var out []crumb
+	for _, b := range g.p.Doc.Parser().Parse(text).Content {
+		if h, ok := b.(*comment.Heading); ok {
+			out = append(out, crumb{Name: plainText(h.Text), URL: "#" + h.DefaultID()})
+		}
+	}
+	return out
+}
+
+func plainText(ts []comment.Text) string {
+	var b strings.Builder
+	for _, t := range ts {
+		switch t := t.(type) {
+		case comment.Plain:
+			b.WriteString(string(t))
+		case comment.Italic:
+			b.WriteString(string(t))
+		case *comment.Link:
+			b.WriteString(plainText(t.Text))
+		case *comment.DocLink:
+			b.WriteString(plainText(t.Text))
+		}
+	}
+	return b.String()
 }
 
 // markdown renders a doc comment as markdown, with headings at level.
@@ -224,6 +254,15 @@ func (g *pageGen) funcs(fs []*doc.Func, kind string) []*declView {
 		txt, _ := g.declText(f.Decl)
 		dv.Sig = oneLine(txt)
 		dv.text = string(txt)
+		dv.Synopsis = g.p.Doc.Synopsis(f.Doc)
+		named := false
+		dv.SigHTML = template.HTML(highlight([]byte(dv.Sig), func(_, _ int, name string) (string, string) {
+			if name == f.Name && !named {
+				named = true
+				return "", "d"
+			}
+			return "", ""
+		}, false))
 		dv.Src, dv.SrcLabel = g.src(f.Decl.Pos())
 		dv.Examples = g.examples(f.Examples, dv.ID)
 		out = append(out, dv)
@@ -239,6 +278,7 @@ func (g *pageGen) types(ts []*doc.Type) []*declView {
 			Kind:       "type",
 			Name:       t.Name,
 			Sig:        "type " + t.Name,
+			SigHTML:    template.HTML(`<span class="k">type</span> <span class="d">` + template.HTMLEscapeString(t.Name) + `</span>`),
 			Code:       g.decl(t.Decl),
 			Doc:        g.html(t.Doc),
 			Deprecated: deprecated(t.Doc),

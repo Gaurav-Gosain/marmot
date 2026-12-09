@@ -18,9 +18,6 @@ func TestGenerateLocal(t *testing.T) {
 		t.Fatal(err)
 	}
 	opt := Options{Out: out, Title: "Go packages", GoVersion: os.Getenv("PKGDOC_GOVERSION")}
-	if d := os.Getenv("PKGDOC_THEME"); d != "" {
-		opt.Theme = os.DirFS(d)
-	}
 	if err := Generate(ps, opt); err != nil {
 		t.Fatal(err)
 	}
