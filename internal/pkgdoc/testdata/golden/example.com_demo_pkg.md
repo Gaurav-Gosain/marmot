@@ -161,6 +161,8 @@ func Area(sh Shape) float64
 
 Area returns the area of sh, or 0 for nil. It calls [Shape.Area](#Shape.Area), which for a [Square](#Square) reads [Square.Side](#Square.Side).
 
+Used by example.com/demo/sub.
+
 ### func Old
 
 ```go
@@ -201,6 +203,8 @@ type Shape interface {
 ```
 
 Shape is anything with an area.
+
+Used by example.com/demo/sub.
 
 ### type Square
 
@@ -276,6 +280,8 @@ const (
 ```
 
 Units of length.
+
+Used by example.com/demo/sub.
 
 #### func (Unit) String
 

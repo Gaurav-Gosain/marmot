@@ -78,6 +78,13 @@ func (s *site) mdDecl(b *strings.Builder, g *pageGen, v *declView, h string) {
 		b.WriteString(md)
 		b.WriteString("\n")
 	}
+	if len(v.UsedBy) > 0 {
+		var names []string
+		for _, u := range v.UsedBy {
+			names = append(names, u.Name)
+		}
+		fmt.Fprintf(b, "Used by %s.\n\n", strings.Join(names, ", "))
+	}
 	mdExamples(b, v.Examples, h+"#")
 }
 
@@ -174,13 +181,14 @@ type jsonPackage struct {
 }
 
 type jsonSymbol struct {
-	Name       string `json:"name"` // Name, or Type.Method
-	Kind       string `json:"kind"` // const, var, func, type, method
-	Signature  string `json:"signature"`
-	Synopsis   string `json:"synopsis,omitempty"`
-	HTML       string `json:"html"`   // relative to the site root
-	Source     string `json:"source"` // file:line
-	Deprecated bool   `json:"deprecated,omitempty"`
+	Name       string   `json:"name"` // Name, or Type.Method
+	Kind       string   `json:"kind"` // const, var, func, type, method
+	Signature  string   `json:"signature"`
+	Synopsis   string   `json:"synopsis,omitempty"`
+	HTML       string   `json:"html"`   // relative to the site root
+	Source     string   `json:"source"` // file:line
+	Deprecated bool     `json:"deprecated,omitempty"`
+	UsedBy     []string `json:"usedBy,omitempty"` // packages of the site that use it, most uses first
 }
 
 func (s *site) jsonPkg(p *Package, d *pageData) jsonPackage {
@@ -195,9 +203,14 @@ func (s *site) jsonPkg(p *Package, d *pageData) jsonPackage {
 	add := func(v *declView) {
 		names := append([]string{v.ID}, v.IDs...)
 		for _, n := range names {
+			var users []string
+			for _, u := range s.used.list(&linker{site: s}, p.Path, n) {
+				users = append(users, u.Name)
+			}
 			jp.Symbols = append(jp.Symbols, jsonSymbol{
 				Name: n, Kind: v.Kind, Signature: v.Sig, Synopsis: p.Doc.Synopsis(v.doc),
 				HTML: p.Path + "/index.html#" + n, Source: v.SrcLabel, Deprecated: v.Deprecated,
+				UsedBy: users,
 			})
 		}
 	}

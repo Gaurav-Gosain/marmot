@@ -64,15 +64,19 @@
 <div class="value-meta">{{template "srclink" .}}</div>
 <pre class="code sig"><code>{{.Code}}</code></pre>
 {{with .Doc}}<div class="prose">{{.}}</div>{{end}}
-</div>
+{{template "usedby" .}}</div>
 {{end}}
+
+{{define "usedby"}}{{with .UsedBy}}<details class="usedby"><summary>Used by {{len .}} {{if eq (len .) 1}}package{{else}}packages{{end}}</summary>
+<ul>{{range .}}<li><a href="{{.URL}}">{{.Name}}</a> <span class="uses" title="Uses">{{.Count}}</span></li>{{end}}</ul></details>
+{{end}}{{end}}
 
 {{define "decl"}}<article class="card{{if .Deprecated}} is-deprecated{{end}}" id="{{.ID}}">
 {{template "anchors" .}}
 <header class="card-head"><h3><a class="self" href="#{{.ID}}"><span class="kw">{{if eq .Kind "type"}}type{{else}}func{{end}}</span> <span class="nm">{{.Name}}</span></a></h3>{{template "srclink" .}}</header>
 <pre class="code sig"><code>{{.Code}}</code></pre>
 {{with .Doc}}<div class="prose">{{.}}</div>{{end}}
-{{template "examples" .Examples}}
+{{template "usedby" .}}{{template "examples" .Examples}}
 {{if eq .Kind "type"}}{{range .Consts}}{{template "value" .}}{{end}}{{range .Vars}}{{template "value" .}}{{end}}
 {{if .Funcs}}<div class="members"><p class="members-head">Constructors</p>{{range .Funcs}}{{template "member" .}}{{end}}</div>{{end}}
 {{if .Methods}}<div class="members"><p class="members-head">Methods <span class="count">{{len .Methods}}</span></p>{{range .Methods}}{{template "member" .}}{{end}}</div>{{end}}{{end}}
@@ -85,7 +89,7 @@
 <div class="member-meta">{{template "srclink" .}}</div>
 <pre class="code sig"><code>{{.Code}}</code></pre>
 {{with .Doc}}<div class="prose">{{.}}</div>{{end}}
-{{template "examples" .Examples}}
+{{template "usedby" .}}{{template "examples" .Examples}}
 </div>
 </details>
 {{end}}

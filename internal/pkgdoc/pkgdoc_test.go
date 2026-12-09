@@ -3,8 +3,10 @@ package pkgdoc
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -388,6 +390,66 @@ func TestLoadUnsafe(t *testing.T) {
 		if !pkgs[0].anchors()[name] {
 			t.Errorf("unsafe has no %s", name)
 		}
+	}
+}
+
+// TestUsedBy: each symbol lists the packages of the site that use it,
+// on its card, in pkg.md and in index.json. Uses inside the package itself
+// do not count.
+func TestUsedBy(t *testing.T) {
+	dir, _ := filepath.Abs("testdata/demo")
+	env := append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off", "GOPROXY=off")
+	pkgs, err := Load(LoadConfig{Dir: dir, Patterns: []string{"./..."}, Env: env})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := uses(pkgs)
+	want := map[string]map[string]int{
+		"example.com/demo Area":  {"example.com/demo/sub": 1},
+		"example.com/demo Shape": {"example.com/demo/sub": 1},
+		"example.com/demo Metre": {"example.com/demo/sub": 1},
+	}
+	for k, w := range want {
+		if fmt.Sprint(u[k]) != fmt.Sprint(w) {
+			t.Errorf("%s used by %v, want %v", k, u[k], w)
+		}
+	}
+	// Square.Area is used inside demo only (by Area); Area is not a use of
+	// itself.
+	if got := u["example.com/demo Square.Area"]; got != nil {
+		t.Errorf("Square.Area used by %v, want none", got)
+	}
+	out := t.TempDir()
+	if err := Generate(pkgs, Options{Out: out}); err != nil {
+		t.Fatal(err)
+	}
+	page, _ := os.ReadFile(filepath.Join(out, "example.com/demo/index.html"))
+	if !strings.Contains(string(page), `<summary>Used by 1 package</summary>`) || !strings.Contains(string(page), `<a href="../../example.com/demo/sub/index.html">example.com/demo/sub</a>`) {
+		t.Errorf("the demo page lacks its used-by list")
+	}
+	idx, _ := os.ReadFile(filepath.Join(out, "index.json"))
+	var ji struct {
+		Packages []struct {
+			Path    string
+			Symbols []struct {
+				Name   string
+				UsedBy []string
+			}
+		}
+	}
+	if err := json.Unmarshal(idx, &ji); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range ji.Packages {
+		for _, s := range p.Symbols {
+			if p.Path == "example.com/demo" && s.Name == "Area" {
+				found = fmt.Sprint(s.UsedBy) == "[example.com/demo/sub]"
+			}
+		}
+	}
+	if !found {
+		t.Errorf("index.json lacks usedBy of demo.Area")
 	}
 }
 

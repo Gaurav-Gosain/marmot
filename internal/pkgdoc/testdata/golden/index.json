@@ -38,7 +38,10 @@
           "signature": "func Area(sh Shape) float64",
           "synopsis": "Area returns the area of sh, or 0 for nil.",
           "html": "example.com/demo/index.html#Area",
-          "source": "demo.go:75"
+          "source": "demo.go:75",
+          "usedBy": [
+            "example.com/demo/sub"
+          ]
         },
         {
           "name": "Old",
@@ -71,7 +74,10 @@
           "signature": "type Shape",
           "synopsis": "Shape is anything with an area.",
           "html": "example.com/demo/index.html#Shape",
-          "source": "demo.go:42"
+          "source": "demo.go:42",
+          "usedBy": [
+            "example.com/demo/sub"
+          ]
         },
         {
           "name": "Square",
@@ -135,7 +141,10 @@
           "signature": "const (Millimetre, Metre)",
           "synopsis": "Units of length.",
           "html": "example.com/demo/index.html#Metre",
-          "source": "demo.go:18"
+          "source": "demo.go:18",
+          "usedBy": [
+            "example.com/demo/sub"
+          ]
         },
         {
           "name": "Unit.String",

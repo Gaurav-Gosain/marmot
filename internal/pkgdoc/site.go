@@ -44,6 +44,7 @@ type site struct {
 	pkgs   []*Package
 	byPath map[string]*Package
 	opt    Options
+	used   usedBy
 }
 
 // Generate writes the documentation site for pkgs to opt.Out.
@@ -55,6 +56,7 @@ func Generate(pkgs []*Package, opt Options) error {
 	for _, p := range pkgs {
 		s.byPath[p.Path] = p
 	}
+	s.used = uses(pkgs)
 	if err := s.static(); err != nil {
 		return err
 	}
@@ -204,6 +206,21 @@ func (s *site) pkg(p *Package) (jsonPackage, string, error) {
 		Types:       g.types(p.Doc.Types),
 	}
 	d.Runs = s.opt.Build != nil
+	attach := func(v *declView) {
+		v.UsedBy = s.used.list(g.l, p.Path, append([]string{v.ID}, v.IDs...)...)
+	}
+	for _, vs := range [][]*declView{d.Consts, d.Vars, d.Funcs, d.Types} {
+		for _, v := range vs {
+			attach(v)
+		}
+	}
+	for _, t := range d.Types {
+		for _, vs := range [][]*declView{t.Consts, t.Vars, t.Funcs, t.Methods} {
+			for _, v := range vs {
+				attach(v)
+			}
+		}
+	}
 	for i, ex := range d.PkgExamples {
 		if ex.Mgo != "" {
 			d.Usage = ex

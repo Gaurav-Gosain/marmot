@@ -19,10 +19,11 @@ import (
 // declView is one documented declaration: a group of constants or
 // variables, a function, a type or a method.
 type declView struct {
-	ID         string   // anchor
-	IDs        []string // more anchors, for the other names of a group
-	Anchors    []string // anchors of interface methods and struct fields: Type.Name
-	Kind       string   // const, var, func, type, method
+	ID         string     // anchor
+	IDs        []string   // more anchors, for the other names of a group
+	UsedBy     []usedView // the packages of the site that use it
+	Anchors    []string   // anchors of interface methods and struct fields: Type.Name
+	Kind       string     // const, var, func, type, method
 	Name       string
 	Recv       string        // the receiver type of a method, such as *Buffer
 	Sig        string        // a one-line signature for the index
