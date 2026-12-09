@@ -296,6 +296,13 @@ func (p *Program) GenerateMain(mainPkg *ssa.Package) (Module, error) {
 	} else {
 		call(mainPkg.Func("init"))
 	}
+	// Package initialization ran on the main thread (rt_main_init_done,
+	// sched.c), as in gc's runtime.main; main.main need not. wasm has one
+	// thread and no such lock.
+	if p.opts.GOARCH != "wasm" {
+		m.declareRaw("rt_main_init_done", nil, "", "")
+		b.WriteString("    llvm.call @rt_main_init_done() : () -> ()\n")
+	}
 	main := mainPkg.Func("main")
 	if main == nil {
 		return Module{}, fmt.Errorf("%s: no function main (main package loaded without it)", mainPkg.Pkg.Path())

@@ -724,6 +724,8 @@ int32_t rt_signal_recv(void);
 // and exits 2. Stack overflow is always fatal: "fatal error: stack overflow".
 void rt_set_sigpanic(void (*fn)(uintptr_t addr, int32_t kind));
 void rt_set_main_exit(void (*fn)(void));
+// Called by marmot_main after the main package's init (sched.c).
+void rt_main_init_done(void);
 int32_t rt_thread_count(void);
 int64_t rt_num_cgo_call(void);
 int32_t rt_cgroup_procs_differ(void);

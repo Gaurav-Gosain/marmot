@@ -2365,6 +2365,17 @@ RT_API void rt_exitsyscall(void) {
 // from a run queue hands its P to the locked M instead (startlockedm), as
 // in gc.
 
+// Goroutine 1 is locked to m0 during package initialization
+// (sched_start_main, rt_main_init_done), apart from the counts of
+// runtime.LockOSThread and cgo callbacks.
+// WASI has one thread and takes no such lock.
+#if RT_OS_WASI
+#define main_init_locked(g) false
+#else
+static bool main_init_lock;
+static inline bool main_init_locked(rt_g *g) { return main_init_lock && g == rt_main_g; }
+#endif
+
 // m found g, which is locked to another M: give that M this P and g.
 static void startlockedm(rt_m *m, rt_g *g) {
   rt_m *lm = g->lockedm;
@@ -2410,7 +2421,7 @@ static void lock_to_m(rt_m *m, rt_g *g) {
 }
 
 static void unlock_from_m(rt_m *m, rt_g *g) {
-  if (--m->lockedn == 0 && g->lock_ext == 0) {
+  if (--m->lockedn == 0 && g->lock_ext == 0 && !main_init_locked(g)) {
     m->lockedg = NULL;
     g->lockedm = NULL;
   }
@@ -2444,12 +2455,29 @@ RT_API void rt_unlock_os_thread(void) {
   rt_g *g = m ? m->curg : NULL;
   if (!g || g->lock_ext == 0) return;
   m->locks++;
-  if (--g->lock_ext == 0 && m->lockedn == 0 && m->lockedg == g) {
+  if (--g->lock_ext == 0 && m->lockedn == 0 && m->lockedg == g && !main_init_locked(g)) {
     m->lockedg = NULL;
     g->lockedm = NULL;
   }
   m->locks--;
 }
+
+#if !RT_OS_WASI
+// Called by marmot_main after the main package's init: goroutine 1 leaves
+// the main thread unless a LockOSThread of an init function is in force.
+RT_API void rt_main_init_done(void) {
+  rt_m *m = getm();
+  rt_g *g = m ? m->curg : NULL;
+  if (!g || !main_init_locked(g)) return;
+  m->locks++;
+  main_init_lock = false;
+  if (g->lock_ext == 0 && m->lockedn == 0 && m->lockedg == g) {
+    m->lockedg = NULL;
+    g->lockedm = NULL;
+  }
+  m->locks--;
+}
+#endif
 
 // A goroutine exited with LockOSThread in force, so the thread may hold
 // state the program changed (setns, a signal mask, thread locals): end it,
@@ -3376,7 +3404,19 @@ void sched_start_main(void) {
   race_go_start(g, (void *)main_entry);  // goroutine 1, from the initial context, as gc
 #endif
   rt_main_g = g;
+#if !RT_OS_WASI
+  // Package initialization runs on the main thread, as in gc's runtime.main:
+  // goroutine 1 is locked to m0 until rt_main_init_done. It runs first,
+  // here, as a locked goroutine readied on its own M (no run queue, so no
+  // other M takes it and hands it back).
+  main_init_lock = true;
+  noteclear(&m->park);
+  m->lockedg = g;
+  g->lockedm = m;
+  m->locked_ready = true;
+#else
   runqput(m->p, g, true);
+#endif
 #if !RT_OS_WASI
   gc_idle_init();  // after main (goroutine 1); started by sysmon, which WASI does not have
 #endif
