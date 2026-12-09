@@ -11,7 +11,7 @@ static waitgroup wg;
 static int got[3];
 
 static void receiver(void *arg) {
-  for (int i = 0; i < 3; i++) got[i] = rt_signal_recv();
+  for (int i = 0; i < 3; i++) __atomic_store_n(&got[i], rt_signal_recv(), __ATOMIC_RELEASE);
   wg_done(&wg);
 }
 
@@ -30,7 +30,9 @@ void marmot_main(void) {
   rt_go(receiver, 0);
   rt_sleep(5000000);
   kill(getpid(), SIGUSR1);
-  rt_sleep(5000000);
+  // Pending signals are received lowest number first, as in gc: send
+  // SIGHUP (1) only once the receiver has SIGUSR1 (10).
+  while (!__atomic_load_n(&got[0], __ATOMIC_ACQUIRE)) rt_sleep(1000000);
   kill(getpid(), SIGHUP);
   // Everyone blocked (main in wg_wait, receiver in rt_signal_recv): not a
   // deadlock, a signal from another thread ends it.

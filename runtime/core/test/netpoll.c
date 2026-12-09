@@ -52,8 +52,10 @@ static void ticker(void *arg) {
   }
 }
 
+static int woke;
 static void woken(void *arg) {
   CHECK(rt_poll_wait(arg, 'r', 0) == 3);
+  __atomic_store_n(&woke, 1, __ATOMIC_RELEASE);
   wg_done(&wg);
 }
 
@@ -69,6 +71,16 @@ void marmot_main(void) {
     pds[i] = rt_poll_open(fds[i][0]);
     CHECK(pds[i] != 0);
   }
+  // Two pipes nothing is written to, for the wake and eviction checks: a
+  // pipe that carried data can be left ready (see the deadline check).
+  int xfds[2][2];
+  void *xpd[2];
+  for (int i = 0; i < 2; i++) {
+    CHECK(pipe(xfds[i]) == 0);
+    nonblock(xfds[i][0]);
+    xpd[i] = rt_poll_open(xfds[i][0]);
+    CHECK(xpd[i] != 0);
+  }
   wg_add(&wg, NP);
   for (int i = 0; i < NP; i++) rt_go(reader, (void *)(intptr_t)i);
   rt_go(ticker, 0);
@@ -83,28 +95,41 @@ void marmot_main(void) {
   CHECK(total == NP * 20);
   CHECK(ticks > 0);
 
-  // Deadline.
+  // Deadline. Readiness is a hint, as in gc: an edge that arrives after the
+  // reader drained the pipe leaves pds[0] ready, and the wait returns 0 at
+  // once. Read to EAGAIN and wait again, as net code does.
   int64_t t0 = rt_nanotime();
-  CHECK(rt_poll_wait(pds[0], 'r', rt_nanotime() + 20000000) == 1);
+  int32_t r;
+  char drain[8];
+  while ((r = rt_poll_wait(pds[0], 'r', t0 + 20000000)) == 0) CHECK(rt_read(fds[0][0], drain, 8) == -EAGAIN);
+  CHECK(r == 1);
   CHECK(rt_nanotime() - t0 >= 20000000);
   CHECK(rt_poll_wait(pds[0], 'r', rt_nanotime() - 1) == 1);
   // Writable right away (edge seen at registration).
   // rt_poll_wake wakes a parked reader with 3.
   wg_add(&wg, 1);
-  rt_go(woken, pds[2]);
-  rt_sleep(2000000);
-  rt_poll_wake(pds[2], 'r');
+  // A wake before the reader parks is lost: repeat it until the reader has it.
+  rt_go(woken, xpd[0]);
+  while (!__atomic_load_n(&woke, __ATOMIC_ACQUIRE)) {
+    rt_sleep(1000000);
+    rt_poll_wake(xpd[0], 'r');
+  }
   wg_wait(&wg);
   // Eviction wakes a parked reader with 2.
   wg_add(&wg, 1);
-  rt_go(evicted, pds[1]);
+  rt_go(evicted, xpd[1]);
   rt_sleep(2000000);
-  rt_poll_evict(pds[1]);
+  rt_poll_evict(xpd[1]);
   wg_wait(&wg);
   for (int i = 0; i < NP; i++) {
     rt_poll_close(pds[i]);
     close(fds[i][0]);
     close(fds[i][1]);
+  }
+  for (int i = 0; i < 2; i++) {
+    rt_poll_close(xpd[i]);
+    close(xfds[i][0]);
+    close(xfds[i][1]);
   }
   out("ok\n");
 }
