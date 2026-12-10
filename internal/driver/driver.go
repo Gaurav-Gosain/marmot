@@ -414,6 +414,9 @@ func (b *build) run1() (string, error) {
 			return specialize.BeforeSSA(&specialize.Input{Packages: all, Release: cfg.Release, GOOS: goos, GOARCH: goarch, Log: b.logf})
 		},
 		AfterSSA: func(prog *ssa.Program, pkgs []*ssa.Package) error {
+			if wasmCastReport(goarch) {
+				reportWasmCasts(os.Stderr, prog)
+			}
 			return specialize.AfterSSA(&specialize.Input{Prog: prog, Pkgs: pkgs, Release: cfg.Release, GOOS: goos, GOARCH: goarch, Log: b.logf})
 		},
 		BuiltSSA: func(p *packages.Package) {
