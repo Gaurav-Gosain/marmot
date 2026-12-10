@@ -152,9 +152,11 @@ func Answer(files []File, sites []Site, check Checker) (map[Site]Result, error) 
 	}
 	extra := map[string][]Edit{}
 	var typed []Typed
+	var outs []Output
 	for round := 0; ; round++ {
 		var err error
-		if typed, err = check(typePassWith(files, extra)); err != nil {
+		outs = typePassWith(files, extra)
+		if typed, err = check(outs); err != nil {
 			return nil, err
 		}
 		if len(arrays) == 0 || round == maxRounds {
@@ -175,6 +177,25 @@ func Answer(files []File, sites []Site, check Checker) (map[Site]Result, error) 
 		}
 	}
 	res := map[Site]Result{}
+	// A file the type pass got (no lowering error) but no types for: the
+	// go command left it out, and Gen reports it (notLoaded). A cgo file
+	// never has types here: go/packages type checks the files that cgo
+	// writes, under other names. Its sites keep the defaults (one result,
+	// a range over an integer), as before.
+	loaded, sent := map[string]bool{}, map[string]bool{}
+	for _, t := range typed {
+		loaded[cleanPath(t.Mgo)] = true
+	}
+	for _, o := range outs {
+		if !importsC(o.Src) {
+			sent[cleanPath(o.Mgo)] = true
+		}
+	}
+	for _, s := range sites {
+		if f := cleanPath(s.File); sent[f] && !loaded[f] {
+			res[s] = Result{Untyped: true}
+		}
+	}
 	for _, t := range firstOf(typed) {
 		s, ok := arrays[t.Mgo]
 		if !ok {

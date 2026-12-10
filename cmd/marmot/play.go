@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/driver"
+	"github.com/Gaurav-Gosain/marmot/internal/mgo"
 	"github.com/Gaurav-Gosain/marmot/internal/play"
 )
 
@@ -37,7 +38,7 @@ func newPlayFlags() (*flag.FlagSet, *playFlags) {
 	f.open = fs.Bool("open", false, "open the page in the browser")
 	f.service = fs.Bool("service", false, "serve only the compile API (POST /compile, GET /healthz): no page, programs are never run")
 	f.origin = fs.String("allow-origin", "", "with -service: the Access-Control-Allow-Origin of /compile")
-	f.json = fs.Bool("json", false, "do not serve: compile the file (or the .go files of the directory) once and print the compile service's JSON reply, stages and line maps included")
+	f.json = fs.Bool("json", false, "do not serve: compile the file (.go or .mgo, or the .go files of the directory) once and print the compile service's JSON reply, stages and line maps included")
 	f.mode = fs.String("mode", "O2", "with -json: dev, O2 or release")
 	f.stages = fs.String("stages", strings.Join(play.StageNames, ","), "with -json: the stages, comma separated")
 	f.target = fs.String("target", "", "with -json: \"\" (this machine) or web (a program for a web page, as marmot build -target web)")
@@ -133,7 +134,7 @@ func cmdPlay(args []string) int {
 func playJSON(args []string, mode, stages, target string) int {
 	rep := (outputFlags{}).reporter("play")
 	if len(args) != 1 {
-		return argError(rep, "play", "marmot play -json [-mode M] [-stages LIST] FILE.go|DIR", args, "FILE.go")
+		return argError(rep, "play", "marmot play -json [-mode M] [-stages LIST] FILE.go|FILE.mgo|DIR", args, "FILE.go")
 	}
 	q := &play.Request{Mode: mode, Target: target}
 	if stages != "" {
@@ -162,6 +163,9 @@ func playJSON(args []string, mode, stages, target string) int {
 			return 1
 		}
 		q.Source = string(data)
+		if strings.HasSuffix(p, mgo.Ext) {
+			q.Lang = "mgo" // the superset: the service lowers it first
+		}
 	}
 	root, err := driver.FindRoot()
 	if err != nil {

@@ -9,16 +9,20 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
 	"github.com/Gaurav-Gosain/marmot/internal/driver"
+	"github.com/Gaurav-Gosain/marmot/internal/loader"
 	"github.com/Gaurav-Gosain/marmot/internal/mgo"
 )
 
 type genFlags struct {
 	check  *bool
+	target *string
+	tags   *string
 	output outputFlags
 }
 
@@ -26,6 +30,8 @@ func newGenFlags() (*flag.FlagSet, *genFlags) {
 	fs := flag.NewFlagSet("gen", flag.ContinueOnError)
 	f := &genFlags{}
 	f.check = fs.Bool("check", false, "write nothing, and exit 1 if an output is missing or stale")
+	f.target = fs.String("target", "", "the target the files build for, as marmot build -target takes it (default: the target that each file's build constraint selects, else GOOS and GOARCH, else the host)")
+	f.tags = fs.String("tags", "", "comma separated build tags, as marmot build -tags takes them")
 	f.output = addOutputFlags(fs)
 	return fs, f
 }
@@ -71,7 +77,26 @@ func cmdGen(args []string) int {
 	// the type pass finds them through the root, as a build does.
 	root, _ := driver.FindRoot()
 	all = append(all, files...)
-	outs, genErr := mgo.Gen(files, mgo.PackagesArity(wd, mgo.HostEnv(wd, root, os.Environ(), all), all))
+	var tags []string
+	if *gf.tags != "" {
+		tags = strings.Split(*gf.tags, ",")
+	}
+	ctx, err := driver.SourceContext(*gf.target, tags)
+	if err != nil {
+		return rep.Usage("marmot gen: " + err.Error())
+	}
+	gen := func(ctx mgo.Context, files []mgo.File) ([]mgo.Output, error) {
+		cache := ""
+		if root != "" {
+			cache = loader.GoCache(root)
+		}
+		env := ctx.Env(os.Environ(), cache)
+		return mgo.Gen(files, mgo.PackagesArity(wd, mgo.HostEnv(wd, root, env, all), all))
+	}
+	outs, genErr := gen(ctx, files)
+	if *gf.target == "" && len(tags) == 0 {
+		outs, genErr = genOtherTargets(gen, ctx, files, outs, genErr)
+	}
 	if _, ok := genErr.(mgo.ErrorList); genErr != nil && !ok {
 		return rep.Fail(genErr)
 	}
@@ -100,6 +125,106 @@ func cmdGen(args []string) int {
 		return rep.Fail(genErr)
 	}
 	return status
+}
+
+// genTargets are the targets marmot gen tries for the .mgo files of a
+// package that the type pass did not load for the host.
+var genTargets = []string{"web", "wasip1/wasm", "js/wasm", "workers"}
+
+// genOtherTargets lowers again the files that the first run of gen, in
+// ctx, reported as not loaded (mgo.CodeNotLoaded) and that ctx leaves out
+// (their build constraint or file name). The files of each package go
+// to the one target of genTargets that selects all of them: for a web
+// program (//go:build marmot_web) that is -target web. Files with no such
+// target, or more than one, keep their error: the user names the target.
+func genOtherTargets(gen func(mgo.Context, []mgo.File) ([]mgo.Output, error), ctx mgo.Context, files []mgo.File, outs []mgo.Output, genErr error) ([]mgo.Output, error) {
+	el, ok := genErr.(mgo.ErrorList)
+	if !ok {
+		return outs, genErr
+	}
+	left := map[string]bool{}
+	for _, f := range files {
+		left[f.Name] = !ctx.Includes(f)
+	}
+	notLoaded := map[string]bool{}
+	for _, e := range el {
+		if e.Code == mgo.CodeNotLoaded && left[e.File] {
+			notLoaded[e.File] = true
+		}
+	}
+	byDir := map[string][]mgo.File{}
+	var dirs []string
+	for _, f := range files {
+		if !notLoaded[f.Name] {
+			continue
+		}
+		d := filepath.Dir(f.Name)
+		if byDir[d] == nil {
+			dirs = append(dirs, d)
+		}
+		byDir[d] = append(byDir[d], f)
+	}
+	var rest error = slices.DeleteFunc(slices.Clone(el), func(e mgo.Error) bool { return notLoaded[e.File] })
+	if len(rest.(mgo.ErrorList)) == 0 {
+		rest = nil
+	}
+	for _, d := range dirs {
+		var fit []string
+		var fitCtx mgo.Context
+		for _, t := range genTargets {
+			c, err := driver.SourceContext(t, nil)
+			if err == nil && !slices.ContainsFunc(byDir[d], func(f mgo.File) bool { return !c.Includes(f) }) {
+				fit, fitCtx = append(fit, t), c
+			}
+		}
+		if len(fit) != 1 {
+			var keep mgo.ErrorList
+			for _, e := range el {
+				if notLoaded[e.File] && filepath.Dir(e.File) == d {
+					if len(fit) > 1 {
+						e.Msg += " (more than one target selects it: " + strings.Join(fit, ", ") + ")"
+					}
+					keep = append(keep, e)
+				}
+			}
+			rest = joinGenErrs(rest, keep)
+			continue
+		}
+		o, err := gen(fitCtx, byDir[d])
+		if _, ok := err.(mgo.ErrorList); err != nil && !ok {
+			return nil, err
+		}
+		outs = append(outs, o...)
+		rest = joinGenErrs(rest, err)
+	}
+	return outs, rest
+}
+
+// joinGenErrs merges the gen errors of two runs. An error that is not an
+// mgo.ErrorList stays as it is.
+func joinGenErrs(a, b error) error {
+	if b == nil {
+		return a
+	}
+	if a == nil {
+		return b
+	}
+	ea, oka := a.(mgo.ErrorList)
+	eb, okb := b.(mgo.ErrorList)
+	if !oka || !okb {
+		return errors.Join(a, b)
+	}
+	el := append(append(mgo.ErrorList{}, ea...), eb...)
+	sort.Slice(el, func(i, j int) bool {
+		if el[i].File != el[j].File {
+			return el[i].File < el[j].File
+		}
+		if el[i].Line != el[j].Line {
+			return el[i].Line < el[j].Line
+		}
+		return el[i].Col < el[j].Col
+	})
+	return el
 }
 
 // mgoFiles expands files, directories and dir/... patterns to .mgo files,

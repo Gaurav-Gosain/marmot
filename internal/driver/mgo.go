@@ -39,6 +39,32 @@ func (b *build) withMgoErrors(err error) error {
 	return fmt.Errorf("%v\n%s", el, strings.Join(keep, "\n"))
 }
 
+// mgoContext is the context in which the build selects source files: the
+// .mgo type pass loads the program in it.
+func (b *build) mgoContext() mgo.Context {
+	return mgo.Context{GOOS: b.srcGOOS(), GOARCH: b.goarch, Tags: b.loaderTags()}
+}
+
+// SourceContext is the context in which a build for target (as -target
+// takes it; "" is GOOS and GOARCH, else the host) with the build tags tags
+// selects source files. marmot gen runs the .mgo type pass in it, as the
+// build does (mgoOverlay).
+func SourceContext(target string, tags []string) (mgo.Context, error) {
+	cfg := Config{Target: ResolveTarget(target), Tags: tags}
+	switch {
+	case cfg.Target == "web", cfg.Target == "workers":
+		cfg.BuildMode, cfg.Target = cfg.Target, "wasip1/wasm"
+	case isJSTarget(cfg.Target):
+		cfg = jsConfig(cfg)
+	}
+	goos, goarch, err := parseTarget(cfg.Target)
+	if err != nil {
+		return mgo.Context{}, err
+	}
+	b := &build{cfg: cfg, goos: goos, goarch: goarch}
+	return b.mgoContext(), nil
+}
+
 // toolID identifies the running marmot binary: a gen fix never reuses an
 // answer of an older binary.
 func toolID() string {
@@ -62,12 +88,7 @@ func (b *build) mgoOverlay() error {
 	if dir == "" {
 		dir = "."
 	}
-	// The type pass runs the stock go command: it only asks how many
-	// results a call has, which marmot's GOROOT does not change.
-	env := append(os.Environ(),
-		"GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -tags="+strings.Join(b.loaderTags(), ",")),
-		"GOCACHE="+loader.GoCache(b.cfg.Root),
-		"GOOS="+b.srcGOOS(), "GOARCH="+b.goarch, "GOTOOLCHAIN=local")
+	env := b.mgoContext().Env(os.Environ(), loader.GoCache(b.cfg.Root))
 	// The type pass answers are cached by content (mgo.CachedArity); the
 	// salt holds the marmot binary, the target and the tags.
 	salt := fmt.Sprintf("%s %s %s %v", toolID(), b.srcGOOS(), b.goarch, b.loaderTags())

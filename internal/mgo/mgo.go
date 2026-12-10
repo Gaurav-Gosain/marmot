@@ -101,6 +101,7 @@ const (
 	CodeReserved   = "M0407" // a declared name in the reserved _mgo / mgo..._ space
 	CodeTryFunc    = "M0408" // ? in a function whose last result is not error
 	CodeTryCall    = "M0409" // ? on something other than a call returning an error
+	CodeNotLoaded  = "M0423" // the type pass did not load the file
 )
 
 // Arity reports how many results the calls at the given positions return.
@@ -138,6 +139,10 @@ type Result struct {
 	// Kernel is the WGSL of a kernel func or its errors, for a Site whose
 	// Call starts with "kernel ".
 	Kernel *KernelResult `json:",omitempty"`
+	// Untyped is set for every site of a file that the type pass did not
+	// load (a build constraint left it out, or its package did not load):
+	// Gen then reports the file (CodeNotLoaded) and lowers none of it.
+	Untyped bool `json:",omitempty"`
 }
 
 // Output is the lowered text of one .mgo file.
@@ -174,6 +179,10 @@ func Gen(files []File, arity Arity) ([]Output, error) {
 	}
 	var out []Output
 	for _, l := range lows {
+		if e, ok := notLoaded(l, info); ok {
+			errs = append(errs, e)
+			continue
+		}
 		src, sm, e := l.finish(info)
 		if e != nil {
 			errs = append(errs, e...)
@@ -186,6 +195,25 @@ func Gen(files []File, arity Arity) ([]Output, error) {
 		return out, errs
 	}
 	return out, nil
+}
+
+// notLoaded returns the error of a file whose sites the type pass did not
+// answer because it did not load the file (Result.Untyped). Lowering it
+// anyway would keep its operators, swizzles and ? as written.
+func notLoaded(l *lowered, info map[Site]Result) (Error, bool) {
+	for _, s := range l.sites() {
+		if !info[s].Untyped {
+			continue
+		}
+		e := Error{File: l.file.Name, Line: 1, Col: 1, Code: CodeNotLoaded}
+		if c := buildConstraint(l.file.Src); c != "" {
+			e.Msg = fmt.Sprintf("the type pass did not load this file: its build constraint (%s) excludes it. Give the target that the file needs, as -target or -tags", c)
+		} else {
+			e.Msg = "the type pass did not load the package of this file. Run go vet on the package to see the load error"
+		}
+		return e, true
+	}
+	return Error{}, false
 }
 
 // TypePass returns the files lowered for the type pass: each call?

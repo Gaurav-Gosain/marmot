@@ -81,6 +81,7 @@ const (
 	CodeMgoGoForForm = "M0420"
 	CodeMgoKernel    = "M0421"
 	CodeMgoBarrier   = "M0422"
+	CodeMgoNotLoaded = "M0423"
 )
 
 // CodeInfo describes one code for marmot explain.
@@ -205,6 +206,10 @@ var codeTable = []CodeInfo{
 		Text:  "Every thread of a block must reach each t.Barrier(). WGSL checks this as uniform control flow. A barrier cannot follow an if or for whose condition depends on the thread: t.Local, t.Global, shared variables, slices the kernel writes, or values computed from them. A return, break or continue in such a branch makes the rest of the kernel non-uniform too.",
 		Fix:   "Keep every thread running to the barrier. Guard the work with the condition, not the barrier. Conditions on t.Group, t.Grid, scalar parameters and constants are uniform.",
 		match: lazy(`^t\.Barrier\(\) must run in every thread`)},
+	{Code: CodeMgoNotLoaded, Title: ".mgo file outside the type pass",
+		Text:  "marmot gen and builds with MARMOT_MGO=1 load each .mgo file with the go command to find the types of its operators, swizzles, ? calls and go for loops. A file that this load leaves out cannot be lowered. Usually a build constraint, such as //go:build marmot_web, excludes the file for the target of the load.",
+		Fix:   "Give the target that the file needs: marmot gen -target web, or -tags with the tags of its constraint. Without a constraint, run go vet on the package to see why it does not load.",
+		match: lazy(`^the type pass did not load`)},
 	{Code: CodeMgoKernel, Title: "kernel uses what the GPU lacks",
 		Wrong: "kernel func scale(t gpu.Thread, a float64, x []float64) {\n\tx[t.Global.X] *= a\n}",
 		Right: "kernel func scale(t gpu.Thread, a float32, x []float32) {\n\tx[t.Global.X] *= a\n}",
