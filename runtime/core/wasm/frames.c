@@ -16,8 +16,8 @@
 // The frame stack is a list of segments of FRAMES_SEG bytes, aligned to
 // their size. A segment starts with four words: the top below it (0: none),
 // a cached next segment, and (the first segment of a goroutine) the
-// goroutine's entry and argument. Pushes start after them. A goroutine's
-// first segment is the bottom of its stack (__wrap_rt_ctx_init_wasm); later
+// goroutine's entry and argument. Slots of two words start after them. A
+// goroutine's first segment is the bottom of its stack (__wrap_rt_ctx_init_wasm); later
 // ones come from the heap. Each goroutine switch keeps the switching
 // goroutine's top in a local of __wrap_rt_ctx_switch, which Asyncify saves.
 #include <stdint.h>
@@ -113,9 +113,14 @@ int32_t rt_wasm_host_callers(uint32_t *buf, int32_t max) {
       cur = *(uint32_t *)(cur - FRAMES_HDR);  // the segment below
       continue;
     }
-    cur -= 4;
-    uintptr_t s = *(uint32_t *)cur;
-    if (s >= base && s < end) buf[n++] = (uint32_t)(s - base);
+    cur -= 8;  // a slot: the site block, the site index (u16)
+    uintptr_t blk = *(uint32_t *)cur;
+    uint32_t i = *(uint16_t *)(cur + 4);
+    if (blk < base || blk + 16 > end || ((uint32_t *)blk)[0] != FRAMES_MAGIC) continue;
+    uint32_t nsites = ((uint32_t *)blk)[1];
+    if (nsites == 0 || blk + 16 + 4 * (uintptr_t)nsites > end) continue;
+    if (i >= nsites) i = 0;  // fn mode, or no call yet
+    buf[n++] = (uint32_t)(blk + 16 + 4 * i - base);
   }
   return n;
 }

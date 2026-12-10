@@ -3,14 +3,14 @@
 // wasm has no instruction that reads the call stack, and a plain WASI host
 // (wasmtime, wasmer, node's WASI) offers no import that does. So
 // runtime.Callers, tracebacks and the block and mutex profiles had no frames
-// there. With MARMOT_WASM_FRAMES=1 every function that makes calls pushes one
-// word on a frame stack, an array per goroutine whose top is the wasm global
-// __marmot_ftop:
+// there. With MARMOT_WASM_FRAMES=1 every function that makes calls pushes a
+// slot of two words on a frame stack, an array per goroutine whose top is the
+// wasm global __marmot_ftop:
 //
 //   entry:          T = __marmot_ftop; if (T & kSegMask) == 0: T = grow(T)
-//                   __marmot_ftop = T + 4
-//   before a call:  *T = &site (a line word of the function's site block)
-//   after setjmp:   __marmot_ftop = T + 4 (a longjmp left a deeper top)
+//                   __marmot_ftop = T + 8; T[0] = &block (the site block)
+//   before call i:  (u16)T[1] = i, the index of the call's line in the block
+//   after setjmp:   __marmot_ftop = T + 8 (a longjmp left a deeper top)
 //   at a return:    __marmot_ftop = the T read at entry
 //
 // The stack is a list of segments of kSeg bytes, aligned to their size: a
@@ -29,8 +29,8 @@
 // a line word is the site's "pc". The runtime (wasm-frames.o, linked with the
 // switch) walks the stack and builds the pc table from the blocks.
 //
-// MARMOT_WASM_FRAMES=fn stores the function's one site at entry and nothing
-// before calls: names in profiles and tracebacks, no lines, less code.
+// MARMOT_WASM_FRAMES=fn has one site per function (its first line) and stores
+// nothing before calls: names in profiles and tracebacks, no lines, less code.
 //
 // The goroutine switch must keep each goroutine's top: in a module that holds
 // the runtime (release: the runtime bitcode is linked in), the pass renames
@@ -195,12 +195,6 @@ bool marmotWasmFrames(llvm::Module &m) {
                                            ".marmot.frames.block");
     block->setSection("marmot_sites");
     block->setAlignment(llvm::Align(4));
-    auto site = [&](unsigned i) {
-      return llvm::ConstantExpr::getInBoundsGetElementPtr(
-          blockTy, block,
-          llvm::ArrayRef<llvm::Constant *>{llvm::ConstantInt::get(i32, 0), llvm::ConstantInt::get(i32, 4),
-                                           llvm::ConstantInt::get(i32, i)});
-    };
     llvm::DebugLoc loc;
     if (sp)
       loc = llvm::DILocation::get(ctx, 0, 0, sp);
@@ -229,18 +223,19 @@ bool marmotWasmFrames(llvm::Module &m) {
     llvm::PHINode *t = b.CreatePHI(ip, 2, "frames.slot");
     t->addIncoming(t0, entry);
     t->addIncoming(t1, growBB);
-    llvm::Value *next = b.CreateAdd(t, llvm::ConstantInt::get(ip, 4));
+    llvm::Value *next = b.CreateAdd(t, llvm::ConstantInt::get(ip, 8));
     b.CreateStore(next, top);
     llvm::Value *slot = b.CreateIntToPtr(t, ptr);
-    if (mode == Mode::Fn)
-      b.CreateStore(site(0), slot);
+    b.CreateStore(block, slot);
+    llvm::Value *idxSlot = b.CreateConstInBoundsGEP1_32(b.getInt8Ty(), slot, 4);
+    llvm::Type *idxTy = lines.size() <= 0x10000 ? b.getInt16Ty() : i32;
     b.CreateBr(old);
     // Each call: its site; after setjmp, the push again.
     for (unsigned i = 0; i < calls.size(); i++) {
       llvm::CallBase *cb = calls[i];
       if (mode == Mode::Sites) {
         llvm::IRBuilder<> cbld(cb);
-        cbld.CreateStore(site(i), slot);
+        cbld.CreateStore(llvm::ConstantInt::get(idxTy, i), idxSlot);
       }
       if (cb->hasFnAttr(llvm::Attribute::ReturnsTwice))
         if (auto *ci = llvm::dyn_cast<llvm::CallInst>(cb)) {
