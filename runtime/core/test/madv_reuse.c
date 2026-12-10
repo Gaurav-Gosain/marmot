@@ -6,9 +6,9 @@
 // expect-stdout: ok
 // env: MARMOT_MADV_REUSE=1
 #include "rtest.h"
-#include <stdlib.h>
 #ifdef __APPLE__
 #include <mach/mach.h>
+#include <stdlib.h>  // getenv
 static uint64_t footprint(void) {
   task_vm_info_data_t vi;
   mach_msg_type_number_t c = TASK_VM_INFO_COUNT;
