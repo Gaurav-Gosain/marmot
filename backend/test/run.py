@@ -14,7 +14,8 @@ backslash continues a RUN line). Substitutions:
   %clang, %opt, %FileCheck, %not, %mlir-translate, %llvm-dis
                    tools from the LLVM install
 A test passes when every RUN line exits with status 0. `// UNSUPPORTED: <arch>`
-skips a test on that host machine (uname -m).
+skips a test on that host machine (uname -m). A RUN line that exits with status
+77 skips the test, with its last output line as the reason.
 """
 import os, platform, re, signal, subprocess, sys, concurrent.futures
 
@@ -218,6 +219,12 @@ def run_test(path):
             log.append("$ " + cmd + f"\nTIMEOUT after {TIMEOUT}s")
             return path, "FAIL", "\n".join(log)
         log.append("$ " + cmd + "\n" + out + err)
+        if p.returncode == 77:
+            # A RUN line exits 77 when the host cannot run the test (the GPU
+            # is held by another process): a skip with the line's last output
+            # as the reason, never a pass.
+            why = (out + err).strip().splitlines()
+            return path, "SKIP", why[-1] if why else "the RUN line exited 77"
         if p.returncode != 0:
             return path, "FAIL", "\n".join(log)
     return path, "PASS", ""

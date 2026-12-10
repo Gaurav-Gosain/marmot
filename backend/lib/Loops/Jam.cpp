@@ -10,8 +10,9 @@
 // LLVM's LoopUnrollAndJamPass is not in the default pipeline and its pragma
 // path needs a constant trip multiple; this pass calls the utility directly.
 
-#include "marmot/Loops/Loops.h"
 #include "Internal.h"
+#include "marmot/Loops/Loops.h"
+#include "marmot/Loops/RemarkLine.h"
 
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumptionCache.h"
@@ -73,7 +74,7 @@ public:
       L->getLoopLatch()->getTerminator()->setMetadata(JamMD, nullptr);
       auto note = [&](const Twine &msg) {
         if (opts.remarks)
-          errs() << "loops: " << F.getName() << ": jam: " << msg << "\n";
+          RemarkLine() << "loops: " << F.getName() << ": jam: " << msg << "\n";
       };
       changed |= simplifyLoop(L, &DT, &LI, &SE, &AC, nullptr, false);
       if (L->getSubLoops().size() != 1) {

@@ -858,7 +858,10 @@ RT_API bool rt_gpu_for(const char *ptx, int64_t ptxlen, const char *kname, int64
     while (!gpu_settled()) os_usleep(500);
     rt_exitsyscall();
   }
-  if (!gpu_enter()) return false;
+  if (!gpu_enter()) {
+    trace_cpu(kname, "no GPU (the driver or the device setup failed)");
+    return false;
+  }
   calibrate();
   double g, c;
   estimate(n, cost > 0 ? (double)cost : 1.0, (double)in_bytes / (double)n, (double)out_bytes / (double)n, &g, &c);

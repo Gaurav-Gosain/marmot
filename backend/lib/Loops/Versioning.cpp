@@ -14,6 +14,7 @@
 // loop-parallelize and LLVM's vectorizer need.
 
 #include "Internal.h"
+#include "marmot/Loops/RemarkLine.h"
 
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/LoopInfo.h"
@@ -848,16 +849,21 @@ bool Versioner::run(Loop *L, std::string &whyOut) {
     pruneImplied(runtime, &runtimeIdx, &pruned);
   if (RemarkConds) {
     for (Cond &c : runtime) {
-      errs() << "loops: guard: " << F.getName() << ": " << L->getHeader()->getName() << ": "
-             << ICmpInst::getPredicateName(c.pred) << " " << *c.lhs << " , " << *c.rhs << "\n";
+      RemarkLine() << "loops: guard: " << F.getName() << ": "
+                   << L->getHeader()->getName() << ": "
+                   << ICmpInst::getPredicateName(c.pred) << " " << *c.lhs
+                   << " , " << *c.rhs << "\n";
     }
     for (const SCEVPredicate *p : preds) {
-      errs() << "loops: guard: " << F.getName() << ": " << L->getHeader()->getName() << ": pred ";
-      p->print(errs());
+      RemarkLine r;
+      r << "loops: guard: " << F.getName() << ": " << L->getHeader()->getName()
+        << ": pred ";
+      p->print(r.stream());
     }
-    errs() << "loops: guard: " << F.getName() << ": " << L->getHeader()->getName() << ": total "
-           << runtime.size() << " conds, " << preds.size() << " preds, " << loadConds.size()
-           << " load conds, " << loads.size() << " check loops\n";
+    RemarkLine() << "loops: guard: " << F.getName() << ": "
+                 << L->getHeader()->getName() << ": total " << runtime.size()
+                 << " conds, " << preds.size() << " preds, " << loadConds.size()
+                 << " load conds, " << loads.size() << " check loops\n";
   }
   if (maxConds >= 0) {
     if (!loads.empty())
@@ -903,7 +909,7 @@ bool Versioner::run(Loop *L, std::string &whyOut) {
   for (LoadCond &c : loadConds)
     c.vother = exp.expandCodeFor(c.other, i64, at);
   if (std::getenv("MARMOT_LOOPS_DEBUG")) {
-    errs() << "loops: before versioning\n";
+    RemarkLine() << "loops: before versioning\n";
     F.print(errs());
   }
 
@@ -1044,8 +1050,9 @@ bool Versioner::run(Loop *L, std::string &whyOut) {
     size_t n = 0;
     for (Instruction &I : *pre)
       n += !isa<DbgInfoIntrinsic>(I);
-    errs() << "loops: guard: " << F.getName() << ": " << L->getHeader()->getName()
-           << ": guard block instructions " << n << "\n";
+    RemarkLine() << "loops: guard: " << F.getName() << ": "
+                 << L->getHeader()->getName() << ": guard block instructions "
+                 << n << "\n";
   }
   if (rep) {
     // Exit branches to a panic in L (the original, kept as the slow copy)

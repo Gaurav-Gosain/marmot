@@ -11,6 +11,7 @@
 // exit), integer addition wraps, so the result is the same.
 
 #include "Internal.h"
+#include "marmot/Loops/RemarkLine.h"
 
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumptionCache.h"
@@ -58,8 +59,9 @@ bool IdiomPass::byteCount(Function &F, Loop *L, ScalarEvolution &SE, LoopInfo &L
                           DominatorTree &DT) {
   auto no = [&](int why) {
     if (std::getenv("MARMOT_LOOPS_DEBUG"))
-      errs() << "loops: idiom: " << F.getName() << " loop " << L->getHeader()->getName()
-             << " rejected at check " << why << "\n";
+      RemarkLine() << "loops: idiom: " << F.getName() << " loop "
+                   << L->getHeader()->getName() << " rejected at check " << why
+                   << "\n";
     return false;
   };
   if (!L->getSubLoops().empty() || !L->isLoopSimplifyForm())
@@ -166,7 +168,8 @@ bool IdiomPass::byteCount(Function &F, Loop *L, ScalarEvolution &SE, LoopInfo &L
   SmallVector<BasicBlock *, 8> dead(L->blocks().begin(), L->blocks().end());
   DeleteDeadBlocks(dead);
   if (opts.remarks)
-    errs() << "loops: " << F.getName() << ": byte count loop replaced by rt_count_byte\n";
+    RemarkLine() << "loops: " << F.getName()
+                 << ": byte count loop replaced by rt_count_byte\n";
   return true;
 }
 
@@ -471,7 +474,8 @@ bool IdiomPass::scan(Function &F, Loop *L, ScalarEvolution &SE, LoopInfo &LI, Do
   for (BasicBlock *bb : {p1i, p1l, sh, p2i, p2l, tl})
     bb->getTerminator()->setMetadata("marmot.scan", mark);
   if (opts.remarks)
-    errs() << "loops: " << F.getName() << ": scan loop split into parallel blocks\n";
+    RemarkLine() << "loops: " << F.getName()
+                 << ": scan loop split into parallel blocks\n";
   return true;
 }
 

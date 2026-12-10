@@ -21,8 +21,9 @@
 // and loop canonicalization, before the vectorizer), so the chunk function's
 // loop is still vectorized by LLVM.
 
-#include "marmot/Loops/Loops.h"
 #include "Internal.h"
+#include "marmot/Loops/Loops.h"
+#include "marmot/Loops/RemarkLine.h"
 
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumptionCache.h"
@@ -325,8 +326,9 @@ private:
   void remark(Loop *L, const Twine &msg) {
     if (!opts.remarks)
       return;
-    errs() << "loops: " << F.getName() << ": loop " << L->getHeader()->getName()
-           << " (depth " << L->getLoopDepth() << "): " << msg << "\n";
+    RemarkLine() << "loops: " << F.getName() << ": loop "
+                 << L->getHeader()->getName() << " (depth " << L->getLoopDepth()
+                 << "): " << msg << "\n";
   }
 
   bool analyze(Loop *L, Plan &P);
@@ -557,7 +559,7 @@ bool Parallelizer::visit(Loop *L) {
         if (std::getenv("MARMOT_LOOPS_DEBUG")) {
           F.print(errs());
           if (verifyFunction(F, &errs()))
-            errs() << "loops: verify failed after versioning\n";
+            RemarkLine() << "loops: verify failed after versioning\n";
         }
         remark(L, "bounds checks versioned (" + vwhy + "); fast copy next");
         markDecided(L);
@@ -2508,9 +2510,11 @@ public:
             markDecided(L); // before versioning: the copies inherit the mark
             if (size > VersionMaxSize) {
               if (opts.remarks)
-                errs() << "loops: " << F->getName() << ": loop " << L->getHeader()->getName()
-                       << ": not versioned: " << size << " instructions (-loops-version-max-size "
-                       << unsigned(VersionMaxSize) << ")\n";
+                RemarkLine()
+                    << "loops: " << F->getName() << ": loop "
+                    << L->getHeader()->getName() << ": not versioned: " << size
+                    << " instructions (-loops-version-max-size "
+                    << unsigned(VersionMaxSize) << ")\n";
               continue;
             }
             // Cost policy: the precondition runs on every entry, so a short loop
@@ -2538,8 +2542,10 @@ public:
               maxConds = int(VersionShortConds);
             if (!longLoop && maxConds < 0) {
               if (opts.remarks)
-                errs() << "loops: " << F->getName() << ": loop " << L->getHeader()->getName()
-                       << ": not versioned: cost policy (max trip " << maxTrip << ")\n";
+                RemarkLine() << "loops: " << F->getName() << ": loop "
+                             << L->getHeader()->getName()
+                             << ": not versioned: cost policy (max trip "
+                             << maxTrip << ")\n";
               continue;
             }
             formLCSSARecursively(*L, DT, &LI, &SE);
@@ -2550,14 +2556,16 @@ public:
               for (Loop *sub : L->getLoopsInPreorder())
                 markDecided(sub);
               if (opts.remarks)
-                errs() << "loops: " << F->getName() << ": loop " << L->getHeader()->getName()
-                       << ": versioned (version-only mode)\n";
+                RemarkLine() << "loops: " << F->getName() << ": loop "
+                             << L->getHeader()->getName()
+                             << ": versioned (version-only mode)\n";
               did = true;
               break;
             }
             if (opts.remarks)
-              errs() << "loops: " << F->getName() << ": loop " << L->getHeader()->getName()
-                     << ": not versioned: " << why << "\n";
+              RemarkLine() << "loops: " << F->getName() << ": loop "
+                           << L->getHeader()->getName()
+                           << ": not versioned: " << why << "\n";
           }
           if (did)
             break;
@@ -2578,7 +2586,7 @@ public:
       }
     }
     if (opts.remarks && total)
-      errs() << "loops: version-only: " << total << " loops versioned\n";
+      RemarkLine() << "loops: version-only: " << total << " loops versioned\n";
     for (Function *F : fns)
       for (BasicBlock &bb : *F)
         if (Instruction *t = bb.getTerminator())

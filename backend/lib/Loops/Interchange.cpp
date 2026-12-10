@@ -26,6 +26,7 @@
 // J (in chunk functions the alias scopes of Rule P prove it).
 
 #include "Internal.h"
+#include "marmot/Loops/RemarkLine.h"
 
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/LoopInfo.h"
@@ -98,8 +99,8 @@ bool Interchanger::tryLoop(Loop *J) {
   std::string jname = J->getHeader()->getName().str();
   auto note = [&](bool ok) {
     if (opts.remarks)
-      errs() << "loops: " << F.getName() << ": interchange loop " << jname
-             << ": " << (ok ? "done" : "no: " + why) << "\n";
+      RemarkLine() << "loops: " << F.getName() << ": interchange loop " << jname
+                   << ": " << (ok ? "done" : "no: " + why) << "\n";
     return ok;
   };
   if (J->getSubLoops().size() != 1)

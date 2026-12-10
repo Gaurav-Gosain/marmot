@@ -20,6 +20,7 @@
 // stays in cache while the rows of the chunk fill it.
 
 #include "Internal.h"
+#include "marmot/Loops/RemarkLine.h"
 
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/ScalarEvolution.h"
@@ -200,8 +201,8 @@ bool TilePass::tile(Function &F, Loop *L, ScalarEvolution &SE, DominatorTree &DT
   lb.CreateCondBr(lb.CreateICmpNE(c2, bsize), jh, jexit);
   jbr->eraseFromParent();
   if (opts.remarks)
-    errs() << "loops: " << F.getName() << ": tiled loop " << lh->getName() << " by " << TileJ
-           << " inner iterations\n";
+    RemarkLine() << "loops: " << F.getName() << ": tiled loop " << lh->getName()
+                 << " by " << TileJ << " inner iterations\n";
   return true;
 }
 
@@ -224,7 +225,7 @@ PreservedAnalyses TilePass::run(Function &F, FunctionAnalysisManager &FAM) {
   Loop *L = LI.getTopLevelLoops()[0];
   if (!tile(F, L, SE, DT)) {
     if (opts.remarks && !why.empty())
-      errs() << "loops: " << F.getName() << ": tile: no: " << why << "\n";
+      RemarkLine() << "loops: " << F.getName() << ": tile: no: " << why << "\n";
     return PreservedAnalyses::all();
   }
   if (verifyFunction(F, &errs()))

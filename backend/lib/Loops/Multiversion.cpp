@@ -20,6 +20,7 @@
 // with -mcpu=native or an explicit newer CPU already has the wide units.
 
 #include "Internal.h"
+#include "marmot/Loops/RemarkLine.h"
 
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Module.h"
@@ -89,8 +90,9 @@ bool multiversion(Module &M, const Options &opts) {
     call->setArgOperand(2, pick);
     changed = true;
     if (opts.remarks)
-      errs() << "loops: " << call->getFunction()->getName() << ": " << body->getName()
-             << ": x86-64 versions up to v" << top << "\n";
+      RemarkLine() << "loops: " << call->getFunction()->getName() << ": "
+                   << body->getName() << ": x86-64 versions up to v" << top
+                   << "\n";
   }
   return changed;
 }

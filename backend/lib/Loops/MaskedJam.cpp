@@ -22,6 +22,7 @@
 // every lane computes exactly the values the original iteration computes.
 
 #include "Internal.h"
+#include "marmot/Loops/RemarkLine.h"
 
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/ScalarEvolution.h"
@@ -129,8 +130,9 @@ bool MaskedJammer::tryLoop(Loop *X) {
     return false;
   bool ok = apply(X);
   if (opts.remarks && (ok || !why.empty()))
-    errs() << "loops: " << F.getName() << ": masked jam loop " << X->getHeader()->getName()
-           << ": " << (ok ? "done" : "no: " + why) << "\n";
+    RemarkLine() << "loops: " << F.getName() << ": masked jam loop "
+                 << X->getHeader()->getName() << ": "
+                 << (ok ? "done" : "no: " + why) << "\n";
   return ok;
 }
 

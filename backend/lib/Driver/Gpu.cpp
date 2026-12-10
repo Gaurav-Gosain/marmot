@@ -2,6 +2,7 @@
 // target; no CUDA toolkit is needed at compile time.
 #include "marmot/Driver/Gpu.h"
 #include "marmot/Driver/Targets.h"
+#include "marmot/Loops/RemarkLine.h"
 
 #include "llvm/ADT/SetVector.h"
 #include "llvm/IR/IRBuilder.h"
@@ -303,7 +304,7 @@ bool lowerGpuLoops(Module &m, const std::string &gpuArch, std::string &err) {
         failed.insert(body); // stays on the CPU path
         gpu = false;
         if (getenv("MARMOT_GPU_REMARKS"))
-          errs() << "gpu: " << kerr << "\n";
+          RemarkLine() << "gpu: " << kerr << "\n";
       } else {
         compiled[body] = {cstring(m, ptx, body->getName() + ".ptx"),
                           {cstring(m, kname, body->getName() + ".kname"), ptx.size() + 1}};
