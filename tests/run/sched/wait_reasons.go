@@ -1,12 +1,12 @@
 // Every kind of blocking shows its own state in a goroutine dump, as gc
 // names it. Each goroutine sleeps first, so a park that names no reason
-// would show the stale "sleep".
+// would show the stale "sleep". A read that waits for I/O is in
+// wait_reasons_io (wasip1 has no pipes).
 package main
 
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"runtime"
 	"strconv"
 	"sync"
@@ -62,11 +62,6 @@ func main() {
 		wg       sync.WaitGroup
 		cond     = sync.NewCond(&sync.Mutex{})
 	)
-	r, w, err := os.Pipe()
-	if err != nil {
-		panic(err)
-	}
-	defer w.Close()
 	mu.Lock()
 	rw1.Lock()
 	rw2.RLock()
@@ -89,7 +84,6 @@ func main() {
 		{"RWMutex.Lock", "sync.RWMutex.Lock", func() { rw2.Lock() }},
 		{"WaitGroup.Wait", "sync.WaitGroup.Wait", func() { wg.Wait() }},
 		{"Cond.Wait", "sync.Cond.Wait", func() { cond.L.Lock(); cond.Wait() }},
-		{"pipe read", "IO wait", func() { r.Read(make([]byte, 1)) }},
 	}
 	ids := make([]int, len(kinds))
 	var started sync.WaitGroup

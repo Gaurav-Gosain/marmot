@@ -10,4 +10,3 @@ RWMutex.RLock: sync.RWMutex.RLock
 RWMutex.Lock: sync.RWMutex.Lock
 WaitGroup.Wait: sync.WaitGroup.Wait
 Cond.Wait: sync.Cond.Wait
-pipe read: IO wait
