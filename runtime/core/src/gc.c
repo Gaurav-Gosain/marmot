@@ -1392,6 +1392,56 @@ NO_SANITIZE static uintptr_t verify_referrer(uintptr_t obj, uintptr_t size, uint
   return 0;
 }
 
+// The first root word pointing into [obj, obj + size), from the same root
+// ranges as scan_roots, for a report. The object is kept as its complement,
+// so the search does not find this copy.
+static uintptr_t vr_nobj, vr_size, vr_at;
+static rt_g *vr_g;
+NO_SANITIZE static void vr_range(uintptr_t lo, uintptr_t hi) {
+  lo = (lo + WORDSZ - 1) & ~(uintptr_t)(WORDSZ - 1);
+  for (uintptr_t p = lo; p + WORDSZ <= hi && !vr_at; p += WORDSZ) {
+    if (*(uintptr_t *)p - ~vr_nobj < vr_size) {
+      vr_at = p;
+      vr_g = root_g;
+    }
+  }
+}
+static void vr_segment(void *lo, void *hi) { vr_range((uintptr_t)lo, (uintptr_t)hi); }
+
+static void verify_root(uintptr_t obj, uintptr_t size) {
+  vr_nobj = ~obj;
+  vr_size = size;
+  vr_at = 0;
+  const char *what = "data";
+  os_data_segments(vr_segment);
+  if (!vr_at) {
+    what = "root range";
+    for (int32_t i = 0; i < nroots; i++) vr_range(roots[i].lo, roots[i].hi);
+  }
+  if (!vr_at) {
+    what = "goroutine";
+    sched_scan_roots(vr_range);
+  }
+  if (!vr_at) {
+    what = "timers or regions";
+    void (*ts)(void (*)(uintptr_t, uintptr_t)) = __atomic_load_n(&hook_timers_scan, __ATOMIC_ACQUIRE);
+    if (ts) ts(vr_range);
+    regions_scan_roots(vr_range);
+  }
+  if (!vr_at) {
+    rt_print(" from a root not found again");
+    return;
+  }
+  rt_print(" from a root: ");
+  rt_print(what);
+  rt_print(" word ");
+  rt_printx(vr_at);
+  if (vr_g) {
+    rt_print(" of goroutine ");
+    rt_printu(vr_g->id);
+  }
+}
+
 static void verify_report(mspan *s, uint32_t k) {
   uintptr_t obj = s->base + (uintptr_t)k * s->elemsize;
   rt_print("gc verify: missed object ");
@@ -1414,7 +1464,7 @@ static void verify_report(mspan *s, uint32_t k) {
     rt_print(") word +");
     rt_printu(at - ref);
   } else {
-    rt_print(" from a root");
+    verify_root(obj, s->elemsize);
   }
   rt_print("\n");
 }
