@@ -267,18 +267,40 @@ if (!pages[mode]) {
 }
 
 let browser;
+let finishing = false;
 const timeout = setTimeout(() => finish({ error: "timeout: no result from the page" }, 1), Number(process.env.TIMEOUT_MS || 60000));
+// finish prints the result and exits with code. Cleanup cannot change the
+// verdict: the browser runs in its own process group, and the whole group is
+// killed (GPU and renderer processes kept writing the profile after the main
+// process died, and the profile's removal failed with ENOTEMPTY after the
+// result was printed). The profile goes after the browser has exited, with
+// retries; if it stays, a warning goes to stderr.
 function finish(r, code) {
+  if (finishing) return;
+  finishing = true;
   clearTimeout(timeout);
   if (r && r.png) {
     if (process.env.PIXELS_PNG) writeFileSync(process.env.PIXELS_PNG, Buffer.from(r.png.split(",")[1], "base64"));
     delete r.png;
   }
   process.stdout.write(JSON.stringify(r, null, 1) + "\n");
-  if (browser) browser.kill("SIGKILL");
   server.close();
-  rmSync(profile, { recursive: true, force: true });
-  process.exit(code);
+  const end = () => {
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch (e) {
+      process.stderr.write("harness.mjs: the browser profile stays: " + e.message + "\n");
+    }
+    process.exit(code);
+  };
+  if (!browser || browser.exitCode !== null || browser.signalCode !== null) return end();
+  browser.once("exit", end);
+  try {
+    process.kill(-browser.pid, "SIGKILL");
+  } catch {
+    browser.kill("SIGKILL");
+  }
+  setTimeout(end, 5000);
 }
 
 const server = createServer(async (req, res) => {
@@ -322,7 +344,7 @@ server.listen(0, "127.0.0.1", () => {
       flags.push("--use-webgpu-adapter=swiftshader", "--enable-features=Vulkan", "--use-vulkan=swiftshader");
       break;
   }
-  browser = spawn(process.env.CHROMIUM || "chromium", [...flags, "http://127.0.0.1:" + port + "/test.html"], { stdio: ["ignore", "ignore", "pipe"] });
+  browser = spawn(process.env.CHROMIUM || "chromium", [...flags, "http://127.0.0.1:" + port + "/test.html"], { stdio: ["ignore", "ignore", "pipe"], detached: true });
   let errs = "";
   browser.stderr.on("data", (d) => (errs = (errs + d).slice(-4000)));
   browser.on("exit", (c) => finish({ error: "chromium exited with " + c, stderr: errs }, 1));
