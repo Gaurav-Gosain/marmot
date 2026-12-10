@@ -56,9 +56,11 @@ code, pre, kbd { font-family: var(--font-mono); font-variant-ligatures: none; }
 
 /* top bar */
 .top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 1rem; height: var(--top); padding: 0 1.25rem; background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: saturate(1.8) blur(10px); -webkit-backdrop-filter: saturate(1.8) blur(10px); border-bottom: 1px solid var(--border); }
-.brand { display: flex; align-items: center; gap: 0.55rem; color: var(--text); font-weight: 600; font-size: 0.95rem; letter-spacing: -0.01em; white-space: nowrap; }
+/* the title shrinks with an ellipsis, so a long -title never pushes the bar wider than the screen */
+.brand { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-weight: 600; font-size: 0.95rem; letter-spacing: -0.01em; white-space: nowrap; }
 .brand:hover { text-decoration: none; }
-.brand .mark { width: 1.35rem; height: 1.35rem; color: var(--text); }
+.brand .mark { display: inline-block; width: 1.35rem; height: 1.35rem; margin-right: 0.55rem; vertical-align: -0.3rem; color: var(--text); }
+.top > .btn { flex: none; }
 .crumbs ol { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; font-family: var(--font-mono); font-size: 0.8125rem; }
 .crumbs li + li::before { content: "/"; margin: 0 0.4em; color: var(--border-strong); }
 .crumbs a { color: var(--text-2); }
@@ -140,7 +142,7 @@ h1.file { font-family: var(--font-mono); font-size: 1.6rem; font-weight: 500; le
 h2 { margin: 0 0 1rem; color: var(--text); font-size: 1.375rem; font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; }
 h2 .ver { color: var(--muted); font-family: var(--font-mono); font-size: 0.875rem; font-weight: 400; letter-spacing: 0; }
 .sub-h { margin: 1.75rem 0 0.6rem; color: var(--text); font-size: 0.95rem; font-weight: 600; }
-.prose { max-width: 46rem; }
+.prose { max-width: 46rem; overflow-wrap: break-word; }
 .prose p, .prose ul, .prose ol { margin: 0 0 0.9rem; }
 .prose h3, .prose h4 { margin: 2rem 0 0.6rem; color: var(--text); font-size: 1.05rem; font-weight: 600; letter-spacing: -0.01em; }
 .prose code { padding: 0.1em 0.35em; background: var(--fill); border-radius: 4px; color: var(--text); font-size: 0.85em; }
@@ -302,7 +304,8 @@ pre.source .l:target { background: var(--accent-tint); }
   main { padding: 1.75rem 1.1rem 3rem; }
   .top { gap: 0.6rem; padding: 0 0.9rem; }
   .crumbs { display: none; }
-  .search { width: auto; flex: 1; }
+  .search { width: auto; flex: 1 0 7rem; }
+  .pkglist td:first-child { width: 40%; white-space: normal; overflow-wrap: anywhere; }
   h1 { font-size: 2.25rem; }
   .card { padding: 0.9rem 0.9rem 0.3rem; }
   .members { margin: 1rem -0.9rem 0; }

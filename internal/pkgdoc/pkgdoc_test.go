@@ -21,6 +21,13 @@ var update = flag.Bool("update", false, "rewrite the golden files")
 // genDemo writes the site of testdata/demo to a temporary directory.
 func genDemo(t *testing.T) string {
 	t.Helper()
+	return genSite(t, "example.com/demo")
+}
+
+// genSite writes the site of testdata/demo, with the title title, to a
+// temporary directory.
+func genSite(t *testing.T, title string) string {
+	t.Helper()
 	dir, err := filepath.Abs("testdata/demo")
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +41,7 @@ func genDemo(t *testing.T) string {
 		t.Fatalf("loaded %d packages, want 2", len(pkgs))
 	}
 	out := t.TempDir()
-	if err := Generate(pkgs, Options{Out: out, Title: "example.com/demo"}); err != nil {
+	if err := Generate(pkgs, Options{Out: out, Title: title}); err != nil {
 		t.Fatal(err)
 	}
 	return out

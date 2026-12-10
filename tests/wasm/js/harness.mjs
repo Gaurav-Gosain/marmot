@@ -20,6 +20,7 @@
 //   -result EXPR    evaluate EXPR at the end (awaited) and print it as result
 //   -timeout MS     give up after MS (default 30000, at most 55000)
 //   -isolate        serve with COOP and COEP (cross-origin isolation)
+//   -width PX       lay the page out PX wide (a phone is 390), 800 high
 //
 // Output: {ok, ms, ready, result, console, exceptions, error}. Each console
 // entry is "TYPE: TEXT", where TYPE is the console method (log, error,
@@ -38,13 +39,13 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const usage = () => {
-  console.error("usage: node harness.mjs DIR [-page PATH] [-wasm NAME] [-ready EXPR] [-result EXPR] [-timeout MS] [-isolate]");
+  console.error("usage: node harness.mjs DIR [-page PATH] [-wasm NAME] [-ready EXPR] [-result EXPR] [-timeout MS] [-isolate] [-width PX]");
   process.exit(2);
 };
 const argv = process.argv.slice(2);
 if (argv.length < 1 || argv[0].startsWith("-")) usage();
 const dir = resolve(argv[0]);
-const opt = { page: null, wasm: "main.wasm", ready: null, result: null, timeout: 30000, isolate: false };
+const opt = { page: null, wasm: "main.wasm", ready: null, result: null, timeout: 30000, isolate: false, width: null };
 for (let i = 1; i < argv.length; i++) {
   const k = argv[i].replace(/^--?/, "");
   if (k === "isolate") opt.isolate = true;
@@ -201,6 +202,7 @@ server.listen(0, "127.0.0.1", async () => {
     });
     await Promise.all([c.send("Runtime.enable"), c.send("Page.enable"), c.send("Log.enable")]);
     const page = opt.page ? (opt.page.startsWith("/") ? opt.page : "/" + opt.page) : "/__harness.html";
+    if (opt.width) await c.send("Emulation.setDeviceMetricsOverride", { width: Number(opt.width), height: 800, deviceScaleFactor: 1, mobile: false });
     await c.send("Page.navigate", { url: "http://127.0.0.1:" + port + page });
     const evaluate = async (expression) => {
       const r = await c.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
