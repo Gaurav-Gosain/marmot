@@ -168,11 +168,14 @@ NOINLINE void rt_ctx_switch(void **save, void *to) {
 
 // Unwind and rewind the current context, so that the locals of every frame
 // are in its buffer, above the returned pointer, for a conservative scan.
+// The pointer is the caller's stack pointer (this function has no shadow
+// frame), as on the other targets: memory below it belongs to the frames
+// the caller calls next, and the collector's frames change while it marks.
 NOINLINE void *rt_spill_regs(void *buf) {
   if (rewinding) {
     rewinding = 0;
     asyncify_stop_rewind();
-    return (void *)(((uintptr_t)get_sp() - 16) & ~(uintptr_t)15);
+    return get_sp();
   }
   saved_sp(cur, get_sp());
   unwind_to(cur);
@@ -389,8 +392,9 @@ __attribute__((export_name("marmot_gorun"))) NORETURN void marmot_gorun(wctx *c)
 }
 
 // The pointers of every frame are on the shadow stack already
-// (--spill-pointers), below the caller's stack pointer.
-NOINLINE void *rt_spill_regs(void *buf) { return (void *)(((uintptr_t)get_sp() - 16) & ~(uintptr_t)15); }
+// (--spill-pointers), above the caller's stack pointer, which is returned
+// (see the Asyncify version).
+NOINLINE void *rt_spill_regs(void *buf) { return get_sp(); }
 
 #endif // RT_WASM_JSPI
 

@@ -46,6 +46,10 @@ package model
 // around the clear of weak pointers (referents first, queueing after); none of it stops, starts
 // or waits for an M.
 
+// Re-read for the wasm stop point check (gc_collect): on wasm it throws when the stop point
+// lies below its own frame, before gc_collect_body. Not a transition: the model follows the
+// host branch, which did not change.
+
 // Re-read for the timer wake change (rt_ready): rt_ready now leaves out wakep only for the
 // first goroutine readied by the timers an M runs from the scheduler, or by the timer
 // goroutine's last firing; it left it out for all of them before. The model's rt_ready takes

@@ -1922,6 +1922,11 @@ NOINLINE void gc_collect(bool forced) {
   // deeper calls kept dead objects alive (a decoder's whole result).
   void *regs[24] = {0};
   void *sp = rt_spill_regs(regs);
+#if RT_ARCH_WASM32
+  // The shadow frame of this function is regs: a stop point below it would
+  // make the frames the collection runs in roots of this goroutine.
+  if (UNLIKELY((uintptr_t)sp < (uintptr_t)regs)) rt_throw("gc: the stop point lies below gc_collect's frame");
+#endif
   gc_collect_body(forced, sp, __builtin_frame_address(0));
   __asm__ volatile("" ::"r"(regs) : "memory");
 }
