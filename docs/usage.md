@@ -753,9 +753,13 @@ cp "$(marmot env MARMOT_WASM_EXEC)" .
 ```
 
 `marmot run` and `marmot test` run a js/wasm program under Node.js. See
-[Tests, benchmarks and profiles](#tests-benchmarks-and-profiles). A large program can use all of
-its goroutine stack. For such a program, set `MARMOT_STACKSIZE=1M`. You need this setting until
-wasm builds check the stack limit.
+[Tests, benchmarks and profiles](#tests-benchmarks-and-profiles). Under Node.js the program can
+use the file system, as with gc's `go_js_wasm_exec`: `os.Open`, `os.CreateTemp`, `t.TempDir` and
+the output of Examples work. Paths are relative to the working directory. In a browser, file calls
+return "not implemented", as with gc.
+
+A large program can use all of its goroutine stack. It then stops with a stack overflow report.
+For such a program, set `MARMOT_STACKSIZE=1M`.
 
 ## Cached code generation
 
