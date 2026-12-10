@@ -23,6 +23,7 @@ run/std/runtime/finalizer_gc@cards  # same as release (conform -modes cards buil
 run/sched/deep_recursion_goroutine@wasm/dev  # wasip1 dev: the 100000-deep recursion overflows the call stack of node (RangeError: Maximum call stack size exceeded) and wasmtime
 run/std/runtime/pprof_idle@wasm  # wasip1: no getrusage and no CPU profiling
 run/std/runtime/caller_fileline_rt@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
+run/std/runtime/callers_deep@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); tests/wasm/deepcallers runs it with the host stack imports
 run/std/runtime/callers_bottom@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
 run/std/runtime/callers_inline@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
 run/std/runtime/callers_panicstack@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix

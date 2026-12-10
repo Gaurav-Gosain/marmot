@@ -1,0 +1,406 @@
+callers:
+  main.report callers_deep.go:27
+  main.rec callers_deep.go:19
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.rec callers_deep.go:22
+  main.main callers_deep.go:58
+stack:
+  main.report
+    callers_deep.go:40
+  main.rec
+    callers_deep.go:19
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  ...103 frames elided...
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.rec
+    callers_deep.go:22
+  main.main
+    callers_deep.go:58

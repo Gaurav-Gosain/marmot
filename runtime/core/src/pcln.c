@@ -111,11 +111,16 @@ RT_API int32_t rt_wasm_callers(uint64_t *pc, int32_t max) {
   int64_t len;
   uintptr_t base;
   rt_pcln(&t, &len, &base);  // sets wasm_code_start
-  uint32_t buf[128];
-  int32_t n = rt_wasm_host_callers(buf, max < 128 ? max : 128);
+  // The host's offsets go in the upper half of pc (max words of 4 bytes),
+  // and each pc goes to the front: pc[k] (k <= i) ends at or below
+  // buf[i+1], so it never overwrites an offset still to be read.
+  uint32_t *buf = (uint32_t *)pc + max;
+  int32_t n = rt_wasm_host_callers(buf, max);
   int32_t k = 0;
-  for (int32_t i = 0; i < n; i++)
-    if (buf[i] >= wasm_code_start) pc[k++] = (uint64_t)(buf[i] - wasm_code_start) + 1;
+  for (int32_t i = 0; i < n; i++) {
+    uint32_t off = buf[i];
+    if (off >= wasm_code_start) pc[k++] = (uint64_t)(off - wasm_code_start) + 1;
+  }
   return k;
 }
 #else

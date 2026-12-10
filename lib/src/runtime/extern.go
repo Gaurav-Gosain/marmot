@@ -178,8 +178,12 @@ func Caller(skip int) (pc uintptr, file string, line int, ok bool) {
 	}
 	// skip counts logical frames as gc shows them (frames_marmot.go): walk
 	// physical frames, expand the inlined calls of each, elide wrappers.
-	var rpc [128]uintptr
-	n := callers(getcallerfp(), 0, rpc[:])
+	var arr [128]uintptr
+	rpc := arr[:]
+	if skip+16 > len(rpc) { // gc's Caller reaches any depth
+		rpc = make([]uintptr, skip+16)
+	}
+	n := callers(getcallerfp(), 0, rpc)
 	c := frameCursor{pcs: rpc[:n]}
 	for {
 		f, p, _, more := c.next()
@@ -227,8 +231,14 @@ func Callers(skip int, pc []uintptr) int {
 	// whose every logical frame is elided. When skip ends inside the inlined
 	// frames of one address, that address comes first and the goroutine
 	// records how many of its frames CallersFrames leaves out.
-	var buf [128]uintptr
-	k := callers(getcallerfp(), 0, buf[:])
+	// The walk takes every frame pc and skip can need (gc's Callers is not
+	// capped): a deep stack takes a larger buffer than the array.
+	var arr [128]uintptr
+	buf := arr[:]
+	if need := len(pc) + skip + 16; need > len(buf) {
+		buf = make([]uintptr, need)
+	}
+	k := callers(getcallerfp(), 0, buf)
 	c := frameCursor{pcs: buf[:k]}
 	for ; skip > 0; skip-- {
 		if _, _, _, ok := c.next(); !ok {
@@ -406,8 +416,15 @@ func (ci *Frames) Next() (frame Frame, more bool) {
 //go:noinline
 func Stack(buf []byte, all bool) int {
 	n := copy(buf, "goroutine "+itoa(getg().goid)+" [running]:\n")
-	var pcs [64]uintptr
-	k := callers(getcallerfp(), 0, pcs[:])
+	// Every frame of the goroutine, as gc walks it: a deep stack takes a
+	// larger buffer than the array.
+	var arr [128]uintptr
+	pcs := arr[:]
+	k := callers(getcallerfp(), 0, pcs)
+	for k == len(pcs) {
+		pcs = make([]uintptr, 2*len(pcs))
+		k = callers(getcallerfp(), 0, pcs)
+	}
 	n += stackFrames(buf[n:], pcs[:k])
 	var parent int64
 	gopc := rt_gcreator(&parent)
@@ -430,14 +447,36 @@ func Stack(buf []byte, all bool) int {
 	return n
 }
 
+// Tracebacks show at most this many innermost and outermost frames, as
+// gc's tracebackInnerFrames and tracebackOuterFrames.
+const (
+	tracebackInnerFrames = 50
+	tracebackOuterFrames = 50
+)
+
 // stackFrames writes the frames of pcs as Stack prints them, with gc's
 // rules (frames_marmot.go, showFrame), and "file:line +0xOFF" as gc
 // prints it: the offset of the return address in its physical function.
+// Of more than tracebackInnerFrames+tracebackOuterFrames frames, the
+// middle ones are one "...N frames elided..." line, as in gc.
 func stackFrames(buf []byte, pcs []uintptr) int {
-	n := 0
+	total := 0
 	c := frameCursor{pcs: pcs}
+	for first := true; ; {
+		info, _, _, ok := c.next()
+		if !ok {
+			break
+		}
+		if _, show := showFrame(&info, first); show {
+			first = false
+			total++
+		}
+	}
+	elide := total - tracebackInnerFrames - tracebackOuterFrames
+	n := 0
+	c = frameCursor{pcs: pcs}
 	first := true
-	for {
+	for i := 0; ; {
 		info, pc, _, ok := c.next()
 		if !ok {
 			return n
@@ -447,6 +486,13 @@ func stackFrames(buf []byte, pcs []uintptr) int {
 			continue
 		}
 		first = false
+		i++
+		if elide > 0 && i > tracebackInnerFrames && i <= tracebackInnerFrames+elide {
+			if i == tracebackInnerFrames+1 {
+				n += copy(buf[n:], "..."+itoa(int64(elide))+" frames elided...\n")
+			}
+			continue
+		}
 		s := name + "(...)\n\t" + info.filePrefix + info.file + ":" + itoa(int64(info.line))
 		// The offset is from the start of the physical function, also for
 		// an inlined frame, whose own record has no entry (as gc).
