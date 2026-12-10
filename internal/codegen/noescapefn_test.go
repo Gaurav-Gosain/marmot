@@ -50,7 +50,7 @@ func TestNoEscapeFunc(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg, err := buildPackageNoPanic(&types.Config{Importer: importer.Default(), Error: func(error) {}}, fset,
-		types.NewPackage("internal/abi", "abi"), []*ast.File{f}, ssa.InstantiateGenerics|ssa.SanityCheckFunctions)
+		types.NewPackage("internal/abi", "abi"), []*ast.File{f}, loaderMode)
 	if err != nil {
 		t.Fatal(err)
 	}

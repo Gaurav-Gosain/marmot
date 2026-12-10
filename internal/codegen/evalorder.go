@@ -219,7 +219,7 @@ func complitElem(a ssa.Value, b *ssa.BasicBlock, pos map[ssa.Instruction]int) bo
 		return false
 	}
 	al, ok := x.(*ssa.Alloc)
-	if !ok || al.Comment != "complit" || len(*a.Referrers()) != 1 {
+	if !ok || al.Comment != "complit" || nonDebugRefs(*a.Referrers()) != 1 {
 		return false
 	}
 	_, same := pos[a.(ssa.Instruction)]

@@ -8,7 +8,6 @@ import (
 	"go/types"
 	"testing"
 
-	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/ssa/ssautil"
 )
 
@@ -61,7 +60,7 @@ func TestParamWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg, _, err := ssautil.BuildPackage(&types.Config{Importer: importer.Default()}, fset,
-		types.NewPackage("p", ""), []*ast.File{f}, ssa.SanityCheckFunctions|ssa.InstantiateGenerics)
+		types.NewPackage("p", ""), []*ast.File{f}, loaderMode)
 	if err != nil {
 		t.Fatal(err)
 	}

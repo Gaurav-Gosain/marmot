@@ -41,7 +41,7 @@ func TestEscapeEachOperand(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg, _, err := ssautil.BuildPackage(&types.Config{Importer: importer.Default()}, fset,
-		types.NewPackage("p", ""), []*ast.File{f}, ssa.SanityCheckFunctions)
+		types.NewPackage("p", ""), []*ast.File{f}, loaderMode)
 	if err != nil {
 		t.Fatal(err)
 	}

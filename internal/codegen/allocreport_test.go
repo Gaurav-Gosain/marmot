@@ -31,7 +31,7 @@ func TestEscapeWhyAgrees(t *testing.T) {
 			continue
 		}
 		pkg, err := buildPackageNoPanic(&types.Config{Importer: importer.Default(), Error: func(error) {}}, fset,
-			types.NewPackage("main", ""), []*ast.File{f}, ssa.InstantiateGenerics)
+			types.NewPackage("main", ""), []*ast.File{f}, loaderMode)
 		if err != nil {
 			continue // programs with imports export data cannot provide, or that x/tools cannot build
 		}

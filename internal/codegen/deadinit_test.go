@@ -40,7 +40,7 @@ func main() { println(tab["a"]) }
 `},
 	}
 	fset := token.NewFileSet()
-	prog := ssa.NewProgram(fset, ssa.InstantiateGenerics)
+	prog := ssa.NewProgram(fset, loaderMode)
 	files := map[*types.Package][]*ast.File{}
 	checked := map[string]*types.Package{}
 	created := map[*types.Package]bool{}

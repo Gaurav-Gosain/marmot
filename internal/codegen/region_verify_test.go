@@ -299,7 +299,7 @@ func rvBuild(fset *token.FileSet, imp types.Importer, name, src string) (*ssa.Pa
 		return nil, err
 	}
 	return buildPackageNoPanic(&types.Config{Importer: imp, Error: func(error) {}}, fset,
-		types.NewPackage(f.Name.Name, ""), []*ast.File{f}, ssa.InstantiateGenerics|ssa.SanityCheckFunctions)
+		types.NewPackage(f.Name.Name, ""), []*ast.File{f}, loaderMode)
 }
 
 func rvProgram(pkg *ssa.Package) *Program {

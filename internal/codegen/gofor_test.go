@@ -160,8 +160,7 @@ func TestGoForBody(t *testing.T) {
 	// The loader builds with InstantiateGenerics, so that Bounds is called
 	// as its instance Bounds[int], and in debug mode, which adds DebugRefs
 	// of the literal: neither may hide a go for.
-	for _, mode := range []ssa.BuilderMode{ssa.SanityCheckFunctions, ssa.SanityCheckFunctions | ssa.InstantiateGenerics,
-		ssa.SanityCheckFunctions | ssa.InstantiateGenerics | ssa.GlobalDebug} {
+	for _, mode := range []ssa.BuilderMode{ssa.SanityCheckFunctions, ssa.SanityCheckFunctions | ssa.InstantiateGenerics, loaderMode} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) { goForBodies(t, fset, imp, pf, mode) })
 	}
 }
@@ -181,7 +180,7 @@ func goForBodies(t *testing.T, fset *token.FileSet, imp types.Importer, pf *ast.
 	// keep ParallelFor's goroutines.
 	for _, race := range []bool{false, true} {
 		p := &Program{opts: Options{Race: race}}
-		if race && mode&ssa.GlobalDebug != 0 {
+		if race && mode == loaderMode {
 			p.opts = Options{GoForGoroutines: true}
 		}
 		for name, ok := range want {

@@ -295,12 +295,12 @@ func (f *funcGen) findAppendElems() {
 				switch x := r.(type) {
 				case *ssa.IndexAddr:
 					c, ok := x.Index.(*ssa.Const)
-					refs := *x.Referrers()
-					if !ok || len(refs) != 1 {
+					use, one := onlyUse(*x.Referrers())
+					if !ok || !one {
 						good = false
 						break
 					}
-					st, ok := refs[0].(*ssa.Store)
+					st, ok := use.(*ssa.Store)
 					i := c.Int64()
 					if !ok || st.Addr != x || i < 0 || i >= at.Len() || elems[i] != nil {
 						good = false
@@ -327,11 +327,11 @@ func (f *funcGen) findAppendElems() {
 					good = false
 				}
 			}
-			refs := *sl.Referrers()
-			if !good || len(refs) != 1 {
+			use, one := onlyUse(*sl.Referrers())
+			if !good || !one {
 				continue
 			}
-			call, ok := refs[0].(*ssa.Call)
+			call, ok := use.(*ssa.Call)
 			if !ok || len(call.Call.Args) != 2 || call.Call.Args[1] != ssa.Value(sl) {
 				continue
 			}

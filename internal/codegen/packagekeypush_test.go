@@ -41,7 +41,7 @@ func main() { _ = runtimeAdd(nil, 0) }
 `
 	key := func(mainSrc string) (string, bool) {
 		fset := token.NewFileSet()
-		prog := ssa.NewProgram(fset, ssa.InstantiateGenerics)
+		prog := ssa.NewProgram(fset, loaderMode)
 		files := map[*types.Package][]*ast.File{}
 		var pkgs []*ssa.Package
 		created := map[*types.Package]bool{}

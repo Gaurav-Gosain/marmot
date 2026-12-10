@@ -62,7 +62,7 @@ func main() {
 func buildPruneProg(t *testing.T) (*ssa.Program, []*ssa.Package, map[*types.Package][]*ast.File) {
 	t.Helper()
 	fset := token.NewFileSet()
-	prog := ssa.NewProgram(fset, ssa.InstantiateGenerics)
+	prog := ssa.NewProgram(fset, loaderMode)
 	done := map[string]*types.Package{}
 	files := map[*types.Package][]*ast.File{}
 	var pkgs []*ssa.Package

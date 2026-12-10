@@ -8,7 +8,6 @@ import (
 	"go/types"
 	"testing"
 
-	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/ssa/ssautil"
 )
 
@@ -40,7 +39,7 @@ func TestStdFunc(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg, _, err := ssautil.BuildPackage(&types.Config{Importer: importer.Default()}, fset,
-		types.NewPackage("lib", ""), []*ast.File{f}, ssa.InstantiateGenerics)
+		types.NewPackage("lib", ""), []*ast.File{f}, loaderMode)
 	if err != nil {
 		t.Fatal(err)
 	}

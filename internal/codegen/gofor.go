@@ -66,18 +66,6 @@ func (p *Program) goForBody(call *ssa.Call) *ssa.Function {
 	return fn
 }
 
-// nonDebugRefs counts the referrers that are not DebugRefs, which the
-// loader's debug mode adds for the literal's expression.
-func nonDebugRefs(refs []ssa.Instruction) int {
-	n := 0
-	for _, r := range refs {
-		if _, ok := r.(*ssa.DebugRef); !ok {
-			n++
-		}
-	}
-	return n
-}
-
 // goForInvariant reports whether the go for body reads the captured
 // variable fv only, and no store in the body can change it, so that one
 // load at entry serves every iteration. Without it the loop reloads a

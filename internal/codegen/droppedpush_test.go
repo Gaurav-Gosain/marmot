@@ -39,7 +39,7 @@ func Emitted(p unsafe.Pointer) int64 { return (*B)(p).y }
 var Keep = Emitted
 `
 	fset := token.NewFileSet()
-	prog := ssa.NewProgram(fset, ssa.InstantiateGenerics)
+	prog := ssa.NewProgram(fset, loaderMode)
 	files := map[*types.Package][]*ast.File{}
 	var pkgs []*ssa.Package
 	created := map[*types.Package]bool{}

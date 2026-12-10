@@ -27,7 +27,7 @@ func Rounded(a, x, y float64) float64 { return a + float64(x*y) }
 func buildInfoDropProg(t *testing.T) (*ssa.Program, []*ssa.Package, map[*types.Package][]*ast.File, map[*types.Package]*types.Info) {
 	t.Helper()
 	fset := token.NewFileSet()
-	prog := ssa.NewProgram(fset, ssa.InstantiateGenerics)
+	prog := ssa.NewProgram(fset, loaderMode)
 	done := map[string]*types.Package{}
 	files := map[*types.Package][]*ast.File{}
 	infos := map[*types.Package]*types.Info{}
