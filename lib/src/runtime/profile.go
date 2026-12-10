@@ -22,12 +22,17 @@ func rt_memprof_init(rate *int)
 //go:linkname rt_memprof_read rt_memprof_read
 func rt_memprof_read(out unsafe.Pointer, n int, inuseZero int32) int
 
-// memprofRec is rt_memprof_rec (memprof.c).
+// memprofRec is rt_memprof_rec (memprof.c). Both sides pin its size, 296
+// bytes on every target: a constant out of range fails the build when they
+// differ.
 type memprofRec struct {
 	allocBytes, freeBytes, allocObjects, freeObjects int64
 	nstk                                             int64
 	stk                                              [32]uintptr
 }
+
+const _ = uint(296 - unsafe.Sizeof(memprofRec{}))
+const _ = uint(unsafe.Sizeof(memprofRec{}) - 296)
 
 func init() { rt_memprof_init(&MemProfileRate) }
 

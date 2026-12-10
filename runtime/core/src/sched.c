@@ -1909,15 +1909,21 @@ RT_API void rt_gstates(int64_t out[3]) {
 
 // ---- stacks of every goroutine (runtime.Stack(buf, true)) ----
 
+// gstackRec in lib/src/runtime/extern.go.
 typedef struct {
   int64_t id;
   int32_t status;  // G_*
   int32_t n;       // return addresses in pc
   void *slot;      // the goroutine's rt_gslot (the Go runtime's *g), for pprof labels
-  uintptr_t pc[64];
-  void *gopc;      // the go statement's pc in its creator, or NULL
+  rt_gouintptr pc[64];
+#if UINTPTR_MAX == UINT64_MAX
+  void *gopc;  // the go statement's pc in its creator, or NULL
+#else
+  rt_gouintptr gopc;
+#endif
   int64_t parent;  // the creating goroutine's id
 } rt_gstack;
+_Static_assert(sizeof(rt_gstack) == 552, "rt_gstack must have the layout of gstackRec (extern.go)");
 
 // The return addresses from frame pointer fp up, while fp stays in g's
 // stack; first is a return address known apart (0: none).
@@ -2037,8 +2043,15 @@ RT_API intptr_t rt_gstacks(rt_gstack *out, intptr_t n) {
       // this rt_g (getgSlow replaces it on first use): its first word,
       // handle, names the rt_g it belongs to.
       r->slot = (g->slot && *(void **)g->slot == (void *)g) ? g->slot : NULL;
+#if UINTPTR_MAX == UINT64_MAX
       r->n = g_frames(g, st, r->pc, 64);
       r->gopc = g->gopc;
+#else
+      uintptr_t pcs[64];
+      r->n = g_frames(g, st, pcs, 64);
+      for (int32_t j = 0; j < r->n; j++) r->pc[j] = pcs[j];
+      r->gopc = (uintptr_t)g->gopc;
+#endif
       r->parent = g->parent_id;
     }
     k++;

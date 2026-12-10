@@ -62,6 +62,14 @@ void __tsan_switch_to_fiber(void *fiber, unsigned flags);
 #error "unsupported architecture"
 #endif
 
+// A Go uintptr in a record that Go code reads (runtime.Stack, the heap
+// profile): 8 bytes on every target, also wasm32 where uintptr_t is 4.
+#if UINTPTR_MAX == UINT64_MAX
+typedef uintptr_t rt_gouintptr;
+#else
+typedef uint64_t rt_gouintptr;
+#endif
+
 #if defined(__APPLE__)
 #define RT_OS_DARWIN 1
 #elif defined(__linux__)

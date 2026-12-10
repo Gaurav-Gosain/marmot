@@ -459,7 +459,8 @@ func stackFrames(buf []byte, pcs []uintptr) int {
 	}
 }
 
-// gstackRec is rt_gstack (sched.c).
+// gstackRec is rt_gstack (sched.c). Both sides pin its size, 552 bytes on
+// every target: a constant out of range fails the build when they differ.
 type gstackRec struct {
 	id     int64
 	status int32
@@ -469,6 +470,9 @@ type gstackRec struct {
 	gopc   uintptr // the go statement's pc in the creator, or 0
 	parent int64   // the creating goroutine's id
 }
+
+const _ = uint(552 - unsafe.Sizeof(gstackRec{}))
+const _ = uint(unsafe.Sizeof(gstackRec{}) - 552)
 
 // createdBy writes gc's "created by F in goroutine N" record of a goroutine
 // whose go statement is at gopc (a return address) in goroutine parent:

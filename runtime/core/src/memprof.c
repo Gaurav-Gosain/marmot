@@ -163,11 +163,13 @@ void memprof_sweep(bool (*marked)(uintptr_t)) {
   spin_unlock(&mp_lock);
 }
 
+// memprofRec in lib/src/runtime/profile.go.
 typedef struct {
   int64_t alloc_bytes, free_bytes, alloc_objects, free_objects;
   int64_t nstk;
-  uintptr_t stk[MP_FRAMES];
+  rt_gouintptr stk[MP_FRAMES];
 } rt_memprof_rec;
+_Static_assert(sizeof(rt_memprof_rec) == 296, "rt_memprof_rec must have the layout of memprofRec (profile.go)");
 
 // Up to n records into out (inuse_zero: also buckets with nothing in use);
 // returns how many there are.
@@ -183,7 +185,11 @@ RT_API intptr_t rt_memprof_read(rt_memprof_rec *out, intptr_t n, int32_t inuse_z
       r->alloc_bytes = b->allocs * (int64_t)b->size;
       r->free_bytes = b->frees * (int64_t)b->size;
       r->nstk = b->nstk;
+#if UINTPTR_MAX == UINT64_MAX
       __builtin_memcpy(r->stk, b->stk, sizeof r->stk);
+#else
+      for (int j = 0; j < MP_FRAMES; j++) r->stk[j] = b->stk[j];
+#endif
     }
     k++;
   }
