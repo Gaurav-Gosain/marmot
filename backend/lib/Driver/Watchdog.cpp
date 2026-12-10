@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 #include <mutex>
 #include <set>
 #include <string>
@@ -29,6 +30,7 @@
 #include <time.h>
 #include <fstream>
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #endif
 
 namespace marmot {
@@ -53,12 +55,21 @@ struct Job {
 #elif defined(__linux__)
   clockid_t clock{};
   bool haveClock = false;
+  long tid = 0;
 #endif
   double startCpu = 0; // the thread's CPU at the start: pool threads run many jobs
   double lastCpu = 0;
   uint64_t lastMoveTick = 0;
 };
 std::vector<Job> jobs;
+// The last windows that closed, for the report of a time limit: a window
+// that outlived its job, or CPU charged to a job that it did not spend,
+// shows there and in the open windows.
+struct Closed {
+  std::string input;
+  double used;
+};
+std::vector<Closed> recentClosed;
 uint64_t bytesBegun = 0; // input of every job begun (the limit between jobs)
 std::atomic<uint64_t> tick{0};
 
@@ -199,6 +210,7 @@ void watchdogBegin(const std::string &input) {
   j.thread = mach_thread_self();
 #elif defined(__linux__)
   j.haveClock = pthread_getcpuclockid(pthread_self(), &j.clock) == 0;
+  j.tid = syscall(SYS_gettid);
 #endif
   j.startCpu = j.lastCpu = jobCpu(j);
   j.lastMoveTick = tick.load();
@@ -208,9 +220,11 @@ void watchdogBegin(const std::string &input) {
     jobs.push_back(j);
     bytesBegun += bytes;
   }
-  // MARMOT_DEBUG_WATCHDOG_SPIN=<text>:<ms>: the job of an input whose path
-  // contains text spins (uses CPU) for ms first, and
-  // MARMOT_DEBUG_WATCHDOG_SLEEP=<text>:<ms> sleeps (driver/watchdog-per-job.mlir).
+  // MARMOT_DEBUG_WATCHDOG_SPIN=<name>:<ms>: the job of an input whose base
+  // name is name (* for every job) spins (uses CPU) for ms first, and
+  // MARMOT_DEBUG_WATCHDOG_SLEEP=<name>:<ms> sleeps (driver/watchdog-per-job.mlir).
+  // Equal names, not a substring: b.mlir matched the test's work directory
+  // watchdog-per-job.mlir.d, so the hooks hit every job.
   auto hook = [](const char *env) {
     const char *v = std::getenv(env);
     std::string s = v ? v : "";
@@ -221,7 +235,13 @@ void watchdogBegin(const std::string &input) {
   };
   static const std::pair<std::string, unsigned> spin = hook("MARMOT_DEBUG_WATCHDOG_SPIN"),
                                                 sleep = hook("MARMOT_DEBUG_WATCHDOG_SLEEP");
-  if (spin.second && input.find(spin.first) != std::string::npos) {
+  auto matches = [&input](const std::string &name) {
+    if (name == "*")
+      return true;
+    size_t slash = input.find_last_of('/');
+    return input.compare(slash == std::string::npos ? 0 : slash + 1, std::string::npos, name) == 0;
+  };
+  if (spin.second && matches(spin.first)) {
     // Until the thread has used ms of CPU, not ms of wall time: on a loaded
     // machine a wall-time spin got less CPU than the limit and passed
     // (watchdog-per-job.mlir failed under load).
@@ -235,7 +255,7 @@ void watchdogBegin(const std::string &input) {
     while (cpu() < until)
       x = x + 1;
   }
-  if (sleep.second && input.find(sleep.first) != std::string::npos)
+  if (sleep.second && matches(sleep.first))
     std::this_thread::sleep_for(std::chrono::milliseconds(sleep.second));
 }
 
@@ -247,6 +267,10 @@ void watchdogEnd(const std::string &input) {
       inFlight.erase(it);
     for (size_t k = 0; k < jobs.size(); ++k)
       if (jobs[k].input == input) {
+        double cpu = jobCpu(jobs[k]);
+        if (recentClosed.size() == 8)
+          recentClosed.erase(recentClosed.begin());
+        recentClosed.push_back({input, cpu < 0 ? -1 : cpu - jobs[k].startCpu});
 #if defined(__APPLE__)
         if (jobs[k].thread != MACH_PORT_NULL)
           mach_port_deallocate(mach_task_self(), jobs[k].thread);
@@ -273,7 +297,72 @@ uint64_t gapLimit(uint64_t maxSec, uint64_t bytes) { return maxSec + bytes / (1 
 // Ten minutes of watchdog ticks (200 ms each).
 constexpr uint64_t kStuckTicks = 10 * 60 * 5;
 
-[[noreturn]] void dieTime(const char *what, const std::string &input, double secs, uint64_t limit) {
+// The user and system CPU of a thread in seconds, from /proc; false if not
+// known. System time that grows with page faults points at memory reclaim.
+bool threadUserSys(long tid, double &user, double &sys) {
+#if defined(__linux__)
+  std::ifstream f("/proc/self/task/" + std::to_string(tid) + "/stat");
+  std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  size_t p = s.rfind(')');
+  if (p == std::string::npos)
+    return false;
+  // Fields after the name: state is field 3; utime and stime are 14 and 15.
+  std::vector<std::string> fields;
+  size_t i = p + 2;
+  while (i < s.size() && fields.size() < 13) {
+    size_t e = s.find(' ', i);
+    if (e == std::string::npos)
+      break;
+    fields.push_back(s.substr(i, e - i));
+    i = e + 1;
+  }
+  if (fields.size() < 13)
+    return false;
+  double hz = double(sysconf(_SC_CLK_TCK));
+  user = std::atof(fields[11].c_str()) / hz;
+  sys = std::atof(fields[12].c_str()) / hz;
+  return true;
+#else
+  (void)tid, (void)user, (void)sys;
+  return false;
+#endif
+}
+
+// The state of every job window when a job passes its limit: the open
+// windows with their thread and CPU, the last closed ones, and the page
+// faults of the process. Called with mu held.
+std::string windowReport() {
+  std::string r;
+  char line[512];
+  for (const Job &j : jobs) {
+    double cpu = jobCpu(j);
+    std::snprintf(line, sizeof line, "marmot-backend: open window %s: %.3f s of CPU since its start", j.input.c_str(),
+                  cpu < 0 ? -1.0 : cpu - j.startCpu);
+    r += line;
+#if defined(__linux__)
+    double u, s;
+    if (threadUserSys(j.tid, u, s)) {
+      std::snprintf(line, sizeof line, ", thread %ld (user %.2f s, system %.2f s in all)", j.tid, u, s);
+      r += line;
+    }
+#endif
+    r += "\n";
+  }
+  for (const Closed &c : recentClosed) {
+    std::snprintf(line, sizeof line, "marmot-backend: closed window %s: %.3f s of CPU\n", c.input.c_str(), c.used);
+    r += line;
+  }
+  struct rusage ru;
+  if (getrusage(RUSAGE_SELF, &ru) == 0) {
+    std::snprintf(line, sizeof line, "marmot-backend: process page faults: %ld major, %ld minor\n", ru.ru_majflt,
+                  ru.ru_minflt);
+    r += line;
+  }
+  return r;
+}
+
+[[noreturn]] void dieTime(const char *what, const std::string &input, double secs, uint64_t limit,
+                          const std::string &report = "") {
   std::fprintf(stderr,
                "marmot-backend: time limit exceeded: %.0f s of CPU > %llu s (MARMOT_MAX_SECONDS, scaled by "
                "the input size) %s %s\n",
@@ -282,6 +371,7 @@ constexpr uint64_t kStuckTicks = 10 * 60 * 5;
                "marmot-backend: to allow more, set MARMOT_MAX_SECONDS to a higher value (for example "
                "MARMOT_MAX_SECONDS=%llu), or set MARMOT_MAX_SECONDS=0 to remove the limit.\n",
                (unsigned long long)(limit * 2));
+  std::fputs(report.c_str(), stderr);
   std::fflush(stderr);
   _exit(3);
 }
@@ -308,7 +398,7 @@ void checkBatch(uint64_t maxSec) {
   uint64_t t = ++tick;
   static double gapStartCpu = -1, gapLastCpu = 0;
   static uint64_t gapLastMoveTick = 0;
-  std::string over, stuck;
+  std::string over, stuck, report;
   double overCpu = 0;
   uint64_t overLimit = 0;
   bool idle;
@@ -334,9 +424,12 @@ void checkBatch(uint64_t maxSec) {
         stuck = "the job of " + j.input;
       }
     }
+    // MARMOT_DEBUG_WATCHDOG_REPORT=1: the error also names where the CPU went.
+    if (!over.empty() && std::getenv("MARMOT_DEBUG_WATCHDOG_REPORT"))
+      report = windowReport();
   }
   if (!over.empty())
-    dieTime("while compiling", over, overCpu, overLimit);
+    dieTime("while compiling", over, overCpu, overLimit, report);
   if (!stuck.empty())
     dieStuck(stuck);
   if (!idle) {
