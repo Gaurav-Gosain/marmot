@@ -44,6 +44,32 @@ func TestLoadKnownModeKey(t *testing.T) {
 	}
 }
 
+// A run without -modes builds in dev (or at -O): a NAME@wasm/dev line
+// covers it as it covers the dev run of -modes dev.
+func TestKnownLabelDefault(t *testing.T) {
+	for _, c := range []struct {
+		cfg  config
+		want string
+	}{
+		{config{}, "dev"},
+		{config{o: "2"}, "O2"},
+		{config{o: "z"}, "Oz"},
+		{config{label: "release", release: true}, "release"},
+		{config{label: "gcstress"}, "gcstress"},
+	} {
+		if got := c.cfg.knownLabel(); got != c.want {
+			t.Errorf("knownLabel(%+v) = %q, want %q", c.cfg, got, c.want)
+		}
+	}
+	known := map[string]bool{"run/sched/deep@wasm/dev": true}
+	if runs := coveredBy(known, knownKeys("run/sched/deep", config{}.knownLabel(), "wasip1/wasm"), false); len(runs) != 1 {
+		t.Errorf("default config on wasm: covered by %v, want the @wasm/dev line", runs)
+	}
+	if runs := coveredBy(known, knownKeys("run/sched/deep", config{o: "2"}.knownLabel(), "wasip1/wasm"), false); len(runs) != 0 {
+		t.Errorf("-O 2 on wasm: covered by %v, want no line", runs)
+	}
+}
+
 func TestStaleKeys(t *testing.T) {
 	runs := []knownRun{
 		{"run/gone", true}, {"run/gone", true}, // passes everywhere: stale

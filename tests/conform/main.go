@@ -168,7 +168,7 @@ func main() {
 			defer wg.Done()
 			defer func() { <-sem }()
 			results[i] = runOne(snapRoot, testsDir, work, marmot, j.test, j.cfg)
-			results[i].Known = len(coveredBy(known, knownKeys(j.test, j.cfg.label, *flTarget), false)) > 0
+			results[i].Known = len(coveredBy(known, knownKeys(j.test, j.cfg.knownLabel(), *flTarget), false)) > 0
 		}()
 	}
 	wg.Wait()
@@ -176,7 +176,7 @@ func main() {
 	unexpected := 0
 	var covered []knownRun
 	for i, j := range jobs {
-		covered = append(covered, coveredBy(known, knownKeys(j.test, j.cfg.label, *flTarget), results[i].Status == "pass")...)
+		covered = append(covered, coveredBy(known, knownKeys(j.test, j.cfg.knownLabel(), *flTarget), results[i].Status == "pass")...)
 	}
 	stale := staleKeys(covered)
 	unexpected += len(stale)
@@ -460,6 +460,23 @@ type config struct {
 	o       string
 	env     []string
 	release bool
+}
+
+// knownLabel is the mode a run of c is in, for known_failures.txt keys: its
+// label, or for the config of a run without -modes or -matrix the mode it
+// builds in (dev, or O2 for -O 2). With the empty label a NAME@wasm/dev line
+// never matched a run without -modes, so a gate that named no mode showed a
+// listed failure as new.
+func (c config) knownLabel() string {
+	switch {
+	case c.label != "":
+		return c.label
+	case c.o != "":
+		return "O" + c.o
+	case c.release:
+		return "release"
+	}
+	return "dev"
 }
 
 func buildConfigs() []config {
