@@ -331,7 +331,11 @@ typedef struct gcw {
 } __attribute__((aligned(128))) gcw;
 
 #define MAX_GCWORKERS 16
-static gcw workers[MAX_GCWORKERS];
+// Mapped by gc_init, outside the image: the collector scans the image's
+// writable data as roots, and the counters here change while it marks. On
+// wasm32, where the heap starts at a low address, a counter such as
+// marked_bytes read as a pointer into the heap and kept objects alive.
+static gcw *workers;
 static rt_spin wlock;
 static wbuf *_Atomic wfull;
 static wbuf *wempty;
@@ -2217,6 +2221,8 @@ RT_API int32_t rt_gc_set_percent(int32_t percent) {
 }
 
 void gc_init(void) {
+  workers = os_map(MAX_GCWORKERS * sizeof(gcw));
+  if (!workers) rt_throw("out of memory (collector workers)");
   const char *t = rt_getenv("MARMOT_GCTRACE");
   gc_trace = t && *t >= '1' && *t <= '9' ? *t - '0' : 0;
   gc_trace_marmot = gc_trace > 0;

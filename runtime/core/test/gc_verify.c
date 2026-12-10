@@ -4,8 +4,6 @@
 // expect-stdout: ok
 // expect-stderr: gc verify: missed object
 // env: MARMOT_GC_VERIFY=1 GOMAXPROCS=2
-// wasm: skip: an open bug. On wasm the second mark reaches objects the first
-// missed, from a root word that is gone by the report.
 #include "rtest.h"
 #include <stdbool.h>
 
