@@ -1,9 +1,9 @@
 // wasm-frames.o: the runtime half of the wasm frame stack (the backend's
 // WasmFrames.cpp, MARMOT_WASM_FRAMES), linked only with the switch. It
-// defines the wasm global __marmot_ftop, the segments of the frame stack,
-// the goroutine switch wrappers, and the two hooks that pcln.c calls when
-// they are linked (weak references), so the runtime finds frames and names
-// on any wasm host, with no host import:
+// defines the wasm globals __marmot_ftop and __marmot_fsite, the push and
+// the segments of the frame stack, the goroutine switch wrappers, and the
+// two hooks that pcln.c calls when they are linked (weak references), so the
+// runtime finds frames and names on any wasm host, with no host import:
 //
 //   rt_wasm_host_callers(buf, max): the sites on the frame stack, innermost
 //     first, as offsets from the start of the "marmot_sites" section (pcln.c
@@ -17,20 +17,22 @@
 // their size. A segment starts with four words: the top below it (0: none),
 // a cached next segment, and (the first segment of a goroutine) the
 // goroutine's entry and argument. Slots of two words start after them. A
-// goroutine's first segment is the bottom of its stack (__wrap_rt_ctx_init_wasm); later
-// ones come from the heap. Each goroutine switch keeps the switching
-// goroutine's top in a local of __wrap_rt_ctx_switch, which Asyncify saves.
+// goroutine's first segment is the bottom of its stack
+// (__wrap_rt_ctx_init_wasm); later ones come from the heap. Each goroutine
+// switch keeps the switching goroutine's top and site in locals of
+// __wrap_rt_ctx_switch, which Asyncify saves.
 #include <stdint.h>
 
 #include "../src/internal.h"
 
 #if RT_ARCH_WASM32
 
-#define FRAMES_SEG 2048u  // WasmFrames.cpp kSeg
+#define FRAMES_SEG 2048u
 #define FRAMES_MASK (FRAMES_SEG - 1)
 #define FRAMES_HDR 16u
 
 __asm__(".globl __marmot_ftop\n.globaltype __marmot_ftop, i32\n__marmot_ftop:\n");
+__asm__(".globl __marmot_fsite\n.globaltype __marmot_fsite, i32\n__marmot_fsite:\n");
 
 static inline uintptr_t get_ftop(void) {
   uintptr_t v;
@@ -40,6 +42,16 @@ static inline uintptr_t get_ftop(void) {
 
 static inline void set_ftop(uintptr_t v) {
   __asm__ volatile("local.get %0\n\tglobal.set __marmot_ftop" ::"r"(v));
+}
+
+static inline uint32_t get_fsite(void) {
+  uint32_t v;
+  __asm__ volatile("global.get __marmot_fsite\n\tlocal.set %0" : "=r"(v));
+  return v;
+}
+
+static inline void set_fsite(uint32_t v) {
+  __asm__ volatile("local.get %0\n\tglobal.set __marmot_fsite" ::"r"(v));
 }
 
 static uint32_t *seg_alloc(void) {
@@ -68,13 +80,27 @@ uintptr_t __marmot_frames_grow(uintptr_t t) {
   return (uintptr_t)s + FRAMES_HDR;
 }
 
+// The entry of every function with frames: a slot {block, the caller's
+// site index} on top; returns the slot.
+uintptr_t __marmot_frames_push(const uint32_t *block) {
+  uintptr_t t = get_ftop();
+  if (!(t & FRAMES_MASK)) t = __marmot_frames_grow(t);
+  uint32_t *s = (uint32_t *)t;
+  s[0] = (uint32_t)(uintptr_t)block;
+  s[1] = get_fsite();
+  set_ftop(t + 8);
+  return t;
+}
+
 void __real_rt_ctx_switch(void **save, void *to);
 void *__real_rt_ctx_init_wasm(uintptr_t lo, uintptr_t hi, void (*fn)(void *), void *arg);
 
 NOINLINE void __wrap_rt_ctx_switch(void **save, void *to) {
   uintptr_t t = get_ftop();
+  uint32_t site = get_fsite();
   __real_rt_ctx_switch(save, to);
   set_ftop(t);  // resumed
+  set_fsite(site);
 }
 
 // A goroutine's entry: its frame stack starts at its first segment.
@@ -83,6 +109,7 @@ static void frames_start(void *p) {
   void (*fn)(void *) = (void (*)(void *))(uintptr_t)s[2];
   void *arg = (void *)(uintptr_t)s[3];
   set_ftop((uintptr_t)s + FRAMES_HDR);
+  set_fsite(0);
   fn(arg);
 }
 
@@ -108,19 +135,21 @@ int32_t rt_wasm_host_callers(uint32_t *buf, int32_t max) {
   uintptr_t base = (uintptr_t)__start_marmot_sites, end = (uintptr_t)__stop_marmot_sites;
   int32_t n = 0;
   uintptr_t cur = get_ftop();
+  uint32_t i = get_fsite();  // the innermost frame's site
   for (int steps = 0; cur && !(cur & 3) && n < max && steps < 1 << 20; steps++) {
     if ((cur & FRAMES_MASK) == FRAMES_HDR) {
       cur = *(uint32_t *)(cur - FRAMES_HDR);  // the segment below
       continue;
     }
-    cur -= 8;  // a slot: the site block, the site index (u16)
+    cur -= 8;  // a slot: the site block, the caller's site index
     uintptr_t blk = *(uint32_t *)cur;
-    uint32_t i = *(uint16_t *)(cur + 4);
+    uint32_t si = i;
+    i = *(uint32_t *)(cur + 4);  // the site of the next frame out
     if (blk < base || blk + 16 > end || ((uint32_t *)blk)[0] != FRAMES_MAGIC) continue;
     uint32_t nsites = ((uint32_t *)blk)[1];
     if (nsites == 0 || blk + 16 + 4 * (uintptr_t)nsites > end) continue;
-    if (i >= nsites) i = 0;  // fn mode, or no call yet
-    buf[n++] = (uint32_t)(blk + 16 + 4 * i - base);
+    if (si >= nsites) si = 0;  // fn mode, or no call yet
+    buf[n++] = (uint32_t)(blk + 16 + 4 * si - base);
   }
   return n;
 }

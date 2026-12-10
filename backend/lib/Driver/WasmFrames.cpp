@@ -5,19 +5,22 @@
 // runtime.Callers, tracebacks and the block and mutex profiles had no frames
 // there. With MARMOT_WASM_FRAMES=1 every function that makes calls pushes a
 // slot of two words on a frame stack, an array per goroutine whose top is the
-// wasm global __marmot_ftop:
+// wasm global __marmot_ftop, and keeps the index of its current call in the
+// wasm global __marmot_fsite:
 //
-//   entry:          T = __marmot_ftop; if (T & kSegMask) == 0: T = grow(T)
-//                   __marmot_ftop = T + 8; T[0] = &block (the site block)
-//   before call i:  (u16)T[1] = i, the index of the call's line in the block
-//   after setjmp:   __marmot_ftop = T + 8 (a longjmp left a deeper top)
-//   at a return:    __marmot_ftop = the T read at entry
+//   entry:          T = __marmot_frames_push(&block): a slot {block, the
+//                   caller's __marmot_fsite}; __marmot_ftop = T + 8
+//   before call i:  __marmot_fsite = i (the index of the call's line)
+//   after setjmp, in a landing pad:  __marmot_ftop = T + 8 (a longjmp or an
+//                   exception left a deeper top)
+//   at a return:    __marmot_ftop = T
 //
-// The stack is a list of segments of kSeg bytes, aligned to their size: a
-// top at a segment boundary (or 0) asks __marmot_frames_grow for the next
-// segment (wasm-frames.o). A function needs no shadow stack frame for this,
-// so the stack limit checks stay where they were. Before a tail call the
-// frame goes too.
+// So a call costs one global.set of a small constant. The site of the
+// innermost frame is __marmot_fsite; the site of each other frame is the
+// value its callee's slot saved. The push is a call (wasm-frames.o): it
+// moves to a new segment of the stack when one is full. A function needs no
+// shadow stack frame for this, so the stack limit checks stay where they
+// were. Before a tail call the frame goes too.
 //
 // The site block of a function is a constant in the data section
 // "marmot_sites":
@@ -43,7 +46,6 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
-#include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/Module.h"
 #include "llvm/TargetParser/Triple.h"
 
@@ -52,9 +54,6 @@
 #include <string>
 
 namespace {
-
-// The segment size of the frame stack; wasm-frames.o uses the same.
-constexpr uint32_t kSeg = 2048;
 
 enum class Mode { Off, Sites, Fn };
 
@@ -82,7 +81,7 @@ bool skipFunction(llvm::Function &f) {
   return n == "ctx_run" || n == "rt_ctx_switch" || n == "rt_spill_regs" || n == "unwind_to" ||
          n == "rt_ctx_init_wasm" || n.starts_with("jspi_") || n.starts_with("__marmot_frames") ||
          n.starts_with("__wrap_") || n.starts_with("__real_") || n == "rt_wasm_host_callers" ||
-         n == "rt_wasm_host_pcln";
+         n == "rt_wasm_host_pcln" || n == "frames_start";
 }
 
 std::string funcName(llvm::Function &f) {
@@ -154,14 +153,17 @@ bool marmotWasmFrames(llvm::Module &m) {
   llvm::Type *i32 = llvm::Type::getInt32Ty(ctx);
   llvm::PointerType *ptr = llvm::PointerType::get(ctx, 0);
   llvm::Type *ip = m.getDataLayout().getIntPtrType(ctx);
-  llvm::GlobalVariable *top = m.getGlobalVariable("__marmot_ftop");
-  if (!top)
-    // A wasm global (address space 1), which wasm-frames.o defines.
-    top = new llvm::GlobalVariable(m, ip, false, llvm::GlobalValue::ExternalLinkage, nullptr, "__marmot_ftop",
-                                   nullptr, llvm::GlobalValue::NotThreadLocal, 1);
-  llvm::AttributeList growAttrs =
-      llvm::AttributeList().addFnAttribute(ctx, llvm::Attribute::NoUnwind).addFnAttribute(ctx, llvm::Attribute::Cold);
-  llvm::FunctionCallee grow = m.getOrInsertFunction("__marmot_frames_grow", growAttrs, ip, ip);
+  // Wasm globals (address space 1), which wasm-frames.o defines.
+  auto wasmGlobal = [&](const char *name) {
+    if (llvm::GlobalVariable *g = m.getGlobalVariable(name))
+      return g;
+    return new llvm::GlobalVariable(m, ip, false, llvm::GlobalValue::ExternalLinkage, nullptr, name, nullptr,
+                                    llvm::GlobalValue::NotThreadLocal, 1);
+  };
+  llvm::GlobalVariable *top = wasmGlobal("__marmot_ftop");
+  llvm::GlobalVariable *site = wasmGlobal("__marmot_fsite");
+  llvm::AttributeList pushAttrs = llvm::AttributeList().addFnAttribute(ctx, llvm::Attribute::NoUnwind);
+  llvm::FunctionCallee pushFn = m.getOrInsertFunction("__marmot_frames_push", pushAttrs, ip, ptr);
   llvm::StringMap<llvm::Constant *> strs;
   llvm::SmallVector<llvm::Function *, 0> funcs;
   for (llvm::Function &f : m)
@@ -198,64 +200,58 @@ bool marmotWasmFrames(llvm::Module &m) {
     llvm::DebugLoc loc;
     if (sp)
       loc = llvm::DILocation::get(ctx, 0, 0, sp);
-    // Entry: T, the next segment at a boundary, the push.
-    llvm::BasicBlock *old = &f.getEntryBlock();
-    llvm::BasicBlock *entry = llvm::BasicBlock::Create(ctx, "frames.entry", &f, old);
-    llvm::BasicBlock *growBB = llvm::BasicBlock::Create(ctx, "frames.grow", &f, old);
-    llvm::BasicBlock *push = llvm::BasicBlock::Create(ctx, "frames.push", &f, old);
-    // Static allocas stay in the entry block.
-    llvm::SmallVector<llvm::AllocaInst *, 16> statics;
-    for (llvm::Instruction &inst : *old)
-      if (auto *a = llvm::dyn_cast<llvm::AllocaInst>(&inst); a && a->isStaticAlloca())
-        statics.push_back(a);
-    for (llvm::AllocaInst *a : statics)
-      a->moveBefore(*entry, entry->end());
-    llvm::IRBuilder<> b(entry);
+    // Entry: the push, after the static allocas.
+    llvm::BasicBlock &entry = f.getEntryBlock();
+    llvm::BasicBlock::iterator at = entry.getFirstInsertionPt();
+    while (at != entry.end() && llvm::isa<llvm::AllocaInst>(*at) &&
+           llvm::cast<llvm::AllocaInst>(*at).isStaticAlloca())
+      ++at;
+    llvm::IRBuilder<> b(&entry, at);
     b.SetCurrentDebugLocation(loc);
-    llvm::Value *t0 = b.CreateLoad(ip, top, "frames.top");
-    llvm::Value *atBoundary = b.CreateICmpEQ(b.CreateAnd(t0, kSeg - 1), llvm::ConstantInt::get(ip, 0));
-    llvm::MDBuilder md(ctx);
-    b.CreateCondBr(atBoundary, growBB, push, md.createUnlikelyBranchWeights());
-    b.SetInsertPoint(growBB);
-    llvm::Value *t1 = b.CreateCall(grow, {t0});
-    b.CreateBr(push);
-    b.SetInsertPoint(push);
-    llvm::PHINode *t = b.CreatePHI(ip, 2, "frames.slot");
-    t->addIncoming(t0, entry);
-    t->addIncoming(t1, growBB);
-    llvm::Value *next = b.CreateAdd(t, llvm::ConstantInt::get(ip, 8));
-    b.CreateStore(next, top);
-    llvm::Value *slot = b.CreateIntToPtr(t, ptr);
-    b.CreateStore(block, slot);
-    llvm::Value *idxSlot = b.CreateConstInBoundsGEP1_32(b.getInt8Ty(), slot, 4);
-    llvm::Type *idxTy = lines.size() <= 0x10000 ? b.getInt16Ty() : i32;
-    b.CreateBr(old);
-    // Each call: its site; after setjmp, the push again.
+    llvm::Value *t = b.CreateCall(pushFn, {block}, "frames.slot");
+    llvm::Value *next = nullptr;
+    auto repush = [&](llvm::IRBuilder<> &bld) {
+      if (!next) {
+        llvm::IRBuilder<> nb(llvm::cast<llvm::Instruction>(t)->getNextNode());
+        next = nb.CreateAdd(t, llvm::ConstantInt::get(ip, 8), "frames.next");
+      }
+      bld.CreateStore(next, top);
+    };
+    // Each call: its index in the site global; after setjmp, the push again.
     for (unsigned i = 0; i < calls.size(); i++) {
       llvm::CallBase *cb = calls[i];
       if (mode == Mode::Sites) {
         llvm::IRBuilder<> cbld(cb);
-        cbld.CreateStore(llvm::ConstantInt::get(idxTy, i), idxSlot);
+        cbld.CreateStore(llvm::ConstantInt::get(ip, i), site);
       }
       if (cb->hasFnAttr(llvm::Attribute::ReturnsTwice))
         if (auto *ci = llvm::dyn_cast<llvm::CallInst>(cb)) {
           llvm::IRBuilder<> after(ci->getNextNode());
-          after.CreateStore(next, top);
+          repush(after);
         }
+    }
+    // An exception that unwound callees skipped their pops: each landing
+    // pad sets the top again.
+    for (llvm::BasicBlock &bb : f) {
+      if (!bb.isEHPad() || llvm::isa<llvm::CatchSwitchInst>(*bb.getFirstNonPHIIt()))
+        continue;
+      llvm::IRBuilder<> pb(&bb, std::next(bb.getFirstNonPHIIt()));
+      pb.SetCurrentDebugLocation(loc);
+      repush(pb);
     }
     // Each return, and each tail call (its frame goes first): pop.
     for (llvm::BasicBlock &bb : f) {
       llvm::Instruction *term = bb.getTerminator();
       if (!term || !llvm::isa<llvm::ReturnInst>(term))
         continue;
-      llvm::Instruction *at = term;
+      llvm::Instruction *popAt = term;
       if (llvm::CallInst *tc = bb.getTerminatingMustTailCall())
-        at = tc;
+        popAt = tc;
       else if (auto *prev = llvm::dyn_cast_or_null<llvm::CallInst>(term->getPrevNode()); prev && prev->isTailCall())
         prev->setTailCallKind(llvm::CallInst::TCK_None);
-      llvm::IRBuilder<> rb(at);
+      llvm::IRBuilder<> rb(popAt);
       rb.SetCurrentDebugLocation(loc);
-      rb.CreateStore(t0, top);
+      rb.CreateStore(t, top);
     }
   }
   return true;
