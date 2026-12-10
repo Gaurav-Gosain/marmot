@@ -180,16 +180,28 @@ server.listen(0, "127.0.0.1", async () => {
       out.stderr = errs;
       finish(1);
     });
-    // Chromium writes the port it chose to DevToolsActivePort in the profile.
+    // Chromium writes the port it chose to DevToolsActivePort in the profile
+    // (the port, a newline and a path), then serves DevTools on it. Under load
+    // either step can take seconds, so the harness waits for both until the
+    // program's timeout ends the run. A partly written file and a refused
+    // connection are tried again. The last failure goes into the result
+    // (launch) if the time runs out.
     const portFile = join(profile, "DevToolsActivePort");
-    for (let i = 0; i < 200 && !isFile(portFile); i++) await sleep(50);
-    const devPort = readFileSync(portFile, "utf8").split("\n")[0];
     let target = null;
-    for (let i = 0; i < 50 && !target; i++) {
-      const list = await (await fetch("http://127.0.0.1:" + devPort + "/json/list")).json();
-      target = list.find((t) => t.type === "page");
-      if (!target) await sleep(50);
+    while (!target && !finished) {
+      try {
+        const lines = isFile(portFile) ? readFileSync(portFile, "utf8").split("\n") : [];
+        if (lines.length < 2 || !lines[0]) throw new Error("no complete DevToolsActivePort yet");
+        const list = await (await fetch("http://127.0.0.1:" + lines[0] + "/json/list")).json();
+        target = list.find((t) => t.type === "page");
+        if (!target) throw new Error("no page target yet");
+      } catch (e) {
+        out.launch = String(e);
+        await sleep(50);
+      }
     }
+    if (!target) return;
+    delete out.launch;
     const c = cdp(target.webSocketDebuggerUrl);
     await c.open;
     c.on("Runtime.consoleAPICalled", (p) => out.console.push(p.type + ": " + p.args.map(text).join(" ")));
