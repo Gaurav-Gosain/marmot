@@ -47,6 +47,7 @@ import (
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/txtar"
 
+	"github.com/Gaurav-Gosain/marmot/deploy/play/playfs"
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
 	"github.com/Gaurav-Gosain/marmot/internal/loader"
 )
@@ -385,8 +386,9 @@ func (s *Server) files(q *Request) (map[string][]byte, error) {
 var reFileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*\.go$`)
 
 // checkImports turns imports the service cannot build into diagnostics:
-// cgo, and anything outside the standard library.
-// web (target "web"): package web and its bindings are allowed too.
+// cgo, and anything outside the standard library and the host packages of the
+// playground (allowedHost: vec, linalg and cpu, and with web (target "web") package
+// web and its bindings).
 // hostWeb is package web, the import path of programs for a web page.
 const hostWeb = loader.MarmotModule + "/web"
 
@@ -394,9 +396,33 @@ const hostWeb = loader.MarmotModule + "/web"
 // page's terminal (target wasm) as well as one for a web page.
 const hostFetch = hostWeb + "/fetch"
 
-// importsFetch reports whether one of files imports web/fetch: its build needs the host
-// packages from the root (frontGoMod, loaderConfig).
-func importsFetch(files map[string][]byte) bool {
+// hostAllowed are the host packages (import paths) a playground program may import, from
+// the root's sources: playfs.HostPackages, without internal packages. web: a program for
+// a web page. Per root and web.
+var hostAllowed sync.Map
+
+func allowedHost(root string, web bool) map[string]bool {
+	key := fmt.Sprintf("%t %s", web, root)
+	if m, ok := hostAllowed.Load(key); ok {
+		return m.(map[string]bool)
+	}
+	m := map[string]bool{}
+	if root != "" {
+		if ps, err := playfs.HostPackages(root, web); err == nil {
+			for _, p := range ps {
+				if !strings.HasPrefix(p, "internal/") {
+					m[loader.MarmotModule+"/"+p] = true
+				}
+			}
+		}
+	}
+	hostAllowed.Store(key, m)
+	return m
+}
+
+// importsHost reports whether one of files imports a host package (web/fetch, vec, ...):
+// its build needs the host packages from the root (frontGoMod, loaderConfig).
+func importsHost(files map[string][]byte) bool {
 	fset := token.NewFileSet()
 	for name, data := range files {
 		f, err := parser.ParseFile(fset, name, data, parser.ImportsOnly)
@@ -404,7 +430,7 @@ func importsFetch(files map[string][]byte) bool {
 			continue
 		}
 		for _, im := range f.Imports {
-			if path, _ := strconv.Unquote(im.Path.Value); path == hostFetch {
+			if path, _ := strconv.Unquote(im.Path.Value); strings.HasPrefix(path, loader.MarmotModule+"/") {
 				return true
 			}
 		}
@@ -412,8 +438,10 @@ func importsFetch(files map[string][]byte) bool {
 	return false
 }
 
+// root: marmot's root, whose host packages a program may import (allowedHost).
 // required: the module paths the program's go.mod requires (front-end mode, GoMod)
-func checkImports(files map[string][]byte, web, fetch bool, required ...string) []Diagnostic {
+func checkImports(files map[string][]byte, root string, web, fetch bool, required ...string) []Diagnostic {
+	host := allowedHost(root, web)
 	var out []Diagnostic
 	fset := token.NewFileSet()
 	for name, data := range files {
@@ -428,8 +456,8 @@ func checkImports(files map[string][]byte, web, fetch bool, required ...string) 
 			switch {
 			case path == "C":
 				msg = "cgo is not available in the playground"
-			case web && (path == hostWeb || strings.HasPrefix(path, hostWeb+"/")):
-			case fetch && path == hostFetch:
+			case host[path]:
+			case (web || fetch) && path == hostFetch:
 			case slices.ContainsFunc(required, func(m string) bool { return path == m || strings.HasPrefix(path, m+"/") }):
 			case strings.Contains(strings.Split(path, "/")[0], "."):
 				msg = fmt.Sprintf("the playground builds with the standard library only; %s is a module", path)
@@ -493,7 +521,7 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 		}
 	}
 	// web/fetch: a wasip1 build, which every build of the front end is (it runs in the page)
-	if bad := checkImports(files, q.Target == "web", q.Target == "wasm" || s.opt.FrontEnd, required...); len(bad) > 0 {
+	if bad := checkImports(files, s.opt.Root, q.Target == "web", q.Target == "wasm" || s.opt.FrontEnd, required...); len(bad) > 0 {
 		res.Diagnostics = bad
 		var b strings.Builder
 		for _, d := range bad {
@@ -515,7 +543,7 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 		// every time, so the loader's package list and the flags cached for it are
 		// found again on the next edit.
 		var gomod []byte
-		if gomod, err = frontGoMod(q.Target == "web" || importsFetch(files), s.opt.Root, q.GoMod); err != nil {
+		if gomod, err = frontGoMod(q.Target == "web" || importsHost(files), s.opt.Root, q.GoMod); err != nil {
 			return nil, err
 		}
 		dir, err = frontWorkspace(files, gomod)
@@ -643,7 +671,7 @@ func workspace(files map[string][]byte) (string, error) {
 }
 
 // frontGoMod is the go.mod of the front end's workspace: module play, with the host
-// packages of a program for a web page or one that imports web/fetch (web) from the root, where the bundle holds their
+// packages of a program for a web page or one that imports a host package (web) from the root, where the bundle holds their
 // source and export data (deploy/play/bundle), and with each module the program's go.mod
 // (user) requires from its dependency pack under root/packs.
 func frontGoMod(web bool, root, user string) ([]byte, error) {

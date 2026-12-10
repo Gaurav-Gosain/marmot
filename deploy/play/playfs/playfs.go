@@ -36,9 +36,14 @@ var Packages = strings.Fields(`
 // the packages that import it); a program for the console may not.
 func HostPackages(root string, web bool) ([]string, error) {
 	imports := map[string][]string{}
+	missing := map[string]bool{}
 	for _, p := range hostmod.Packages {
 		dir := filepath.Join(root, filepath.FromSlash(p))
 		ents, err := os.ReadDir(dir)
+		if os.IsNotExist(err) {
+			missing[p] = true // a root that holds only some of them (the playground's)
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -67,7 +72,7 @@ func HostPackages(root string, web bool) ([]string, error) {
 	}
 	in := map[string]bool{}
 	for _, p := range hostmod.Packages {
-		in[p] = web || p != "internal/hostcall"
+		in[p] = !missing[p] && (web || p != "internal/hostcall")
 	}
 	for changed := true; changed; {
 		changed = false

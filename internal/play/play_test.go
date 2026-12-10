@@ -7,6 +7,7 @@ import (
 )
 
 func TestFilesAndImports(t *testing.T) {
+	const root = "../.." // the repository, as marmot's root
 	s := New(Options{})
 	if _, err := s.files(&Request{Txtar: "-- ../x.go --\npackage main\n"}); err == nil {
 		t.Error("a path outside the workspace was accepted")
@@ -15,29 +16,37 @@ func TestFilesAndImports(t *testing.T) {
 	if err != nil || len(f) != 2 || f["go.mod"] != nil {
 		t.Errorf("txtar: %v %v", f, err)
 	}
-	d := checkImports(map[string][]byte{"main.go": []byte("package main\n\nimport (\n\t\"C\"\n\t\"fmt\"\n\t\"github.com/a/b\"\n)\n")}, false, false)
+	d := checkImports(map[string][]byte{"main.go": []byte("package main\n\nimport (\n\t\"C\"\n\t\"fmt\"\n\t\"github.com/a/b\"\n)\n")}, root, false, false)
 	if len(d) != 2 || d[0].Line != 4 || !strings.Contains(d[1].Message, "github.com/a/b") {
 		t.Errorf("imports: %+v", d)
 	}
 	// Target web: package web and its bindings, and no other module.
 	webSrc := []byte("package main\n\nimport (\n\t\"github.com/Gaurav-Gosain/marmot/web\"\n\t\"github.com/Gaurav-Gosain/marmot/web/wgpu\"\n\t\"github.com/Gaurav-Gosain/marmot/webx\"\n\t\"github.com/Gaurav-Gosain/marmot/internal/hostcall\"\n)\n")
-	d = checkImports(map[string][]byte{"main.go": webSrc}, true, false)
+	d = checkImports(map[string][]byte{"main.go": webSrc}, root, true, false)
 	if len(d) != 2 || d[0].Line != 6 || d[1].Line != 7 {
 		t.Errorf("imports for the web: %+v", d)
 	}
-	if d := checkImports(map[string][]byte{"main.go": webSrc}, false, false); len(d) != 4 {
+	if d := checkImports(map[string][]byte{"main.go": webSrc}, root, false, false); len(d) != 4 {
 		t.Errorf("web imports without target web: %+v", d)
 	}
 	// Target wasm or the front end: web/fetch (net/http through the page's fetch), and not package web.
 	fetchSrc := map[string][]byte{"main.go": []byte("package main\n\nimport (\n\t\"net/http\"\n\t_ \"github.com/Gaurav-Gosain/marmot/web/fetch\"\n\t\"github.com/Gaurav-Gosain/marmot/web\"\n)\n")}
-	if d := checkImports(fetchSrc, false, true); len(d) != 1 || d[0].Line != 6 {
+	if d := checkImports(fetchSrc, root, false, true); len(d) != 1 || d[0].Line != 6 {
 		t.Errorf("web/fetch for target wasm: %+v", d)
 	}
-	if d := checkImports(fetchSrc, false, false); len(d) != 2 {
+	if d := checkImports(fetchSrc, root, false, false); len(d) != 2 {
 		t.Errorf("web/fetch without target wasm: %+v", d)
 	}
-	if !importsFetch(fetchSrc) || importsFetch(map[string][]byte{"main.go": webSrc}) {
-		t.Error("importsFetch")
+	if !importsHost(fetchSrc) || !importsHost(map[string][]byte{"main.go": webSrc}) || importsHost(map[string][]byte{"main.go": []byte("package main\n\nimport \"fmt\"\n")}) {
+		t.Error("importsHost")
+	}
+	// Every target: the host packages that need only the playground's standard packages
+	// (playfs.HostPackages): vec, linalg and cpu. workers needs net/http.
+	hostSrc := map[string][]byte{"main.go": []byte("package main\n\nimport (\n\t\"github.com/Gaurav-Gosain/marmot/vec\"\n\t\"github.com/Gaurav-Gosain/marmot/linalg\"\n\t\"github.com/Gaurav-Gosain/marmot/cpu\"\n\t\"github.com/Gaurav-Gosain/marmot/workers\"\n)\n")}
+	for _, web := range []bool{false, true} {
+		if d := checkImports(hostSrc, root, web, false); len(d) != 1 || d[0].Line != 7 {
+			t.Errorf("host packages, web %v: %+v", web, d)
+		}
 	}
 }
 

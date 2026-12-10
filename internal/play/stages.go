@@ -48,8 +48,8 @@ func requestFiles(dir string) fileNamer {
 	}
 }
 
-// dirImportsFetch reports whether a Go file in dir imports web/fetch.
-func dirImportsFetch(dir string) bool {
+// dirImportsHost reports whether a Go file in dir imports a host package.
+func dirImportsHost(dir string) bool {
 	files := map[string][]byte{}
 	names, _ := filepath.Glob(filepath.Join(dir, "*.go"))
 	for _, n := range names {
@@ -57,7 +57,7 @@ func dirImportsFetch(dir string) bool {
 			files[filepath.Base(n)] = b
 		}
 	}
-	return importsFetch(files)
+	return importsHost(files)
 }
 
 // loaderConfig loads package main in dir as the stages do; web loads it as
@@ -67,8 +67,8 @@ func loaderConfig(root, dir string, frontEnd, web bool) loader.Config {
 		CC: driver.LLVMTool("clang")}
 	if web {
 		cfg.GOOS, cfg.GOARCH, cfg.Tags, cfg.HostPackages = "wasip1", "wasm", []string{"marmot_web"}, true
-	} else if dirImportsFetch(dir) {
-		cfg.HostPackages = true // web/fetch from the root, as frontGoMod has it in the front end
+	} else if dirImportsHost(dir) {
+		cfg.HostPackages = true // host packages from the root, as frontGoMod has it in the front end
 	}
 	if frontEnd {
 		// As the front end's MLIR build loads (MARMOT_FRONTEND): std from export data.
