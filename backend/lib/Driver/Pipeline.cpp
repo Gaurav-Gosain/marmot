@@ -1377,6 +1377,24 @@ std::unique_ptr<llvm::Module> translateFile(const std::string &input,
 // block: internal/app.GetCommandPaletteItems of tuios (124 stores of a
 // 20-field struct literal in one block) spent 246 s in instruction
 // selection. The constant is then data once instead of code per field.
+// wasmSectionsNotMergeable keeps every global with an explicit section out of
+// wasm's mergeable C string segments. LLVM gives a named wasm section the
+// flags of the first global placed in it, and a constant unnamed_addr
+// NUL-terminated i8, i16 or i32 array is a mergeable C string: the segment
+// gets the STRINGS flag, and wasm-ld splits it at NUL bytes and folds equal
+// pieces into one. Package variables share one section (marmot_noptrdata,
+// noptr.go), so one read-only byte array the optimizer marked constant and
+// unnamed_addr would make two writable variables with equal bytes share an
+// address. Local unnamed_addr keeps the read-only data kind; a wasm object
+// records no other difference, so other globals keep their bytes.
+static void wasmSectionsNotMergeable(llvm::Module &m) {
+  if (!llvm::Triple(m.getTargetTriple()).isWasm())
+    return;
+  for (llvm::GlobalVariable &g : m.globals())
+    if (g.hasSection() && g.hasGlobalUnnamedAddr())
+      g.setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Local);
+}
+
 static void constantStoresToCopies(llvm::Module &m) {
   const llvm::DataLayout &dl = m.getDataLayout();
   llvm::DenseMap<llvm::Constant *, llvm::GlobalVariable *> made;
@@ -1525,6 +1543,7 @@ bool optimizeAndEmit(llvm::Module &lmod, llvm::TargetMachine &tm, const std::str
     // wasm: a check of the stack limit in every function with a frame
     // (after the optimizer, which decides the frames).
     marmotWasmStackChecks(lmod);
+    wasmSectionsNotMergeable(lmod);
     llvm::SmallVector<char, 0> buf;
     {
       llvm::raw_svector_ostream bos(buf);
