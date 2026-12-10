@@ -34,6 +34,7 @@ run/std/runtime/goroutines_gc@wasm  # wasip1: no pc table on wasm (Callers, Call
 run/std/runtime/stack_parked_rt@wasm  # wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); wasm owns the fix
 run/std/runtime/pprof_short@wasm  # wasip1: no CPU profiling
 run/std/runtime/blockprof@gcstress  # wrong output under gcstress on main fe66a5c7 (pre-existing, seen 2026-12-05)
+run/std/runtime/blockprof@wasm  # wasip1: no pc table on wasm (Callers gives 0 frames on a plain WASI host, so every block record has an empty stack); the wasm frame chain (MARMOT_WASM_FRAMES) fixes it
 run/std/runtime/preempt_alloc@gcstress  # wrong output under gcstress on main fe66a5c7 (pre-existing, seen 2026-12-05)
 run/std/runtime/pinned_lock_gc@gcstress  # times out under gcstress on main fe66a5c7 (pre-existing, seen 2026-12-05)
 run/sched/wait_reasons_io@wasm  # wasip1 has no os.Pipe (gc has none on wasip1 either)
