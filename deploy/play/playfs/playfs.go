@@ -30,10 +30,11 @@ var Packages = strings.Fields(`
 	text/tabwriter text/template time unicode unicode/utf16 unicode/utf8 unique`)
 
 // HostPackages are the host packages (hostmod.Packages, by their path in root) that a
-// program for a web page in the playground may import: those whose imports are all in
-// Packages, unsafe or other such host packages. A host package that needs more (net/http)
-// stays out.
-func HostPackages(root string) ([]string, error) {
+// playground program may import: those whose imports are all in Packages, unsafe or other
+// such host packages. A host package that needs more (net/http) stays out. A program for a
+// web page (web) may also import the packages that call the page (internal/hostcall and
+// the packages that import it); a program for the console may not.
+func HostPackages(root string, web bool) ([]string, error) {
 	imports := map[string][]string{}
 	for _, p := range hostmod.Packages {
 		dir := filepath.Join(root, filepath.FromSlash(p))
@@ -66,7 +67,7 @@ func HostPackages(root string) ([]string, error) {
 	}
 	in := map[string]bool{}
 	for _, p := range hostmod.Packages {
-		in[p] = true
+		in[p] = web || p != "internal/hostcall"
 	}
 	for changed := true; changed; {
 		changed = false

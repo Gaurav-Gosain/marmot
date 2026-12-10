@@ -1,6 +1,6 @@
 // Command stdobj makes the browser playground's prebuilt standard library for Run: the
-// objects of every package the playground offers (deploy/play/playfs.Packages and their
-// dependencies), compiled for wasip1/wasm by marmot in one mode, in one archive, with the
+// objects of every package the playground offers (deploy/play/playfs.Packages, the host
+// packages of playfs.HostPackages of -repo, and their dependencies), compiled for wasip1/wasm by marmot in one mode, in one archive, with the
 // runtime's librtcore.a beside it. In the page, the program's own package is compiled by the
 // backend and linked with these by wasm-ld; the linker takes from the archive only the
 // packages the program uses.
@@ -16,7 +16,7 @@
 // build/cache.
 //
 // With -web the program is built with -target web (a reactor, build mode web) and also imports
-// the host packages (playfs.HostPackages of -repo): the archive web-MODE.a is the standard
+// the host packages that call the page (web and its bindings): the archive web-MODE.a is the standard
 // library and those packages for a program for a web page. With -pack NAME the program also
 // imports what -src imports outside the standard library, with -src's go.mod and go.sum: the
 // archive pack-NAME-MODE.a is the standard library and those modules' packages, built as one
@@ -46,7 +46,7 @@ import (
 func main() {
 	marmot := flag.String("marmot", "marmot", "the marmot command")
 	root := flag.String("root", "", "MARMOT_ROOT (default: marmot's own)")
-	repo := flag.String("repo", ".", "with -web: the marmot repository, whose host packages go in")
+	repo := flag.String("repo", ".", "the marmot repository, whose host packages go in")
 	mode := flag.String("mode", "dev", "build mode: dev or O2")
 	out := flag.String("o", "play-std", "output directory")
 	llvmBin := flag.String("llvm", "", "directory with llvm-ar and llvm-nm (default: on PATH)")
@@ -68,10 +68,7 @@ func main() {
 	defer os.RemoveAll(dir)
 	var src bytes.Buffer
 	src.WriteString("package main\n\nimport (\n")
-	all := playfs.Packages
-	if *web {
-		all = append(webPackages(*repo), playfs.Packages...)
-	}
+	all := append(hostImports(*repo, *web), playfs.Packages...)
 	modFile, sumFile := []byte("module play\n\ngo 1.24\n"), []byte(nil)
 	if *pack != "" {
 		if *prog == "" || *gomod == "" {
@@ -180,10 +177,10 @@ func main() {
 	fmt.Printf("%s: %d objects of %d (the program's own left out); %s\n", ar, len(std), len(objs), flags)
 }
 
-// webPackages are the import paths of the host packages a program for a web page in the
-// playground may import (playfs.HostPackages of the repository root), without internal ones.
-func webPackages(root string) []string {
-	hp, err := playfs.HostPackages(root)
+// hostImports are the import paths of the host packages a playground program may import
+// (playfs.HostPackages of the repository root), without internal ones.
+func hostImports(root string, web bool) []string {
+	hp, err := playfs.HostPackages(root, web)
 	check(err)
 	var out []string
 	for _, p := range hp {

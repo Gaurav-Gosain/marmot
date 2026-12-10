@@ -5,7 +5,7 @@
 //	/root     a marmot root for MARMOT_ROOT: build/cache/types holds the export data of
 //	          those packages, made by the browser's own marmot-play.wasm (run here under node),
 //	          so the browser type-checks only the program and never the standard library.
-//	          It also holds the source of the host packages of -target web (playfs.HostPackages) and
+//	          It also holds the source of the host packages (playfs.HostPackages) and
 //	          a go.mod for them: a program for a web page replaces marmot's module with /root.
 //
 // Every GOROOT file gets one fixed modification time: the export data cache is keyed by
@@ -50,9 +50,11 @@ func main() {
 	realRoot := goEnv("GOROOT")
 	abs, err := filepath.Abs(*root)
 	check(err)
-	hostPackages, err := playfs.HostPackages(abs)
+	hostPackages, err := playfs.HostPackages(abs, true)
 	check(err)
-	fmt.Println("host packages:", strings.Join(hostPackages, " "))
+	consolePackages, err := playfs.HostPackages(abs, false)
+	check(err)
+	fmt.Println("host packages:", strings.Join(hostPackages, " "), "(console:", strings.Join(consolePackages, " ")+")")
 	merged, err := loader.MergedGOROOT(realRoot, filepath.Join(abs, "lib", "src"), filepath.Join(stage, "merge"))
 	check(err)
 
@@ -103,6 +105,9 @@ func main() {
 	}
 	var b strings.Builder
 	b.WriteString("package main\n\nimport (\n")
+	for _, p := range consolePackages {
+		fmt.Fprintf(&b, "\t_ %q\n", loader.MarmotModule+"/"+p)
+	}
 	for _, p := range playfs.Packages {
 		fmt.Fprintf(&b, "\t_ %q\n", p)
 	}

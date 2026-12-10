@@ -5,22 +5,30 @@ import (
 	"testing"
 )
 
-// The playground offers the host packages a web page program can build with its standard
-// packages: vec, linalg, cpu, web and its graphics bindings; web/fetch and workers need
-// net/http.
+// The playground offers the host packages a program can build with its standard packages:
+// vec, linalg and cpu everywhere, and web and its graphics bindings in a program for a web
+// page. web/fetch and workers need net/http.
 func TestHostPackages(t *testing.T) {
-	got, err := HostPackages("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []string{"web", "web/webgl", "web/wgpu", "vec", "linalg", "cpu", "internal/hostcall"} {
-		if !slices.Contains(got, p) {
-			t.Errorf("HostPackages misses %s: %v", p, got)
+	for _, c := range []struct {
+		web       bool
+		want, not []string
+	}{
+		{true, []string{"web", "web/webgl", "web/wgpu", "vec", "linalg", "cpu", "internal/hostcall"}, []string{"web/fetch", "workers"}},
+		{false, []string{"vec", "linalg", "cpu"}, []string{"web", "web/webgl", "web/wgpu", "internal/hostcall", "web/fetch", "workers"}},
+	} {
+		got, err := HostPackages("../../..", c.web)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	for _, p := range []string{"web/fetch", "workers"} {
-		if slices.Contains(got, p) {
-			t.Errorf("HostPackages holds %s, which imports net/http: %v", p, got)
+		for _, p := range c.want {
+			if !slices.Contains(got, p) {
+				t.Errorf("web %v: HostPackages misses %s: %v", c.web, p, got)
+			}
+		}
+		for _, p := range c.not {
+			if slices.Contains(got, p) {
+				t.Errorf("web %v: HostPackages holds %s: %v", c.web, p, got)
+			}
 		}
 	}
 }
