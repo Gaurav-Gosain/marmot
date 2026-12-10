@@ -2,8 +2,9 @@
 // after use, so after a collection almost nothing is live. A word of static
 // data that the collector scans as a root and whose value falls in a
 // buffer (a string tail, a small integer) keeps that buffer: with a low
-// heap, as on wasm, that held most of them. The bound allows for the
-// constant data wasm still scans (about 40 MiB of the 600 stay there).
+// heap, as on wasm, that held most of them. On wasm the collector skips
+// pointer-free package variables and constant data (.rodata, whose bounds
+// the link writes into the runtime).
 package main
 
 import (
@@ -23,7 +24,7 @@ func main() {
 	runtime.GC()
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
-	if ms.HeapAlloc > 64<<20 {
+	if ms.HeapAlloc > 32<<20 {
 		fmt.Printf("live after collection: %d MiB of 600 MiB garbage\n", ms.HeapAlloc>>20)
 		return
 	}

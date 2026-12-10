@@ -66,6 +66,62 @@ export function withFeatures(bytes, features) {
   return out;
 }
 
+// rodataBounds: writes the bounds of .rodata into the runtime's layout record in a linked
+// module, in place, as the driver does after its link (internal/wasmfile RodataBounds): the
+// record is the data segment marmot_wasmlayout (runtime/core/src/os_wasi.c rt_wasmlayout),
+// the tag "marmotRO", then start and end as little-endian 32-bit words. Without them the
+// collector scans constant data for heap addresses. Both segments are found by their names
+// (subsection 9 of the name section); a module without them is left as it is (the runtime then
+// scans .rodata). Returns whether it wrote the record. Before binaryen: its passes may split
+// data segments and drop their names.
+export function rodataBounds(bytes) {
+  let p = 8;
+  const leb = (signed) => {
+    let r = 0, m = 1, b;
+    do { b = bytes[p++]; r += (b & 0x7f) * m; m *= 128; } while (b & 0x80 && p < bytes.length);
+    return signed && b & 0x40 ? r - m : r;
+  };
+  const str = () => { const n = leb(); const s = new TextDecoder().decode(bytes.subarray(p, p + n)); p += n; return s; };
+  let data = -1;
+  const names = new Map();
+  while (p < bytes.length) {
+    const id = bytes[p++], end = leb() + p;
+    if (id === 11) data = p;
+    else if (id === 0 && str() === 'name') {
+      while (p < end) {
+        const sub = bytes[p++], subEnd = leb() + p;
+        if (sub === 9) for (let k = leb(); k > 0; k--) { const i = leb(); names.set(i, str()); }
+        p = subEnd;
+      }
+    }
+    p = end;
+  }
+  if (data < 0) return false;
+  p = data;
+  const segs = [];
+  for (let k = leb(); k > 0; k--) {
+    const flags = leb();
+    if (flags === 2) leb();
+    let addr = -1;
+    if (flags !== 1) {
+      if (bytes[p++] !== 0x41) return false;
+      addr = leb(true);
+      if (bytes[p++] !== 0x0b) return false;
+    }
+    const size = leb();
+    segs.push({ start: p, end: p + size, addr });
+    p += size;
+  }
+  let ro, rec;
+  segs.forEach((s, i) => { const n = names.get(i); if (n === '.rodata') ro = s; else if (n === 'marmot_wasmlayout') rec = s; });
+  if (!ro || !rec || ro.addr < 0 || rec.addr < 0 || rec.end - rec.start < 16) return false;
+  if (new TextDecoder().decode(bytes.subarray(rec.start, rec.start + 8)) !== 'marmotRO') return false;
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  v.setUint32(rec.start + 8, ro.addr, true);
+  v.setUint32(rec.start + 12, ro.addr + (ro.end - ro.start), true);
+  return true;
+}
+
 export class Builder {
   constructor(assets, { cache, mode = 'dev', fs } = {}) {
     this.assets = assets;
@@ -132,6 +188,7 @@ export class Builder {
     const linked = await step('link', async () => this.tool(['wasm-ld', '-o', '/p.wasm', ...entry, '/u.o', '/std.a', '/rt.a'],
       { '/u.o': obj.out, '/std.a': await this.load(lib), '/rt.a': await this.load(jspi ? 'rtJSPI' : 'rt') }, '/p.wasm'));
     if (!linked.out) return { ok: false, diagnostics: [], error: 'link failed (exit ' + linked.code + '):\n' + linked.err, times };
+    rodataBounds(linked.out);
     const switched = jspi
       ? await step('spill', async () => spillPointers(await this.load('binaryen'), linked.out))
       : await step('asyncify', async () => asyncify(await this.load('binaryen'), linked.out, web));

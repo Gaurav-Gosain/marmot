@@ -123,6 +123,9 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 	if err := b.linkTypeLinks(ld, args, objs, linkMap); err != nil {
 		return err
 	}
+	if err := writeRodataBounds(raw); err != nil {
+		return err
+	}
 	exports, err := linkedExports(raw)
 	if err != nil {
 		return err
@@ -194,6 +197,25 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 		return fmt.Errorf("%s: %v", out, err)
 	}
 	return os.WriteFile(out, data, 0o755)
+}
+
+// writeRodataBounds writes the bounds of .rodata into the runtime's record
+// (os_wasi.c rt_wasmlayout) in the module wasm-ld wrote, so the collector
+// does not scan constant data for heap addresses. It runs before wasm-opt,
+// which may split data segments and drop their names but keeps their bytes.
+func writeRodataBounds(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	ok, err := wasmfile.RodataBounds(data)
+	if err != nil {
+		return fmt.Errorf("%s: %v", path, err)
+	}
+	if !ok {
+		return nil
+	}
+	return os.WriteFile(path, data, 0o644)
 }
 
 // wasmStripDWARF reports whether the final module drops its DWARF sections.

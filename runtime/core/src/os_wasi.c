@@ -188,16 +188,39 @@ void *os_gcvars(uintptr_t *bytes) {
 extern char __start_marmot_noptrdata[] __attribute__((weak));
 extern char __stop_marmot_noptrdata[] __attribute__((weak));
 
+// The bounds of .rodata, start and end, written into the linked module by
+// the driver and by the /play build (wasmfile.RodataBounds, build.js
+// rodataBounds): wasm-ld defines no symbol for the end of .rodata. Constant
+// data holds no heap address, and in a low heap its bytes (string tails,
+// small integers) read as heap addresses. The record is a tag ("marmotRO",
+// so tests find it in a final module, whose segments wasm-opt may split
+// and rename) and the bounds. Until a link writes them they are {1, 0}, an
+// empty range, and the scan covers .rodata as before. volatile: a whole
+// program build must not fold the initial value.
+__attribute__((section("marmot_wasmlayout"), used, aligned(4)))
+volatile uint32_t rt_wasmlayout[4] = {0x6d72616d, 0x4f52746f, 1, 0};
+
 void os_data_segments(void (*fn)(void *start, void *end)) {
   if (!__data_end) return;
   // Addresses as integers: comparing pointers to different objects is
   // undefined in C, and the compiler may fold it.
   uintptr_t lo = __global_base ? (uintptr_t)__global_base : 1024, hi = (uintptr_t)__data_end;
-  uintptr_t a = (uintptr_t)__start_marmot_noptrdata, b = (uintptr_t)__stop_marmot_noptrdata;
-  __asm__("" : "+r"(lo), "+r"(hi), "+r"(a), "+r"(b));
-  if (a && b > a && a < hi && b > lo) {
+  uintptr_t skip[2][2] = {
+      {(uintptr_t)__start_marmot_noptrdata, (uintptr_t)__stop_marmot_noptrdata},
+      {rt_wasmlayout[2], rt_wasmlayout[3]},
+  };
+  __asm__("" : "+r"(lo), "+r"(hi), "+r"(skip[0][0]), "+r"(skip[0][1]));
+  // The skipped ranges in address order (wasm-ld places .rodata first).
+  if (skip[1][0] < skip[0][0]) {
+    uintptr_t t0 = skip[0][0], t1 = skip[0][1];
+    skip[0][0] = skip[1][0], skip[0][1] = skip[1][1];
+    skip[1][0] = t0, skip[1][1] = t1;
+  }
+  for (int i = 0; i < 2; i++) {
+    uintptr_t a = skip[i][0], b = skip[i][1];
+    if (!a || b <= a || a >= hi || b <= lo) continue;
     if (a > lo) fn((void *)lo, (void *)a);
-    lo = b;
+    if (b > lo) lo = b;
   }
   if (lo < hi) fn((void *)lo, (void *)hi);
 }
