@@ -61,9 +61,22 @@ func runtimePkg(p string) bool {
 }
 
 // noptrSectionName is the pointer-free section of variable sym on goos
-// ("": none, as on wasm).
+// ("": none).
+//
+// wasm (wasip1, js): marmot_noptrdata, one section for all variables with
+// data. wasm-ld has no linker script, but a section named as a C
+// identifier gets __start_marmot_noptrdata and __stop_marmot_noptrdata. The
+// runtime scans all static data of a wasm module conservatively, and the
+// heap starts at a low address, so small integers in these variables (a
+// unicode table, a hash constant) read as heap addresses and kept garbage
+// alive. Zero filled variables stay in .bss: zeros keep nothing alive.
 func noptrSectionName(goos, sym string, zero bool) string {
 	switch goos {
+	case "wasip1", "js":
+		if zero {
+			return ""
+		}
+		return "marmot_noptrdata"
 	case "darwin", "ios":
 		if zero {
 			return "__DATA,__noptrbss,zerofill"
@@ -77,6 +90,9 @@ func noptrSectionName(goos, sym string, zero bool) string {
 	}
 	return ""
 }
+
+// wasmGOOS: no scan records there yet (os_wasi.c reads none).
+func wasmGOOS(goos string) bool { return goos == "wasip1" || goos == "js" }
 
 // hasPointers reports whether a value of type t has a word the collector
 // must scan: a pointer, unsafe.Pointer, string, slice, map, channel,
@@ -131,7 +147,7 @@ const gcVarMinWords = 8
 
 // noteGCVarOf is noteGCVar for a variable of type t defined in this module.
 func (m *moduleGen) noteGCVarOf(t types.Type, sym string) {
-	if !m.p.opts.GCVars || noptrSectionName(m.p.opts.GOOS, sym, false) == "" ||
+	if !m.p.opts.GCVars || noptrSectionName(m.p.opts.GOOS, sym, false) == "" || wasmGOOS(m.p.opts.GOOS) ||
 		m.pkg != nil && runtimePkg(m.pkg.Pkg.Path()) {
 		return
 	}

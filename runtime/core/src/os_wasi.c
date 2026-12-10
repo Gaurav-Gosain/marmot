@@ -179,8 +179,27 @@ void *os_gcvars(uintptr_t *bytes) {
   return NULL;
 }
 
+// Package variables without pointers: codegen puts those with data in
+// marmot_noptrdata (codegen/noptr.go). wasm-ld places this section, named as
+// a C identifier, after .data and before .bss, and defines its bounds. Not
+// scanned: the heap starts at a low address here, so small integers in
+// these variables (a unicode table) read as heap addresses and kept garbage
+// alive. Weak: a module without it has both bounds 0.
+extern char __start_marmot_noptrdata[] __attribute__((weak));
+extern char __stop_marmot_noptrdata[] __attribute__((weak));
+
 void os_data_segments(void (*fn)(void *start, void *end)) {
-  if (__data_end) fn(__global_base ? (void *)__global_base : (void *)1024, __data_end);
+  if (!__data_end) return;
+  // Addresses as integers: comparing pointers to different objects is
+  // undefined in C, and the compiler may fold it.
+  uintptr_t lo = __global_base ? (uintptr_t)__global_base : 1024, hi = (uintptr_t)__data_end;
+  uintptr_t a = (uintptr_t)__start_marmot_noptrdata, b = (uintptr_t)__stop_marmot_noptrdata;
+  __asm__("" : "+r"(lo), "+r"(hi), "+r"(a), "+r"(b));
+  if (a && b > a && a < hi && b > lo) {
+    if (a > lo) fn((void *)lo, (void *)a);
+    lo = b;
+  }
+  if (lo < hi) fn((void *)lo, (void *)hi);
 }
 
 bool os_thread_create(void (*fn)(void *), void *arg, uintptr_t stacksize) { return false; }

@@ -52,7 +52,9 @@ func TestNoptrSectionName(t *testing.T) {
 		{"linux", true, ".bss.marmot.noptr.p.v"},
 		{"linux", false, ".data.marmot.noptr.p.v"},
 		{"wasip1", true, ""},
-		{"wasip1", false, ""},
+		{"wasip1", false, "marmot_noptrdata"},
+		{"js", true, ""},
+		{"js", false, "marmot_noptrdata"},
 	}
 	for _, c := range cases {
 		if got := noptrSectionName(c.goos, "p.v", c.zero); got != c.want {
