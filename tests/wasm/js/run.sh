@@ -4,7 +4,11 @@
 # with its own toolchain's wasm_exec.js (harness.mjs), and compares the
 # console and the exit code with its want.txt (check.mjs). gc passing shows
 # that a want.txt is right. marmot passing shows that marmot matches gc.
-# The wasm_exec.js host tests (host.test.mjs, Node only) run first.
+# The wasm_exec.js host tests (host.test.mjs, Node only) run first. Then the
+# Node programs: each one in node/ with a want.txt runs under Node with its
+# toolchain's wasm_exec_node.js, and the package node/example runs under
+# marmot test -target js/wasm and gc's go test with go_js_wasm_exec. These
+# use the file system, which a browser page does not have.
 #
 #   sh tests/wasm/js/run.sh [-gc] [-marmot] [NAME...]
 #
@@ -73,5 +77,50 @@ for side in $sides; do
 			fail=1
 		fi
 	done
+done
+R=$(pwd)
+for side in $sides; do
+	for f in $D/node/*/want.txt; do
+		n=$(basename "$(dirname "$f")")
+		o=$work/node-$side-$n
+		mkdir -p "$o"
+		case $side in
+		gc)
+			GOOS=js GOARCH=wasm "$GO" build -o "$o/main.wasm" ./$D/node/$n > "$o/build.log" 2>&1
+			b=$?
+			x=$("$GO" env GOROOT)/lib/wasm/wasm_exec_node.js ;;
+		marmot)
+			# shellcheck disable=SC2086
+			"$MARMOT" build -target js/wasm ${MARMOT_FLAGS:-} -o "$o/main.wasm" ./$D/node/$n > "$o/build.log" 2>&1
+			b=$?
+			x=$R/lib/wasm/wasm_exec_node.js ;;
+		esac
+		if [ $b != 0 ]; then
+			echo "FAIL $side node/$n: build"
+			cat "$o/build.log"
+			fail=1
+			continue
+		fi
+		(cd "$o" && "$NODE" "$x" main.wasm > out.txt 2>&1; echo "exit $?" >> out.txt)
+		if diff -u $D/node/$n/want.txt "$o/out.txt" > "$o/diff"; then
+			echo "ok   $side node/$n"
+		else
+			echo "FAIL $side node/$n"
+			cat "$o/diff"
+			fail=1
+		fi
+	done
+	case $side in
+	gc) GOOS=js GOARCH=wasm "$GO" test -exec="$("$GO" env GOROOT)/lib/wasm/go_js_wasm_exec" -count=1 ./$D/node/example > "$work/example-$side.log" 2>&1 ;;
+	# shellcheck disable=SC2086
+	marmot) "$MARMOT" test -target js/wasm ${MARMOT_FLAGS:-} -count=1 ./$D/node/example > "$work/example-$side.log" 2>&1 ;;
+	esac
+	if [ $? = 0 ]; then
+		echo "ok   $side node/example: test and Example with temporary files"
+	else
+		echo "FAIL $side node/example"
+		tail -20 "$work/example-$side.log"
+		fail=1
+	fi
 done
 exit $fail

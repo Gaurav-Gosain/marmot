@@ -1,0 +1,8 @@
+getwd absolute true
+read "hello, world"
+size 12 dir false
+entries [b.txt sub]
+missing is not exist true
+relative "c"
+removed true
+exit 0
