@@ -108,7 +108,7 @@ static void pcln_find(void) {
 RT_API int32_t rt_wasm_callers(uint64_t *pc, int32_t max) {
   if (!rt_wasm_host_callers || max <= 0) return 0;
   const uint8_t *t;
-  intptr_t len;
+  int64_t len;
   uintptr_t base;
   rt_pcln(&t, &len, &base);  // sets wasm_code_start
   uint32_t buf[128];
@@ -122,7 +122,7 @@ RT_API int32_t rt_wasm_callers(uint64_t *pc, int32_t max) {
 static void pcln_find(void) {}
 #endif
 
-RT_API int32_t rt_pcln(const uint8_t **table, intptr_t *len, uintptr_t *base) {
+RT_API int32_t rt_pcln(const uint8_t **table, int64_t *len, uintptr_t *base) {
   int s = __atomic_load_n(&pcln_state, __ATOMIC_ACQUIRE);
   if (s != 2) {
     int z = 0;
@@ -143,14 +143,14 @@ RT_API int32_t rt_pcln(const uint8_t **table, intptr_t *len, uintptr_t *base) {
 // ---- type links (reflect type identity) ----
 
 #if RT_OS_DARWIN
-RT_API void **rt_typelinks(intptr_t *n) {
+RT_API void **rt_typelinks(int64_t *n) {
   unsigned long size = 0;
   uint8_t *p = getsectiondata(&_mh_execute_header, "__DATA", "__marmot_tlinks", &size);
   if (!p || size < sizeof(void *)) {
     *n = 0;
     return NULL;
   }
-  *n = (intptr_t)(size / sizeof(void *));
+  *n = (int64_t)(size / sizeof(void *));
   return (void **)p;
 }
 #elif RT_OS_LINUX || RT_OS_WASI
@@ -160,7 +160,7 @@ RT_API void **rt_typelinks(intptr_t *n) {
 // in internal/driver/wasm.go); without it the symbols are null.
 extern void *__start_marmot_tlinks[] __attribute__((weak, visibility("hidden")));
 extern void *__stop_marmot_tlinks[] __attribute__((weak, visibility("hidden")));
-RT_API void **rt_typelinks(intptr_t *n) {
+RT_API void **rt_typelinks(int64_t *n) {
   if (!__start_marmot_tlinks || !__stop_marmot_tlinks || __stop_marmot_tlinks <= __start_marmot_tlinks) {
     *n = 0;
     return NULL;
@@ -169,7 +169,7 @@ RT_API void **rt_typelinks(intptr_t *n) {
   return __start_marmot_tlinks;
 }
 #else
-RT_API void **rt_typelinks(intptr_t *n) {
+RT_API void **rt_typelinks(int64_t *n) {
   *n = 0;
   return NULL;
 }
@@ -306,7 +306,7 @@ bool pcln_has_stackmaps(void) {
   int s = __atomic_load_n(&sm_state, __ATOMIC_ACQUIRE);
   if (!s) {
     const uint8_t *t;
-    intptr_t len;
+    int64_t len;
     uintptr_t base;
     s = 1;
     if (rt_pcln(&t, &len, &base) && len >= 84 && (rd32(t, 8) == 4 || rd32(t, 8) == 5)) {

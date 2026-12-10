@@ -220,7 +220,7 @@ void prof_thread_start(rt_m *m) {}
 RT_API int32_t rt_prof_start(int32_t hz) { return -WASI_ENOSYS; }
 RT_API void rt_prof_stop(void) {}
 RT_API void *rt_prof_take_tag(intptr_t i) { return NULL; }
-RT_API intptr_t rt_prof_read(uint64_t *buf, intptr_t n, intptr_t *ntagsp) {
+RT_API intptr_t rt_prof_read(uint64_t *buf, intptr_t n, int64_t *ntagsp) {
   *ntagsp = 0;
   return -1;
 }

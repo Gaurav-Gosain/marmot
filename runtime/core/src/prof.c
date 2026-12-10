@@ -270,7 +270,7 @@ RT_API void *rt_prof_take_tag(intptr_t i) {
   return p;
 }
 
-RT_API intptr_t rt_prof_read(uint64_t *buf, intptr_t n, intptr_t *ntagsp) {
+RT_API intptr_t rt_prof_read(uint64_t *buf, intptr_t n, int64_t *ntagsp) {
   intptr_t k = 0, t = 0, ntags = prof_tags_out ? PROF_SLOTS + 1 : 1;
   void *none;
   void **tags = prof_tags_out ? prof_tags_out : &none;

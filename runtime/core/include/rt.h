@@ -34,7 +34,7 @@ char **rt_envp(void);
 // The auxiliary vector the kernel passed (Linux: *n (key, value) words,
 // without the closing AT_NULL pair, as gc's; it follows the environment on
 // the initial stack). NULL and *n = 0 elsewhere.
-uintptr_t *rt_auxv(intptr_t *n);
+uintptr_t *rt_auxv(int64_t *n);
 
 // ---- Memory ----
 
@@ -315,7 +315,7 @@ int32_t rt_output_json(void);
 // rt_prof_set_labels_offset gives the offset of the labels in the Go g.
 int32_t rt_prof_start(int32_t hz);
 void rt_prof_stop(void);
-intptr_t rt_prof_read(uint64_t *buf, intptr_t n, intptr_t *ntagsp);
+intptr_t rt_prof_read(uint64_t *buf, intptr_t n, int64_t *ntagsp);
 void *rt_prof_take_tag(intptr_t i);
 void rt_prof_set_labels_offset(intptr_t off);
 // Get and set the number of scheduler threads. n < 1 only queries.
@@ -524,7 +524,7 @@ intptr_t rt_libcall_f64(void *fn, const uintptr_t *args, double f0, int32_t *err
 // section __TEXT,__marmot_pcln or __MARMOT,__pcln; ELF: non-alloc section
 // .marmot_pcln read from /proc/self/exe. No heap allocation: callable while
 // panicking.
-int32_t rt_pcln(const uint8_t **table, intptr_t *len, uintptr_t *base);
+int32_t rt_pcln(const uint8_t **table, int64_t *len, uintptr_t *base);
 
 // The stack map in pc table t (len bytes, offsets from base; version 4) of
 // a frame suspended at return address pc: its word count, and in *bits its
@@ -549,7 +549,7 @@ uint32_t rt_pcln_frameinfo(const uint8_t *t, intptr_t len, uintptr_t base, uintp
 // so these references keep nothing; each entry is SHF_LINK_ORDER on its
 // descriptor's section and stays only while that descriptor is live). No
 // allocation.
-void **rt_typelinks(intptr_t *n);
+void **rt_typelinks(int64_t *n);
 
 // x86-64 psABI level of the running CPU, for multiversioned loops: 1
 // baseline, 2 x86-64-v2 (SSE4.2, POPCNT, CX16, LAHF), 3 v3 (AVX2, FMA,

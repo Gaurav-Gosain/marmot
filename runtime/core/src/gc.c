@@ -613,7 +613,7 @@ NO_SANITIZE static void scan_range_roots(gcw *w, uintptr_t lo, uintptr_t hi) {
 static void print_roots(void) {
   rt_print("  top roots (bytes marked first from each");
   const uint8_t *tab;
-  intptr_t tlen;
+  int64_t tlen;
   uintptr_t base;
   if (rt_pcln(&tab, &tlen, &base)) {
     rt_print("; image base ");  // for atos -l / addr2line on the pcs
@@ -1321,7 +1321,7 @@ static void stackmap_check(void) {
   gcw *w = &workers[0];
   uint32_t shown = 0, kept = 0;
   const uint8_t *tab;
-  intptr_t tlen;
+  int64_t tlen;
   uintptr_t base = 0;
   rt_pcln(&tab, &tlen, &base);
   for (uint32_t i = 0; i < sm_nex; i++) {

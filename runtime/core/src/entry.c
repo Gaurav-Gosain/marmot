@@ -14,7 +14,7 @@ RT_API int32_t rt_argc(void) { return g_argc; }
 RT_API char **rt_argv(void) { return g_argv; }
 RT_API char **rt_envp(void) { return g_envp; }
 
-RT_API uintptr_t *rt_auxv(intptr_t *n) {
+RT_API uintptr_t *rt_auxv(int64_t *n) {
   *n = 0;
 #if RT_OS_LINUX
   if (!g_envp) return NULL;

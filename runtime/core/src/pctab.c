@@ -31,7 +31,7 @@ uint32_t pt_uvar(uint32_t *off) {
 
 static bool header(void) {
   const uint8_t *t;
-  intptr_t len;
+  int64_t len;
   uintptr_t base;
   if (!rt_pcln(&t, &len, &base) || len < 72 || __builtin_memcmp(t, "MRMTPCLN", 8) != 0) return false;
   pt = t, pt_len = (uintptr_t)len, pt_base = base;
