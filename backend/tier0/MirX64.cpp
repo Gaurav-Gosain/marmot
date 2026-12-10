@@ -1468,19 +1468,11 @@ void Emitter::emit(uint32_t i) {
     }
     uint64_t bits;
     if (in.flags & Atomic) {
-      // xchg addresses [base + 0] only. addrOf folds a frame object's
-      // address into rsp + offset, so that address goes to a register
-      // first: xchg on [rsp] wrote the wrong slot (a stack variable stored
-      // with atomic.StoreInt32 kept its old value and the word at rsp was
-      // overwritten). lockXadd and lockCmpxchg take gp, which
-      // rematerializes the address.
-      if (base == X::RSP || off != 0) {
-        a.lea(S1, base, d32(off));
-        base = S1;
-      }
+      // xchg takes [base + off] like a plain store: addrOf folds a frame
+      // object's address into rsp + offset.
       unsigned v = gp(in.b, S0);
       if (v != S0) a.mov(S0, v);
-      a.xchg(S0, base, size);  // seq_cst (others are plain stores; xchg is correct for all)
+      a.xchg(S0, base, d32(off), size);  // seq_cst (others are plain stores; xchg is correct for all)
       return;
     }
     if (konst(in.b, bits) && (size < 8 || int64_t(bits) == int64_t(int32_t(bits)))) {
@@ -1519,8 +1511,8 @@ void Emitter::emit(uint32_t i) {
     using B = LL::AtomicBinOp;
     switch (B(in.aux)) {
     case B::sub: a.neg(S0); [[fallthrough]];
-    case B::add: a.lockXadd(S0, S2, size); break;
-    case B::xchg: a.xchg(S0, S2, size); break;
+    case B::add: a.lockXadd(S0, S2, 0, size); break;
+    case B::xchg: a.xchg(S0, S2, 0, size); break;
     case B::_and:
     case B::_or:
     case B::_xor: {
@@ -1532,7 +1524,7 @@ void Emitter::emit(uint32_t i) {
       if (B(in.aux) == B::_and) a.and_(MV, S1);
       if (B(in.aux) == B::_or) a.or_(MV, S1);
       if (B(in.aux) == B::_xor) a.xor_(MV, S1);
-      a.lockCmpxchg(MV, S2, size);
+      a.lockCmpxchg(MV, S2, 0, size);
       patch32(a.jcc(X::NE), int64_t(loop));
       break;
     }
@@ -1550,7 +1542,7 @@ void Emitter::emit(uint32_t i) {
     // r11 is the move scratch: the moves into it come last (a move never
     // needs the scratch to write a register).
     parallelMove(moves, *this);
-    a.lockCmpxchg(MV, S2, size);  // rax <- old
+    a.lockCmpxchg(MV, S2, 0, size);  // rax <- old
     a.setcc(X::E, S1);
     a.movzx8(S1, S1);
     norm(S0, in.w);

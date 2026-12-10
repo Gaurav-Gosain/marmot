@@ -265,10 +265,12 @@ public:
   void fstp(unsigned base, int32_t disp, bool dbl) { rm(false, {uint8_t(dbl ? 0xDD : 0xD9)}, 3, base, disp); }
   void mfence() { u8(0x0F); u8(0xAE); u8(0xF0); }
 
-  // --- atomics: lock prefixed, [base + 0] ---
-  void lockXadd(unsigned s, unsigned base, unsigned size) { lockOp({0x0F, size == 1 ? uint8_t(0xC0) : uint8_t(0xC1)}, s, base, size); }
-  void xchg(unsigned s, unsigned base, unsigned size) { plainOp({size == 1 ? uint8_t(0x86) : uint8_t(0x87)}, s, base, size); }
-  void lockCmpxchg(unsigned s, unsigned base, unsigned size) { lockOp({0x0F, size == 1 ? uint8_t(0xB0) : uint8_t(0xB1)}, s, base, size); }
+  // --- atomics: lock prefixed, [base + disp] ---
+  // Every caller passes the displacement: a form that took [base + 0] only
+  // got a folded frame address (rsp + offset) and wrote [rsp].
+  void lockXadd(unsigned s, unsigned base, int32_t disp, unsigned size) { lockOp({0x0F, size == 1 ? uint8_t(0xC0) : uint8_t(0xC1)}, s, base, disp, size); }
+  void xchg(unsigned s, unsigned base, int32_t disp, unsigned size) { plainOp({size == 1 ? uint8_t(0x86) : uint8_t(0x87)}, s, base, disp, size); }
+  void lockCmpxchg(unsigned s, unsigned base, int32_t disp, unsigned size) { lockOp({0x0F, size == 1 ? uint8_t(0xB0) : uint8_t(0xB1)}, s, base, disp, size); }
 
   // Scalar floats between memory and an xmm register (movsd / movss).
   void loadF(unsigned x, unsigned base, int32_t disp, bool dbl) {
@@ -306,13 +308,13 @@ private:
   std::vector<uint8_t> &b;
   int ix = -1;  // index register of memory operands (index()), or -1
   unsigned ixScale = 0;
-  void lockOp(std::initializer_list<uint8_t> op, unsigned s, unsigned base, unsigned size) {
+  void lockOp(std::initializer_list<uint8_t> op, unsigned s, unsigned base, int32_t disp, unsigned size) {
     u8(0xF0);
-    plainOp(op, s, base, size);
+    plainOp(op, s, base, disp, size);
   }
-  void plainOp(std::initializer_list<uint8_t> op, unsigned s, unsigned base, unsigned size) {
+  void plainOp(std::initializer_list<uint8_t> op, unsigned s, unsigned base, int32_t disp, unsigned size) {
     if (size == 2) u8(0x66);
-    rm(size == 8, op, s, base, 0, size == 1);
+    rm(size == 8, op, s, base, disp, size == 1);
   }
 };
 

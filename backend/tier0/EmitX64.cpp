@@ -852,8 +852,10 @@ void FuncGenX64::emitOp(Operation &op) {
         unsigned sz = unsigned(sizeOf(t));
         uint64_t bits;
         if (s.getOrdering() == LL::AtomicOrdering::seq_cst) {
-          get(T1, s.getValue());  // xchg writes its register (never a folded address)
-          a.xchg(T1, ar, sz);
+          // xchg writes the old value back to T1. The address is [ar + so];
+          // so is 0 today, because Middle folds a GEP only into non-atomic accesses.
+          get(T1, s.getValue());
+          a.xchg(T1, ar, d32(so), sz);
         } else if (constBits(s.getValue(), bits) && (sz < 8 || int64_t(bits) == int64_t(int32_t(bits)))) {
           a.storeImm(ar, d32(so), sz, int32_t(bits));
         } else {
@@ -983,8 +985,8 @@ void FuncGenX64::emitOp(Operation &op) {
         using B = LL::AtomicBinOp;
         switch (r.getBinOp()) {
         case B::sub: a.neg(T1); [[fallthrough]];
-        case B::add: a.lockXadd(T1, T3, sz); break;
-        case B::xchg: a.xchg(T1, T3, sz); break;
+        case B::add: a.lockXadd(T1, T3, 0, sz); break;
+        case B::xchg: a.xchg(T1, T3, 0, sz); break;
         case B::_and:
         case B::_or:
         case B::_xor: {
@@ -996,7 +998,7 @@ void FuncGenX64::emitOp(Operation &op) {
           if (r.getBinOp() == B::_and) a.and_(T4, T2);
           if (r.getBinOp() == B::_or) a.or_(T4, T2);
           if (r.getBinOp() == B::_xor) a.xor_(T4, T2);
-          a.lockCmpxchg(T4, T3, sz);
+          a.lockCmpxchg(T4, T3, 0, sz);
           patch32(a.jcc(X::NE), int64_t(loop));
           break;
         }
@@ -1010,7 +1012,7 @@ void FuncGenX64::emitOp(Operation &op) {
         get(T3, x.getPtr());
         get(T1, x.getCmp());
         get(T4, x.getVal());
-        a.lockCmpxchg(T4, T3, sz);  // rax <- old
+        a.lockCmpxchg(T4, T3, 0, sz);  // rax <- old
         a.setcc(X::E, T2);
         a.movzx8(T2, T2);
         uint64_t res = of(x.getResult());
