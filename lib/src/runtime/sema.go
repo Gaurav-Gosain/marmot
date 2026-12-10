@@ -126,10 +126,13 @@ func semrelease1(addr *uint32) bool {
 			}
 		}
 		unlock(&root.lock)
-		goready(gp)
+		// Record before the waiter can run, as gc's semrelease1 does: a
+		// waiter that reads the mutex profile right after its Lock returns
+		// must find the event (blockprof failed 2 of 30 runs without it).
 		if waited != 0 {
 			mutexevent(waited)
 		}
+		goready(gp)
 		return true
 	}
 	atomicXadd32(addr, 1)
