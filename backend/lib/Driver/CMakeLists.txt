@@ -13,6 +13,7 @@ add_library(MarmotDriver STATIC
   RuntimeBitcode.cpp
   Targets.cpp
   VecForm.cpp
+  WasmFrames.cpp
   WasmStackCheck.cpp
   Watchdog.cpp
   WholeProgram.cpp

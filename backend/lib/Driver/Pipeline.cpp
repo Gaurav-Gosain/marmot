@@ -139,6 +139,7 @@ bool marmotParkClearLinked();
 bool marmotLoopNFAlignLinked();
 // CardStub.cpp: marmot.card calls become stub calls in inline asm.
 bool marmotLowerCardStubs(llvm::Module &m);
+bool marmotWasmFrames(llvm::Module &m);      // WasmFrames.cpp
 bool marmotWasmStackChecks(llvm::Module &m); // WasmStackCheck.cpp
 
 namespace marmot {
@@ -1540,8 +1541,10 @@ bool optimizeAndEmit(llvm::Module &lmod, llvm::TargetMachine &tm, const std::str
     constantStoresToCopies(lmod);
     if (!marmotLowerCardStubs(lmod))
       return fail("card stubs: unsupported target");
-    // wasm: a check of the stack limit in every function with a frame
-    // (after the optimizer, which decides the frames).
+    // wasm: the frame chain (MARMOT_WASM_FRAMES), then a check of the
+    // stack limit in every function with a frame (after the optimizer,
+    // which decides the frames; the chain's record is part of the frame).
+    marmotWasmFrames(lmod);
     marmotWasmStackChecks(lmod);
     wasmSectionsNotMergeable(lmod);
     llvm::SmallVector<char, 0> buf;

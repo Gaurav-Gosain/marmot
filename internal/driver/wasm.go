@@ -107,6 +107,17 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 	// A js/wasm test binary always gets them: package testing needs
 	// runtime.Callers, and its host (lib/wasm/wasm_exec_node.js) serves them.
 	hostCallers := os.Getenv("MARMOT_WASM_HOSTCALLERS") == "1" || b.jsTestCallers()
+	// MARMOT_WASM_FRAMES: the module keeps a frame chain (the backend's
+	// WasmFrames.cpp) and wasm-frames.o serves frames and the pc table from
+	// it on any host, in place of the host's imports.
+	if wasmFrames() {
+		hostCallers = false
+		fr := b.rtLib("wasm-frames.o")
+		if !fileExists(fr) {
+			return fmt.Errorf("MARMOT_WASM_FRAMES needs %s (the runtime build for wasip1/wasm)", fr)
+		}
+		args = append(args, fr)
+	}
 	if hostCallers {
 		// The host's stack and pc table imports (marmot.callers,
 		// marmot.pcln) for tracebacks: only hosts that provide them (the

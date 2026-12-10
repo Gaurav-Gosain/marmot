@@ -26,6 +26,7 @@ var sharedEnv = []string{
 	"MARMOT_MAX_JOBS",  // one job limit for both
 	"MARMOT_PANICSITE", // a panic call per check: codegen (llvm dialect) and GoToLLVM (go dialect)
 	"MARMOT_PCLN_VERSION",
+	"MARMOT_WASM_FRAMES", // the driver links wasm-frames.o, the backend adds the chain
 	// The driver keys, lists or tests these backend switches (stamp.go, its tests).
 	"MARMOT_ESCAPE_ROUNDS", "MARMOT_MAX_MEM_MB", "MARMOT_MAX_SECONDS", "MARMOT_MEMLOG",
 	"MARMOT_PCLN_SYMFUNCS", "MARMOT_REPARSE_NOFAST", "MARMOT_REPARSE_NOVERIFY",

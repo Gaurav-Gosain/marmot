@@ -29,6 +29,8 @@ MARMOT_ENV_KEY(MARMOT_ITABCACHE)
 MARMOT_ENV_KEY(MARMOT_PANICSITE)
 // wasm stack limit checks off (WasmStackCheck.cpp).
 MARMOT_ENV_KEY(MARMOT_WASM_STACKCHECK)
+// wasm frame chain: =1 call sites, =fn function names only (WasmFrames.cpp).
+MARMOT_ENV_KEY(MARMOT_WASM_FRAMES)
 MARMOT_ENV_KEY(MARMOT_ESCAPE_ROUNDS)
 // Rule V without -par (marmot-backend.cpp, Loops VersionOnlyPass).
 MARMOT_ENV_KEY(MARMOT_LOOPS_VERSION)

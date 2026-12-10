@@ -151,7 +151,7 @@ HDRS    := $(wildcard src/*.h) include/rt.h
 
 .PHONY: all test stack-depth test-asan test-tsan bench clean check-targets check-syntax print-llvm race tracev2 snap
 
-all: $(OUT)/librtcore.a $(OUT)/rtcore.bc $(if $(WASM),$(OUT)/wasm-callers.o) $(OUT)/rtcore.src
+all: $(OUT)/librtcore.a $(OUT)/rtcore.bc $(if $(WASM),$(OUT)/wasm-callers.o $(OUT)/wasm-frames.o) $(OUT)/rtcore.src
 
 vpath %.c src gpu
 
@@ -175,6 +175,10 @@ $(OUT)/rtcore.bc: $(BCS) | $(OUT)
 
 # wasm: the host imports for tracebacks, linked only on request (wasm/callers.c).
 $(OUT)/wasm-callers.o: wasm/callers.c | $(OUT)
+	$(CC) $(ALL_CFLAGS) -c $< -o $@
+
+# wasm: the frame chain's runtime half, linked with MARMOT_WASM_FRAMES (wasm/frames.c).
+$(OUT)/wasm-frames.o: wasm/frames.c src/internal.h | $(OUT)
 	$(CC) $(ALL_CFLAGS) -c $< -o $@
 
 # The source stamp, written on every make after the library: marmot stops
