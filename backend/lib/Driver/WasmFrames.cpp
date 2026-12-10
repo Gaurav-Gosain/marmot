@@ -25,14 +25,20 @@
 // The site block of a function is a constant in the data section
 // "marmot_sites", packed (alignment 1):
 //
-//   uvarint nsites, u32 ctx, uvarint line[0], name tail, NUL,
-//   svarint line[i] - line[i-1] for i = 1 .. nsites-1
+//   uvarint nsites*2 + inline, u32 ctx, uvarint line[0], name tail, NUL,
+//   svarint line[i] - line[i-1] for i = 1 .. nsites-1,
+//   with inline: uvarint nnodes, nnodes x {uvarint parent, u32 name,
+//   uvarint call line}, then (nnodes > 0) uvarint node[i] for each site
 //
 // ctx points to {u32 prefix, u32 file}: the package prefix of the name
 // ("encoding/json.") and the file, both NUL terminated strings, shared by
 // the functions of a module with the same pair. The name tail is the rest of
-// the name. Each line is the line of call i in the function (the outermost
-// line of an inlined call). A block is longer than nsites bytes, so block +
+// the name. Line i is the line of call i: in MARMOT_WASM_FRAMES=1, the line
+// in the innermost inlined function it is in. The inline nodes are the
+// inlined calls the sites are in: the node of the enclosing call (parent, 0
+// for the function itself), a name record of the inlined function ({u32 ctx,
+// name tail, NUL}) and the line of the call. node[i] is the node (1-based)
+// site i is in, 0 for none. A block is longer than nsites bytes, so block +
 // i is the site's "pc", unique. The runtime (wasm-frames.o, linked with the
 // switch) walks the stack and builds the pc table from the blocks.
 //
@@ -53,8 +59,11 @@
 #include "llvm/IR/Module.h"
 #include "llvm/TargetParser/Triple.h"
 
+#include "llvm/ADT/DenseMap.h"
+
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <utility>
 
@@ -108,15 +117,12 @@ std::string fileName(llvm::DIScope *s) {
   return dir + "/" + file;
 }
 
-// The line of a call in its physical function: the outermost location of an
-// inlined call.
-unsigned callLine(llvm::Instruction &inst, llvm::DISubprogram *sp) {
-  llvm::DILocation *loc = inst.getDebugLoc().get();
-  if (!loc)
-    return sp ? sp->getLine() : 0;
-  while (llvm::DILocation *at = loc->getInlinedAt())
-    loc = at;
-  return loc->getLine();
+// The location of a call: innermost first, then each inlinedAt.
+llvm::SmallVector<llvm::DILocation *, 4> callChain(llvm::Instruction &inst) {
+  llvm::SmallVector<llvm::DILocation *, 4> chain;
+  for (llvm::DILocation *loc = inst.getDebugLoc().get(); loc; loc = loc->getInlinedAt())
+    chain.push_back(loc);
+  return chain;
 }
 
 llvm::Constant *cstring(llvm::Module &m, llvm::StringMap<llvm::Constant *> &cache, const std::string &s) {
@@ -190,7 +196,39 @@ bool marmotWasmFrames(llvm::Module &m) {
   llvm::GlobalVariable *site = wasmGlobal("__marmot_fsite");
   llvm::AttributeList pushAttrs = llvm::AttributeList().addFnAttribute(ctx, llvm::Attribute::NoUnwind);
   llvm::FunctionCallee pushFn = m.getOrInsertFunction("__marmot_frames_push", pushAttrs, ip, ptr);
-  llvm::StringMap<llvm::Constant *> strs, ctxs;
+  llvm::StringMap<llvm::Constant *> strs, ctxs, names;
+  // {u32 prefix, u32 file}, one per pair.
+  auto ctxRecord = [&](const std::string &prefix, const std::string &file) {
+    llvm::Constant *&rec = ctxs[prefix + '\0' + file];
+    if (!rec) {
+      llvm::StructType *ctxTy = llvm::StructType::get(ctx, {ptr, ptr});
+      auto *g = new llvm::GlobalVariable(
+          m, ctxTy, true, llvm::GlobalValue::PrivateLinkage,
+          llvm::ConstantStruct::get(ctxTy, {cstring(m, strs, prefix), cstring(m, strs, file)}), ".marmot.frames.ctx");
+      g->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+      g->setAlignment(llvm::Align(4));
+      rec = g;
+    }
+    return rec;
+  };
+  // A name record of an inlined function: {u32 ctx, name tail, NUL}.
+  auto nameRecord = [&](const std::string &name, const std::string &file) {
+    llvm::Constant *&rec = names[name + '\0' + file];
+    if (!rec) {
+      auto [prefix, tail] = splitName(name);
+      llvm::Constant *t = llvm::ConstantDataArray::getString(ctx, tail, true);
+      llvm::StructType *ty = llvm::StructType::get(ctx, {ptr, t->getType()}, true);
+      auto *g = new llvm::GlobalVariable(m, ty, true, llvm::GlobalValue::PrivateLinkage,
+                                         llvm::ConstantStruct::get(ty, {ctxRecord(prefix, file), t}),
+                                         ".marmot.frames.name");
+      g->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+      g->setAlignment(llvm::Align(1));
+      rec = g;
+    }
+    return rec;
+  };
+  llvm::SmallVector<unsigned, 8> nodeParent;
+  llvm::SmallVector<llvm::DISubprogram *, 8> nodeCallee;
   llvm::SmallVector<llvm::Function *, 0> funcs;
   for (llvm::Function &f : m)
     if (!skipFunction(f))
@@ -206,37 +244,77 @@ bool marmotWasmFrames(llvm::Module &m) {
       continue;
     llvm::DISubprogram *sp = f.getSubprogram();
     // The site block.
+    std::string file = fileName(sp ? sp->getFile() : nullptr);
     llvm::SmallVector<unsigned, 16> lines;
+    // Mode::Sites: the inline nodes (the inlined calls the sites are in),
+    // by their call location, and each site's node (0: none).
+    llvm::SmallVector<llvm::DILocation *, 8> nodes;
+    llvm::DenseMap<llvm::DILocation *, unsigned> nodeOf;
+    llvm::SmallVector<unsigned, 16> siteNode;
+    std::function<unsigned(llvm::ArrayRef<llvm::DILocation *>)> node = [&](llvm::ArrayRef<llvm::DILocation *> chain) {
+      // chain[0] is inside the inlined callee, chain[1] is its call.
+      if (chain.size() < 2)
+        return 0u;
+      auto [it, fresh] = nodeOf.try_emplace(chain[1], 0);
+      if (fresh) {
+        unsigned parent = node(chain.drop_front());
+        nodes.push_back(chain[1]);
+        it->second = nodes.size();
+        nodeParent.push_back(parent);
+        nodeCallee.push_back(chain[0]->getScope()->getSubprogram());
+      }
+      return it->second;
+    };
+    nodeParent.clear();
+    nodeCallee.clear();
     if (mode == Mode::Fn)
       lines.push_back(sp ? sp->getLine() : 0);
     else
-      for (llvm::CallBase *cb : calls)
-        lines.push_back(callLine(*cb, sp));
+      for (llvm::CallBase *cb : calls) {
+        llvm::SmallVector<llvm::DILocation *, 4> chain = callChain(*cb);
+        lines.push_back(chain.empty() ? (sp ? sp->getLine() : 0) : chain.front()->getLine());
+        siteNode.push_back(node(chain));
+      }
+    std::string head, rest, inl;
+    putUvarint(head, lines.size() * 2 + (mode == Mode::Sites));
     auto [prefix, tail] = splitName(funcName(f));
-    std::string file = fileName(sp ? sp->getFile() : nullptr);
-    llvm::Constant *&ctxRec = ctxs[prefix + '\0' + file];
-    if (!ctxRec) {
-      llvm::StructType *ctxTy = llvm::StructType::get(ctx, {ptr, ptr});
-      auto *g = new llvm::GlobalVariable(
-          m, ctxTy, true, llvm::GlobalValue::PrivateLinkage,
-          llvm::ConstantStruct::get(ctxTy, {cstring(m, strs, prefix), cstring(m, strs, file)}), ".marmot.frames.ctx");
-      g->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
-      g->setAlignment(llvm::Align(4));
-      ctxRec = g;
-    }
-    std::string head, rest;
-    putUvarint(head, lines.size());
     putUvarint(rest, lines[0]);
     rest += tail;
     rest.push_back('\0');
     for (size_t i = 1; i < lines.size(); i++)
       putSvarint(rest, int64_t(lines[i]) - int64_t(lines[i - 1]));
-    llvm::Constant *headC = llvm::ConstantDataArray::getString(ctx, head, false);
-    llvm::Constant *restC = llvm::ConstantDataArray::getString(ctx, rest, false);
-    llvm::StructType *blockTy = llvm::StructType::get(ctx, {headC->getType(), ptr, restC->getType()}, true);
+    llvm::SmallVector<llvm::Constant *, 8> fields{llvm::ConstantDataArray::getString(ctx, head, false),
+                                                  ctxRecord(prefix, file)};
+    llvm::SmallVector<llvm::Type *, 8> types{fields[0]->getType(), ptr};
+    auto addBytes = [&](std::string &s) {
+      if (s.empty())
+        return;
+      fields.push_back(llvm::ConstantDataArray::getString(ctx, s, false));
+      types.push_back(fields.back()->getType());
+      s.clear();
+    };
+    if (mode == Mode::Sites) {
+      // The inline nodes: parent, callee (a name record), call line.
+      putUvarint(rest, nodes.size());
+      for (size_t k = 0; k < nodes.size(); k++) {
+        putUvarint(rest, nodeParent[k]);
+        addBytes(rest);
+        llvm::DISubprogram *callee = nodeCallee[k];
+        std::string cname = callee ? (!callee->getLinkageName().empty() ? callee->getLinkageName().str()
+                                                                        : callee->getName().str())
+                                   : "";
+        fields.push_back(nameRecord(cname, fileName(callee ? callee->getFile() : nullptr)));
+        types.push_back(ptr);
+        putUvarint(rest, nodes[k]->getLine());
+      }
+      if (!nodes.empty())
+        for (unsigned n : siteNode)
+          putUvarint(rest, n);
+    }
+    addBytes(rest);
+    llvm::StructType *blockTy = llvm::StructType::get(ctx, types, true);
     auto *block = new llvm::GlobalVariable(m, blockTy, true, llvm::GlobalValue::PrivateLinkage,
-                                           llvm::ConstantStruct::get(blockTy, {headC, ctxRec, restC}),
-                                           ".marmot.frames.block");
+                                           llvm::ConstantStruct::get(blockTy, fields), ".marmot.frames.block");
     block->setSection("marmot_sites");
     block->setAlignment(llvm::Align(1));
     llvm::DebugLoc loc;

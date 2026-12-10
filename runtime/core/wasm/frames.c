@@ -9,8 +9,9 @@
 //     first, as offsets from the start of the "marmot_sites" section: the
 //     block plus the site index (pcln.c adds 1; lookups use pc-1).
 //   rt_wasm_host_pcln(ptr, cap): a pc table (MPCW: "MPCW", the code start 0,
-//     then a version 2 MRMTPCLN table) whose "code" is that section: each
-//     function covers its site block, one quantum (1) per site.
+//     then a version 3 MRMTPCLN table, with the inline trees) whose "code"
+//     is that section: each function covers its site block, one quantum (1)
+//     per site.
 //     Built from the blocks on the first call.
 //
 // The frame stack is a list of segments of FRAMES_SEG bytes, aligned to
@@ -157,7 +158,7 @@ int32_t rt_wasm_host_callers(uint32_t *buf, int32_t max) {
     i = *(uint32_t *)(cur + 4);  // the site of the next frame out
     if (blk < base || blk >= end) continue;
     const uint8_t *p = (const uint8_t *)blk;
-    uint32_t nsites = get_uvarint(&p, (const uint8_t *)end);
+    uint32_t nsites = get_uvarint(&p, (const uint8_t *)end) >> 1;
     if (nsites == 0) continue;
     if (si >= nsites) si = 0;  // fn mode, or no call yet
     buf[n++] = (uint32_t)(blk + si - base);
@@ -198,8 +199,8 @@ static uint32_t slen(const char *s) {
 
 // A decoded site block.
 typedef struct {
-  const uint8_t *at, *lines, *next;  // the block, its first delta, the next block
-  uint32_t nsites, line0;
+  const uint8_t *at, *lines, *nodes, *sitenodes, *next;
+  uint32_t nsites, nnodes, line0;
   const char *prefix, *file, *tail;
 } block;
 
@@ -208,22 +209,66 @@ static const uint8_t *skip_pad(const uint8_t *p, const uint8_t *end) {
   return p;
 }
 
+static uint32_t get_u32(const uint8_t *p) {
+  return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+// The package prefix and file of a ctx record.
+static void read_ctx(uint32_t ctx, const char **prefix, const char **file) {
+  const uint32_t *c = (const uint32_t *)(uintptr_t)ctx;
+  *prefix = (const char *)(uintptr_t)c[0];
+  *file = (const char *)(uintptr_t)c[1];
+}
+
 // Decodes the block at p (inside the section) into b.
 static void read_block(const uint8_t *p, const uint8_t *end, block *b) {
   b->at = p;
-  b->nsites = get_uvarint(&p, end);
-  uint32_t ctx = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+  uint32_t v = get_uvarint(&p, end);
+  b->nsites = v >> 1;
+  read_ctx(get_u32(p), &b->prefix, &b->file);
   p += 4;
-  const uint32_t *c = (const uint32_t *)(uintptr_t)ctx;
-  b->prefix = (const char *)(uintptr_t)c[0];
-  b->file = (const char *)(uintptr_t)c[1];
   b->line0 = get_uvarint(&p, end);
   b->tail = (const char *)p;
   while (p < end && *p) p++;
   p++;
   b->lines = p;
   for (uint32_t i = 1; i < b->nsites; i++) get_uvarint(&p, end);
+  b->nnodes = 0;
+  b->nodes = b->sitenodes = p;
+  if (v & 1) {
+    b->nnodes = get_uvarint(&p, end);
+    b->nodes = p;
+    for (uint32_t k = 0; k < b->nnodes; k++) {
+      get_uvarint(&p, end);
+      p += 4;
+      get_uvarint(&p, end);
+    }
+    b->sitenodes = p;
+    if (b->nnodes)
+      for (uint32_t i = 0; i < b->nsites; i++) get_uvarint(&p, end);
+  }
   b->next = skip_pad(p, end);
+}
+
+// Inline node k (1-based) of b: parent, the name record's prefix, file and
+// tail, the call line.
+typedef struct {
+  uint32_t parent, line;
+  const char *prefix, *file, *tail;
+} node;
+
+static node read_node(const block *b, uint32_t k) {
+  const uint8_t *p = b->nodes, *end = __stop_marmot_sites;
+  node n = {0};
+  for (uint32_t j = 1; j <= k; j++) {
+    n.parent = get_uvarint(&p, end);
+    const uint8_t *rec = (const uint8_t *)(uintptr_t)get_u32(p);
+    p += 4;
+    n.line = get_uvarint(&p, end);
+    read_ctx(get_u32(rec), &n.prefix, &n.file);
+    n.tail = (const char *)rec + 4;
+  }
+  return n;
 }
 
 #define FOR_BLOCKS(b)                                                                  \
@@ -257,52 +302,139 @@ static uint32_t intern(strset *t, const char *f, int add) {
 
 static strset files, pkgs;
 
-// The line program of b: one row per site whose line differs from the one
-// before it.
+// The file of each site: the inlined function's for a site in a node.
+static const char *site_file(const block *b, const uint8_t **sn, uint32_t *nodeOut) {
+  uint32_t k = 0;
+  if (b->nnodes) k = get_uvarint(sn, __stop_marmot_sites);
+  *nodeOut = k;
+  if (!k || k > b->nnodes) return b->file;
+  return read_node(b, k).file;
+}
+
+// The line program of b: one row per site whose line or file differs from
+// the one before it.
 static void line_program(wbuf *w, const block *b) {
-  const uint8_t *p = b->lines, *end = __stop_marmot_sites;
-  uint32_t rows = 0;
-  for (uint32_t i = 1; i < b->nsites; i++) rows += get_uvarint(&p, end) != 0;
+  const uint8_t *end = __stop_marmot_sites;
+  uint32_t rows = 0, k;
+  const uint8_t *p = b->lines, *sn = b->sitenodes;
+  uint32_t f0 = intern(&files, site_file(b, &sn, &k), 0), f = f0;
+  for (uint32_t i = 1; i < b->nsites; i++) {
+    uint32_t z = get_uvarint(&p, end), fi = intern(&files, site_file(b, &sn, &k), 0);
+    rows += z != 0 || fi != f;
+    f = fi;
+  }
   uvarint(w, rows);
   uvarint(w, b->line0);
-  uvarint(w, intern(&files, b->file, 0));
-  p = b->lines;
+  uvarint(w, f0);
+  p = b->lines, sn = b->sitenodes;
+  site_file(b, &sn, &k);
+  f = f0;
   uint32_t prev = 0;
   for (uint32_t i = 1; i < b->nsites; i++) {
-    uint32_t z = get_uvarint(&p, end);
-    if (!z) continue;
+    uint32_t z = get_uvarint(&p, end), fi = intern(&files, site_file(b, &sn, &k), 0);
+    if (!z && fi == f) continue;
     int32_t d = (int32_t)(z >> 1) ^ -(int32_t)(z & 1);
     uvarint(w, i - prev);
-    svarint(w, d * 2);
+    svarint(w, d * 2 + (fi != f));
+    if (fi != f) uvarint(w, fi);
+    f = fi;
     prev = i;
   }
 }
 
-// The table in w (a version 2 MRMTPCLN table behind the MPCW header): the
+// The inline tree of b: its nodes (name records from *nameRec on, one per
+// node), then the runs of sites in each node.
+static void inline_tree(wbuf *w, const block *b, uint32_t *nameRec) {
+  wbuf cnt = {0};
+  uvarint(w, b->nnodes);
+  for (uint32_t k = 1; k <= b->nnodes; k++) {
+    node n = read_node(b, k);
+    const char *callFile = n.parent ? read_node(b, n.parent).file : b->file;
+    uvarint(w, n.parent);
+    uvarint(w, *nameRec);
+    uvarint(w, intern(&files, callFile, 0));
+    uvarint(w, n.line);
+    cnt.n = 0;
+    uvarint(&cnt, intern(&pkgs, n.prefix, 0) + 1);
+    *nameRec += cnt.n + slen(n.tail) + 1;
+  }
+  // Runs: {gap, length, node} in sites.
+  uint32_t runs = 0, k, last = 0;
+  const uint8_t *sn = b->sitenodes;
+  for (uint32_t i = 0; i < b->nsites; i++) {
+    site_file(b, &sn, &k);
+    runs += k && k != last;
+    last = k;
+  }
+  uvarint(w, runs);
+  sn = b->sitenodes, last = 0;
+  uint32_t at = 0, start = 0;
+  for (uint32_t i = 0; i <= b->nsites; i++) {
+    k = 0;
+    if (i < b->nsites) site_file(b, &sn, &k);
+    if (k == last) continue;
+    if (last) {  // the run [start, i) of node last ends
+      uvarint(w, start - at);
+      uvarint(w, i - start);
+      uvarint(w, last);
+      at = i;
+    }
+    start = i;
+    last = k;
+  }
+}
+
+// The table in w (a version 3 MRMTPCLN table behind the MPCW header): the
 // "code" is the section, each function covers its block, one quantum (1)
 // per site.
 static void encode(wbuf *w) {
   const uint8_t *start = __start_marmot_sites;
-  uint32_t nfuncs = 0, linesz = 0;
+  uint32_t nfuncs = 0, linesz = 0, ninl = 0, inlsz = 0;
   block b;
   wbuf cnt = {0};
   FOR_BLOCKS(b) {
     nfuncs++;
     intern(&files, b.file, 1);
     intern(&pkgs, b.prefix, 1);
+    for (uint32_t k = 1; k <= b.nnodes; k++) {
+      node n = read_node(&b, k);
+      intern(&files, n.file, 1);
+      intern(&pkgs, n.prefix, 1);
+    }
   }
+  // Strings: "" at 0, the package prefixes, the file records (directory
+  // prefix 1: ""), the function name records, the inline node name records
+  // (each with its package prefix).
+  uint32_t pkgStr = 1, fileStr = pkgStr;
+  for (uint32_t i = 0; i < pkgs.n; i++) fileStr += slen(pkgs.s[i]) + 1;
+  uint32_t nameStr = fileStr;
+  for (uint32_t i = 0; i < files.n; i++) nameStr += 1 + slen(files.s[i]) + 1;
+  uint32_t nodeStr = nameStr;
+  FOR_BLOCKS(b) {
+    cnt.n = 0;
+    uvarint(&cnt, intern(&pkgs, b.prefix, 0) + 1);
+    nodeStr += cnt.n + slen(b.tail) + 1;
+  }
+  uint32_t nodeNames = nodeStr;
   FOR_BLOCKS(b) {
     cnt.n = 0;
     line_program(&cnt, &b);
     linesz += cnt.n;
+    if (b.nnodes) {
+      ninl++;
+      cnt.n = 0;
+      inline_tree(&cnt, &b, &nodeNames);
+      inlsz += cnt.n;
+    }
   }
-  const uint32_t hdr = 8 + 4 * 13;
+  const uint32_t hdr = 8 + 4 * 16;
   uint32_t funcOff = hdr, fileOff = funcOff + 12 * nfuncs, dirOff = fileOff + 4 * files.n, pkgOff = dirOff + 4,
-           lineOff = pkgOff + 4 * pkgs.n, strOff = lineOff + linesz;
+           lineOff = pkgOff + 4 * pkgs.n, inlIdxOff = lineOff + linesz, inlOff = inlIdxOff + 8 * ninl,
+           strOff = inlOff + inlsz;
   put(w, "MPCW", 4);
   put32(w, 0);
   put(w, "MRMTPCLN", 8);
-  put32(w, 2);
+  put32(w, 3);
   put32(w, nfuncs);
   put32(w, files.n);
   put32(w, 1);  // one directory prefix: ""
@@ -315,12 +447,9 @@ static void encode(wbuf *w) {
   put32(w, pkgOff);
   put32(w, lineOff);
   put32(w, strOff);
-  // Strings: "" at 0, the package prefixes, the file records (directory
-  // prefix 1: ""), the name records (their package prefix).
-  uint32_t pkgStr = 1, fileStr = pkgStr;
-  for (uint32_t i = 0; i < pkgs.n; i++) fileStr += slen(pkgs.s[i]) + 1;
-  uint32_t nameStr = fileStr;
-  for (uint32_t i = 0; i < files.n; i++) nameStr += 1 + slen(files.s[i]) + 1;
+  put32(w, ninl);
+  put32(w, inlIdxOff);
+  put32(w, inlOff);
   // Functions: start, name record, line program offset.
   uint32_t s = nameStr, lo = 0;
   FOR_BLOCKS(b) {
@@ -344,6 +473,20 @@ static void encode(wbuf *w) {
     ps += slen(pkgs.s[i]) + 1;
   }
   FOR_BLOCKS(b) line_program(w, &b);
+  // The inline index: function, tree offset.
+  uint32_t k = 0, io = 0, nr = nodeStr;
+  FOR_BLOCKS(b) {
+    if (b.nnodes) {
+      put32(w, k);
+      put32(w, io);
+      cnt.n = 0;
+      inline_tree(&cnt, &b, &nr);
+      io += cnt.n;
+    }
+    k++;
+  }
+  nr = nodeStr;
+  FOR_BLOCKS(b) if (b.nnodes) inline_tree(w, &b, &nr);
   uint8_t z = 0, one = 1;
   put(w, &z, 1);
   for (uint32_t i = 0; i < pkgs.n; i++) put(w, pkgs.s[i], slen(pkgs.s[i]) + 1);
@@ -354,6 +497,11 @@ static void encode(wbuf *w) {
   FOR_BLOCKS(b) {
     uvarint(w, intern(&pkgs, b.prefix, 0) + 1);
     put(w, b.tail, slen(b.tail) + 1);
+  }
+  FOR_BLOCKS(b) for (uint32_t j = 1; j <= b.nnodes; j++) {
+    node n = read_node(&b, j);
+    uvarint(w, intern(&pkgs, n.prefix, 0) + 1);
+    put(w, n.tail, slen(n.tail) + 1);
   }
 }
 
