@@ -12,9 +12,11 @@
 // time, or uses more than 3% more memory; the geomean line gives the
 // verdict for the whole set. Programs: hello and a subset of bench/programs
 // (time), sketch rendering its pinned diagrams (time), tuios --version
-// (startup). A program whose first A run takes more than 5 s runs 4 rounds
-// a side in all, the first one included, instead of a dropped warm-up round
-// and -runs timed ones.
+// (startup). -target wasip1/wasm builds the programs for WASI and runs them
+// under node (-node) with tests/wasm/run.mjs, without sketch and tuios; the
+// header names node's path and version. A program whose first A run takes
+// more than 5 s runs 4 rounds a side in all, the first one included, instead
+// of a dropped warm-up round and -runs timed ones.
 //
 // A verdict needs a machine quiet enough to see 2%. Each mode prints a noise
 // line, each side against itself (its odd runs over its even ones); with A=B
@@ -157,6 +159,10 @@ func main() {
 	}()
 	repo, err := os.Getwd()
 	check(err)
+	if err := setupTarget(repo); err != nil {
+		fmt.Fprintln(os.Stderr, "perfcmp:", err)
+		os.Exit(exitUsage)
+	}
 	sides := []side{{"A", abs(*flA), flAEnv}, {"B", abs(*flB), flBEnv}}
 	progs := programs(repo)
 	var pads []int
@@ -989,6 +995,9 @@ func programs(repo string) []program {
 	} else {
 		fmt.Fprintf(os.Stderr, "perfcmp: no tuios tree at %s: sketch and tuios are left out (set -tuios or MARMOT_TUIOS_SRC)\n", tu)
 	}
+	if wasmMode() {
+		all = slices.DeleteFunc(all, func(p program) bool { return !wasmProgram(p) })
+	}
 	if *flProgs == "" {
 		return all
 	}
@@ -1024,8 +1033,8 @@ func benchNames(repo string) []string {
 const buildJobs = 8
 
 func build(s side, p program, mode, work string) (string, time.Duration, error) {
-	bin := filepath.Join(work, fmt.Sprintf("%s-%s-%s", p.name, mode, s.label))
-	args := []string{"build", "-o", bin}
+	bin := filepath.Join(work, fmt.Sprintf("%s-%s-%s", p.name, mode, s.label)+binSuffix())
+	args := append([]string{"build", "-o", bin}, targetBuildArgs()...)
 	switch mode {
 	case "release":
 		args = append(args, "-release")
@@ -1086,13 +1095,8 @@ func build(s side, p program, mode, work string) (string, time.Duration, error) 
 }
 
 func runOnce(s side, p program, bin string) (sample, error) {
-	args := slices.Clone(p.args)
-	for i, a := range args {
-		if strings.HasPrefix(a, "@") { // a file perfcmp made in the work directory
-			args[i] = filepath.Join(filepath.Dir(bin), a[1:])
-		}
-	}
-	cmd := exec.Command(bin, args...)
+	name, args := progArgv(p, bin)
+	cmd := exec.Command(name, args...)
 	cmd.Dir = p.dir
 	cmd.Env = append(os.Environ(), s.env...)
 	cmd.Stdout, cmd.Stderr = nil, nil

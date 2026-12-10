@@ -80,19 +80,14 @@ func setupRSS(dir string) {
 // peakRSS runs bin as runOnce does, but through rsswrap, rssRuns times, and returns
 // the median peak RSS in bytes.
 func peakRSS(s side, p program, bin string) (int64, error) {
-	args := slices.Clone(p.args)
-	for i, a := range args {
-		if strings.HasPrefix(a, "@") {
-			args[i] = filepath.Join(filepath.Dir(bin), a[1:])
-		}
-	}
+	name, args := progArgv(p, bin)
 	var v []int64
 	for range rssRuns {
 		r, w, err := os.Pipe()
 		if err != nil {
 			return 0, err
 		}
-		cmd := exec.Command(rssHelper, append([]string{bin}, args...)...)
+		cmd := exec.Command(rssHelper, append([]string{name}, args...)...)
 		cmd.Dir = p.dir
 		cmd.Env = append(os.Environ(), s.env...)
 		cmd.ExtraFiles = []*os.File{w}
