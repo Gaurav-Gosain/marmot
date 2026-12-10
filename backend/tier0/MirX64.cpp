@@ -1468,6 +1468,16 @@ void Emitter::emit(uint32_t i) {
     }
     uint64_t bits;
     if (in.flags & Atomic) {
+      // xchg addresses [base + 0] only. addrOf folds a frame object's
+      // address into rsp + offset, so that address goes to a register
+      // first: xchg on [rsp] wrote the wrong slot (a stack variable stored
+      // with atomic.StoreInt32 kept its old value and the word at rsp was
+      // overwritten). lockXadd and lockCmpxchg take gp, which
+      // rematerializes the address.
+      if (base == X::RSP || off != 0) {
+        a.lea(S1, base, d32(off));
+        base = S1;
+      }
       unsigned v = gp(in.b, S0);
       if (v != S0) a.mov(S0, v);
       a.xchg(S0, base, size);  // seq_cst (others are plain stores; xchg is correct for all)

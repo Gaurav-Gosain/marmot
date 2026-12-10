@@ -1,0 +1,7 @@
+store -7 100 200 300 400
+load -7 100 200 300 400
+add 66 11 22 33
+swap 5 6 50 60
+cas true false true 11 22
+andor 15 240 12 255
+types 7 40 true
