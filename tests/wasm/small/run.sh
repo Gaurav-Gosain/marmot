@@ -13,9 +13,11 @@
 # MARMOT_BIN names the marmot binary (default build/bin/marmot). NODE names
 # node (default node on PATH).
 set -u
-cd "$(dirname "$0")/../../.."
+cd "$(dirname "$0")/../../.." || exit 2
 MARMOT=${MARMOT_BIN:-build/bin/marmot}
 NODE=${NODE:-node}
+. tests/wasm/setup.sh
+need_marmot; need_node
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fail=0

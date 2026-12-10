@@ -17,10 +17,12 @@
 # MARMOT_FLAGS (more marmot build flags, such as -release), GO, NODE,
 # CHROMIUM. Each program has 30 s in the browser.
 set -u
-cd "$(dirname "$0")/../../.."
+cd "$(dirname "$0")/../../.." || exit 2
 MARMOT=${MARMOT_BIN:-build/bin/marmot}
 NODE=${NODE:-node}
 GO=${GO:-go}
+. tests/wasm/setup.sh
+need_marmot; need_node; need_go; need_chromium
 D=tests/wasm/js
 sides=
 names=

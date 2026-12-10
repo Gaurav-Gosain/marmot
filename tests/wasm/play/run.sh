@@ -22,7 +22,10 @@ here=$(pwd)
 MARMOT=${MARMOT_BIN:-build/bin/marmot}
 case $MARMOT in /*) ;; *) MARMOT=$here/$MARMOT ;; esac
 NODE=${NODE:-node}
-[ $# -ge 2 ] || { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+. tests/wasm/setup.sh
+need_marmot; need_node
+[ $# -ge 2 ] || setup_fail "run.sh needs EXAMPLES and OUT: sh tests/wasm/play/run.sh EXAMPLES OUT [MODE...]"
+[ -d "$1" ] || setup_fail "no examples directory $1"
 ex=$1 out=$2
 shift 2
 modes=${*:-dev}
@@ -51,7 +54,7 @@ for f in "$ex"/*.go "$ex"/*.mgo; do
 	web=no
 	grep -Eq '"github.com/Gaurav-Gosain/marmot/web(/webgl|/wgpu)?"' "$f" && web=yes
 	for mode in $modes; do
-		case $mode in dev) flags= ;; O2) flags="-O 2" ;; release) flags=-release ;; *) echo "run.sh: unknown mode $mode"; exit 2 ;; esac
+		case $mode in dev) flags= ;; O2) flags="-O 2" ;; release) flags=-release ;; *) setup_fail "unknown mode $mode" ;; esac
 		o=$out/$name-$mode
 		rm -f "$o.out" "$o.err" "$o.status"
 		if [ $web = yes ]; then

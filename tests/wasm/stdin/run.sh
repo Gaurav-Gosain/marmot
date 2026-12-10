@@ -16,9 +16,11 @@
 # MARMOT_BIN names the marmot binary (default build/bin/marmot). NODE names
 # node (default node on PATH).
 set -u
-cd "$(dirname "$0")/../../.."
+cd "$(dirname "$0")/../../.." || exit 2
 MARMOT=${MARMOT_BIN:-build/bin/marmot}
 NODE=${NODE:-node}
+. tests/wasm/setup.sh
+need_marmot; need_node; need_go
 modes=${*:-dev}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -40,7 +42,7 @@ check() {
 	done
 }
 
-if GOOS=wasip1 GOARCH=wasm go build -o "$work/gc.wasm" ./tests/wasm/stdin; then
+if GOOS=wasip1 GOARCH=wasm "$GO" build -o "$work/gc.wasm" ./tests/wasm/stdin; then
 	STDIN_EAGAIN=always check gc "$work/gc.wasm"
 	if STDIN_LIMIT=5 "$NODE" --no-warnings tests/wasm/stdin/driver.mjs "$work/gc.wasm" > "$work/gc-block.late" 2>&1 ||
 		! diff -q tests/wasm/stdin/late.golden "$work/gc-block.late" > /dev/null; then
@@ -54,7 +56,7 @@ else
 	fail=1
 fi
 for mode in $modes; do
-	case $mode in dev) flags= ;; O2) flags="-O 2" ;; release) flags=-release ;; *) echo "run.sh: unknown mode $mode"; exit 2 ;; esac
+	case $mode in dev) flags= ;; O2) flags="-O 2" ;; release) flags=-release ;; *) setup_fail "unknown mode $mode" ;; esac
 	# shellcheck disable=SC2086
 	if ! "$MARMOT" build -target wasip1/wasm $flags -o "$work/m-$mode.wasm" ./tests/wasm/stdin > "$work/m-$mode.build" 2>&1; then
 		echo "FAIL stdin $mode: marmot build"

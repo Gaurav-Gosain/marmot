@@ -10,10 +10,12 @@
 # WEBGPU_ADAPTER (harness.mjs). A browser without WebGPU makes the compute
 # test exit 3: run.sh reports it as skip, not as a failure.
 set -u
-cd "$(dirname "$0")/../../.."
+cd "$(dirname "$0")/../../.." || exit 2
 MARMOT=${MARMOT_BIN:-build/bin/marmot}
 NODE=${NODE:-node}
 GO=${GO:-go}
+. tests/wasm/setup.sh
+need_marmot; need_node; need_go; need_chromium; need_dirs web vec
 H=tests/wasm/web/harness.mjs
 modes=${*:-release}
 work=$(mktemp -d)
@@ -21,7 +23,7 @@ trap 'rm -rf "$work"' EXIT
 fail=0
 size() { "$NODE" -e 'const f=require("fs").readFileSync(process.argv[1]);console.log(f.length+" bytes, "+require("zlib").brotliCompressSync(f).length+" brotli")' "$1"; }
 build() { # name pkg mode
-	case $3 in dev) flags= ;; release) flags=-release ;; *) echo "run.sh: unknown mode $3"; exit 2 ;; esac
+	case $3 in dev) flags= ;; release) flags=-release ;; *) setup_fail "unknown mode $3" ;; esac
 	# shellcheck disable=SC2086
 	if ! "$MARMOT" build -target web $flags -o "$work/$1-$3" "$2" > "$work/$1-$3.log" 2>&1; then
 		echo "FAIL $1 $3: build"

@@ -12,6 +12,8 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 2
 MARMOT=${MARMOT_BIN:-build/bin/marmot}
 NODE=${NODE:-node}
+. tests/wasm/setup.sh
+need_marmot; need_node
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 if ! "$MARMOT" build -target wasip1/wasm -o "$work/outptr.wasm" ./tests/wasm/outptr > "$work/build" 2>&1; then

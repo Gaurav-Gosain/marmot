@@ -14,12 +14,14 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 2
 MARMOT=${MARMOT_BIN:-build/bin/marmot}
 NODE=${NODE:-node}
+. tests/wasm/setup.sh
+need_marmot; need_node
 modes=${*:-dev}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fail=0
 for mode in $modes; do
-	case $mode in dev) flags= ;; O2) flags="-O 2" ;; release) flags=-release ;; *) echo "run.sh: unknown mode $mode"; exit 2 ;; esac
+	case $mode in dev) flags= ;; O2) flags="-O 2" ;; release) flags=-release ;; *) setup_fail "unknown mode $mode" ;; esac
 	w=$work/$mode.wasm
 	# shellcheck disable=SC2086
 	if ! "$MARMOT" build -target wasip1/wasm $flags -o "$w" ./tests/wasm/stack/overflow > "$work/$mode.build" 2>&1; then

@@ -5,9 +5,11 @@
 #
 #   sh tests/wasm/workers/run.sh [MODE...]   modes: dev (default), O2, release
 set -u
-cd "$(dirname "$0")/../../.."
+cd "$(dirname "$0")/../../.." || exit 2
 MARMOT=${MARMOT_BIN:-build/bin/marmot}
 NODE=${NODE:-node}
+. tests/wasm/setup.sh
+need_marmot; need_node; need_dirs workers
 modes=${*:-dev}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -23,7 +25,7 @@ fi
 for ex in hello kv d1 todo runes; do
 	case $ex in d1) src=./tests/wasm/workers/d1 ;; runes) src=./tests/wasm/workers/runes ;; *) src=./workers/examples/$ex ;; esac
 	for mode in $modes; do
-		case $mode in dev) flags= ;; O2) flags="-O 2" ;; release) flags=-release ;; *) echo "run.sh: unknown mode $mode"; exit 2 ;; esac
+		case $mode in dev) flags= ;; O2) flags="-O 2" ;; release) flags=-release ;; *) setup_fail "unknown mode $mode" ;; esac
 		out=$work/$ex-$mode
 		# shellcheck disable=SC2086
 		mkdir -p "$out"
