@@ -6,11 +6,11 @@
 // runtime finds frames and names on any wasm host, with no host import:
 //
 //   rt_wasm_host_callers(buf, max): the sites on the frame stack, innermost
-//     first, as offsets from the start of the "marmot_sites" section (pcln.c
-//     adds 1; lookups use pc-1, the site itself).
+//     first, as offsets from the start of the "marmot_sites" section: the
+//     block plus the site index (pcln.c adds 1; lookups use pc-1).
 //   rt_wasm_host_pcln(ptr, cap): a pc table (MPCW: "MPCW", the code start 0,
 //     then a version 2 MRMTPCLN table) whose "code" is that section: each
-//     function covers its site block's line words, one quantum (4) per site.
+//     function covers its site block, one quantum (1) per site.
 //     Built from the blocks on the first call.
 //
 // The frame stack is a list of segments of FRAMES_SEG bytes, aligned to
@@ -125,10 +125,20 @@ void *__wrap_rt_ctx_init_wasm(uintptr_t lo, uintptr_t hi, void (*fn)(void *), vo
 }
 
 // The site blocks (wasm-ld's encapsulation symbols of the section).
-extern const uint32_t __start_marmot_sites[] __attribute__((weak));
-extern const uint32_t __stop_marmot_sites[] __attribute__((weak));
+extern const uint8_t __start_marmot_sites[] __attribute__((weak));
+extern const uint8_t __stop_marmot_sites[] __attribute__((weak));
 
-#define FRAMES_MAGIC 0x3152464du  // "MFR1"
+static uint32_t get_uvarint(const uint8_t **pp, const uint8_t *end) {
+  const uint8_t *p = *pp;
+  uint32_t v = 0;
+  for (int s = 0; p < end && s < 35; s += 7) {
+    uint8_t c = *p++;
+    v |= (uint32_t)(c & 0x7f) << s;
+    if (c < 0x80) break;
+  }
+  *pp = p;
+  return v;
+}
 
 int32_t rt_wasm_host_callers(uint32_t *buf, int32_t max) {
   if (!__start_marmot_sites) return 0;
@@ -145,11 +155,12 @@ int32_t rt_wasm_host_callers(uint32_t *buf, int32_t max) {
     uintptr_t blk = *(uint32_t *)cur;
     uint32_t si = i;
     i = *(uint32_t *)(cur + 4);  // the site of the next frame out
-    if (blk < base || blk + 16 > end || ((uint32_t *)blk)[0] != FRAMES_MAGIC) continue;
-    uint32_t nsites = ((uint32_t *)blk)[1];
-    if (nsites == 0 || blk + 16 + 4 * (uintptr_t)nsites > end) continue;
+    if (blk < base || blk >= end) continue;
+    const uint8_t *p = (const uint8_t *)blk;
+    uint32_t nsites = get_uvarint(&p, (const uint8_t *)end);
+    if (nsites == 0) continue;
     if (si >= nsites) si = 0;  // fn mode, or no call yet
-    buf[n++] = (uint32_t)(blk + 16 + 4 * si - base);
+    buf[n++] = (uint32_t)(blk + si - base);
   }
   return n;
 }
@@ -185,150 +196,165 @@ static uint32_t slen(const char *s) {
   return n;
 }
 
-// The next block at or after p (the linker may pad between blocks).
-static const uint32_t *next_block(const uint32_t *p, const uint32_t *end) {
-  while (p + 4 <= end && p[0] != FRAMES_MAGIC) p++;
-  return p + 4 <= end ? p : end;
+// A decoded site block.
+typedef struct {
+  const uint8_t *at, *lines, *next;  // the block, its first delta, the next block
+  uint32_t nsites, line0;
+  const char *prefix, *file, *tail;
+} block;
+
+static const uint8_t *skip_pad(const uint8_t *p, const uint8_t *end) {
+  while (p < end && !*p) p++;  // no block starts with 0 (nsites >= 1)
+  return p;
 }
 
-// Files: the distinct file strings, by first use (pointer equality first,
-// then the text: each object has its own copy of a name).
-static const char **files;
-static uint32_t nfiles, filecap;
+// Decodes the block at p (inside the section) into b.
+static void read_block(const uint8_t *p, const uint8_t *end, block *b) {
+  b->at = p;
+  b->nsites = get_uvarint(&p, end);
+  uint32_t ctx = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+  p += 4;
+  const uint32_t *c = (const uint32_t *)(uintptr_t)ctx;
+  b->prefix = (const char *)(uintptr_t)c[0];
+  b->file = (const char *)(uintptr_t)c[1];
+  b->line0 = get_uvarint(&p, end);
+  b->tail = (const char *)p;
+  while (p < end && *p) p++;
+  p++;
+  b->lines = p;
+  for (uint32_t i = 1; i < b->nsites; i++) get_uvarint(&p, end);
+  b->next = skip_pad(p, end);
+}
 
-static uint32_t file_id(const char *f, int add) {
-  for (uint32_t i = 0; i < nfiles; i++)
-    if (files[i] == f) return i;
+#define FOR_BLOCKS(b)                                                                  \
+  for (const uint8_t *p_ = skip_pad(__start_marmot_sites, __stop_marmot_sites);        \
+       p_ < __stop_marmot_sites && (read_block(p_, __stop_marmot_sites, &b), 1); p_ = b.next)
+
+// Interned strings (files, package prefixes): pointer equality first, then
+// the text, since each object has its own copy.
+typedef struct {
+  const char **s;
+  uint32_t n, cap;
+} strset;
+
+static uint32_t intern(strset *t, const char *f, int add) {
+  for (uint32_t i = 0; i < t->n; i++)
+    if (t->s[i] == f) return i;
   uint32_t fl = slen(f);
-  for (uint32_t i = 0; i < nfiles; i++)
-    if (slen(files[i]) == fl && !__builtin_memcmp(files[i], f, fl)) return i;
+  for (uint32_t i = 0; i < t->n; i++)
+    if (slen(t->s[i]) == fl && !__builtin_memcmp(t->s[i], f, fl)) return i;
   if (!add) return 0;
-  if (nfiles == filecap) {
-    uint32_t nc = filecap ? 2 * filecap : 64;
+  if (t->n == t->cap) {
+    uint32_t nc = t->cap ? 2 * t->cap : 64;
     const char **nf = os_map(nc * sizeof *nf);
     if (!nf) return 0;
-    if (files) __builtin_memcpy(nf, files, nfiles * sizeof *nf);
-    files = nf, filecap = nc;
+    if (t->s) __builtin_memcpy(nf, t->s, t->n * sizeof *nf);
+    t->s = nf, t->cap = nc;
   }
-  files[nfiles] = f;
-  return nfiles++;
+  t->s[t->n] = f;
+  return t->n++;
 }
 
-// The table in w: two passes over the blocks, the first counts sizes.
-static void encode(wbuf *w) {
-  const uint32_t *start = __start_marmot_sites, *end = __stop_marmot_sites;
-  uint32_t nfuncs = 0, linesz = 0, strsz = 1, textEnd = 0;  // strs: "" first
-  wbuf cnt = {0};
-  for (const uint32_t *b = next_block(start, end); b < end; b = next_block(b + 4 + b[1], end)) {
-    uint32_t ns = b[1];
-    const char *name = (const char *)(uintptr_t)b[2], *file = (const char *)(uintptr_t)b[3];
-    nfuncs++;
-    strsz += 1 + slen(name) + 1;
-    uint32_t f = file_id(file, 1);
-    (void)f;
-    textEnd = (uint32_t)((uintptr_t)(b + 4 + ns) - (uintptr_t)start);
+static strset files, pkgs;
+
+// The line program of b: one row per site whose line differs from the one
+// before it.
+static void line_program(wbuf *w, const block *b) {
+  const uint8_t *p = b->lines, *end = __stop_marmot_sites;
+  uint32_t rows = 0;
+  for (uint32_t i = 1; i < b->nsites; i++) rows += get_uvarint(&p, end) != 0;
+  uvarint(w, rows);
+  uvarint(w, b->line0);
+  uvarint(w, intern(&files, b->file, 0));
+  p = b->lines;
+  uint32_t prev = 0;
+  for (uint32_t i = 1; i < b->nsites; i++) {
+    uint32_t z = get_uvarint(&p, end);
+    if (!z) continue;
+    int32_t d = (int32_t)(z >> 1) ^ -(int32_t)(z & 1);
+    uvarint(w, i - prev);
+    svarint(w, d * 2);
+    prev = i;
   }
-  for (uint32_t i = 0; i < nfiles; i++) strsz += 1 + slen(files[i]) + 1;
-  // Line programs: one row per site that changes the line.
-  for (const uint32_t *b = next_block(start, end); b < end; b = next_block(b + 4 + b[1], end)) {
-    uint32_t ns = b[1], rows = 0;
-    for (uint32_t i = 1; i < ns; i++) rows += b[4 + i] != b[3 + i];
+}
+
+// The table in w (a version 2 MRMTPCLN table behind the MPCW header): the
+// "code" is the section, each function covers its block, one quantum (1)
+// per site.
+static void encode(wbuf *w) {
+  const uint8_t *start = __start_marmot_sites;
+  uint32_t nfuncs = 0, linesz = 0;
+  block b;
+  wbuf cnt = {0};
+  FOR_BLOCKS(b) {
+    nfuncs++;
+    intern(&files, b.file, 1);
+    intern(&pkgs, b.prefix, 1);
+  }
+  FOR_BLOCKS(b) {
     cnt.n = 0;
-    uvarint(&cnt, rows);
-    uvarint(&cnt, ns ? b[4] : 0);
-    uvarint(&cnt, file_id((const char *)(uintptr_t)b[3], 0));
-    uint32_t prev = 0;
-    for (uint32_t i = 1; i < ns; i++)
-      if (b[4 + i] != b[3 + i]) {
-        uvarint(&cnt, i - prev);
-        svarint(&cnt, (int32_t)(b[4 + i] - b[3 + i]) * 2);
-        prev = i;
-      }
+    line_program(&cnt, &b);
     linesz += cnt.n;
   }
   const uint32_t hdr = 8 + 4 * 13;
-  uint32_t funcOff = hdr, fileOff = funcOff + 12 * nfuncs, dirOff = fileOff + 4 * nfiles, pkgOff = dirOff + 4,
-           lineOff = pkgOff + 4, strOff = lineOff + linesz;
-  // MPCW header.
+  uint32_t funcOff = hdr, fileOff = funcOff + 12 * nfuncs, dirOff = fileOff + 4 * files.n, pkgOff = dirOff + 4,
+           lineOff = pkgOff + 4 * pkgs.n, strOff = lineOff + linesz;
   put(w, "MPCW", 4);
   put32(w, 0);
   put(w, "MRMTPCLN", 8);
   put32(w, 2);
   put32(w, nfuncs);
-  put32(w, nfiles);
+  put32(w, files.n);
   put32(w, 1);  // one directory prefix: ""
-  put32(w, 1);  // one package prefix: ""
-  put32(w, 4);  // quantum: a site
-  put32(w, textEnd);
+  put32(w, pkgs.n);
+  put32(w, 1);  // quantum: a site
+  put32(w, (uint32_t)(__stop_marmot_sites - start));
   put32(w, funcOff);
   put32(w, fileOff);
   put32(w, dirOff);
   put32(w, pkgOff);
   put32(w, lineOff);
   put32(w, strOff);
-  // Functions: start, name record, line program offset. Names follow the
-  // file records in the strings: "" at 0, then the files, then the names.
-  uint32_t s = 1;
-  for (uint32_t i = 0; i < nfiles; i++) s += 1 + slen(files[i]) + 1;
-  uint32_t lo = 0;
-  for (const uint32_t *b = next_block(start, end); b < end; b = next_block(b + 4 + b[1], end)) {
-    put32(w, (uint32_t)((uintptr_t)(b + 4) - (uintptr_t)start));
+  // Strings: "" at 0, the package prefixes, the file records (directory
+  // prefix 1: ""), the name records (their package prefix).
+  uint32_t pkgStr = 1, fileStr = pkgStr;
+  for (uint32_t i = 0; i < pkgs.n; i++) fileStr += slen(pkgs.s[i]) + 1;
+  uint32_t nameStr = fileStr;
+  for (uint32_t i = 0; i < files.n; i++) nameStr += 1 + slen(files.s[i]) + 1;
+  // Functions: start, name record, line program offset.
+  uint32_t s = nameStr, lo = 0;
+  FOR_BLOCKS(b) {
+    put32(w, (uint32_t)(b.at - start));
     put32(w, s);
     put32(w, lo);
-    s += 1 + slen((const char *)(uintptr_t)b[2]) + 1;
-    uint32_t ns = b[1], rows = 0;
-    for (uint32_t i = 1; i < ns; i++) rows += b[4 + i] != b[3 + i];
     cnt.n = 0;
-    uvarint(&cnt, rows);
-    uvarint(&cnt, ns ? b[4] : 0);
-    uvarint(&cnt, file_id((const char *)(uintptr_t)b[3], 0));
-    uint32_t prev = 0;
-    for (uint32_t i = 1; i < ns; i++)
-      if (b[4 + i] != b[3 + i]) {
-        uvarint(&cnt, i - prev);
-        svarint(&cnt, (int32_t)(b[4 + i] - b[3 + i]) * 2);
-        prev = i;
-      }
+    uvarint(&cnt, intern(&pkgs, b.prefix, 0) + 1);
+    s += cnt.n + slen(b.tail) + 1;
+    cnt.n = 0;
+    line_program(&cnt, &b);
     lo += cnt.n;
   }
-  // Files: record offsets.
-  uint32_t fs = 1;
-  for (uint32_t i = 0; i < nfiles; i++) {
+  for (uint32_t i = 0, fs = fileStr; i < files.n; i++) {
     put32(w, fs);
-    fs += 1 + slen(files[i]) + 1;
+    fs += 1 + slen(files.s[i]) + 1;
   }
   put32(w, 0);  // the directory prefix: "" at 0
-  put32(w, 0);  // the package prefix: "" at 0
-  // Line programs.
-  for (const uint32_t *b = next_block(start, end); b < end; b = next_block(b + 4 + b[1], end)) {
-    uint32_t ns = b[1], rows = 0;
-    for (uint32_t i = 1; i < ns; i++) rows += b[4 + i] != b[3 + i];
-    uvarint(w, rows);
-    uvarint(w, ns ? b[4] : 0);
-    uvarint(w, file_id((const char *)(uintptr_t)b[3], 0));
-    uint32_t prev = 0;
-    for (uint32_t i = 1; i < ns; i++)
-      if (b[4 + i] != b[3 + i]) {
-        uvarint(w, i - prev);
-        svarint(w, (int32_t)(b[4 + i] - b[3 + i]) * 2);
-        prev = i;
-      }
+  for (uint32_t i = 0, ps = pkgStr; i < pkgs.n; i++) {
+    put32(w, ps);
+    ps += slen(pkgs.s[i]) + 1;
   }
-  // Strings: "", the file records, the name records (prefix index 1: "").
+  FOR_BLOCKS(b) line_program(w, &b);
   uint8_t z = 0, one = 1;
   put(w, &z, 1);
-  for (uint32_t i = 0; i < nfiles; i++) {
+  for (uint32_t i = 0; i < pkgs.n; i++) put(w, pkgs.s[i], slen(pkgs.s[i]) + 1);
+  for (uint32_t i = 0; i < files.n; i++) {
     put(w, &one, 1);
-    put(w, files[i], slen(files[i]));
-    put(w, &z, 1);
+    put(w, files.s[i], slen(files.s[i]) + 1);
   }
-  for (const uint32_t *b = next_block(start, end); b < end; b = next_block(b + 4 + b[1], end)) {
-    const char *name = (const char *)(uintptr_t)b[2];
-    put(w, &one, 1);
-    put(w, name, slen(name));
-    put(w, &z, 1);
+  FOR_BLOCKS(b) {
+    uvarint(w, intern(&pkgs, b.prefix, 0) + 1);
+    put(w, b.tail, slen(b.tail) + 1);
   }
-  (void)strsz;
 }
 
 static uint8_t *table;

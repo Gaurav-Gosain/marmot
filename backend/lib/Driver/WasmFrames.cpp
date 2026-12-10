@@ -23,13 +23,17 @@
 // were. Before a tail call the frame goes too.
 //
 // The site block of a function is a constant in the data section
-// "marmot_sites":
+// "marmot_sites", packed (alignment 1):
 //
-//   u32 magic "MFR1", u32 nsites, u32 name, u32 file, u32 line[nsites]
+//   uvarint nsites, u32 ctx, uvarint line[0], name tail, NUL,
+//   svarint line[i] - line[i-1] for i = 1 .. nsites-1
 //
-// name and file point to NUL terminated strings; each line is the line of the
-// call in the function (the outermost line of an inlined call). The address of
-// a line word is the site's "pc". The runtime (wasm-frames.o, linked with the
+// ctx points to {u32 prefix, u32 file}: the package prefix of the name
+// ("encoding/json.") and the file, both NUL terminated strings, shared by
+// the functions of a module with the same pair. The name tail is the rest of
+// the name. Each line is the line of call i in the function (the outermost
+// line of an inlined call). A block is longer than nsites bytes, so block +
+// i is the site's "pc", unique. The runtime (wasm-frames.o, linked with the
 // switch) walks the stack and builds the pc table from the blocks.
 //
 // MARMOT_WASM_FRAMES=fn has one site per function (its first line) and stores
@@ -52,6 +56,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -127,6 +132,28 @@ llvm::Constant *cstring(llvm::Module &m, llvm::StringMap<llvm::Constant *> &cach
   return it->second;
 }
 
+void putUvarint(std::string &s, uint64_t v) {
+  while (v >= 0x80) {
+    s.push_back(char(v | 0x80));
+    v >>= 7;
+  }
+  s.push_back(char(v));
+}
+
+void putSvarint(std::string &s, int64_t v) { putUvarint(s, (uint64_t(v) << 1) ^ uint64_t(v >> 63)); }
+
+// The package prefix of a Go name, up to the dot after its last path
+// element ("encoding/json." of "encoding/json.(*decodeState).object"), and
+// the rest. A name without a dot there (a C function) has no prefix.
+std::pair<std::string, std::string> splitName(const std::string &name) {
+  size_t slash = name.rfind('/', name.find('('));
+  size_t from = slash == std::string::npos ? 0 : slash + 1;
+  size_t dot = name.find('.', from);
+  if (dot == std::string::npos)
+    return {"", name};
+  return {name.substr(0, dot + 1), name.substr(dot + 1)};
+}
+
 // In a module that defines fn (the runtime bitcode), rename the definition
 // to __real_<fn> and send every call to __wrap_<fn>, as wasm-ld --wrap does.
 void wrap(llvm::Module &m, llvm::StringRef fn) {
@@ -150,7 +177,6 @@ bool marmotWasmFrames(llvm::Module &m) {
   wrap(m, "rt_ctx_switch");
   wrap(m, "rt_ctx_init_wasm");
   llvm::LLVMContext &ctx = m.getContext();
-  llvm::Type *i32 = llvm::Type::getInt32Ty(ctx);
   llvm::PointerType *ptr = llvm::PointerType::get(ctx, 0);
   llvm::Type *ip = m.getDataLayout().getIntPtrType(ctx);
   // Wasm globals (address space 1), which wasm-frames.o defines.
@@ -164,7 +190,7 @@ bool marmotWasmFrames(llvm::Module &m) {
   llvm::GlobalVariable *site = wasmGlobal("__marmot_fsite");
   llvm::AttributeList pushAttrs = llvm::AttributeList().addFnAttribute(ctx, llvm::Attribute::NoUnwind);
   llvm::FunctionCallee pushFn = m.getOrInsertFunction("__marmot_frames_push", pushAttrs, ip, ptr);
-  llvm::StringMap<llvm::Constant *> strs;
+  llvm::StringMap<llvm::Constant *> strs, ctxs;
   llvm::SmallVector<llvm::Function *, 0> funcs;
   for (llvm::Function &f : m)
     if (!skipFunction(f))
@@ -180,23 +206,39 @@ bool marmotWasmFrames(llvm::Module &m) {
       continue;
     llvm::DISubprogram *sp = f.getSubprogram();
     // The site block.
-    llvm::SmallVector<llvm::Constant *, 16> lines;
+    llvm::SmallVector<unsigned, 16> lines;
     if (mode == Mode::Fn)
-      lines.push_back(llvm::ConstantInt::get(i32, sp ? sp->getLine() : 0));
+      lines.push_back(sp ? sp->getLine() : 0);
     else
       for (llvm::CallBase *cb : calls)
-        lines.push_back(llvm::ConstantInt::get(i32, callLine(*cb, sp)));
-    llvm::ArrayType *linesTy = llvm::ArrayType::get(i32, lines.size());
-    llvm::StructType *blockTy = llvm::StructType::get(ctx, {i32, i32, ptr, ptr, linesTy});
-    llvm::Constant *init = llvm::ConstantStruct::get(
-        blockTy, {llvm::ConstantInt::get(i32, 0x3152464d), // "MFR1"
-                  llvm::ConstantInt::get(i32, lines.size()), cstring(m, strs, funcName(f)),
-                  cstring(m, strs, fileName(sp ? sp->getFile() : nullptr)),
-                  llvm::ConstantArray::get(linesTy, lines)});
-    auto *block = new llvm::GlobalVariable(m, blockTy, true, llvm::GlobalValue::PrivateLinkage, init,
+        lines.push_back(callLine(*cb, sp));
+    auto [prefix, tail] = splitName(funcName(f));
+    std::string file = fileName(sp ? sp->getFile() : nullptr);
+    llvm::Constant *&ctxRec = ctxs[prefix + '\0' + file];
+    if (!ctxRec) {
+      llvm::StructType *ctxTy = llvm::StructType::get(ctx, {ptr, ptr});
+      auto *g = new llvm::GlobalVariable(
+          m, ctxTy, true, llvm::GlobalValue::PrivateLinkage,
+          llvm::ConstantStruct::get(ctxTy, {cstring(m, strs, prefix), cstring(m, strs, file)}), ".marmot.frames.ctx");
+      g->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
+      g->setAlignment(llvm::Align(4));
+      ctxRec = g;
+    }
+    std::string head, rest;
+    putUvarint(head, lines.size());
+    putUvarint(rest, lines[0]);
+    rest += tail;
+    rest.push_back('\0');
+    for (size_t i = 1; i < lines.size(); i++)
+      putSvarint(rest, int64_t(lines[i]) - int64_t(lines[i - 1]));
+    llvm::Constant *headC = llvm::ConstantDataArray::getString(ctx, head, false);
+    llvm::Constant *restC = llvm::ConstantDataArray::getString(ctx, rest, false);
+    llvm::StructType *blockTy = llvm::StructType::get(ctx, {headC->getType(), ptr, restC->getType()}, true);
+    auto *block = new llvm::GlobalVariable(m, blockTy, true, llvm::GlobalValue::PrivateLinkage,
+                                           llvm::ConstantStruct::get(blockTy, {headC, ctxRec, restC}),
                                            ".marmot.frames.block");
     block->setSection("marmot_sites");
-    block->setAlignment(llvm::Align(4));
+    block->setAlignment(llvm::Align(1));
     llvm::DebugLoc loc;
     if (sp)
       loc = llvm::DILocation::get(ctx, 0, 0, sp);
