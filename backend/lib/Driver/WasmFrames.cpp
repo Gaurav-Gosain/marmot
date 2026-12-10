@@ -1,32 +1,41 @@
-// WasmFrames.cpp: a frame chain in the module, for stacks on any wasm host.
+// WasmFrames.cpp: a frame stack in the module, for stacks on any wasm host.
 //
 // wasm has no instruction that reads the call stack, and a plain WASI host
 // (wasmtime, wasmer, node's WASI) offers no import that does. So
 // runtime.Callers, tracebacks and the block and mutex profiles had no frames
-// there. With MARMOT_WASM_FRAMES=1 every function that makes calls keeps a
-// record of two words in its frame, linked through the wasm global
-// __marmot_frame:
+// there. With MARMOT_WASM_FRAMES=1 every function that makes calls pushes one
+// word on a frame stack, an array per goroutine whose top is the wasm global
+// __marmot_ftop:
 //
-//   entry:          rec.prev = __marmot_frame; __marmot_frame = &rec
-//   before a call:  rec.site = &site (a word of the function's site block)
-//   at a return:    __marmot_frame = rec.prev
-//   after setjmp:   __marmot_frame = &rec (a longjmp left a deeper record)
+//   entry:          T = __marmot_ftop; if (T & kSegMask) == 0: T = grow(T)
+//                   __marmot_ftop = T + 4
+//   before a call:  *T = &site (a line word of the function's site block)
+//   after setjmp:   __marmot_ftop = T + 4 (a longjmp left a deeper top)
+//   at a return:    __marmot_ftop = the T read at entry
 //
-// Before a tail call the record goes too. The site block of a function is a
-// constant in the data section "marmot_sites":
+// The stack is a list of segments of kSeg bytes, aligned to their size: a
+// top at a segment boundary (or 0) asks __marmot_frames_grow for the next
+// segment (wasm-frames.o). A function needs no shadow stack frame for this,
+// so the stack limit checks stay where they were. Before a tail call the
+// frame goes too.
+//
+// The site block of a function is a constant in the data section
+// "marmot_sites":
 //
 //   u32 magic "MFR1", u32 nsites, u32 name, u32 file, u32 line[nsites]
 //
 // name and file point to NUL terminated strings; each line is the line of the
 // call in the function (the outermost line of an inlined call). The address of
 // a line word is the site's "pc". The runtime (wasm-frames.o, linked with the
-// switch) walks the chain and builds the pc table from the blocks.
+// switch) walks the stack and builds the pc table from the blocks.
 //
 // MARMOT_WASM_FRAMES=fn stores the function's one site at entry and nothing
 // before calls: names in profiles and tracebacks, no lines, less code.
 //
-// The pass runs before the stack limit checks, which then see the record's
-// frame.
+// The goroutine switch must keep each goroutine's top: in a module that holds
+// the runtime (release: the runtime bitcode is linked in), the pass renames
+// rt_ctx_switch and rt_ctx_init_wasm to __real_* and calls __wrap_*, which
+// wasm-frames.o defines; dev links do the same with wasm-ld --wrap.
 
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Constants.h"
@@ -34,6 +43,7 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
+#include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/Module.h"
 #include "llvm/TargetParser/Triple.h"
 
@@ -42,6 +52,9 @@
 #include <string>
 
 namespace {
+
+// The segment size of the frame stack; wasm-frames.o uses the same.
+constexpr uint32_t kSeg = 2048;
 
 enum class Mode { Off, Sites, Fn };
 
@@ -60,14 +73,16 @@ bool realCall(llvm::Instruction &inst) {
   return cb && !cb->isInlineAsm() && !llvm::isa<llvm::IntrinsicInst>(cb);
 }
 
-// The runtime's switch code runs with the shadow stack moved or unwinding:
-// no record there (arch_wasm32.c, jspi_wasm32.c).
+// The runtime's switch code runs with the shadow stack moved or unwinding,
+// and the frame stack's own code runs below it: no push there.
 bool skipFunction(llvm::Function &f) {
   if (f.isDeclaration() || f.hasFnAttribute(llvm::Attribute::Naked))
     return true;
   llvm::StringRef n = f.getName();
   return n == "ctx_run" || n == "rt_ctx_switch" || n == "rt_spill_regs" || n == "unwind_to" ||
-         n.starts_with("jspi_") || n == "rt_wasm_host_callers" || n == "rt_wasm_host_pcln";
+         n == "rt_ctx_init_wasm" || n.starts_with("jspi_") || n.starts_with("__marmot_frames") ||
+         n.starts_with("__wrap_") || n.starts_with("__real_") || n == "rt_wasm_host_callers" ||
+         n == "rt_wasm_host_pcln";
 }
 
 std::string funcName(llvm::Function &f) {
@@ -113,6 +128,17 @@ llvm::Constant *cstring(llvm::Module &m, llvm::StringMap<llvm::Constant *> &cach
   return it->second;
 }
 
+// In a module that defines fn (the runtime bitcode), rename the definition
+// to __real_<fn> and send every call to __wrap_<fn>, as wasm-ld --wrap does.
+void wrap(llvm::Module &m, llvm::StringRef fn) {
+  llvm::Function *f = m.getFunction(fn);
+  if (!f || f->isDeclaration())
+    return;
+  llvm::FunctionCallee w = m.getOrInsertFunction(("__wrap_" + fn).str(), f->getFunctionType());
+  f->setName("__real_" + fn);
+  f->replaceUsesWithIf(w.getCallee(), [](llvm::Use &u) { return llvm::isa<llvm::CallBase>(u.getUser()); });
+}
+
 } // namespace
 
 bool marmotWasmFrames(llvm::Module &m) {
@@ -122,16 +148,20 @@ bool marmotWasmFrames(llvm::Module &m) {
   Mode mode = frameMode();
   if (mode == Mode::Off)
     return true;
+  wrap(m, "rt_ctx_switch");
+  wrap(m, "rt_ctx_init_wasm");
   llvm::LLVMContext &ctx = m.getContext();
   llvm::Type *i32 = llvm::Type::getInt32Ty(ctx);
   llvm::PointerType *ptr = llvm::PointerType::get(ctx, 0);
   llvm::Type *ip = m.getDataLayout().getIntPtrType(ctx);
-  llvm::StructType *recTy = llvm::StructType::get(ctx, {ptr, ptr});
-  llvm::GlobalVariable *head = m.getGlobalVariable("__marmot_frame");
-  if (!head)
+  llvm::GlobalVariable *top = m.getGlobalVariable("__marmot_ftop");
+  if (!top)
     // A wasm global (address space 1), which wasm-frames.o defines.
-    head = new llvm::GlobalVariable(m, ip, false, llvm::GlobalValue::ExternalLinkage, nullptr, "__marmot_frame",
-                                    nullptr, llvm::GlobalValue::NotThreadLocal, 1);
+    top = new llvm::GlobalVariable(m, ip, false, llvm::GlobalValue::ExternalLinkage, nullptr, "__marmot_ftop",
+                                   nullptr, llvm::GlobalValue::NotThreadLocal, 1);
+  llvm::AttributeList growAttrs =
+      llvm::AttributeList().addFnAttribute(ctx, llvm::Attribute::NoUnwind).addFnAttribute(ctx, llvm::Attribute::Cold);
+  llvm::FunctionCallee grow = m.getOrInsertFunction("__marmot_frames_grow", growAttrs, ip, ip);
   llvm::StringMap<llvm::Constant *> strs;
   llvm::SmallVector<llvm::Function *, 0> funcs;
   for (llvm::Function &f : m)
@@ -174,33 +204,51 @@ bool marmotWasmFrames(llvm::Module &m) {
     llvm::DebugLoc loc;
     if (sp)
       loc = llvm::DILocation::get(ctx, 0, 0, sp);
-    // The record, a static alloca in the entry block, linked at entry.
-    llvm::BasicBlock &entry = f.getEntryBlock();
-    llvm::IRBuilder<> b(&entry, entry.getFirstInsertionPt());
+    // Entry: T, the next segment at a boundary, the push.
+    llvm::BasicBlock *old = &f.getEntryBlock();
+    llvm::BasicBlock *entry = llvm::BasicBlock::Create(ctx, "frames.entry", &f, old);
+    llvm::BasicBlock *growBB = llvm::BasicBlock::Create(ctx, "frames.grow", &f, old);
+    llvm::BasicBlock *push = llvm::BasicBlock::Create(ctx, "frames.push", &f, old);
+    // Static allocas stay in the entry block.
+    llvm::SmallVector<llvm::AllocaInst *, 16> statics;
+    for (llvm::Instruction &inst : *old)
+      if (auto *a = llvm::dyn_cast<llvm::AllocaInst>(&inst); a && a->isStaticAlloca())
+        statics.push_back(a);
+    for (llvm::AllocaInst *a : statics)
+      a->moveBefore(*entry, entry->end());
+    llvm::IRBuilder<> b(entry);
     b.SetCurrentDebugLocation(loc);
-    llvm::AllocaInst *rec = b.CreateAlloca(recTy, nullptr, "frame.rec");
-    llvm::Value *prevSlot = b.CreateStructGEP(recTy, rec, 0);
-    llvm::Value *siteSlot = b.CreateStructGEP(recTy, rec, 1);
-    llvm::Value *recInt = b.CreatePtrToInt(rec, ip);
-    b.CreateStore(b.CreateIntToPtr(b.CreateLoad(ip, head), ptr), prevSlot);
-    b.CreateStore(recInt, head);
+    llvm::Value *t0 = b.CreateLoad(ip, top, "frames.top");
+    llvm::Value *atBoundary = b.CreateICmpEQ(b.CreateAnd(t0, kSeg - 1), llvm::ConstantInt::get(ip, 0));
+    llvm::MDBuilder md(ctx);
+    b.CreateCondBr(atBoundary, growBB, push, md.createUnlikelyBranchWeights());
+    b.SetInsertPoint(growBB);
+    llvm::Value *t1 = b.CreateCall(grow, {t0});
+    b.CreateBr(push);
+    b.SetInsertPoint(push);
+    llvm::PHINode *t = b.CreatePHI(ip, 2, "frames.slot");
+    t->addIncoming(t0, entry);
+    t->addIncoming(t1, growBB);
+    llvm::Value *next = b.CreateAdd(t, llvm::ConstantInt::get(ip, 4));
+    b.CreateStore(next, top);
+    llvm::Value *slot = b.CreateIntToPtr(t, ptr);
     if (mode == Mode::Fn)
-      b.CreateStore(site(0), siteSlot);
-    // Each call: its site; after setjmp, the record again.
+      b.CreateStore(site(0), slot);
+    b.CreateBr(old);
+    // Each call: its site; after setjmp, the push again.
     for (unsigned i = 0; i < calls.size(); i++) {
       llvm::CallBase *cb = calls[i];
       if (mode == Mode::Sites) {
         llvm::IRBuilder<> cbld(cb);
-        cbld.CreateStore(site(i), siteSlot);
+        cbld.CreateStore(site(i), slot);
       }
-      if (cb->hasFnAttr(llvm::Attribute::ReturnsTwice)) {
+      if (cb->hasFnAttr(llvm::Attribute::ReturnsTwice))
         if (auto *ci = llvm::dyn_cast<llvm::CallInst>(cb)) {
           llvm::IRBuilder<> after(ci->getNextNode());
-          after.CreateStore(after.CreatePtrToInt(rec, ip), head);
+          after.CreateStore(next, top);
         }
-      }
     }
-    // Each return, and each tail call (its frame goes first): unlink.
+    // Each return, and each tail call (its frame goes first): pop.
     for (llvm::BasicBlock &bb : f) {
       llvm::Instruction *term = bb.getTerminator();
       if (!term || !llvm::isa<llvm::ReturnInst>(term))
@@ -212,7 +260,7 @@ bool marmotWasmFrames(llvm::Module &m) {
         prev->setTailCallKind(llvm::CallInst::TCK_None);
       llvm::IRBuilder<> rb(at);
       rb.SetCurrentDebugLocation(loc);
-      rb.CreateStore(rb.CreatePtrToInt(rb.CreateLoad(ptr, prevSlot), ip), head);
+      rb.CreateStore(t0, top);
     }
   }
   return true;

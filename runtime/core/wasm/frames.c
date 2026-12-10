@@ -1,32 +1,100 @@
-// wasm-frames.o: the runtime half of the wasm frame chain (the backend's
+// wasm-frames.o: the runtime half of the wasm frame stack (the backend's
 // WasmFrames.cpp, MARMOT_WASM_FRAMES), linked only with the switch. It
-// defines the wasm global __marmot_frame and the two hooks that pcln.c calls
-// when they are linked (weak references), so the runtime finds frames and
-// names on any wasm host, with no host import:
+// defines the wasm global __marmot_ftop, the segments of the frame stack,
+// the goroutine switch wrappers, and the two hooks that pcln.c calls when
+// they are linked (weak references), so the runtime finds frames and names
+// on any wasm host, with no host import:
 //
-//   rt_wasm_host_callers(buf, max): the sites of the records on the chain,
-//     innermost first, as offsets from the start of the "marmot_sites"
-//     section (pcln.c adds 1; lookups use pc-1, the site itself).
+//   rt_wasm_host_callers(buf, max): the sites on the frame stack, innermost
+//     first, as offsets from the start of the "marmot_sites" section (pcln.c
+//     adds 1; lookups use pc-1, the site itself).
 //   rt_wasm_host_pcln(ptr, cap): a pc table (MPCW: "MPCW", the code start 0,
 //     then a version 2 MRMTPCLN table) whose "code" is that section: each
 //     function covers its site block's line words, one quantum (4) per site.
 //     Built from the blocks on the first call.
 //
-// The walk stops at a record outside the running goroutine's stack or not
-// above the one before: a goroutine's first record holds whatever the
-// goroutine that ran before it had linked.
+// The frame stack is a list of segments of FRAMES_SEG bytes, aligned to
+// their size. A segment starts with four words: the top below it (0: none),
+// a cached next segment, and (the first segment of a goroutine) the
+// goroutine's entry and argument. Pushes start after them. A goroutine's
+// first segment is the bottom of its stack (__wrap_rt_ctx_init_wasm); later
+// ones come from the heap. Each goroutine switch keeps the switching
+// goroutine's top in a local of __wrap_rt_ctx_switch, which Asyncify saves.
 #include <stdint.h>
 
 #include "../src/internal.h"
 
 #if RT_ARCH_WASM32
 
-__asm__(".globl __marmot_frame\n.globaltype __marmot_frame, i32\n__marmot_frame:\n");
+#define FRAMES_SEG 2048u  // WasmFrames.cpp kSeg
+#define FRAMES_MASK (FRAMES_SEG - 1)
+#define FRAMES_HDR 16u
 
-static inline uintptr_t frame_head(void) {
+__asm__(".globl __marmot_ftop\n.globaltype __marmot_ftop, i32\n__marmot_ftop:\n");
+
+static inline uintptr_t get_ftop(void) {
   uintptr_t v;
-  __asm__ volatile("global.get __marmot_frame\n\tlocal.set %0" : "=r"(v));
+  __asm__ volatile("global.get __marmot_ftop\n\tlocal.set %0" : "=r"(v));
   return v;
+}
+
+static inline void set_ftop(uintptr_t v) {
+  __asm__ volatile("local.get %0\n\tglobal.set __marmot_ftop" ::"r"(v));
+}
+
+static uint32_t *seg_alloc(void) {
+  // os_map returns page-aligned memory: aligned to FRAMES_SEG too.
+  uint32_t *s = os_map(FRAMES_SEG);
+  if (!s) rt_throw("out of memory allocating the frame stack");
+  s[1] = 0;
+  return s;
+}
+
+static uint32_t *g0_seg;
+
+// The slot for a push at top t, a segment boundary or 0: the first slot of
+// the next segment (the cached one, or a new one).
+uintptr_t __marmot_frames_grow(uintptr_t t) {
+  uint32_t *s;
+  if (t) {
+    uint32_t *full = (uint32_t *)(t - FRAMES_SEG);
+    if (!full[1]) full[1] = (uint32_t)(uintptr_t)seg_alloc();
+    s = (uint32_t *)(uintptr_t)full[1];
+  } else {
+    if (!g0_seg) g0_seg = seg_alloc();
+    s = g0_seg;
+  }
+  s[0] = (uint32_t)t;
+  return (uintptr_t)s + FRAMES_HDR;
+}
+
+void __real_rt_ctx_switch(void **save, void *to);
+void *__real_rt_ctx_init_wasm(uintptr_t lo, uintptr_t hi, void (*fn)(void *), void *arg);
+
+NOINLINE void __wrap_rt_ctx_switch(void **save, void *to) {
+  uintptr_t t = get_ftop();
+  __real_rt_ctx_switch(save, to);
+  set_ftop(t);  // resumed
+}
+
+// A goroutine's entry: its frame stack starts at its first segment.
+static void frames_start(void *p) {
+  uint32_t *s = p;
+  void (*fn)(void *) = (void (*)(void *))(uintptr_t)s[2];
+  void *arg = (void *)(uintptr_t)s[3];
+  set_ftop((uintptr_t)s + FRAMES_HDR);
+  fn(arg);
+}
+
+void *__wrap_rt_ctx_init_wasm(uintptr_t lo, uintptr_t hi, void (*fn)(void *), void *arg) {
+  uintptr_t seg = (lo + FRAMES_MASK) & ~(uintptr_t)FRAMES_MASK;
+  if (seg + 2 * FRAMES_SEG > hi) rt_throw("wasm frames: goroutine stack too small for the frame stack");
+  uint32_t *s = (uint32_t *)seg;
+  s[0] = 0;
+  s[1] = 0;
+  s[2] = (uint32_t)(uintptr_t)fn;
+  s[3] = (uint32_t)(uintptr_t)arg;
+  return __real_rt_ctx_init_wasm(seg + FRAMES_SEG, hi, frames_start, s);
 }
 
 // The site blocks (wasm-ld's encapsulation symbols of the section).
@@ -35,29 +103,19 @@ extern const uint32_t __stop_marmot_sites[] __attribute__((weak));
 
 #define FRAMES_MAGIC 0x3152464du  // "MFR1"
 
-struct frame_rec {
-  struct frame_rec *prev;
-  const uint32_t *site;
-};
-
 int32_t rt_wasm_host_callers(uint32_t *buf, int32_t max) {
   if (!__start_marmot_sites) return 0;
   uintptr_t base = (uintptr_t)__start_marmot_sites, end = (uintptr_t)__stop_marmot_sites;
-  uintptr_t lo = 0, hi = UINTPTR_MAX;
-  rt_m *m = getm();
-  if (m) {
-    rt_g *g = m->curg ? m->curg : &m->g0;
-    if (g->stack_hi > g->stack_lo) lo = g->stack_lo, hi = g->stack_hi;
-  }
   int32_t n = 0;
-  uintptr_t last = 0;
-  for (struct frame_rec *r = (struct frame_rec *)frame_head(); r && n < max; r = r->prev) {
-    uintptr_t a = (uintptr_t)r;
-    if (a < lo || a >= hi || a <= last || (a & 3)) break;
-    last = a;
-    uintptr_t s = (uintptr_t)r->site;
-    if (s < base || s >= end) continue;  // no call yet
-    buf[n++] = (uint32_t)(s - base);
+  uintptr_t cur = get_ftop();
+  for (int steps = 0; cur && !(cur & 3) && n < max && steps < 1 << 20; steps++) {
+    if ((cur & FRAMES_MASK) == FRAMES_HDR) {
+      cur = *(uint32_t *)(cur - FRAMES_HDR);  // the segment below
+      continue;
+    }
+    cur -= 4;
+    uintptr_t s = *(uint32_t *)cur;
+    if (s >= base && s < end) buf[n++] = (uint32_t)(s - base);
   }
   return n;
 }
