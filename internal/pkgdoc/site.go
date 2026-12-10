@@ -20,7 +20,9 @@ import (
 var assets embed.FS
 
 var tmpl = template.Must(template.New("").Funcs(template.FuncMap{
-	"join": strings.Join,
+	"join":     strings.Join,
+	"relpath":  relPath,
+	"slashwbr": slashWbr,
 }).ParseFS(assets, "assets/*.tmpl"))
 
 // Options control the generated site.
@@ -353,6 +355,41 @@ func (s *site) modules() []moduleView {
 		return mods[i].Path < mods[j].Path
 	})
 	return mods
+}
+
+// relPath is the path of package p under the heading of module mod on the
+// home page: "web/fetch" for github.com/x/m/web/fetch in github.com/x/m,
+// and the last element of the module path for the package at its root.
+// Standard library paths stay whole.
+func relPath(mod, p string) string {
+	switch {
+	case mod == "" || mod == "std":
+		return p
+	case p == mod:
+		return path.Base(mod)
+	case strings.HasPrefix(p, mod+"/"):
+		return p[len(mod)+1:]
+	}
+	return p
+}
+
+// slashWbr escapes a package path for the home page. Each element, with
+// the slash after it, is a span that does not wrap, and a <wbr> follows
+// each slash. So a narrow window breaks the path only after a slash, also
+// where an element has a hyphen.
+func slashWbr(p string) template.HTML {
+	var b strings.Builder
+	parts := strings.Split(p, "/")
+	for i, s := range parts {
+		b.WriteString(`<span class="seg">`)
+		b.WriteString(template.HTMLEscapeString(s))
+		if i < len(parts)-1 {
+			b.WriteString("/</span><wbr>")
+		} else {
+			b.WriteString("</span>")
+		}
+	}
+	return template.HTML(b.String())
 }
 
 func (s *site) home() error {

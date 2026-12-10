@@ -101,10 +101,10 @@
     <p class="alt">For agents: <a href="llms.txt">llms.txt</a> <span class="dot" aria-hidden="true"></span> <a href="llms-full.txt">llms-full.txt</a> <span class="dot" aria-hidden="true"></span> <a href="index.json">index.json</a></p>
     <div class="side-filter"><input id="filter" type="search" placeholder="Filter packages" aria-label="Filter packages" autocomplete="off" spellcheck="false"></div>
   </div>
-  {{range .Modules}}<section class="sec">
-    <h2>{{.Path}}{{with .Version}} <span class="ver">{{.}}</span>{{end}}</h2>
+  {{range .Modules}}{{$mod := .Path}}<section class="sec">
+    <h2>{{slashwbr .Path}}{{with .Version}} <span class="ver">{{.}}</span>{{end}}</h2>
     <table class="pkglist"><tbody>
-    {{range .Pkgs}}<tr data-sym="{{.Path}}"><td><a href="{{.Path}}/index.html">{{.Path}}</a></td><td>{{.Synopsis}}</td></tr>
+    {{range .Pkgs}}<tr data-sym="{{.Path}}"><td><a href="{{.Path}}/index.html" title="{{.Path}}">{{slashwbr (relpath $mod .Path)}}</a></td><td>{{.Synopsis}}</td></tr>
     {{end}}</tbody></table>
   </section>{{end}}
   {{template "foot" .}}

@@ -297,6 +297,24 @@ pre.source .l:target { background: var(--accent-tint); }
 .pkglist td { padding: 0.55rem 1rem 0.55rem 0; border-bottom: 1px solid var(--border); vertical-align: top; }
 .pkglist td:first-child { width: 16rem; font-family: var(--font-mono); font-size: 0.8125rem; white-space: nowrap; }
 .home .side-filter { max-width: 24rem; margin-top: 1.25rem; }
+/* The index page has no contents list and no rail. Its column sits in the
+   middle of the window, and on a wide window the package list takes two
+   columns. Package pages keep their layout. */
+.home { max-width: 80rem; margin: 0 auto; }
+.home > * { max-width: none; }
+.home .pkg-head { max-width: 52rem; }
+/* Each row is the path with the synopsis under it. A path breaks only after
+   a slash, at the <wbr> that the template puts there. */
+.home .pkglist, .home .pkglist tbody { display: block; }
+.home .pkglist tr { display: block; padding: 0.55rem 0; break-inside: avoid; border-bottom: 1px solid var(--border); }
+.home .pkglist tr[hidden] { display: none; }
+.home .pkglist td { display: block; padding: 0; border-bottom: 0; }
+.home .pkglist td:first-child { width: auto; white-space: normal; overflow-wrap: normal; word-break: normal; }
+.home .pkglist td + td { margin-top: 0.15rem; color: var(--muted); }
+.home .seg { white-space: nowrap; }
+@media (min-width: 72rem) {
+  .home .pkglist tbody { columns: 2; column-gap: 3rem; }
+}
 .foot { margin-top: 5rem; padding-top: 1rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.8125rem; }
 
 @media (max-width: 60rem) {
