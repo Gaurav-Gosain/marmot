@@ -65,6 +65,12 @@ RT_API void rt_parallel_for(int64_t n, int64_t grain,
     body(ctx, 0, n);
     return;
   }
+#if RT_OS_WASI
+  // One P on WASI (sched.nprocs is 1), so helpers is 0 and the loop ran
+  // above. The trap ends the function here: the park below would make
+  // Asyncify instrument every caller (sort_u64 and the parallel loops).
+  __builtin_trap();
+#endif
   pfor pf;
   pf.body = body;
   pf.ctx = ctx;

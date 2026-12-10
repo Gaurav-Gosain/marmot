@@ -1738,11 +1738,16 @@ RT_API int32_t rt_procpin(void) {
   // its per-P array by GOMAXPROCS and indexes it by this id (TestPoolGC:
   // index out of range [15] with length 1). Yield until the P is live. A
   // stop of the world waits for a pinned M, so GOMAXPROCS cannot shrink
-  // under a pin, and a nested pin needs no check.
+  // under a pin, and a nested pin needs no check. WASI has one P from the
+  // start (procs_set changes nothing there), so no P is retired, and the
+  // loop stays out: its rt_gosched made Asyncify instrument every caller of
+  // procPin (sync.Pool, so fmt and most of a program).
+#if !RT_OS_WASI
   while (m->locks == 0 && m->p && m->p->id >= atomic_load(&sched.nprocs)) {
     rt_gosched();
     m = getm();
   }
+#endif
   m->locks++;
   return m->p ? m->p->id : 0;
 }

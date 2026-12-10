@@ -25,18 +25,17 @@ indirect rt_stack_overflow stack the report runs on overflow_stack
 indirect rt_cgo_keep host an empty inline asm statement, no call
 
 # Goroutine entries and Go callbacks.
-indirect gstart go,main_entry,pfor_helper,timerproc,finproc,idle_gc_proc,procs_proc the goroutine's entry: Go code or a runtime goroutine
+indirect gstart go,main_entry,timerproc,finproc,idle_gc_proc,procs_proc the goroutine's entry: Go code or a runtime goroutine
 indirect finproc go finalizers and cleanups are Go functions
 indirect main_entry go runtime.mainExit
 [asyncify] indirect nested_entry go a //go:wasmexport wrapper
 [asyncify] indirect rt_wasm_reactor_park go a //go:wasmexport wrapper
 indirect timerproc go timer functions from time.go
-indirect pfor_run go,count_part,scatter_part loop bodies from the compiler, or the radix sort parts
 indirect rt_parallel_for go,count_part,scatter_part loop bodies from the compiler, or the radix sort parts
-[asyncify] indirect sched_req go,fin_unlock,tlock_unlock,sleep_park,pfor_unlock,host_unlock,procs_park_done,idle_gc_park_done,pd_unlock the unlock function of a park, and bubbleIdle
-[jspi] indirect sched_req go,fin_unlock,tlock_unlock,sleep_park,pfor_unlock,procs_park_done,idle_gc_park_done,pd_unlock the unlock function of a park, and bubbleIdle
-[asyncify] indirect schedule_loop go,fin_unlock,tlock_unlock,sleep_park,pfor_unlock,host_unlock,procs_park_done,idle_gc_park_done,pd_unlock,timers_check,netpoll,host_poll park unlock functions and the findrunnable hooks
-[jspi] indirect schedule_loop go,fin_unlock,tlock_unlock,sleep_park,pfor_unlock,procs_park_done,idle_gc_park_done,pd_unlock,timers_check,netpoll park unlock functions and the findrunnable hooks
+[asyncify] indirect sched_req go,fin_unlock,tlock_unlock,sleep_park,host_unlock,procs_park_done,idle_gc_park_done,pd_unlock the unlock function of a park, and bubbleIdle
+[jspi] indirect sched_req go,fin_unlock,tlock_unlock,sleep_park,procs_park_done,idle_gc_park_done,pd_unlock the unlock function of a park, and bubbleIdle
+[asyncify] indirect schedule_loop go,fin_unlock,tlock_unlock,sleep_park,host_unlock,procs_park_done,idle_gc_park_done,pd_unlock,timers_check,netpoll,host_poll park unlock functions and the findrunnable hooks
+[jspi] indirect schedule_loop go,fin_unlock,tlock_unlock,sleep_park,procs_park_done,idle_gc_park_done,pd_unlock,timers_check,netpoll park unlock functions and the findrunnable hooks
 
 indirect gc_collect host inline asm that keeps the spilled registers live
 
