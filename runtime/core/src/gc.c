@@ -1914,6 +1914,20 @@ RT_API void rt_gc_release(void) {
 // roots (a larger body frame kept a dead 4 MiB string alive).
 static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp);
 
+#if RT_ARCH_WASM32
+typedef struct gc_collect_args {
+  bool forced;
+  void *sp, *fp;
+} gc_collect_args;
+
+static gc_collect_args gc_collect_args_wasm;
+
+static void gc_collect_on_stack(void *p) {
+  gc_collect_args *a = p;
+  gc_collect_body(a->forced, a->sp, a->fp);
+}
+#endif
+
 NOINLINE void gc_collect(bool forced) {
 #if RT_OS_WASI
   if (UNLIKELY(atomic_load(&gc_holds) > 0)) {  // rt_gc_hold
@@ -1930,8 +1944,14 @@ NOINLINE void gc_collect(bool forced) {
   // The shadow frame of this function is regs: a stop point below it would
   // make the frames the collection runs in roots of this goroutine.
   if (UNLIKELY((uintptr_t)sp < (uintptr_t)regs)) rt_throw("gc: the stop point lies below gc_collect's frame");
-#endif
+  // The collection runs on the collector's own stack (arch_wasm32.c). Its
+  // arguments are in a static, so that the frame stays regs alone;
+  // collections do not nest (rt_wasm_gc_stack throws).
+  gc_collect_args_wasm = (gc_collect_args){forced, sp, __builtin_frame_address(0)};
+  rt_wasm_gc_stack(gc_collect_on_stack, &gc_collect_args_wasm);
+#else
   gc_collect_body(forced, sp, __builtin_frame_address(0));
+#endif
   __asm__ volatile("" ::"r"(regs) : "memory");
 }
 

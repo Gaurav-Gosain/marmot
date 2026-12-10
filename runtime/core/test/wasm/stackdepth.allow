@@ -1,0 +1,70 @@
+# make stack-depth (test/wasm/stackdepth.mjs): the C runtime functions whose
+# stack use the call graph cannot bound, each with its bound or the reason
+# that it is safe. The format is in stackdepth.mjs. Both switch modes read
+# this file; a line for one mode only starts with [asyncify] or [jspi].
+# Inline asm (the stack pointer and limit globals) shows in the call graph
+# as an indirect call: such functions name host.
+
+# The collector runs on its own stack (arch_wasm32.c, gc.c gc_collect).
+switch rt_wasm_gc_stack gc_collect_on_stack 16384 the collection runs on the collector's own stack
+
+# Context entries: the call runs after the stack pointer moved to another stack.
+indirect rt_ctx_switch host Asyncify or JSPI switch imports, wasm exceptions, inline asm
+indirect rt_spill_regs host Asyncify imports, inline asm
+[asyncify] indirect ctx_run stack,host the context's entry (wasi_main, gstart) on its own stack; Asyncify imports
+[asyncify] indirect ctx_run_host stack,host the context's entry (wasi_main, gstart, nested_entry) on its own stack; Asyncify imports
+[asyncify] indirect rt_ctx_host_return host Asyncify imports, inline asm
+[asyncify] indirect rt_ctx_host_run host inline asm
+[asyncify] indirect rt_ctx_start_host host inline asm
+[asyncify] indirect rt_ctx_start host inline asm
+[jspi] indirect rt_ctx_start go,wasi_main wasi_main on the stack of _start
+[jspi] indirect gorun_next stack gstart on the context's stack
+[jspi] indirect jspi_gorun_loop gorun_next the loop of an engine stack
+[jspi] indirect marmot_gorun stack,host it moves to the engine stack frame first
+indirect rt_stack_overflow stack the report runs on overflow_stack
+indirect rt_cgo_keep host an empty inline asm statement, no call
+
+# Goroutine entries and Go callbacks.
+indirect gstart go,main_entry,pfor_helper,timerproc,finproc,idle_gc_proc,procs_proc the goroutine's entry: Go code or a runtime goroutine
+indirect finproc go finalizers and cleanups are Go functions
+indirect main_entry go runtime.mainExit
+[asyncify] indirect nested_entry go a //go:wasmexport wrapper
+[asyncify] indirect rt_wasm_reactor_park go a //go:wasmexport wrapper
+indirect timerproc go timer functions from time.go
+indirect pfor_run go,count_part,scatter_part loop bodies from the compiler, or the radix sort parts
+indirect rt_parallel_for go,count_part,scatter_part loop bodies from the compiler, or the radix sort parts
+[asyncify] indirect sched_req go,fin_unlock,tlock_unlock,sleep_park,pfor_unlock,host_unlock,procs_park_done,idle_gc_park_done,pd_unlock the unlock function of a park, and bubbleIdle
+[jspi] indirect sched_req go,fin_unlock,tlock_unlock,sleep_park,pfor_unlock,procs_park_done,idle_gc_park_done,pd_unlock the unlock function of a park, and bubbleIdle
+[asyncify] indirect schedule_loop go,fin_unlock,tlock_unlock,sleep_park,pfor_unlock,host_unlock,procs_park_done,idle_gc_park_done,pd_unlock,timers_check,netpoll,host_poll park unlock functions and the findrunnable hooks
+[jspi] indirect schedule_loop go,fin_unlock,tlock_unlock,sleep_park,pfor_unlock,procs_park_done,idle_gc_park_done,pd_unlock,timers_check,netpoll park unlock functions and the findrunnable hooks
+
+indirect gc_collect host inline asm that keeps the spilled registers live
+
+# Collector callbacks: they run on the collector's stack, and count there.
+indirect gc_collect_body go,helpers_init,drain_serial,drain_parallel,timers_scan_roots helpers_init, drain_fn, the timer root scan, and clearpool (Go)
+indirect mark_roots timers_scan_roots,drain_serial,drain_parallel the timer root scan and drain_fn
+indirect stackmap_check drain_serial,drain_parallel drain_fn
+indirect verify_mark drain_serial,drain_parallel drain_fn (MARMOT_GC_VERIFY)
+indirect memprof_sweep is_marked the mark test
+indirect os_data_segments scan_data_segment the data segment scan
+indirect poison_gc set_marked the mark setter
+indirect regions_scan_roots gc_scan_range the range scan
+indirect rt_ctx_scan_wasm gc_scan_range the range scan
+indirect sched_scan_roots gc_scan_range the range scan
+indirect timers_scan_roots gc_scan_range the range scan
+
+# Scheduler and timer hooks.
+indirect newproc sysmon_start hook_sysmon_start, which returns at once on WASI
+[asyncify] indirect host_poll netpoll prev_netpoll
+indirect sched_timer_added netpoll_break the netpoll wakeup
+indirect timers_check sleep_wake,deadline_read,deadline_write internal timer functions
+
+# Callers only on other targets or in tests.
+indirect sched_each_g unused dump_g in fatal.c, not on wasm
+indirect sched_each_running_m unused dump_m in fatal.c, not on wasm
+indirect sched_test_scan_frames unused the C tests call it
+indirect sched_each_slot unused the concurrent cycle's sudog walk, not on wasm
+
+# Recursion.
+recursive fintab_insert 2 fintab_grow reinserts into a table it just doubled, which does not grow again
+recursive quick_u64 26 recursion on the smaller part only: depth at most log2(n) - 4 for n below 2^30

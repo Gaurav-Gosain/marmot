@@ -381,6 +381,8 @@ void *rt_ctx_init_wasm(uintptr_t lo, uintptr_t hi, void (*fn)(void *), void *arg
 // The parts of a goroutine stack [lo, hi) saved at sp that hold roots.
 void rt_ctx_scan_wasm(uintptr_t sp, uintptr_t lo, uintptr_t hi, void (*scan)(uintptr_t lo, uintptr_t hi));
 void rt_ctx_start(void (*fn)(void *), void *arg) NORETURN;
+// Call fn(arg) on the collector's own stack (gc_collect).
+void rt_wasm_gc_stack(void (*fn)(void *), void *arg);
 #endif
 
 // ---- Goroutines and scheduler (sched.c) ----

@@ -64,6 +64,23 @@ static inline uintptr_t limit_of(uintptr_t lo) { return lo + RT_WASM_STACK_MARGI
 // The bottom of the program's own stack (wasm-ld).
 extern char __stack_low[];
 
+// ---- the collector's stack ----
+//
+// A collection runs on a stack of its own, as gc runs it on the system
+// stack: the collector's call chain is the deepest in the runtime, and it
+// would otherwise have to fit in the margin of the goroutine that
+// allocated (the C runtime has no stack checks). The stack comes from
+// os_map, outside the data segment, so the collector's stale frames are
+// never scanned as roots. A collection does not switch goroutines; a
+// switch while gc_stack_on is set throws (rt_ctx_switch), since the
+// goroutine would resume on the collector's stack.
+// make stack-depth checks the depth of each chain (test/wasm/stackdepth.mjs).
+#define GC_STACK ((uintptr_t)16 << 10)
+static uintptr_t gc_stack_lo;
+static bool gc_stack_on;
+
+void rt_wasm_gc_stack(void (*fn)(void *), void *arg);
+
 #if !RT_WASM_JSPI
 
 #define ASYNCIFY(name) __attribute__((import_module("asyncify"), import_name(#name)))
@@ -162,6 +179,7 @@ NOINLINE void rt_ctx_switch(void **save, void *to) {
     asyncify_stop_rewind();
     return;
   }
+  if (UNLIKELY(gc_stack_on)) rt_throw("wasm: a goroutine switch on the collector's stack");
   *save = saved_sp(cur, get_sp());
   unwind_to(ctx_of(to));
 }
@@ -177,6 +195,7 @@ NOINLINE void *rt_spill_regs(void *buf) {
     asyncify_stop_rewind();
     return get_sp();
   }
+  if (UNLIKELY(gc_stack_on)) rt_throw("wasm: an unwind on the collector's stack");
   saved_sp(cur, get_sp());
   unwind_to(cur);
   return NULL;  // unwinding: not seen
@@ -344,6 +363,7 @@ static void run_ctx(wctx *key, wctx *t, estack *exiting) {
 }
 
 NOINLINE void rt_ctx_switch(void **save, void *to) {
+  if (UNLIKELY(gc_stack_on)) rt_throw("wasm: a goroutine switch on the collector's stack");
   wctx *c = cur;
   void *slot = saved_sp(c, get_sp());
   *save = slot;
@@ -416,6 +436,29 @@ RT_API NOINLINE NORETURN void rt_stack_overflow(void) {
   set_limit(0);
   set_sp(overflow_stack + sizeof overflow_stack);
   rt_stack_overflow_report(sp);
+}
+
+// gc_collect's switch to the collector's stack (above). fn runs with the
+// stack pointer at the top of that stack and the limit at its bottom plus
+// the margin; both come back after it. The pointers live across the call
+// are wasm locals, and with JSPI's --spill-pointers in this function's
+// frame on the goroutine's stack, which the switch does not touch.
+NOINLINE void rt_wasm_gc_stack(void (*fn)(void *), void *arg) {
+  if (UNLIKELY(gc_stack_on)) rt_throw("wasm: a collection started on the collector's stack");
+  if (!gc_stack_lo) {
+    uint8_t *p = os_map(GC_STACK);
+    if (!p) rt_throw("wasm: out of memory for the collector's stack");
+    gc_stack_lo = ((uintptr_t)p + 15) & ~(uintptr_t)15;
+  }
+  void *sp = get_sp();
+  uintptr_t limit = get_limit();
+  gc_stack_on = true;
+  set_limit(limit_of(gc_stack_lo));
+  set_sp((void *)((gc_stack_lo + GC_STACK - 16) & ~(uintptr_t)15));
+  fn(arg);
+  set_sp(sp);
+  set_limit(limit);
+  gc_stack_on = false;
 }
 
 // ---- setjmp and longjmp (defer frames, panics) ----

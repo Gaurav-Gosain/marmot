@@ -149,14 +149,16 @@ S_OBJS  := $(patsubst src/%.S,$(OBJ)/%.o,$(S_SRCS))
 BCS     := $(patsubst %.c,$(OBJ)/%.bc,$(notdir $(C_SRCS)))
 HDRS    := $(wildcard src/*.h) include/rt.h
 
-.PHONY: all test test-asan test-tsan bench clean check-targets check-syntax print-llvm race tracev2 snap
+.PHONY: all test stack-depth test-asan test-tsan bench clean check-targets check-syntax print-llvm race tracev2 snap
 
 all: $(OUT)/librtcore.a $(OUT)/rtcore.bc $(if $(WASM),$(OUT)/wasm-callers.o) $(OUT)/rtcore.src
 
 vpath %.c src gpu
 
+# wasm: clang writes each function's frame size beside its object (.su) for
+# make stack-depth.
 $(OBJ)/%.o: %.c $(HDRS) | $(OBJ)
-	$(CC) $(ALL_CFLAGS) $(if $(filter $@,$(COLD_OBJS)),-Oz) -c $< -o $@
+	$(CC) $(ALL_CFLAGS) $(if $(filter $@,$(COLD_OBJS)),-Oz) $(if $(WASM),-fstack-usage) -c $< -o $@
 
 $(OBJ)/%.o: src/%.S | $(OBJ)
 	$(CC) $(TARGET_FLAGS) $(SYSROOT) -c $< -o $@
@@ -198,9 +200,19 @@ TESTS ?= $(wildcard test/*.c)
 TEST_SRCS := $(TESTS)
 
 ifneq ($(WASM),)
+# stack-depth: the deepest C call chain from each extern runtime function
+# must fit in the margin of the stack limit, less a reserve; a chain that
+# the call graph cannot bound must be named in test/wasm/stackdepth.allow
+# (test/wasm/stackdepth.mjs).
+stack-depth: all
+	$(LLVM)/bin/opt -passes=print-callgraph -disable-output $(OUT)/rtcore.bc 2> $(OBJ)/callgraph.txt
+	$(LLVM)/bin/llvm-nm --defined-only --extern-only $(OUT)/rtcore.bc > $(OBJ)/entries.txt
+	$(NODE) test/wasm/stackdepth.mjs -mode $(if $(filter jspi,$(WASM_SWITCH)),jspi,asyncify) -arch src/arch_wasm32.c -reserve 512 -allow test/wasm/stackdepth.allow \
+		-callgraph $(OBJ)/callgraph.txt -entries $(OBJ)/entries.txt $(wildcard $(C_OBJS:.o=.su))
+
 # Tests marked "// wasm: skip" (threads, signals, processes, libc) are left
 # out; test/wasm has the libc headers the others include.
-test: all
+test: all stack-depth
 	@WASM=1 OUT=$(OBJ)/test LIB=$(OUT)/librtcore.a LDLIBS= CC="$(CC)" \
 		CFLAGS="$(TARGET_FLAGS) $(WASM_SJLJ_FLAGS) -O1 -g -Iinclude -Itest/wasm -nostdlib -fuse-ld=$(WASMLD) --no-wasm-opt" \
 		POSTLINK="$(WASMOPT) $(if $(filter jspi,$(WASM_SWITCH)),$(JSPI_FLAGS),$(ASYNCIFY_FLAGS)) -O" \

@@ -45,7 +45,7 @@ model/stw_test.go runtime/core/src/sched.c handoffp 3442e99b807a6b47
 model/stw_test.go runtime/core/src/sched.c retake d666b0c20c28aade pp
 model/stw_test.go runtime/core/src/sched.c rt_ready 9e6a66ba758b7453 pp
 model/stw_test.go runtime/core/src/signal.c sigurg ae23cbaf5dbe6a93
-model/stw_test.go runtime/core/src/gc.c gc_collect a97130bdedb8e9e6 pp
+model/stw_test.go runtime/core/src/gc.c gc_collect daeea9857b7d7630 pp
 model/stw_test.go runtime/core/src/gc.c gc_collect_body 4e6277d184c353f3 pp
 model/stw_test.go runtime/core/src/lock.c rt_lock 163c11f6ddf4d1cd
 model/stw_test.go runtime/core/src/lock.c rt_unlock d552103d1ec8a796
