@@ -24,14 +24,14 @@ import (
 // after a for whose condition is non-uniform.
 
 type uniformity struct {
-	g      *wgslGen
+	g      *kernelGen
 	nonUni map[types.Object]bool
 	report bool
 }
 
 // checkUniform reports each t.Barrier() of the kernel body that may run
 // in non-uniform control flow.
-func (g *wgslGen) checkUniform(body []ast.Stmt) {
+func (g *kernelGen) checkUniform(body []ast.Stmt) {
 	if !g.barrier {
 		return
 	}
@@ -201,7 +201,7 @@ func (u *uniformity) expr(e ast.Expr) bool {
 		return u.expr(x.X)
 	case *ast.IndexExpr:
 		if id, ok := ast.Unparen(x.X).(*ast.Ident); ok {
-			if p := u.g.params[u.g.info.Uses[id]]; p != nil && p.elem != "" {
+			if p := u.g.params[u.g.info.Uses[id]]; p != nil && p.slice {
 				return p.written || u.expr(x.Index)
 			}
 		}
