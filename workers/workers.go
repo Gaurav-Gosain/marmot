@@ -21,6 +21,34 @@
 //	cd worker && npx wrangler dev
 //	npx wrangler deploy
 //
+// # Settings and limits
+//
+// Worker variables whose names start with MARMOT_ go into the program's
+// environment before main runs. Set them in wrangler.jsonc under vars.
+//
+//   - MARMOT_STACKSIZE is the goroutine stack size. The default for a
+//     Worker is 256K. A program that stops with "stack overflow" needs a
+//     larger value.
+//   - MARMOT_MAX_BODY is the largest request body, default 1M. A request
+//     with a larger body gets status 413, and the program does not see it.
+//
+// After a fatal error (a stack overflow, a crash in the runtime, os.Exit),
+// the isolate does not run Go again. Each later request gets status 500
+// with the error, and each WebSocket closes with code 1011. Cloudflare
+// starts a new isolate for later traffic.
+//
+// # D1
+//
+// D1 returns a D1 binding with Exec, Query, QueryRow and Batch. For
+// database/sql, import package workers/d1 and open the binding by name:
+//
+//	db, err := sql.Open("d1", "DB")
+//
+// D1 has no interactive transactions. Batch runs a list of statements as
+// one atomic unit, and BeginTx returns ErrNoTx. Numbers travel as
+// JavaScript numbers: an integer argument beyond 2^53 is an error, and an
+// integer beyond 2^53 from D1 scans only into a float64.
+//
 // # Differences from Go
 //
 // gc has no Workers target. The package builds for every target. Outside a

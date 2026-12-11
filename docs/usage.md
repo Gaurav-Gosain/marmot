@@ -831,6 +831,28 @@ A program that starts more goroutines stops with an out of memory error.
 A smaller stack, such as `MARMOT_STACKSIZE=16k`, lets more goroutines start.
 The deep calls of a dev build can then overflow it.
 
+### Cloudflare Workers
+
+`marmot build -target workers -o DIR .` writes `app.wasm`, `worker.mjs` and `wrangler.jsonc`
+into DIR. Deploy DIR with `npx wrangler deploy`. Package
+`github.com/Gaurav-Gosain/marmot/workers` has the API: `Serve` for net/http handlers, `Env`, `KV`, `D1`, `Listen`
+for WebSockets, and a database/sql driver in `workers/d1`.
+
+Worker variables whose names start with `MARMOT_` go into the program's environment before
+`main` runs. Set them under `vars` in `wrangler.jsonc`.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `MARMOT_STACKSIZE` | `256K` | Goroutine stack size. Set a larger value for a program that stops with a stack overflow. |
+| `MARMOT_MAX_BODY` | `1M` | Largest request body. A larger body gets status 413, and Go does not see it. |
+
+After a fatal error, the isolate does not run Go again. Each later request gets status 500 with
+the error. Each WebSocket closes with code 1011.
+
+D1 has no interactive transactions. Use `Batch` to run statements as one atomic unit.
+`BeginTx` returns an error. An integer beyond 2^53 does not go to D1 or come back from it as
+an integer.
+
 ## Cached code generation
 
 `marmot generate ./...` runs `//go:generate` directives like `go generate`, and remembers what
