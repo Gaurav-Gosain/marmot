@@ -51,8 +51,12 @@ type buildFlags struct {
 }
 
 // gpuFlag is -gpu (PTX for sm_75, the oldest GPU generation supported) or
-// -gpu=sm_XX.
-type gpuFlag struct{ arch string }
+// -gpu=sm_XX, and ",strict" or "strict": a kernel func that cannot compile
+// to PTX fails the build.
+type gpuFlag struct {
+	arch   string
+	strict bool
+}
 
 func (g *gpuFlag) String() string   { return g.arch }
 func (g *gpuFlag) IsBoolFlag() bool { return true }
@@ -60,14 +64,22 @@ func (g *gpuFlag) Set(s string) error {
 	switch s {
 	case "true":
 		g.arch = "sm_75"
+		return nil
 	case "false":
-		g.arch = ""
-	default:
-		n := strings.TrimPrefix(s, "sm_")
-		if n == s || n == "" || strings.Trim(n, "0123456789") != "" {
-			return fmt.Errorf("-gpu takes an NVIDIA architecture such as sm_75 or sm_86, not %q", s)
+		g.arch, g.strict = "", false
+		return nil
+	}
+	g.arch = "sm_75"
+	for w := range strings.SplitSeq(s, ",") {
+		if w == "strict" {
+			g.strict = true
+			continue
 		}
-		g.arch = s
+		n := strings.TrimPrefix(w, "sm_")
+		if n == w || n == "" || strings.Trim(n, "0123456789") != "" {
+			return fmt.Errorf("-gpu takes an NVIDIA architecture such as sm_75 or sm_86, and strict, not %q", s)
+		}
+		g.arch = w
 	}
 	return nil
 }
@@ -98,7 +110,7 @@ func newBuildFlags(name string) (*flag.FlagSet, *buildFlags) {
 	b.allocs = fs.Bool("allocs", false, "report the allocation sites of the main module: heap or stack, and why (rebuilds without the object cache)")
 	b.allocsAll = fs.Bool("allocs-all", false, "like -allocs, for every package")
 	b.gpu = &gpuFlag{}
-	fs.Var(b.gpu, "gpu", "offload parallel loops to an NVIDIA GPU when one is present at run time (PTX for sm_75, or -gpu=sm_XX; MARMOT_GPU=0 at run time keeps loops on the CPU)")
+	fs.Var(b.gpu, "gpu", "offload parallel loops and kernel funcs to an NVIDIA GPU when one is present at run time (PTX for sm_75, or -gpu=sm_XX; -gpu=strict fails the build when a kernel func cannot run on the GPU; MARMOT_GPU=0 at run time keeps the code on the CPU)")
 	b.gpuRemarks = fs.Bool("gpu-remarks", false, "with -gpu: print, for each parallel loop, whether it became a GPU kernel and why not (rebuilds without the object cache)")
 	b.static = fs.Bool("static", false, "link a static executable (Linux: with the musl C library, after marmot sysroot add -libc musl GOOS/GOARCH)")
 	b.gc = fs.String("gc", "precise", "garbage collector: precise or none")
@@ -192,7 +204,7 @@ func cmdBuild(args []string, run bool) int {
 		Verbose: *verbose, PrintCmd: *printCmd, NoCache: *nocache, GC: *gc, Target: *target,
 		Dialect: *dialect, Patterns: patterns, Stderr: os.Stderr, Release: *release, PGOGen: *pgoGen, PGO: *pgo, Strip: *strip, Trace: *trace,
 		Static: *b.static, TrimPath: *b.trimpath, BuildMode: *b.buildmode, Race: *b.race, BuildVCS: *b.buildvcs,
-		GPU: b.gpu.arch, GPURemarks: *b.gpuRemarks,
+		GPU: b.gpu.arch, GPUStrict: b.gpu.strict, GPURemarks: *b.gpuRemarks,
 		Cover: *b.cover || *b.covermode != "" || *b.coverpkg != "", CoverMode: *b.covermode,
 	}
 	if *b.coverpkg != "" {

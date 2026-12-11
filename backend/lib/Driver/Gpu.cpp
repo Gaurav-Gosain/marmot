@@ -30,10 +30,15 @@
 #include "llvm/Transforms/Utils/LoopSimplify.h"
 #include "llvm/Transforms/Utils/LoopUtils.h"
 #include "llvm/Transforms/Utils/ModuleUtils.h"
+#include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/ScalarEvolutionExpander.h"
+#include "llvm/IR/InlineAsm.h"
+#include "llvm/Support/Path.h"
+#include "llvm/ADT/StringExtras.h"
 
 #include "llvm/ADT/DenseSet.h"
 
+#include <array>
 #include <cstdlib>
 #include <mutex>
 #include <string_view>
@@ -157,6 +162,8 @@ SetVector<Function *> callClosure(Function *root) {
   return out;
 }
 
+std::string optimizeAndEmit(Module &dev, TargetMachine &tm, std::string &err);
+
 // Returns the PTX for body, or an empty string with err set.
 std::string compileKernel(Module &host, Function *body, const std::string &arch,
                           std::string &kname, std::string &err) {
@@ -249,30 +256,33 @@ std::string compileKernel(Module &host, Function *body, const std::string &arch,
   b.SetInsertPoint(done);
   b.CreateRetVoid();
   dbody->removeFnAttr(kGpuBody);
+  return optimizeAndEmit(*dev, *tm, err);
+}
 
-  // Optimize and emit PTX.
+// Optimizes dev at O3 and returns its PTX, or "" with err set.
+std::string optimizeAndEmit(Module &dev, TargetMachine &tm, std::string &err) {
   {
     LoopAnalysisManager lam;
     FunctionAnalysisManager fam;
     CGSCCAnalysisManager cgam;
     ModuleAnalysisManager mam;
-    PassBuilder pb(tm.get());
+    PassBuilder pb(&tm);
     pb.registerModuleAnalyses(mam);
     pb.registerCGSCCAnalyses(cgam);
     pb.registerFunctionAnalyses(fam);
     pb.registerLoopAnalyses(lam);
     pb.crossRegisterProxies(lam, fam, cgam, mam);
-    pb.buildPerModuleDefaultPipeline(OptimizationLevel::O3).run(*dev, mam);
+    pb.buildPerModuleDefaultPipeline(OptimizationLevel::O3).run(dev, mam);
   }
   SmallString<0> ptx;
   {
     raw_svector_ostream os(ptx);
     legacy::PassManager cg;
-    if (tm->addPassesToEmitFile(cg, os, nullptr, CodeGenFileType::AssemblyFile)) {
+    if (tm.addPassesToEmitFile(cg, os, nullptr, CodeGenFileType::AssemblyFile)) {
       err = "NVPTX cannot emit PTX";
       return "";
     }
-    cg.run(*dev);
+    cg.run(dev);
   }
   return std::string(ptx);
 }
@@ -598,7 +608,432 @@ Constant *cstring(Module &m, StringRef data, const Twine &name) {
   return g;
 }
 
+// ---- kernel funcs ----
+//
+// A kernel func of a -gpu build (internal/codegen/gpukernel.go) carries the
+// attribute "marmot-gpu-kernel" = "NAME;POS;POS;...": its Go name and its
+// check table. lowerGpuKernels compiles each one to a PTX module of its own
+// before the host optimizer runs, then removes the markers from the host
+// version, so that the host function is the one of a build without -gpu.
+//
+// The PTX module has one entry, NAME.kernel(u64 slots...): the Thread is
+// built from the special registers, and the parameters after it come as
+// 64-bit slots (a slice as data, len, cap; a value in the low bits). A
+// failed check stores max(fault, id) in the module's global
+// marmot_gpu_fault and ends the thread (PTX exit).
+
+constexpr StringLiteral kGpuKernel = "marmot-gpu-kernel";
+constexpr StringLiteral kFault = "marmot_gpu_fault";
+
+bool callsNamed(const CallBase *cb, StringRef name) {
+  const Function *c = cb ? cb->getCalledFunction() : nullptr;
+  return c && c->getName() == name;
+}
+
+// A runtime panic: the GPU version records a fault instead.
+bool isPanic(const Function *c) {
+  if (!c)
+    return false;
+  StringRef n = c->getName();
+  return n.starts_with("runtime.panic") || n == "runtime.gopanic";
+}
+
+// The calls of f that the GPU version drops: the gpu.Shared and
+// Thread.Barrier calls that markers follow.
+DenseSet<const CallBase *> markedCalls(Function &f) {
+  DenseSet<const CallBase *> out;
+  for (BasicBlock &bb : f)
+    for (Instruction &inst : bb) {
+      auto *cb = dyn_cast<CallBase>(&inst);
+      if (callsNamed(cb, "marmot_gpu_shared")) {
+        if (auto *p = dyn_cast<CallBase>(cb->getArgOperand(0)))
+          out.insert(p);
+      } else if (callsNamed(cb, "marmot_gpu_barrier")) {
+        if (auto *p = dyn_cast_or_null<CallBase>(inst.getPrevNode()))
+          out.insert(p);
+      }
+    }
+  return out;
+}
+
+// The defined functions the GPU version of k runs: k and what it calls,
+// without the calls it drops.
+SetVector<Function *> kernelClosure(Function *k) {
+  SetVector<Function *> out;
+  SmallVector<Function *, 8> work{k};
+  out.insert(k);
+  while (!work.empty()) {
+    Function *f = work.pop_back_val();
+    DenseSet<const CallBase *> drop = markedCalls(*f);
+    for (BasicBlock &bb : *f)
+      for (Instruction &inst : bb)
+        if (auto *cb = dyn_cast<CallBase>(&inst))
+          if (Function *c = cb->getCalledFunction())
+            if (!drop.count(cb) && !c->isDeclaration() && out.insert(c))
+              work.push_back(c);
+  }
+  return out;
+}
+
+// The Go name of a symbol, without its package path: math.Sin.
+std::string goName(StringRef sym) {
+  size_t slash = sym.rfind('/');
+  return (slash == StringRef::npos ? sym : sym.drop_front(slash + 1)).str();
+}
+
+// Where f is, as file:line, or "".
+std::string where(const Instruction &inst) {
+  if (const DebugLoc &dl = inst.getDebugLoc())
+    return (sys::path::filename(dl->getFilename()) + ":" + Twine(dl->getLine())).str();
+  return "";
+}
+
+Function *nvvmIntrinsic(Module &m, StringRef name) {
+  Intrinsic::ID id = Intrinsic::lookupIntrinsicID(name);
+  if (id == Intrinsic::not_intrinsic)
+    return nullptr;
+  return Intrinsic::getOrInsertDeclaration(&m, id);
+}
+
+// Emits the block barrier before at.
+void emitBarrier(Module &m, Instruction *at) {
+  IRBuilder<> b(at);
+  CallInst *c;
+  if (Function *f = nvvmIntrinsic(m, "llvm.nvvm.barrier.cta.sync.aligned.all"))
+    c = b.CreateCall(f, {b.getInt32(0)});
+  else
+    c = b.CreateCall(nvvmIntrinsic(m, "llvm.nvvm.barrier0"), {});
+  c->addFnAttr(Attribute::Convergent);
+}
+
+// Emits the end of the thread before at.
+void emitExit(Module &m, Instruction *at) {
+  IRBuilder<> b(at);
+  if (Function *f = nvvmIntrinsic(m, "llvm.nvvm.exit")) {
+    b.CreateCall(f, {});
+    return;
+  }
+  auto *ty = FunctionType::get(b.getVoidTy(), false);
+  b.CreateCall(ty, InlineAsm::get(ty, "exit;", "", /*hasSideEffects=*/true));
+}
+
+// The GPU version of one kernel func.
+struct KernelResult {
+  std::string ptx, entry, table;
+  std::string reason; // why the kernel stays on the CPU, when ptx is ""
+};
+
+// Rewrites the markers and panics of f, a function of the device module dev,
+// for the GPU. table holds the check positions; a panic without a check
+// marker gets the position "?".
+void deviceMarkers(Module &dev, Function &f, GlobalVariable *fault, std::vector<std::string> &table,
+                   DenseMap<int64_t, GlobalVariable *> &shared) {
+  // Weak handles: a rewrite erases calls further down the list (the panic
+  // after a check marker, the gpu.Shared call of a shared marker).
+  SmallVector<WeakVH, 16> calls;
+  for (BasicBlock &bb : f)
+    for (Instruction &inst : bb)
+      if (isa<CallBase>(&inst))
+        calls.push_back(&inst);
+  int64_t unknown = 0;
+  for (WeakVH &h : calls) {
+    auto *cb = dyn_cast_or_null<CallBase>(h);
+    if (!cb)
+      continue; // erased by an earlier rewrite
+    if (callsNamed(cb, "marmot_gpu_shared")) {
+      int64_t size = cast<ConstantInt>(cb->getArgOperand(1))->getSExtValue();
+      int64_t align = cast<ConstantInt>(cb->getArgOperand(2))->getSExtValue();
+      auto *kc = dyn_cast<ConstantInt>(cb->getArgOperand(3));
+      int64_t k = kc ? kc->getSExtValue() : -1;
+      GlobalVariable *&g = shared[k];
+      if (!g) {
+        auto *ty = ArrayType::get(Type::getInt8Ty(dev.getContext()), std::max<int64_t>(size, 1));
+        g = new GlobalVariable(dev, ty, false, GlobalValue::InternalLinkage, UndefValue::get(ty),
+                               "marmot.shared." + Twine(shared.size()), nullptr,
+                               GlobalValue::NotThreadLocal, 3);
+        g->setAlignment(Align(std::max<int64_t>(align, 4)));
+      }
+      IRBuilder<> b(cb);
+      Value *p = b.CreatePointerBitCastOrAddrSpaceCast(g, cb->getType());
+      auto *orig = dyn_cast<CallBase>(cb->getArgOperand(0));
+      cb->replaceAllUsesWith(p);
+      cb->eraseFromParent();
+      if (orig && orig->use_empty())
+        orig->eraseFromParent();
+      continue;
+    }
+    if (callsNamed(cb, "marmot_gpu_barrier")) {
+      if (auto *prev = dyn_cast_or_null<CallBase>(cb->getPrevNode()); prev && prev->use_empty())
+        prev->eraseFromParent();
+      emitBarrier(dev, cb);
+      cb->eraseFromParent();
+      continue;
+    }
+    bool marker = callsNamed(cb, "marmot_gpu_check");
+    if (!marker && !isPanic(cb->getCalledFunction()))
+      continue;
+    uint64_t id;
+    if (marker) {
+      id = cast<ConstantInt>(cb->getArgOperand(0))->getZExtValue();
+    } else {
+      if (!unknown) {
+        table.push_back("?");
+        unknown = table.size();
+      }
+      id = unknown;
+    }
+    IRBuilder<> b(cb);
+    b.CreateAtomicRMW(AtomicRMWInst::UMax, fault, b.getInt32(id), MaybeAlign(4),
+                      AtomicOrdering::Monotonic);
+    emitExit(dev, cb);
+    changeToUnreachable(cb);
+  }
+}
+
+// Why inst keeps the GPU version from compiling, or "".
+std::string blocker(const Instruction &inst, const DenseSet<const GlobalValue *> &own) {
+  for (const Value *op : inst.operands())
+    if (auto *gv = dyn_cast<GlobalVariable>(op->stripPointerCasts()); gv && !own.count(gv))
+      return "it uses the package variable " + goName(gv->getName());
+  auto *cb = dyn_cast<CallBase>(&inst);
+  if (!cb || isa<InlineAsm>(cb->getCalledOperand()))
+    return "";
+  const Function *c = cb->getCalledFunction();
+  if (!c)
+    return "it calls a func value";
+  if (c->isIntrinsic()) {
+    if (c->getName().starts_with("llvm.nvvm.") || ptxIntrinsic(const_cast<CallBase *>(cb)))
+      return "";
+    switch (c->getIntrinsicID()) {
+    case Intrinsic::memcpy:
+    case Intrinsic::memmove:
+    case Intrinsic::memset:
+      return "";
+    default:
+      return "it uses " + c->getName().str() + ", which has no PTX lowering here";
+    }
+  }
+  if (c->isDeclaration())
+    return "it calls " + goName(c->getName());
+  return "";
+}
+
+KernelResult compileGpuKernel(Module &host, Function *k, StringRef name, std::vector<std::string> table,
+                              const std::string &arch) {
+  KernelResult r;
+  LLVMContext &ctx = host.getContext();
+  auto *thread = k->arg_size() ? dyn_cast<StructType>(k->getArg(0)->getType()) : nullptr;
+  if (!thread || thread->getNumElements() != 6) {
+    r.reason = "its first parameter is not a gpu.Thread";
+    return r;
+  }
+  SetVector<Function *> need = kernelClosure(k);
+  ValueToValueMapTy vmap;
+  std::unique_ptr<Module> dev = CloneModule(host, vmap, [&](const GlobalValue *gv) {
+    auto *f = dyn_cast<Function>(gv);
+    return f && need.count(const_cast<Function *>(f));
+  });
+  std::string err;
+  auto tm = nvptxMachine(arch, err);
+  if (!tm) {
+    r.reason = err;
+    return r;
+  }
+  dev->setTargetTriple(tm->getTargetTriple());
+  dev->setDataLayout(tm->createDataLayout());
+  Type *i32 = Type::getInt32Ty(ctx), *i64 = Type::getInt64Ty(ctx);
+  auto *fault = new GlobalVariable(*dev, i32, false, GlobalValue::ExternalLinkage,
+                                   ConstantInt::get(i32, 0), kFault, nullptr,
+                                   GlobalValue::NotThreadLocal, 1);
+  fault->setAlignment(Align(4));
+  DenseMap<int64_t, GlobalVariable *> shared;
+  for (Function *f : need)
+    deviceMarkers(*dev, *cast<Function>(vmap[f]), fault, table, shared);
+  DenseSet<const GlobalValue *> own{fault};
+  for (auto &[_, g] : shared)
+    own.insert(g);
+  for (Function *f : need)
+    for (BasicBlock &bb : *cast<Function>(vmap[f]))
+      for (Instruction &inst : bb)
+        if (std::string why = blocker(inst, own); !why.empty()) {
+          r.reason = why;
+          if (std::string at = where(inst); !at.empty())
+            r.reason += " (" + at + ")";
+          return r;
+        }
+  // Drop what the kernel does not use: host globals, declarations,
+  // host attributes.
+  for (GlobalVariable &v : make_early_inc_range(dev->globals()))
+    if (v.use_empty() && &v != fault)
+      v.eraseFromParent();
+  for (Function &f : make_early_inc_range(*dev)) {
+    if (f.isDeclaration() && !f.isIntrinsic()) {
+      if (f.use_empty())
+        f.eraseFromParent();
+      continue;
+    }
+    f.removeFnAttr("target-cpu");
+    f.removeFnAttr("target-features");
+    f.removeFnAttr("frame-pointer");
+    f.removeFnAttr(kGpuKernel);
+    if (!f.isDeclaration())
+      f.setLinkage(GlobalValue::InternalLinkage);
+  }
+  Function *dk = cast<Function>(vmap[k]);
+  // The entry: Thread from the special registers, the parameters from slots.
+  SmallVector<Type *, 16> slots;
+  for (unsigned i = 1; i < dk->arg_size(); i++) {
+    Type *t = dk->getArg(i)->getType();
+    auto *st = dyn_cast<StructType>(t);
+    if (st && st->getNumElements() == 3 && st->getElementType(0)->isPointerTy())
+      slots.append(3, i64); // a slice
+    else if (t->isPointerTy() || t->isIntegerTy() || t->isFloatTy())
+      slots.push_back(i64);
+    else {
+      std::string ts;
+      raw_string_ostream os(ts);
+      t->print(os);
+      r.reason = "parameter " + Twine(i).str() + " has the type " + ts + ", which a launch cannot pass";
+      return r;
+    }
+  }
+  r.entry = (name + ".kernel").str();
+  for (char &c : r.entry)
+    if (!isAlnum(c) && c != '_')
+      c = '_';
+  Function *e = Function::Create(FunctionType::get(Type::getVoidTy(ctx), slots, false),
+                                 GlobalValue::ExternalLinkage, r.entry, *dev);
+  e->setCallingConv(CallingConv::PTX_Kernel);
+  IRBuilder<> b(BasicBlock::Create(ctx, "entry", e));
+  auto sreg = [&](StringRef reg, char d) {
+    std::string n = ("llvm.nvvm.read.ptx.sreg." + reg + "." + Twine(d)).str();
+    return b.CreateCall(nvvmIntrinsic(*dev, n), {});
+  };
+  auto dim = [&](StructType *dt, StringRef reg) {
+    Value *v = PoisonValue::get(dt);
+    for (unsigned j = 0; j < 3; j++)
+      v = b.CreateInsertValue(v, sreg(reg, "xyz"[j]), j);
+    return v;
+  };
+  Value *th = PoisonValue::get(thread);
+  auto *dt = cast<StructType>(thread->getElementType(0));
+  // Global = Group*GroupSize + Local, in each dimension.
+  Value *glob = PoisonValue::get(dt);
+  for (unsigned j = 0; j < 3; j++) {
+    char d = "xyz"[j];
+    glob = b.CreateInsertValue(
+        glob, b.CreateAdd(b.CreateMul(sreg("ctaid", d), sreg("ntid", d)), sreg("tid", d)), j);
+  }
+  th = b.CreateInsertValue(th, glob, 0);
+  th = b.CreateInsertValue(th, dim(dt, "tid"), 1);
+  th = b.CreateInsertValue(th, dim(dt, "ctaid"), 2);
+  th = b.CreateInsertValue(th, dim(dt, "ntid"), 3);
+  th = b.CreateInsertValue(th, dim(dt, "nctaid"), 4);
+  th = b.CreateInsertValue(th, Constant::getNullValue(thread->getElementType(5)), 5);
+  SmallVector<Value *, 16> args{th};
+  unsigned s = 0;
+  for (unsigned i = 1; i < dk->arg_size(); i++) {
+    Type *t = dk->getArg(i)->getType();
+    if (auto *st = dyn_cast<StructType>(t)) {
+      Value *v = PoisonValue::get(st);
+      v = b.CreateInsertValue(v, b.CreateIntToPtr(e->getArg(s++), st->getElementType(0)), 0);
+      v = b.CreateInsertValue(v, e->getArg(s++), 1);
+      v = b.CreateInsertValue(v, e->getArg(s++), 2);
+      args.push_back(v);
+    } else if (t->isPointerTy()) {
+      args.push_back(b.CreateIntToPtr(e->getArg(s++), t));
+    } else if (t->isIntegerTy()) {
+      args.push_back(b.CreateTrunc(e->getArg(s++), t));
+    } else {
+      args.push_back(b.CreateBitCast(b.CreateTrunc(e->getArg(s++), i32), t));
+    }
+  }
+  b.CreateCall(dk, args);
+  b.CreateRetVoid();
+  r.ptx = optimizeAndEmit(*dev, *tm, err);
+  if (r.ptx.empty())
+    r.reason = err;
+  r.table = join(table, ";");
+  return r;
+}
+
 } // namespace
+
+bool lowerGpuKernels(Module &m, const std::string &gpuArch, bool strict, std::string &err) {
+  SmallVector<Function *, 4> kernels;
+  for (Function &f : m)
+    if (f.hasFnAttribute(kGpuKernel) && !f.isDeclaration())
+      kernels.push_back(&f);
+  LLVMContext &ctx = m.getContext();
+  Type *ptr = PointerType::get(ctx, 0), *i64 = Type::getInt64Ty(ctx);
+  SmallVector<std::array<Constant *, 5>, 4> images;
+  for (Function *k : kernels) {
+    SmallVector<StringRef, 16> parts;
+    k->getFnAttribute(kGpuKernel).getValueAsString().split(parts, ';');
+    StringRef name = parts.empty() ? k->getName() : parts[0];
+    std::vector<std::string> table;
+    for (size_t i = 1; i < parts.size(); i++)
+      table.push_back(parts[i].str());
+    std::string reason;
+    Function *fv = m.getFunction((k->getName() + "$fv").str());
+    KernelResult r;
+    if (gpuArch.empty())
+      reason = "this build has no -gpu";
+    else if (!fv)
+      reason = "it has no func value in this module";
+    else {
+      r = compileGpuKernel(m, k, name, table, gpuArch);
+      reason = r.reason;
+    }
+    if (!reason.empty()) {
+      std::string at;
+      if (DISubprogram *sp = k->getSubprogram())
+        at = (" (" + sys::path::filename(sp->getFilename()) + ":" + Twine(sp->getLine()) + ")").str();
+      std::string line = ("gpu: kernel " + name + at + " runs on the CPU: " + reason).str();
+      if (strict) {
+        err = line.substr(5) + ". Remove -gpu=strict and MARMOT_GPU_STRICT to build it with the CPU version";
+        return false;
+      }
+      RemarkLine() << line << "\n";
+      continue;
+    }
+    images.push_back({fv, cstring(m, r.ptx, k->getName() + ".ptx"),
+                      ConstantInt::get(i64, r.ptx.size() + 1), cstring(m, r.entry, k->getName() + ".kname"),
+                      cstring(m, r.table, k->getName() + ".checks")});
+  }
+  // The host version: no markers.
+  for (Function &f : m) {
+    f.removeFnAttr(kGpuKernel);
+    for (BasicBlock &bb : f)
+      for (Instruction &inst : make_early_inc_range(bb)) {
+        auto *cb = dyn_cast<CallBase>(&inst);
+        if (callsNamed(cb, "marmot_gpu_shared")) {
+          cb->replaceAllUsesWith(cb->getArgOperand(0));
+          cb->eraseFromParent();
+        } else if (callsNamed(cb, "marmot_gpu_check") || callsNamed(cb, "marmot_gpu_barrier")) {
+          cb->eraseFromParent();
+        }
+      }
+  }
+  for (StringRef n : {"marmot_gpu_shared", "marmot_gpu_check", "marmot_gpu_barrier"})
+    if (Function *f = m.getFunction(n); f && f->use_empty())
+      f->eraseFromParent();
+  if (images.empty())
+    return true;
+  // rt_gpu_kernel_register(fv, ptx, ptxlen, entry, checks) for each kernel,
+  // in a constructor: the gpu package finds a kernel's PTX by its func value.
+  FunctionCallee reg = m.getOrInsertFunction(
+      "rt_gpu_kernel_register",
+      FunctionType::get(Type::getVoidTy(ctx), {ptr, ptr, i64, ptr, ptr}, false));
+  auto *ctor = Function::Create(FunctionType::get(Type::getVoidTy(ctx), false),
+                                GlobalValue::InternalLinkage, "marmot.gpu.kernels", m);
+  IRBuilder<> b(BasicBlock::Create(ctx, "entry", ctor));
+  for (auto &im : images)
+    b.CreateCall(reg, {im[0], im[1], im[2], im[3], im[4]});
+  b.CreateRetVoid();
+  appendToGlobalCtors(m, ctor, 65535);
+  return true;
+}
 
 bool lowerGpuLoops(Module &m, const std::string &gpuArch, std::string &err) {
   Function *marker = m.getFunction("marmot_gpu_for");

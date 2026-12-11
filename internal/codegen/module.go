@@ -586,6 +586,7 @@ func (m *moduleGen) funcAttrs(fn *ssa.Function, sym string, decl bool) string {
 	}
 	if local && len(fn.Blocks) > 0 {
 		pass = append(pass, m.p.marmotPassthrough(fn)...)
+		pass = append(pass, m.p.gpuKernelPassthrough(fn)...)
 	}
 	if len(pass) > 0 {
 		attrs = append(attrs, "passthrough = ["+strings.Join(pass, ", ")+"]")

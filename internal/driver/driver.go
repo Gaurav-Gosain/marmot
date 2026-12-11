@@ -59,8 +59,11 @@ type Config struct {
 	BuildVCS string
 	Static   bool // -static: a static executable (Linux: musl)
 	// GPU: -gpu, the NVIDIA architecture of the embedded PTX ("" without it).
+	// GPUStrict: -gpu=strict, a kernel func that cannot compile to PTX
+	// fails the build (also MARMOT_GPU_STRICT=1).
 	// GPURemarks: -gpu-remarks, print the loop and GPU remarks.
 	GPU        string
+	GPUStrict  bool
 	GPURemarks bool
 	Race       bool // -race: the race detector (race.go)
 	// Cover: -cover (cover.go). CoverMode: -covermode (set, count or
@@ -484,7 +487,7 @@ func (b *build) run1() (string, error) {
 	}
 	cg, err := codegen.NewProgram(lp.SSA, ssaPkgs, files, codegen.Options{GOOS: goos, TypesInfo: infos, FMABlocked: fmaBlocked, GOARCH: goarch, Sizes: lp.Sizes, FilePkgs: filePkgs, FileNames: fileNames, TrimDirs: trimDirNames, GoDialect: cfg.Dialect == "go", Release: cfg.Release, GoForGoroutines: b.tier0(), LineLocs: !b.tier0() && cfg.OptLevel != "0" && os.Getenv("MARMOT_LOC_COLS") != "1", NoptrSections: b.noptr(), GCVars: b.noptr() && !b.tier0() && os.Getenv("MARMOT_GCVARS") != "0", InitSections: initSections(goos), InitSnapshot: b.initSnapshot(), HomeInstances: b.homeInstances(), MergedGOROOT: lp.GOROOT, StdPkgs: stdPkgs(lp), XDefs: b.xdefs(),
 		Separate: b.incr, Facts: incrementalFacts(lp), KeepExported: keepExported, ReflectCall: reflectCall,
-		AllocReport: b.allocReport(), Race: cfg.Race, Reactor: reactorMode(cfg.BuildMode), ReactorMain: cfg.BuildMode == "workers"})
+		AllocReport: b.allocReport(), Race: cfg.Race, GPU: cfg.GPU != "", Reactor: reactorMode(cfg.BuildMode), ReactorMain: cfg.BuildMode == "workers"})
 	if err != nil {
 		return "", err
 	}
@@ -1119,6 +1122,9 @@ func (b *build) backendArgs(emitKind, batch string) []string {
 	}
 	if b.cfg.GPU != "" {
 		args = append(args, "-gpu="+b.cfg.GPU)
+		if b.gpuStrict() {
+			args = append(args, "-gpu-strict")
+		}
 		if b.cfg.GPURemarks {
 			args = append(args, "-loops-remarks")
 			os.Setenv("MARMOT_GPU_REMARKS", "1") // the backend's kernel compiler reads it
@@ -1172,16 +1178,23 @@ func (b *build) logBackendTimes() {
 	}
 }
 
+// gpuStrict: -gpu=strict or MARMOT_GPU_STRICT=1 in a -gpu build.
+func (b *build) gpuStrict() bool {
+	return b.cfg.GPU != "" && (b.cfg.GPUStrict || os.Getenv("MARMOT_GPU_STRICT") == "1")
+}
+
 // printRemarks prints the backend's loop and GPU remarks ("loops: ..." and
 // "gpu: ..." lines), which it writes only when asked: MARMOT_BACKEND_FLAGS
-// with -loops-remarks, or MARMOT_GPU_REMARKS set.
+// with -loops-remarks, or MARMOT_GPU_REMARKS set. A kernel func that runs
+// on the CPU in a -gpu build ("gpu: kernel ...") is always reported.
 func (b *build) printRemarks() {
-	if !b.cfg.GPURemarks && !strings.Contains(os.Getenv("MARMOT_BACKEND_FLAGS"), "-loops-remarks") &&
-		os.Getenv("MARMOT_GPU_REMARKS") == "" {
+	all := b.cfg.GPURemarks || strings.Contains(os.Getenv("MARMOT_BACKEND_FLAGS"), "-loops-remarks") ||
+		os.Getenv("MARMOT_GPU_REMARKS") != ""
+	if !all && b.cfg.GPU == "" {
 		return
 	}
 	for l := range strings.SplitSeq(b.lastOutput, "\n") {
-		if strings.HasPrefix(l, "loops: ") || strings.HasPrefix(l, "gpu: ") {
+		if strings.HasPrefix(l, "gpu: kernel ") || all && (strings.HasPrefix(l, "loops: ") || strings.HasPrefix(l, "gpu: ")) {
 			fmt.Fprintln(b.cfg.Stderr, l)
 		}
 	}

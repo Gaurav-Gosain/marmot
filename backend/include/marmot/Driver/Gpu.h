@@ -18,6 +18,13 @@ struct CompileOptions;
 // gpuArch is empty). Returns false with err on failure.
 bool lowerGpuLoops(llvm::Module &m, const std::string &gpuArch, std::string &err);
 
+// Compiles every kernel func of m (the "marmot-gpu-kernel" functions of a
+// -gpu build, internal/codegen/gpukernel.go) to PTX, registers each with
+// rt_gpu_kernel_register, and removes the GPU markers from the host code. A
+// kernel that cannot compile stays on the CPU with a "gpu: kernel" remark,
+// or with strict the build fails with err.
+bool lowerGpuKernels(llvm::Module &m, const std::string &gpuArch, bool strict, std::string &err);
+
 } // namespace marmot
 
 #endif

@@ -1497,6 +1497,10 @@ bool optimizeAndEmit(llvm::Module &lmod, llvm::TargetMachine &tm, const std::str
     optStart = std::chrono::steady_clock::now();
     currentPassClock = &clock;
   }
+  // Kernel funcs (internal/codegen/gpukernel.go) compile to PTX from the IR
+  // codegen wrote, before the optimizer inlines their markers away.
+  if (!lowerGpuKernels(lmod, opts.gpuArch, opts.gpuStrict, err))
+    return fail(err);
   runLLVMPipeline(lmod, tm, opts.optLevel, opts.loops, opts);
   currentPassClock = nullptr;
   double optMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - optStart).count();

@@ -188,6 +188,10 @@ static cl::opt<std::string> gpuArch(
     "gpu", cl::ValueOptional,
     cl::desc("Offload marked parallel loops to an NVIDIA GPU (PTX for ARCH, default sm_75)"),
     cl::value_desc("arch"), cl::cat(cat));
+static cl::opt<bool> gpuStrict(
+    "gpu-strict",
+    cl::desc("With -gpu, fail the build when a kernel func cannot compile to PTX (by default it runs on the CPU, with a remark)"),
+    cl::cat(cat));
 static cl::opt<bool> keepTailCalls(
     "keep-tail-calls",
     cl::desc("Allow sibling calls in Go code with -g (frames then go missing from tracebacks)"));
@@ -366,6 +370,7 @@ int main(int argc, char **argv) {
   if (gpuArch.getNumOccurrences())
     opts.gpuArch = gpuArch.empty() ? "sm_75" : std::string(gpuArch);
   opts.loops.gpu = !opts.gpuArch.empty();
+  opts.gpuStrict = gpuStrict;
 
   if (pgoGen.getNumOccurrences())
     opts.pgoGen = pgoGen.empty() ? "default_%m.profraw" : std::string(pgoGen);

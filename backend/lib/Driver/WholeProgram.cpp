@@ -708,7 +708,7 @@ std::string fingerprint(const CompileOptions &opts) {
   // Only when not the default, so the default keeps its keys.
   if (opts.wpoImportBudget != 400 || !opts.wpoImportTransitive)
     os << "|ib" << opts.wpoImportBudget << "t" << opts.wpoImportTransitive;
-  os << "|g" << opts.debugLevel << "|ktc" << opts.keepTailCalls << "|gpu=" << opts.gpuArch << "|pgo-gen=" << opts.pgoGen << "|pgo=";
+  os << "|g" << opts.debugLevel << "|ktc" << opts.keepTailCalls << "|gpu=" << opts.gpuArch << (opts.gpuStrict ? "|gpu-strict" : "") << "|pgo-gen=" << opts.pgoGen << "|pgo=";
   if (!opts.pgoUse.empty()) {
     if (auto buf = MemoryBuffer::getFile(opts.pgoUse))
       os << hashHex((*buf)->getBuffer());

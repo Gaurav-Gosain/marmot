@@ -68,6 +68,7 @@ struct CompileOptions {
   // (runTier1) and use the -O2 objects tier 1 cached.
   std::string tier1Spool;
   bool prepareOnly = false;    // batch: fill the cache (phase 1 for -wpo), write no outputs
+  bool gpuStrict = false;      // -gpu-strict: a kernel func that cannot compile to PTX fails the build
   std::string gpuArch;         // -gpu=sm_86: PTX for "marmot-gpu-body" loops
   bool devirt = true;          // go-devirt at -O1 and up
   bool strings = true;         // go-strings at -O1 and up

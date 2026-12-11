@@ -153,11 +153,13 @@ type Device struct {
 
 // backend is the implementation of a device.
 type backend interface {
-	launch(info *Info, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{}
+	// fn is the kernel's function (the CUDA device finds its PTX by it),
+	// or nil.
+	launch(info *Info, fn any, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{}
 }
 
-// Name names the device: "cpu", "cpu-threads" (Emulator), "webgpu" or
-// "metal".
+// Name names the device: "cpu", "cpu-threads" (Emulator), "cuda",
+// "webgpu" or "metal".
 func (d *Device) Name() string { return d.name }
 
 var (
@@ -193,14 +195,14 @@ func Default() *Device {
 	return defaultDev
 }
 
-func (d *Device) launch(info *Info, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{} {
+func (d *Device) launch(info *Info, fn any, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{} {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.last != nil {
 		<-d.last // a launch reads what the one before it wrote
 	}
 	checkLimits(grid, block)
-	done := d.be.launch(info, grid, block, args, run)
+	done := d.be.launch(info, fn, grid, block, args, run)
 	d.last = done
 	return done
 }
@@ -237,7 +239,7 @@ type cpuBackend struct {
 	threads bool
 }
 
-func (c cpuBackend) launch(info *Info, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{} {
+func (c cpuBackend) launch(info *Info, _ any, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{} {
 	g, b := dims(grid, block)
 	groups := int(g.X) * int(g.Y) * int(g.Z)
 	threads := int(b.X) * int(b.Y) * int(b.Z)
@@ -343,7 +345,7 @@ func LaunchOn(dev *Device, k any, grid Grid, block Block, args ...any) <-chan st
 	for i, a := range args {
 		in[i+1] = reflect.ValueOf(a)
 	}
-	return cpuDevice.launch(&Info{Name: "kernel", Shared: true}, grid, block, args, func(t Thread) {
+	return cpuDevice.launch(&Info{Name: "kernel", Shared: true}, nil, grid, block, args, func(t Thread) {
 		call := make([]reflect.Value, len(in))
 		copy(call, in)
 		call[0] = reflect.ValueOf(t)

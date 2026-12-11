@@ -74,9 +74,9 @@ func (m *metalBackend) pipeline(info *Info) uintptr {
 	return p
 }
 
-func (m *metalBackend) launch(info *Info, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{} {
+func (m *metalBackend) launch(info *Info, fn any, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{} {
 	if info == nil || info.MSL == "" {
-		return cpuBackend{}.launch(info, grid, block, args, run)
+		return cpuBackend{}.launch(info, fn, grid, block, args, run)
 	}
 	g, b := dims(grid, block)
 	pipe := m.pipeline(info)

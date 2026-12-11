@@ -88,6 +88,7 @@ type funcGen struct {
 	forceUnsafe       bool                       // the access goes through a locally punned pointer
 	implicitRunDefers bool
 	curArgs           []ssa.Value                           // SSA arguments of a call being expanded as an intrinsic
+	gpuKernel         *gpuKernel                            // the kernel func being emitted in a -gpu build (gpukernel.go)
 	unroll            map[*ssa.BasicBlock]int               // //marmot:unroll counts of the back-edge blocks (unroll.go)
 	volatile          map[ssa.Value]bool                    // stack slots that live across setjmp
 	sunk              map[ssa.Instruction]bool              // loads moved after calls (evalorder.go)
@@ -137,11 +138,12 @@ func (m *moduleGen) function(fn *ssa.Function, shared bool) {
 		m.scanPruneFacts(fn)
 	}
 	f := &funcGen{
-		m:       m,
-		fn:      fn,
-		tm:      m.tm,
-		vals:    map[ssa.Value]string{},
-		blkName: map[*ssa.BasicBlock]string{},
+		m:         m,
+		fn:        fn,
+		tm:        m.tm,
+		vals:      map[ssa.Value]string{},
+		blkName:   map[*ssa.BasicBlock]string{},
+		gpuKernel: m.p.gpuKernels[fn],
 	}
 	m.initBufs(f)
 	defer func() {
@@ -462,7 +464,11 @@ func (f *funcGen) gen(sym string, shared bool) {
 		}
 	}
 	out := &f.m.defs
-	out.WriteString(head.String())
+	if f.gpuKernel != nil {
+		out.WriteString(f.gpuKernel.gpuTable(head.String()))
+	} else {
+		out.WriteString(head.String())
+	}
 	// Prologue (allocas) first; the body starts with the free variable
 	// loads, then (when block 0 has predecessors, which the entry block of
 	// an MLIR region cannot have) the branch to block 0's header.
@@ -1160,7 +1166,9 @@ func (f *funcGen) envPointer(v ssa.Value) bool {
 }
 
 // goOps reports whether to emit go dialect ops.
-func (f *funcGen) goOps() bool { return f.m.p.opts.GoDialect }
+// goOps: a kernel func of a -gpu build takes the llvm sequences, whose
+// panics carry the markers of the GPU version (gpukernel.go).
+func (f *funcGen) goOps() bool { return f.m.p.opts.GoDialect && f.gpuKernel == nil }
 
 func (f *funcGen) fieldAddr(v *ssa.FieldAddr) {
 	x := f.value(v.X)
@@ -1225,6 +1233,9 @@ func complexElem(vt string) string {
 // rtcall calls runtime.name with register values and returns the result
 // ("" for no result).
 func (f *funcGen) rtcall(name string, args ...string) string {
+	if f.gpuKernel != nil && (strings.HasPrefix(name, "panic") || name == "gopanic") {
+		f.gpuCheck()
+	}
 	fn := f.m.p.runtimeFunc(name)
 	if fn == nil {
 		f.fail(token.NoPos, "runtime function %s is missing from lib/src/runtime", name)

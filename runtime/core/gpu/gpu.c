@@ -49,6 +49,7 @@ static struct {
   CUresult (*CtxSynchronize)(void);
   CUresult (*ModuleLoadData)(CUmodule *, const void *);
   CUresult (*ModuleGetFunction)(CUfunction *, CUmodule, const char *);
+  CUresult (*ModuleGetGlobal)(CUdeviceptr *, size_t *, CUmodule, const char *);
   CUresult (*MemAlloc)(CUdeviceptr *, size_t);
   CUresult (*MemFree)(CUdeviceptr);
   CUresult (*MemAllocHost)(void **, size_t);
@@ -111,6 +112,7 @@ static bool resolve(void *h) {
   SYM(CtxSynchronize, "cuCtxSynchronize");
   SYM(ModuleLoadData, "cuModuleLoadData");
   SYM(ModuleGetFunction, "cuModuleGetFunction");
+  SYM(ModuleGetGlobal, "cuModuleGetGlobal_v2");
   SYM(MemAlloc, "cuMemAlloc_v2");
   SYM(MemFree, "cuMemFree_v2");
   SYM(MemAllocHost, "cuMemAllocHost_v2");
@@ -595,6 +597,33 @@ RT_API int32_t rt_gpu_launch(void *fn, int64_t n, int32_t block, const uint64_t 
   return r == 0 ? 0 : -1;
 }
 
+// A launch of a kernel func: a 3-D grid of 3-D blocks, one word per
+// parameter.
+RT_API int32_t rt_gpu_launch3(void *fn, uint32_t gx, uint32_t gy, uint32_t gz, uint32_t bx,
+                              uint32_t by, uint32_t bz, uint32_t shared_bytes, const uint64_t *args,
+                              int32_t nargs) {
+  if (!fn || nargs < 0 || nargs > 64 || !gpu_enter()) return -1;
+  if ((uint64_t)gx * gy * gz == 0 || (uint64_t)bx * by * bz == 0) return 0;
+  uint64_t words[64];
+  void *params[64];
+  for (int32_t i = 0; i < nargs; i++) {
+    words[i] = args[i];
+    params[i] = &words[i];
+  }
+  if (fault("kernel")) return -1;
+  CUresult r = cu.LaunchKernel(fn, gx, gy, gz, bx, by, bz, shared_bytes, NULL, params, NULL);
+  return r == 0 ? 0 : -1;
+}
+
+RT_API void *rt_gpu_global(void *module, const char *name, uintptr_t *size) {
+  if (!module || !gpu_enter()) return NULL;
+  CUdeviceptr p = 0;
+  size_t n = 0;
+  if (cu.ModuleGetGlobal(&p, &n, module, name) != 0) return NULL;
+  if (size) *size = n;
+  return (void *)p;
+}
+
 RT_API int32_t rt_gpu_sync(void) {
   if (!gpu_enter()) return -1;
   rt_entersyscall();
@@ -781,6 +810,53 @@ RT_API void rt_gpu_register(const void *image, uintptr_t len) {
   }
   if (nreg < capreg) reg[nreg++] = (regent){image, len};
   spin_unlock(&gpu_lock);
+}
+
+// Kernel funcs, registered by constructors (lowerGpuKernels in the
+// backend) under the code pointer of the kernel's func value. Their images
+// are registered too, so the prewarm thread loads them.
+typedef struct kernent {
+  const void *fv, *image;
+  uintptr_t len;
+  const char *entry, *checks;
+} kernent;
+static kernent kern_static[16];
+static kernent *kerns = kern_static;
+static int nkerns, capkerns = 16;
+
+RT_API void rt_gpu_kernel_register(const void *fv, const void *image, uintptr_t len,
+                                   const char *entry, const char *checks) {
+  spin_lock(&gpu_lock);
+  if (nkerns == capkerns) {
+    int nc = capkerns * 4;
+    kernent *p = os_map((uintptr_t)nc * sizeof(kernent));
+    if (p) {
+      __builtin_memcpy(p, kerns, (uintptr_t)nkerns * sizeof(kernent));
+      if (kerns != kern_static) os_unmap(kerns, (uintptr_t)capkerns * sizeof(kernent));
+      kerns = p;
+      capkerns = nc;
+    }
+  }
+  if (nkerns < capkerns) kerns[nkerns++] = (kernent){fv, image, len, entry, checks};
+  spin_unlock(&gpu_lock);
+  rt_gpu_register(image, len);
+}
+
+RT_API int32_t rt_gpu_kernel_find(const void *fv, const void **image, uintptr_t *len,
+                                  const char **entry, const char **checks) {
+  int32_t found = 0;
+  spin_lock(&gpu_lock);
+  for (int i = 0; i < nkerns; i++)
+    if (kerns[i].fv == fv) {
+      *image = kerns[i].image;
+      *len = kerns[i].len;
+      *entry = kerns[i].entry;
+      *checks = kerns[i].checks;
+      found = 1;
+      break;
+    }
+  spin_unlock(&gpu_lock);
+  return found;
 }
 
 static void prewarm_thread(void *arg) {

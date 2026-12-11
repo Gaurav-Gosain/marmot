@@ -130,6 +130,9 @@ func (b *build) buildStamp(goos, goarch string) string {
 	}
 	if b.cfg.GPU != "" { // only then: stamps of builds without -gpu stay as they were
 		fmt.Fprintf(h, "gpu=%s\n", b.cfg.GPU)
+		if b.gpuStrict() {
+			fmt.Fprintf(h, "gpu-strict\n")
+		}
 	}
 	if b.cfg.PGO != "" {
 		fileSig(h, b.cfg.PGO)
@@ -275,6 +278,9 @@ func (b *build) initKeyBase() {
 		fmt.Fprintf(exeSig, "%s %s %s %s %v tier0=%v %s/%s trimpath=%v\n", b.cfg.OptLevel, b.cfg.Emit, b.cfg.Dialect, b.cfg.GC, b.cfg.Release, b.tier0(), b.goos, b.goarch, b.cfg.TrimPath)
 		if b.cfg.GPU != "" {
 			fmt.Fprintf(exeSig, "gpu=%s\n", b.cfg.GPU)
+			if b.gpuStrict() {
+				fmt.Fprintf(exeSig, "gpu-strict\n")
+			}
 		}
 		if b.cfg.Race {
 			// Only race builds add to the line, so other keys stay as they were.

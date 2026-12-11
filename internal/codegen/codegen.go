@@ -108,6 +108,9 @@ type Options struct {
 	// InitSnapshot emits the hooks and tables of the build-time init
 	// snapshot (snapshot.go, MARMOT_INIT_SNAPSHOT=1).
 	InitSnapshot bool
+	// GPU: a -gpu build. Kernel funcs get the attribute and the markers of
+	// their GPU version (gpukernel.go).
+	GPU bool
 }
 
 // Module is the MLIR text for one Go package (or the synthetic entry module).
@@ -164,6 +167,7 @@ type Program struct {
 	dynamic      map[string]string        // pkgpath.local -> C symbol from //go:cgo_import_dynamic
 	pragmas      map[*ssa.Function]pragma
 	marmotDirs   map[*ssa.Function]*marmotDirective // //marmot:fastmath and //marmot:target (marmotdirective.go)
+	gpuKernels   map[*ssa.Function]*gpuKernel       // kernel funcs of a -gpu build (gpukernel.go)
 	loops        map[*token.File][]loopStmt         // loop statements of files with //marmot:unroll (unroll.go)
 	wasmImports  map[*ssa.Function]wasmImport       // //go:wasmimport, by function
 	// //go:wasmexport by function, the first function exporting each name,
@@ -271,6 +275,7 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 		dylibs:       map[string]bool{},
 		pragmas:      map[*ssa.Function]pragma{},
 		marmotDirs:   map[*ssa.Function]*marmotDirective{},
+		gpuKernels:   map[*ssa.Function]*gpuKernel{},
 		wasmImports:  map[*ssa.Function]wasmImport{},
 
 		wasmExports:     map[*ssa.Function]wasmExportDirective{},
@@ -318,6 +323,9 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 		p.punAll = true // no whole-program pun analysis: every access may alias
 	}
 	p.collectFMABlocks()
+	if opts.GPU {
+		p.findGPUKernels(p.pkgs, files)
+	}
 	if p.opts.Separate {
 		p.genericPkg = map[string]bool{}
 		for _, pkg := range p.pkgs {

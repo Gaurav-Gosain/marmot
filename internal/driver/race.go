@@ -58,6 +58,10 @@ func (b *build) loaderTags() []string {
 	if b.cfg.Race && !slices.Contains(tags, "race") {
 		tags = append(slices.Clip(tags), "race")
 	}
+	// -gpu: package gpu has the CUDA device (gpu/device_cuda.go).
+	if b.cfg.GPU != "" && !slices.Contains(tags, "marmot_gpu") {
+		tags = append(slices.Clip(tags), "marmot_gpu")
+	}
 	// Build info (on unless MARMOT_BUILDINFO=0): package runtime reads the linked build info
 	// (modinfo_on.go); without it the runtime is as before (buildinfo.go).
 	if buildInfoOn() {

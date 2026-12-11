@@ -62,9 +62,9 @@ func (w *webBackend) pipeline(info *Info, b Dim) *wgpu.ComputePipeline {
 	return p
 }
 
-func (w *webBackend) launch(info *Info, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{} {
+func (w *webBackend) launch(info *Info, fn any, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{} {
 	if info == nil || info.WGSL == "" {
-		return cpuBackend{}.launch(info, grid, block, args, run)
+		return cpuBackend{}.launch(info, fn, grid, block, args, run)
 	}
 	g, b := dims(grid, block)
 	pipe := w.pipeline(info, b)

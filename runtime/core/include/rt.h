@@ -392,6 +392,21 @@ void rt_gpu_free(void *dptr, uintptr_t bytes);
 int32_t rt_gpu_copy_in(void *dptr, const void *host, uintptr_t n);   // 0 or -1
 int32_t rt_gpu_copy_out(void *host, const void *dptr, uintptr_t n);
 int32_t rt_gpu_launch(void *fn, int64_t n, int32_t block, const uint64_t *args, int32_t nargs);
+// Kernel funcs (marmot build -gpu, package gpu): each kernel's PTX is
+// registered by a constructor under the code pointer of its func value.
+// rt_gpu_kernel_find fills the image, its length, the entry name and the
+// check table ("POS;POS;...") and returns 1, or returns 0. rt_gpu_launch3
+// launches fn on a 3-D grid of 3-D blocks with shared_bytes of dynamic shared
+// memory; each of the nargs words is one kernel parameter (a value in the low
+// bits). rt_gpu_global returns the device address of a module's global
+// variable and its size, or NULL.
+void rt_gpu_kernel_register(const void *fv, const void *image, uintptr_t len, const char *entry,
+                            const char *checks);
+int32_t rt_gpu_kernel_find(const void *fv, const void **image, uintptr_t *len, const char **entry,
+                           const char **checks);
+int32_t rt_gpu_launch3(void *fn, uint32_t gx, uint32_t gy, uint32_t gz, uint32_t bx, uint32_t by,
+                       uint32_t bz, uint32_t shared_bytes, const uint64_t *args, int32_t nargs);
+void *rt_gpu_global(void *module, const char *name, uintptr_t *size);
 int32_t rt_gpu_sync(void);
 // Cost model. ops: arithmetic operations per item; bytes_in/out: bytes per
 // item copied to/from the device (0 if resident). should_offload says 1 only
