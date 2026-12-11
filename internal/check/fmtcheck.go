@@ -10,12 +10,14 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
+	"github.com/Gaurav-Gosain/marmot/internal/mgo"
 	"golang.org/x/tools/imports"
 )
 
@@ -27,11 +29,17 @@ type fmtResult struct {
 
 // runFmt checks that every Go file is formatted as gofmt and goimports
 // would leave it. In Changed mode only the changed files are read.
+//
+// The outputs of marmot gen are left out: gen writes them unformatted,
+// with line directives, and the mgo check compares each with what gen
+// writes (M0405). Formatting one would make it stale. A file named like an
+// output without its .mgo source beside it is checked as Go.
 func runFmt(sc *scope, st *store, r *CheckResult) {
 	files := sc.changedGo
 	if sc.changed == nil {
 		files = goFiles(sc)
 	}
+	files = slices.DeleteFunc(slices.Clone(files), genOutput)
 	src := diag.NewSources()
 	type out struct {
 		d *diag.Diagnostic
@@ -105,6 +113,25 @@ func runFmt(sc *scope, st *store, r *CheckResult) {
 			r.Findings = append(r.Findings, *o.d)
 		}
 	}
+}
+
+// genOutput reports whether f is the output of marmot gen: a NAME.mgo.go
+// or NAME.mgo_test.go file whose .mgo source is in the same directory.
+func genOutput(f string) bool {
+	name := filepath.Base(f)
+	var src string
+	if s, ok := strings.CutSuffix(name, mgo.Ext+"_test.go"); ok {
+		src = s + "_test" + mgo.Ext
+	} else if s, ok := strings.CutSuffix(name, mgo.Ext+".go"); ok {
+		src = s + mgo.Ext
+	} else {
+		return false
+	}
+	if mgo.OutputName(src) != name {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(filepath.Dir(f), src))
+	return err == nil && info.Mode().IsRegular()
 }
 
 // fmtDiag reports a file that is not formatted, with the first changed

@@ -585,6 +585,38 @@ func TestFmtIgnoredDir(t *testing.T) {
 	}
 }
 
+// The outputs of marmot gen are not formatted: the mgo check compares them
+// with what gen writes, so fmt leaves them out. A file named like an output
+// without its .mgo source, and other Go files, still count.
+func TestFmtSkipsMgoOutput(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	dir := t.TempDir()
+	if d, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = d
+	}
+	unformatted := []byte("package main; var X = 1\n")
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/g\n\ngo 1.26\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "x.mgo.go"), unformatted, 0o644)
+	os.WriteFile(filepath.Join(dir, "x.mgo_test.go"), unformatted, 0o644)
+	os.WriteFile(filepath.Join(dir, "x.mgo"), []byte("package main\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "x_test.mgo"), []byte("package main\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "orphan.mgo.go"), unformatted, 0o644)
+	os.WriteFile(filepath.Join(dir, "y.go"), []byte("package main;var Y = 1\n"), 0o644)
+	r, err := Run(Options{Dir: dir, Only: []string{"fmt"}, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range r.Checks[0].Findings {
+		got = append(got, filepath.Base(d.Span.File))
+	}
+	slices.Sort(got)
+	if want := []string{"orphan.mgo.go", "y.go"}; !slices.Equal(got, want) {
+		t.Errorf("fmt findings in %v, want %v", got, want)
+	}
+}
+
 func TestFixLeavesCgoOutputAlone(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs cgo")
