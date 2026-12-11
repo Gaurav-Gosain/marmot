@@ -9,8 +9,8 @@ import (
 // Third generator (-ext3): control transfers and dynamic dispatch. Defers, panics and
 // recover, runtime errors whose messages are compared, closures, method values,
 // interfaces and type switches, generics, select over ready channels, runtime.Goexit,
-// and indexes and slice bounds near loop edges, where a wrongly removed bounds or nil
-// check shows as a missing panic. Output never depends on goroutine scheduling: the
+// and indexes and slice bounds near loop edges and counters that enter at the largest int,
+// where a wrongly removed bounds or nil check shows as a missing panic. Output never depends on goroutine scheduling: the
 // concurrent parts print only sums and counts.
 
 //go:embed ext3_decls.txt
@@ -25,6 +25,23 @@ var ext3Uses = []string{"var _ = errors.Is", "var _ = runtime.Goexit", "var _ sy
 // variables (each the same expression at every use in one template), $K a count in 1..4,
 // $D an offset in 0..2 and $L a label unique in the program.
 var ext3Tmpls = []string{
+	`fmt.Println(try(func() {
+	s := make([]int, $K)
+	t := 0
+	p := int(^uint(0)>>1) - $D
+	for {
+		i := p + 1
+		if i >= len(s) {
+			break
+		}
+		t += s[i] + 1
+		if t > 100 {
+			break
+		}
+		p = i
+	}
+	fmt.Println("edge", t)
+}))`,
 	`{
 	s := make([]int, $K)
 	for i := range s {
