@@ -339,6 +339,10 @@ A race build reports each data race on stderr in gc's format, with the stack of 
 and the place where the memory was allocated. The program exits with status 66 when it found a
 race. Builds without `-race` do not change.
 
+In a race build, package `gpu` runs each thread of a kernel on a goroutine of its own. The race
+detector then reports two threads that use the same memory without a barrier between them, with
+the line of each access.
+
 gc's race tests (`runtime/race/testdata`) are listed in `tests/race/list.txt` with their status.
 marmot finds the races of 348 of the 362 that run. No test reports a race that is not there.
 These races are not found yet:

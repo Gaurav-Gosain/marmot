@@ -49,6 +49,13 @@
 // Launch also runs a plain Go function of the shape of a kernel, without
 // kernel func. It always runs on the CPU device.
 //
+// # Races
+//
+// In a program built with -race, the CPU device runs each thread of a
+// kernel on a goroutine of its own. The race detector then reports two
+// threads that use the same memory without a Barrier between them. Emulator
+// returns a device that runs the threads this way in every build.
+//
 // # Differences from Go
 //
 // gc cannot read a .mgo file. It builds the Go that marmot gen writes: a
@@ -149,13 +156,25 @@ type backend interface {
 	launch(info *Info, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{}
 }
 
-// Name names the device: "cpu", "webgpu" or "metal".
+// Name names the device: "cpu", "cpu-threads" (Emulator), "webgpu" or
+// "metal".
 func (d *Device) Name() string { return d.name }
 
-var cpuDevice = &Device{name: "cpu", be: cpuBackend{}}
+var (
+	cpuDevice = &Device{name: "cpu", be: cpuBackend{}}
+	emuDevice = &Device{name: "cpu-threads", be: cpuBackend{threads: true}}
+)
 
-// CPU returns the CPU device.
+// CPU returns the CPU device. In a program built with -race it runs as
+// Emulator does, so the race detector checks every kernel.
 func CPU() *Device { return cpuDevice }
+
+// Emulator returns the CPU device that runs every thread of a launch on a
+// goroutine of its own, as a GPU runs them at the same time. Built with
+// -race, a program then reports two threads that touch the same memory
+// without a Barrier between them, in one block or in two. It is slower
+// than CPU, which runs the threads of a block in order.
+func Emulator() *Device { return emuDevice }
 
 var (
 	defaultOnce sync.Once
@@ -212,37 +231,90 @@ func dims(g Grid, b Block) (Dim, Dim) {
 
 // cpuBackend runs a kernel on the CPU: the blocks in parallel, the threads
 // of a block in order, or with Info.Shared each thread on a goroutine with
-// a barrier between them.
-type cpuBackend struct{}
+// a barrier between them. With threads set, or in a -race build, it
+// emulates the GPU instead (emulate).
+type cpuBackend struct {
+	threads bool
+}
 
-func (cpuBackend) launch(info *Info, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{} {
+func (c cpuBackend) launch(info *Info, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{} {
 	g, b := dims(grid, block)
 	groups := int(g.X) * int(g.Y) * int(g.Z)
 	threads := int(b.X) * int(b.Y) * int(b.Z)
+	if c.threads || raceEnabled {
+		emulate(g, b, groups, threads, run)
+		return closed
+	}
 	mgo.ParallelFor(groups, func(lo, hi int) {
 		for k := lo; k < hi; k++ {
-			grp := Dim{uint32(k % int(g.X)), uint32(k / int(g.X) % int(g.Y)), uint32(k / (int(g.X) * int(g.Y)))}
-			thread := func(j int, bar *barrier) Thread {
-				l := Dim{uint32(j % int(b.X)), uint32(j / int(b.X) % int(b.Y)), uint32(j / (int(b.X) * int(b.Y)))}
-				return Thread{
-					Global:    Dim{grp.X*b.X + l.X, grp.Y*b.Y + l.Y, grp.Z*b.Z + l.Z},
-					Local:     l,
-					Group:     grp,
-					GroupSize: b,
-					Grid:      g,
-					bar:       bar,
-				}
-			}
 			if info == nil || !info.Shared {
 				for j := range threads {
-					run(thread(j, nil))
+					run(threadAt(g, b, k, j, nil))
 				}
 				continue
 			}
-			runBlock(threads, func(j int, bar *barrier) { run(thread(j, bar)) })
+			runBlock(threads, func(j int, bar *barrier) { run(threadAt(g, b, k, j, bar)) })
 		}
 	})
 	return closed
+}
+
+// threadAt is thread j of block k of a launch over grid g with blocks b.
+func threadAt(g, b Dim, k, j int, bar *barrier) Thread {
+	grp := Dim{uint32(k % int(g.X)), uint32(k / int(g.X) % int(g.Y)), uint32(k / (int(g.X) * int(g.Y)))}
+	l := Dim{uint32(j % int(b.X)), uint32(j / int(b.X) % int(b.Y)), uint32(j / (int(b.X) * int(b.Y)))}
+	return Thread{
+		Global:    Dim{grp.X*b.X + l.X, grp.Y*b.Y + l.Y, grp.Z*b.Z + l.Z},
+		Local:     l,
+		Group:     grp,
+		GroupSize: b,
+		Grid:      g,
+		bar:       bar,
+	}
+}
+
+// emuThreads is the most threads that emulate runs at the same time.
+const emuThreads = 1 << 14
+
+// emulate runs every thread of a launch on a goroutine of its own, with a
+// barrier for each block, so that the race detector sees two threads that
+// touch the same memory without a Barrier between them, in one block or
+// in two. The blocks run in waves of at most emuThreads threads: the
+// threads of one wave run at the same time, and a wave starts when the
+// one before it has ended, so a race between threads of two waves is not
+// seen. When threads panic, emulate panics with the first value after
+// its wave has ended.
+func emulate(g, b Dim, groups, threads int, run func(Thread)) {
+	per := max(1, emuThreads/threads)
+	for lo := 0; lo < groups; lo += per {
+		hi := min(groups, lo+per)
+		var (
+			wg       sync.WaitGroup
+			mu       sync.Mutex
+			panicked bool
+			value    any
+		)
+		wg.Add(hi - lo)
+		for k := lo; k < hi; k++ {
+			go func() {
+				defer wg.Done()
+				defer func() {
+					if r := recover(); r != nil {
+						mu.Lock()
+						if !panicked {
+							panicked, value = true, r
+						}
+						mu.Unlock()
+					}
+				}()
+				runBlock(threads, func(j int, bar *barrier) { run(threadAt(g, b, k, j, bar)) })
+			}()
+		}
+		wg.Wait()
+		if panicked {
+			panic(value)
+		}
+	}
 }
 
 var closed = func() chan struct{} { c := make(chan struct{}); close(c); return c }()

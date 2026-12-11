@@ -1,0 +1,21 @@
+// A kernel with a data race between the threads of one block: every
+// thread adds to sum[0]. The CPU device runs the threads of a block in
+// order, so only the per-thread emulation of a -race build lets the race
+// detector report it.
+package main
+
+import (
+	"fmt"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+kernel func count(t gpu.Thread, sum []uint32) {
+	sum[0] += 1
+}
+
+func main() {
+	sum := make([]uint32, 1)
+	<-gpu.Launch(count, gpu.Grid{X: 1}, gpu.Block{X: 64}, sum)
+	fmt.Println(sum[0] > 0)
+}

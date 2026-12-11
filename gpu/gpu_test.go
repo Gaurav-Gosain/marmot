@@ -21,6 +21,67 @@ func TestKernelLaunch(t *testing.T) {
 	}
 }
 
+// TestEmulator: the per-thread emulation gives the results of the CPU
+// device, runs every thread once, keeps Barrier and shared variables per
+// block, and passes a thread's panic to the launch.
+func TestEmulator(t *testing.T) {
+	const blocks, n = 70, 256 // 70*256 threads: two waves of emuThreads
+	x := make([]int32, blocks*n)
+	for i := range x {
+		x[i] = int32(i % 7)
+	}
+	sum := func(dev *Device) []int32 {
+		out := make([]int32, blocks)
+		k := NewKernel2(func(th Thread, x, out []int32) {
+			part := Shared[[n]int32](th, 0)
+			l := th.Local.X
+			part[l] = x[th.Global.X]
+			th.Barrier()
+			for s := uint32(n / 2); s > 0; s /= 2 {
+				if l < s {
+					part[l] += part[l+s]
+				}
+				th.Barrier()
+			}
+			if l == 0 {
+				out[th.Group.X] = part[0]
+			}
+		}, &Info{Name: "sum", Shared: true})
+		<-k.LaunchOn(dev, Grid{X: blocks}, Block{X: n}, x, out)
+		return out
+	}
+	cpu, emu := sum(CPU()), sum(Emulator())
+	for i := range cpu {
+		if cpu[i] != emu[i] {
+			t.Fatalf("block %d: cpu %d, emulator %d", i, cpu[i], emu[i])
+		}
+	}
+	if Emulator().Name() != "cpu-threads" {
+		t.Errorf("Emulator().Name() = %q", Emulator().Name())
+	}
+	seen := make([]uint32, 3*5*4*2)
+	k := NewKernel1(func(th Thread, seen []uint32) {
+		seen[th.Global.X+th.Global.Y*th.Grid.X*th.GroupSize.X] = 1 + th.Local.X
+	}, nil)
+	<-k.LaunchOn(Emulator(), Grid{X: 3, Y: 5}, Block{X: 4, Y: 2}, seen)
+	for i, v := range seen {
+		if v == 0 {
+			t.Fatalf("thread %d did not run", i)
+		}
+	}
+	defer func() {
+		if r := recover(); r != "boom" {
+			t.Fatalf("recovered %v, want boom", r)
+		}
+	}()
+	<-NewKernel0(func(th Thread) {
+		if th.Global.X == 77 {
+			panic("boom")
+		}
+	}, nil).LaunchOn(Emulator(), Grid{X: 4}, Block{X: 64})
+	t.Fatal("the launch did not panic")
+}
+
 func TestThreadPositions(t *testing.T) {
 	const gx, gy, bx, by = 3, 2, 4, 2
 	seen := make([]uint32, gx*gy*bx*by)

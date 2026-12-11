@@ -1,0 +1,22 @@
+// A kernel with a data race between blocks: thread 0 of every block
+// writes out[0]. The race detector must report it under the per-thread
+// emulation of a -race build.
+package main
+
+import (
+	"fmt"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+kernel func last(t gpu.Thread, out []uint32) {
+	if t.Local.X == 0 {
+		out[0] = t.Group.X
+	}
+}
+
+func main() {
+	out := make([]uint32, 1)
+	<-gpu.Launch(last, gpu.Grid{X: 8}, gpu.Block{X: 4}, out)
+	fmt.Println(out[0] < 8)
+}
