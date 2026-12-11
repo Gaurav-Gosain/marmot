@@ -17,11 +17,11 @@ var (
 	codeExts    = []string{".go", ".c", ".h", ".cc", ".cpp", ".hpp", ".def", ".td", ".inc", ".S", ".s", ".m", ".mm", ".mjs", ".js"}
 	// A name in a string literal: getenv("MARMOT_X"), os.Getenv("MARMOT_X"),
 	// "MARMOT_X=1" in a message or an environment list.
-	nameRE = regexp.MustCompile(`"(MARMOT_[A-Z0-9_]*[A-Z0-9])[="]`)
+	nameRE = regexp.MustCompile(`"((?:MARMOT|TIER0)_[A-Z0-9_]*[A-Z0-9])[="]`)
 )
 
-// readNames returns each MARMOT_* name that product code has in a string
-// literal, with the first file that has it. Tests, test data, build output
+// readNames returns each MARMOT_* or TIER0_* name that product code has in a
+// string literal, with the first file that has it. Tests, test data, build output
 // and this package do not count.
 func readNames(t *testing.T) map[string]string {
 	t.Helper()

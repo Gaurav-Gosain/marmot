@@ -1,9 +1,9 @@
-// Package envtab lists every MARMOT_* environment variable that marmot's
-// product code reads, with its kind, its default and its area. A switch has a
-// date by which it is flipped to the default or deleted, or the reason it has
-// no date yet. TestTable fails when the code reads a name that the table does
-// not list, when the table lists a name that nothing reads, and when a switch
-// is past its date.
+// Package envtab lists every MARMOT_* and TIER0_* environment variable that
+// marmot's product code reads, with its kind, its default and its area. A
+// switch has a date by which it is flipped to the default or deleted, or the
+// reason it has no date yet. TestTable fails when the code reads a name that
+// the table does not list, when the table lists a name that nothing reads,
+// and when a switch is past its date.
 package envtab
 
 // Kind is what a variable does.
@@ -247,6 +247,11 @@ var Table = []Var{
 	{Name: "MARMOT_PARSE_CHECK", Kind: Debug, Default: "off", Area: "backend", Note: "checks the fast reader against the MLIR parser"},
 	{Name: "MARMOT_SPLIT_DUMP", Kind: Debug, Default: "off", Area: "backend", Note: "=DIR dumps split groups"},
 	{Name: "MARMOT_TIER0_MIR_BISECT", Kind: Debug, Default: "0-4096", Area: "tier0", Note: "=LO-HI limits MIR to a name-hash range (bisect)"},
+	{Name: "TIER0_MIR_DUMP", Kind: Debug, Default: "off", Area: "tier0", Note: "prints the MIR of each function"},
+	{Name: "TIER0_MIR_STATS", Kind: Debug, Default: "off", Area: "tier0", Note: "prints how many functions MIR covers"},
+	{Name: "TIER0_MIR_TIME", Kind: Debug, Default: "off", Area: "tier0", Note: "prints the time of each MIR phase (arm64)"},
+	{Name: "TIER0_MIR_WHY", Kind: Debug, Default: "off", Area: "tier0", Note: "prints why a function did not take MIR"},
+	{Name: "TIER0_OPSTATS", Kind: Debug, Default: "off", Area: "tier0", Note: "prints operation counts of the tier 0 emitters"},
 	{Name: "MARMOT_MAX_JOBS", Kind: Limit, Default: "cores", Area: "driver", Note: "caps parallel jobs (driver and backend)"},
 	{Name: "MARMOT_PART_INSTRS", Kind: Limit, Default: "40000", Area: "driver", Note: "part size in SSA instructions"},
 	{Name: "MARMOT_SLOTS", Kind: Limit, Default: "0", Area: "driver", Note: "build slots shared across marmot processes"},
@@ -265,6 +270,7 @@ var Table = []Var{
 	{Name: "MARMOT_PARSE_THREADS", Kind: Limit, Default: "4", Area: "backend", Note: "caps parse threads per module"},
 	{Name: "MARMOT_REPARSE_BC_MB", Kind: Limit, Default: "1/4 budget", Area: "backend", Note: "cap of kept bytecode"},
 	{Name: "MARMOT_TIER0_THREADS", Kind: Limit, Default: "job threads", Area: "tier0", Note: "forces N tier0 threads (tests)"},
+	{Name: "TIER0_THREADS", Kind: Limit, Default: "1", Area: "tier0", Note: "threads of the tier0-run tool"},
 	{Name: "MARMOT_GOCACHE", Kind: Path, Default: "build/cache", Area: "loader", Note: "Go build cache for go commands marmot runs"},
 	{Name: "MARMOT_LIBSRC", Kind: Path, Default: "<root>/lib/src", Area: "loader", Note: "runtime and std overlay sources"},
 	{Name: "MARMOT_MERGED_GOROOT", Kind: Path, Area: "loader", Note: "prebuilt merged GOROOT (play)"},
