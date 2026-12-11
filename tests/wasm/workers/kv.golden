@@ -6,5 +6,9 @@ fetch 200 "{\"bytes\":1020,\"status\":200,\"type\":\"application/json\"}\n"
 sleep 200 "{\"slept\":true}\n"
 log: workers: panic in a handler: boom
 panic 500 "internal server error\n"
+big post 413 "request body larger than 1048576 bytes (MARMOT_MAX_BODY)\n"
+big stream 413 "request body larger than 1048576 bytes (MARMOT_MAX_BODY)\n"
+1 MiB post 201 x-len 1048576
+after big 200 "{\"hits\":3,\"stage\":\"test\"}\n"
 concurrent: 50 answered true, kv ops 100, interleaved true
-waitUntil promises settled 56
+waitUntil promises settled 58

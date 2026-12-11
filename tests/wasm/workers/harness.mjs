@@ -68,6 +68,16 @@ if (which === "hello") {
   await show("fetch", "/fetch");
   await show("sleep", "/sleep?ms=30");
   await show("panic", "/panic");
+  // Bodies past MARMOT_MAX_BODY (default 1 MiB) get a 413, with or without
+  // a Content-Length, and the isolate goes on serving.
+  const big = new Uint8Array(2 << 20).fill(97);
+  await show("big post", "/echo", { method: "POST", body: big });
+  const stream = new ReadableStream({ start(c) { for (let i = 0; i < 4; i++) c.enqueue(big.subarray(i << 19, (i + 1) << 19)); c.close(); } });
+  await show("big stream", "/echo", { method: "POST", body: stream, duplex: "half" });
+  const r1 = await req("/echo", { method: "POST", body: big.subarray(0, 1 << 20) });
+  line("1 MiB post " + r1.status + " x-len " + r1.headers.get("x-len"));
+  await r1.arrayBuffer();
+  await show("after big", "/hits");
   // 50 requests at once: each waits on KV twice, so they interleave.
   store.set("hits", "0");
   const before = kvOps.n;

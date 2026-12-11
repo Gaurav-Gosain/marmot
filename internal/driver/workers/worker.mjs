@@ -68,11 +68,44 @@ const ESUCCESS = 0, EBADF = 8, ENOSYS = 52;
 // the SSH handshake of real programs (x/crypto/ssh with Bubble Tea: the
 // deepest stack is between 64 and 96 KiB), and the stack check stops the
 // program then.
-const environ = (() => {
-  const m = new Map([["MARMOT_STACKSIZE", "256K"]]);
-  for (const [k, v] of Object.entries(workerEnv || {})) if (k.startsWith("MARMOT_") && typeof v === "string") m.set(k, v);
-  return [...m].map(([k, v]) => enc.encode(k + "=" + v + "\0"));
-})();
+const vars = new Map([["MARMOT_STACKSIZE", "256K"]]);
+for (const [k, v] of Object.entries(workerEnv || {})) if (k.startsWith("MARMOT_") && typeof v === "string") vars.set(k, v);
+const environ = [...vars].map(([k, v]) => enc.encode(k + "=" + v + "\0"));
+
+// size parses a byte count with an optional k, M or G suffix (powers of
+// 1024), or returns def when s is missing or not a size.
+function size(s, def) {
+  const m = /^\s*(\d+)\s*([kKmMgG]?)\s*$/.exec(s || "");
+  if (!m) return def;
+  return Number(m[1]) * { "": 1, k: 1024, m: 1048576, g: 1073741824 }[m[2].toLowerCase()];
+}
+
+// maxBody is the largest request body Go gets: MARMOT_MAX_BODY, default
+// 1 MiB. Cloudflare passes bodies up to 100 MB and an isolate has 128 MB, so
+// one large body read whole could end the isolate and every request in it.
+// A larger body gets a 413, and the rest of it is not read.
+const maxBody = size(vars.get("MARMOT_MAX_BODY"), 1 << 20);
+
+// readBody returns request's body, or null when it is larger than maxBody.
+async function readBody(request) {
+  if (!request.body) return new Uint8Array();
+  const declared = Number(request.headers.get("Content-Length"));
+  if (declared > maxBody) return null;
+  const reader = request.body.getReader();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > maxBody) {
+      reader.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(value);
+  }
+  return concat(parts);
+}
 const lines = ["", "", ""];
 const nowNs = () => BigInt(Math.round(performance.now() * 1e6));
 const wasi = {
@@ -575,7 +608,8 @@ async function handle(request, bindings, ctx) {
   putString(parts, request.method);
   putString(parts, request.url);
   putHeaders(parts, request.headers);
-  const body = request.body ? new Uint8Array(await request.arrayBuffer()) : new Uint8Array();
+  const body = await readBody(request);
+  if (body === null) return new Response("request body larger than " + maxBody + " bytes (MARMOT_MAX_BODY)\n", { status: 413 });
   const id = nextId++;
   let done;
   const finished = new Promise((r) => (done = r));
