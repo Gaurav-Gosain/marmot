@@ -1,7 +1,8 @@
 // runtime.Stack(all) of goroutines parked in runtime code: gc hides the
 // runtime's park frames (gopark, its marmot variants) and shows the user
 // frame first, with the wait reason in the header. goleak reads that first
-// frame to find the test's main goroutine.
+// frame to find the test's main goroutine. The test polls the dump until
+// each goroutine shows its wait reason, so a slow start cannot hide one.
 package main
 
 import (
@@ -26,6 +27,28 @@ func selectWait(a, b chan int) {
 	}
 }
 
+// allParked reports whether each waiting goroutine is parked with its wait
+// reason.
+func allParked(blocks []string) bool {
+	for _, w := range [][2]string{
+		{"[chan receive", "main.recvWait("},
+		{"[sync.Mutex.Lock", "main.lockWait("},
+		{"[select", "main.selectWait("},
+	} {
+		found := false
+		for _, blk := range blocks {
+			hdr, _, _ := strings.Cut(blk, "\n")
+			if strings.Contains(hdr, w[0]) && strings.Contains(blk, w[1]) {
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
 func main() {
 	c := make(chan int)
 	var mu sync.Mutex
@@ -34,10 +57,17 @@ func main() {
 	go recvWait(c)
 	go lockWait(&mu)
 	go selectWait(a, b)
-	time.Sleep(100 * time.Millisecond)
 	buf := make([]byte, 1<<16)
-	n := runtime.Stack(buf, true)
-	blocks := strings.Split(string(buf[:n]), "\n\n")
+	var blocks []string
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		n := runtime.Stack(buf, true)
+		blocks = strings.Split(string(buf[:n]), "\n\n")
+		if allParked(blocks) || !time.Now().Before(deadline) {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
 	var out []string
 	for _, blk := range blocks {
 		lines := strings.Split(strings.TrimSpace(blk), "\n")

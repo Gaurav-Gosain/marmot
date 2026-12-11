@@ -4,4 +4,4 @@ main goroutine: true
 chan receive in recvWait: true
 sleep in sleeper: true
 select in selectWait: true
-running goroutine listed: true
+spinning goroutine listed: true

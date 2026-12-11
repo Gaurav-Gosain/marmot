@@ -4,7 +4,9 @@
 // stack of the blocked call; runtime.SetMutexProfileFraction(1) records a
 // contended sync.Mutex at the stack of the Unlock that ended the wait. Each
 // case blocks for about 20 ms, so its record must show at least 10 ms. The
-// profiles also go through runtime/pprof.
+// profiles also go through runtime/pprof. Each helper waits until the call
+// under test is parked with its wait reason before it starts the 20 ms, so a
+// host stall cannot make the helper act before the call blocks.
 package main
 
 import (
@@ -19,31 +21,55 @@ import (
 
 const wait = 20 * time.Millisecond
 
+// parked reports whether a goroutine with fn among its frames is parked
+// with a wait reason that starts with reason.
+func parked(buf []byte, reason, fn string) bool {
+	n := runtime.Stack(buf, true)
+	for _, b := range strings.Split(string(buf[:n]), "\n\n") {
+		hdr, _, _ := strings.Cut(b, "\n")
+		if strings.Contains(hdr, "["+reason) && strings.Contains(b, fn+"(") {
+			return true
+		}
+	}
+	return false
+}
+
+// waitParked waits until fn is parked with reason (or 10 s pass), then
+// waits 20 ms more, so the blocked call shows at least that long.
+func waitParked(reason, fn string) {
+	buf := make([]byte, 1<<20)
+	deadline := time.Now().Add(10 * time.Second)
+	for !parked(buf, reason, fn) && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Microsecond)
+	}
+	time.Sleep(wait)
+}
+
 //go:noinline
 func blockChanRecv() {
 	c := make(chan int)
-	go func() { time.Sleep(wait); c <- 1 }()
+	go func() { waitParked("chan receive", "main.blockChanRecv"); c <- 1 }()
 	<-c
 }
 
 //go:noinline
 func blockChanSend() {
 	c := make(chan int)
-	go func() { time.Sleep(wait); <-c }()
+	go func() { waitParked("chan send", "main.blockChanSend"); <-c }()
 	c <- 1
 }
 
 //go:noinline
 func blockBufferedRecv() {
 	c := make(chan int, 4)
-	go func() { time.Sleep(wait); c <- 1 }()
+	go func() { waitParked("chan receive", "main.blockBufferedRecv"); c <- 1 }()
 	<-c
 }
 
 //go:noinline
 func blockSelect() {
 	c1, c2 := make(chan int), make(chan int)
-	go func() { time.Sleep(wait); c2 <- 1 }()
+	go func() { waitParked("select", "main.blockSelect"); c2 <- 1 }()
 	select {
 	case <-c1:
 	case <-c2:
@@ -54,7 +80,7 @@ func blockSelect() {
 func blockMutex() {
 	var mu sync.Mutex
 	mu.Lock()
-	go func() { time.Sleep(wait); mu.Unlock() }()
+	go func() { waitParked("sync.Mutex.Lock", "main.blockMutex"); mu.Unlock() }()
 	mu.Lock()
 }
 
@@ -62,7 +88,7 @@ func blockMutex() {
 func blockWaitGroup() {
 	var wg sync.WaitGroup
 	wg.Add(1)
-	go func() { time.Sleep(wait); wg.Done() }()
+	go func() { waitParked("sync.WaitGroup.Wait", "main.blockWaitGroup"); wg.Done() }()
 	wg.Wait()
 }
 
@@ -72,7 +98,7 @@ func blockCond() {
 	c := sync.NewCond(&mu)
 	done := false
 	go func() {
-		time.Sleep(wait)
+		waitParked("sync.Cond.Wait", "main.blockCond")
 		mu.Lock()
 		done = true
 		mu.Unlock()
@@ -91,7 +117,7 @@ var mu sync.Mutex
 func holdAndUnlock(locked chan struct{}) {
 	mu.Lock()
 	close(locked)
-	time.Sleep(wait)
+	waitParked("sync.Mutex.Lock", "main.contendMutex")
 	mu.Unlock()
 }
 
@@ -100,7 +126,6 @@ func contendMutex() {
 	locked := make(chan struct{})
 	go holdAndUnlock(locked)
 	<-locked
-	time.Sleep(2 * time.Millisecond) // let the holder sleep first
 	mu.Lock()
 	mu.Unlock()
 }
