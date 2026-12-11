@@ -1001,6 +1001,9 @@ static bool gpu_for(rt_gpu_region *rg, const char *ptx, int64_t ptxlen, const ch
     }
   }
   int64_t nres0 = rg ? rg->nres : 0;  // entries made before this call
+  // Range bytes this call copies in and back (the trace line). Resident
+  // ranges copy back at a flush or the region end, which trace_region counts.
+  uint64_t bin = 0, bout = 0;
   for (int64_t i = 0; i < nranges && ok; i++) {
     rt_gpu_range *r = &ranges[i];
     if (r->bytes == 0) continue;
@@ -1028,7 +1031,10 @@ static bool gpu_for(rt_gpu_region *rg, const char *ptx, int64_t ptxlen, const ch
           if (d) rt_gpu_free(d, (uintptr_t)r->bytes);
           break;
         }
-        if (need_in) rg->bytes_in += r->bytes;
+        if (need_in) {
+          rg->bytes_in += r->bytes;
+          bin += (uint64_t)r->bytes;
+        }
         rt_gpu_resident *e = &rg->res[rg->nres];
         __builtin_memset(e, 0, sizeof *e);
         e->host = r->base;
@@ -1043,6 +1049,7 @@ static bool gpu_for(rt_gpu_region *rg, const char *ptx, int64_t ptxlen, const ch
     // A range written whole and never read needs no copy in.
     bool need_in = (r->flags & 1) || r->woff != 0 || r->wbytes != r->bytes;
     ok = dev[i] && (!need_in || rt_gpu_copy_in(dev[i], r->base, (uintptr_t)r->bytes) == 0);
+    if (need_in) bin += (uint64_t)r->bytes;
   }
   // ctx with each mapped pointer word moved to the device copy of its range.
   // The word may point before or past the bytes the loop touches (y[k+i] with
@@ -1120,7 +1127,13 @@ static bool gpu_for(rt_gpu_region *rg, const char *ptx, int64_t ptxlen, const ch
     rt_printu((uint64_t)n);
     rt_print(" iterations in ");
     rt_printu((uint64_t)slices);
-    rt_print(" launches\n");
+    rt_print(" launches, ");
+    for (int64_t i = 0; i < nranges; i++)
+      if (dev[i] && res[i] < 0 && (ranges[i].flags & 2)) bout += (uint64_t)ranges[i].wbytes;
+    rt_printu(bin);
+    rt_print(" bytes in, ");
+    rt_printu(bout);
+    rt_print(" bytes back\n");
   }
   tp = os_nanotime();
   // Copy back exactly the bytes the loop writes: other goroutines may write
