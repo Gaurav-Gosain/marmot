@@ -135,7 +135,8 @@ static bool resolve(void *h) {
 // that libcuda is missing, that there is no device, that every module fails to
 // load, that device allocation fails, that a kernel fails after its launch, or
 // that the device has a display watchdog (launches run in slices). Every case but kernel must end on the CPU path with the right
-// result; kernel must be fatal.
+// result; kernel must be fatal. noflush makes rt_gpu_region_flush do nothing,
+// so a test can show that its run test catches a missing flush.
 static bool fault(const char *what) {
   const char *e = rt_getenv("MARMOT_GPU_FAULT");
   if (!e) return false;
@@ -809,9 +810,108 @@ static bool gpu_settled(void) {
          __atomic_load_n(&calib_state, __ATOMIC_ACQUIRE) != 3;
 }
 
-RT_API bool rt_gpu_for(const char *ptx, int64_t ptxlen, const char *kname, int64_t n, void *ctx,
-                       int64_t ctxsize, rt_gpu_range *ranges, int64_t nranges, int64_t cost,
-                       rt_gpu_ptr *ptrs, int64_t nptrs, int64_t inner) {
+// ---- residency regions (MARMOT_GPU_RESIDENT) ----
+//
+// The compiler brackets a loop whose offloaded go for loops are the only
+// accesses to their ranges with rt_gpu_region_begin and rt_gpu_region_end, and
+// calls rt_gpu_region_flush before any other memory access or call inside it.
+// Between those points the device copy of a range is the current one: a range
+// stays on the device across calls (no copy in when a resident range contains
+// it) and its written bytes go back to the host only at a flush or the end.
+// This needs no run time write tracking. The host does not touch the ranges
+// between flush points (the compiler proves it for this goroutine), and
+// another goroutine that touches them without synchronizing with this one is
+// already a data race under the Go memory model; synchronizing takes a call,
+// which the compiler precedes with a flush.
+//
+// A failure after the first launch in a region is fatal, as it is for one
+// rt_gpu_for call. (Later: return it as an error value from a completion.)
+
+static bool overlaps(uintptr_t lo, uintptr_t hi, uintptr_t lo2, uintptr_t hi2) { return lo < hi2 && lo2 < hi; }
+
+// Copies the dirty bytes of entry e back to the host and clears them.
+static void res_writeback(rt_gpu_region *rg, int e) {
+  rt_gpu_resident *r = &rg->res[e];
+  for (int64_t k = 0; k < r->ndirty; k++) {
+    int64_t lo = r->dlo[k], hi = r->dhi[k];
+    if (rt_gpu_copy_out((char *)r->host + lo, (char *)r->dev + lo, (uintptr_t)(hi - lo)) != 0)
+      rt_throw("GPU copy back failed");
+    rg->bytes_out += hi - lo;
+  }
+  r->ndirty = 0;
+}
+
+// Writes entry e back and drops it.
+static void res_drop(rt_gpu_region *rg, int e) {
+  res_writeback(rg, e);
+  rt_gpu_free(rg->res[e].dev, (uintptr_t)rg->res[e].bytes);
+  rg->res[e] = rg->res[--rg->nres];
+}
+
+// Records [lo, hi) (offsets in entry e) as written on the device.
+static void res_dirty(rt_gpu_region *rg, int e, int64_t lo, int64_t hi) {
+  rt_gpu_resident *r = &rg->res[e];
+  if (lo >= hi) return;
+  for (int64_t k = 0; k < r->ndirty; k++)
+    if (lo <= r->dhi[k] && r->dlo[k] <= hi) {  // overlapping or adjacent: merge
+      if (lo < r->dlo[k]) r->dlo[k] = lo;
+      if (hi > r->dhi[k]) r->dhi[k] = hi;
+      return;
+    }
+  // Only the bytes the loops write go back (other goroutines may write the
+  // bytes between them), so intervals are not merged across gaps.
+  if (r->ndirty == RT_GPU_REGION_DIRTY) res_writeback(rg, e);
+  r->dlo[r->ndirty] = lo;
+  r->dhi[r->ndirty] = hi;
+  r->ndirty++;
+}
+
+_Static_assert(sizeof(rt_gpu_region) == 824, "kRegionBytes in backend/lib/Driver/Gpu.cpp");
+
+static void region_flush(rt_gpu_region *rg) {
+  while (rg->nres > 0) res_drop(rg, (int)rg->nres - 1);
+}
+
+static void trace_region(rt_gpu_region *rg, const char *what) {
+  if (!gpu_trace_on()) return;
+  rt_print("gpu: region ");
+  rt_print(what);
+  rt_print(": ");
+  rt_printu((uint64_t)rg->calls);
+  rt_print(" calls on the GPU, ");
+  rt_printu((uint64_t)rg->bytes_in);
+  rt_print(" bytes in, ");
+  rt_printu((uint64_t)rg->bytes_out);
+  rt_print(" bytes back\n");
+}
+
+RT_API void rt_gpu_region_begin(rt_gpu_region *rg, int64_t size, int64_t trips) {
+  __builtin_memset(rg, 0, sizeof *rg);
+  rg->trips = trips < 1 ? 1 : trips > (1 << 20) ? (1 << 20) : trips;
+  // A compiler that disagrees on the layout gets a region that keeps every
+  // loop on the CPU.
+  if (size != (int64_t)sizeof *rg) rg->state = 2;
+}
+
+RT_API void rt_gpu_region_flush(rt_gpu_region *rg) {
+  // MARMOT_GPU_FAULT=noflush: a test that a missing flush gives wrong results.
+  if (rg->nres == 0 || fault("noflush")) return;
+  region_flush(rg);
+  // Ranges go back to the device on the next call: decide again, with the
+  // copies paid by that call alone.
+  rg->state = 0;
+  rg->trips = 1;
+  rg->flushes++;
+}
+
+RT_API void rt_gpu_region_end(rt_gpu_region *rg) {
+  region_flush(rg);
+  if (rg->calls > 0) trace_region(rg, "end");
+}
+
+static bool gpu_for(rt_gpu_region *rg, const char *ptx, int64_t ptxlen, const char *kname, int64_t n,
+                    void *ctx, int64_t ctxsize, rt_gpu_range *ranges, int64_t nranges, int64_t cost,
+                    rt_gpu_ptr *ptrs, int64_t nptrs, int64_t inner) {
   if (n <= 0 || nranges < 0 || nranges > 64 || nptrs < 0 || nptrs > 64 || ctxsize < 0 ||
       ctxsize > 4096 || inner < 0)
     return false;
@@ -863,11 +963,17 @@ RT_API bool rt_gpu_for(const char *ptx, int64_t ptxlen, const char *kname, int64
     return false;
   }
   calibrate();
-  double g, c;
-  estimate(n, cost > 0 ? (double)cost : 1.0, (double)in_bytes / (double)n, (double)out_bytes / (double)n, &g, &c);
-  if (g >= c && !env_on("MARMOT_GPU_FORCE")) {
-    trace_cpu(kname, "the cost model predicts the CPU is faster");
-    return false;
+  if (!rg || rg->state != 1) {
+    // In a region the copies are paid once for trips calls.
+    double amort = rg ? (double)rg->trips : 1.0;
+    double g, c;
+    estimate(n, cost > 0 ? (double)cost : 1.0, (double)in_bytes / (double)n / amort,
+             (double)out_bytes / (double)n / amort, &g, &c);
+    if (g >= c && !env_on("MARMOT_GPU_FORCE")) {
+      if (rg) rg->state = 2;
+      trace_cpu(kname, "the cost model predicts the CPU is faster");
+      return false;
+    }
   }
 
   void *mod = rt_gpu_module(ptx, (uintptr_t)ptxlen);
@@ -879,9 +985,60 @@ RT_API bool rt_gpu_for(const char *ptx, int64_t ptxlen, const char *kname, int64
   bool ok = true;
   int64_t tp = os_nanotime();
   void *dev[64] = {0};
+  int8_t res[64];  // entry of the region that holds range i, or -1
+  __builtin_memset(res, -1, sizeof res);
+  if (rg) {
+    // A resident range that overlaps one of this call's ranges without
+    // containing it goes back to the host first, before any device pointer is
+    // taken.
+    for (int64_t i = 0; i < nranges; i++) {
+      uintptr_t lo = (uintptr_t)ranges[i].base, hi = lo + (uintptr_t)ranges[i].bytes;
+      if (ranges[i].bytes == 0) continue;
+      for (int e = (int)rg->nres - 1; e >= 0; e--) {
+        uintptr_t elo = (uintptr_t)rg->res[e].host, ehi = elo + (uintptr_t)rg->res[e].bytes;
+        if (overlaps(lo, hi, elo, ehi) && !(elo <= lo && hi <= ehi)) res_drop(rg, e);
+      }
+    }
+  }
+  int64_t nres0 = rg ? rg->nres : 0;  // entries made before this call
   for (int64_t i = 0; i < nranges && ok; i++) {
     rt_gpu_range *r = &ranges[i];
     if (r->bytes == 0) continue;
+    if (rg) {
+      uintptr_t lo = (uintptr_t)r->base, hi = lo + (uintptr_t)r->bytes;
+      bool partial = false;
+      for (int e = 0; e < rg->nres && res[i] < 0; e++) {
+        uintptr_t elo = (uintptr_t)rg->res[e].host, ehi = elo + (uintptr_t)rg->res[e].bytes;
+        if (elo <= lo && hi <= ehi) {
+          res[i] = (int8_t)e;
+          dev[i] = (char *)rg->res[e].dev + (lo - elo);
+        } else if (overlaps(lo, hi, elo, ehi)) {
+          // Only an entry made by this call can be left here; both ranges
+          // are read only (a written range overlaps no other range).
+          partial = true;
+        }
+      }
+      if (res[i] >= 0) continue;
+      if (!partial && rg->nres < RT_GPU_REGION_RANGES) {
+        void *d = rt_gpu_alloc((uintptr_t)r->bytes);
+        // A range written whole and never read needs no copy in.
+        bool need_in = (r->flags & 1) || r->woff != 0 || r->wbytes != r->bytes;
+        ok = d && (!need_in || rt_gpu_copy_in(d, r->base, (uintptr_t)r->bytes) == 0);
+        if (!ok) {
+          if (d) rt_gpu_free(d, (uintptr_t)r->bytes);
+          break;
+        }
+        if (need_in) rg->bytes_in += r->bytes;
+        rt_gpu_resident *e = &rg->res[rg->nres];
+        __builtin_memset(e, 0, sizeof *e);
+        e->host = r->base;
+        e->bytes = r->bytes;
+        e->dev = d;
+        res[i] = (int8_t)rg->nres++;
+        dev[i] = d;
+        continue;
+      }
+    }
     dev[i] = rt_gpu_alloc((uintptr_t)r->bytes);
     // A range written whole and never read needs no copy in.
     bool need_in = (r->flags & 1) || r->woff != 0 || r->wbytes != r->bytes;
@@ -947,7 +1104,9 @@ RT_API bool rt_gpu_for(const char *ptx, int64_t ptxlen, const char *kname, int64
   tp = os_nanotime();
   if (!ok) {
     for (int64_t i = 0; i < nranges; i++)
-      if (dev[i]) rt_gpu_free(dev[i], (uintptr_t)ranges[i].bytes);
+      if (dev[i] && res[i] < 0) rt_gpu_free(dev[i], (uintptr_t)ranges[i].bytes);
+    if (rg)  // entries made by this call hold nothing dirty: drop them
+      while (rg->nres > nres0) res_drop(rg, (int)rg->nres - 1);
     if (dctx) rt_gpu_free(dctx, (uintptr_t)ctxsize);
     trace_cpu(kname, "a GPU step failed before the launch");
     return false;
@@ -969,6 +1128,13 @@ RT_API bool rt_gpu_for(const char *ptx, int64_t ptxlen, const char *kname, int64
   for (int64_t i = 0; i < nranges; i++) {
     rt_gpu_range *r = &ranges[i];
     if (!dev[i]) continue;
+    if (res[i] >= 0) {
+      if (r->flags & 2) {
+        int64_t off = (int64_t)((uintptr_t)r->base - (uintptr_t)rg->res[res[i]].host);
+        res_dirty(rg, res[i], off + r->woff, off + r->woff + r->wbytes);
+      }
+      continue;
+    }
     if ((r->flags & 2) && r->wbytes > 0 &&
         rt_gpu_copy_out((char *)r->base + r->woff, (char *)dev[i] + r->woff, (uintptr_t)r->wbytes) != 0)
       rt_throw("GPU copy back failed");
@@ -986,5 +1152,28 @@ RT_API bool rt_gpu_for(const char *ptx, int64_t ptxlen, const char *kname, int64
   }
   rt_gpu_free(dctx, (uintptr_t)ctxsize);
   trace("rt_gpu_for copy out", tp);
+  if (rg) {
+    rg->state = 1;
+    rg->calls++;
+  }
   return true;
+}
+
+RT_API bool rt_gpu_for(const char *ptx, int64_t ptxlen, const char *kname, int64_t n, void *ctx,
+                       int64_t ctxsize, rt_gpu_range *ranges, int64_t nranges, int64_t cost,
+                       rt_gpu_ptr *ptrs, int64_t nptrs, int64_t inner) {
+  return gpu_for(NULL, ptx, ptxlen, kname, n, ctx, ctxsize, ranges, nranges, cost, ptrs, nptrs, inner);
+}
+
+// rt_gpu_for inside a residency region. On false the region holds nothing
+// (the caller's CPU loop reads and writes the host copy).
+RT_API bool rt_gpu_for_region(rt_gpu_region *rg, const char *ptx, int64_t ptxlen, const char *kname,
+                              int64_t n, void *ctx, int64_t ctxsize, rt_gpu_range *ranges,
+                              int64_t nranges, int64_t cost, rt_gpu_ptr *ptrs, int64_t nptrs,
+                              int64_t inner) {
+  if (rg->state == 2) return false;
+  if (gpu_for(rg, ptx, ptxlen, kname, n, ctx, ctxsize, ranges, nranges, cost, ptrs, nptrs, inner))
+    return true;
+  rt_gpu_region_flush(rg);
+  return false;
 }

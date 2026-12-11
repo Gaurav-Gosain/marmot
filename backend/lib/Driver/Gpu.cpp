@@ -5,7 +5,14 @@
 #include "marmot/Loops/RemarkLine.h"
 
 #include "llvm/ADT/SetVector.h"
+#include "llvm/Analysis/AssumptionCache.h"
+#include "llvm/Analysis/LoopInfo.h"
+#include "llvm/Analysis/ScalarEvolution.h"
+#include "llvm/Analysis/TargetLibraryInfo.h"
+#include "llvm/Analysis/ValueTracking.h"
+#include "llvm/IR/Dominators.h"
 #include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/IntrinsicsNVPTX.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Module.h"
@@ -16,7 +23,10 @@
 #include "llvm/Target/TargetOptions.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Cloning.h"
+#include "llvm/Transforms/Utils/LoopSimplify.h"
+#include "llvm/Transforms/Utils/LoopUtils.h"
 #include "llvm/Transforms/Utils/ModuleUtils.h"
+#include "llvm/Transforms/Utils/ScalarEvolutionExpander.h"
 
 #include "llvm/ADT/DenseSet.h"
 
@@ -263,6 +273,253 @@ std::string compileKernel(Module &host, Function *body, const std::string &arch,
   return std::string(ptx);
 }
 
+// ---- residency regions (MARMOT_GPU_RESIDENT=1) ----
+//
+// Without regions every rt_gpu_for copies its ranges in and the written bytes
+// out, so a loop that runs offloaded loops pass after pass moves all its data
+// over PCIe on every pass. A region is a loop around offloaded loops; inside
+// it the runtime keeps ranges on the device between calls and copies written
+// bytes back only at a flush or at the end (runtime/core/gpu/gpu.c). The
+// compiler makes that sound with no run time write tracking: it calls
+// rt_gpu_region_flush before every instruction in the region that may touch
+// memory other than the offload calls' own tables (any call, load, store or
+// atomic), so the host never sees a stale range, and the device never reads a
+// range the host changed after the copy in. Another goroutine that touches a
+// range without synchronizing with this one is a data race under the Go memory
+// model; synchronizing takes a call, which is flushed before.
+//
+// The region is the outermost loop around an offload call whose flushes all
+// stay off the path every pass takes (a flush in a block that dominates the
+// latch would copy everything back each pass); else the next inner loop. A
+// flush for an access inside a nested loop without offload calls goes to
+// that loop's preheader, once per entry.
+
+// sizeof(rt_gpu_region) in runtime/core/include/rt.h. rt_gpu_region_begin
+// checks it: on a mismatch the region keeps every loop on the CPU.
+constexpr uint64_t kRegionBytes = 824;
+
+bool residentEnabled() {
+  const char *e = std::getenv("MARMOT_GPU_RESIDENT");
+  return e && std::string_view(e) == "1";
+}
+
+bool isGpuFor(const Instruction &inst, const Function *marker) {
+  auto *cb = dyn_cast<CallBase>(&inst);
+  return cb && cb->getCalledFunction() == marker;
+}
+
+// needsFlush: inst may touch memory a range can live in. The context, range
+// and pointer tables of the offload calls (allocas in tables) cannot hold a
+// range.
+bool needsFlush(Instruction &inst, const Function *marker, const SmallPtrSetImpl<const Value *> &tables) {
+  if (isGpuFor(inst, marker))
+    return false;
+  if (auto *ii = dyn_cast<IntrinsicInst>(&inst))
+    if (ii->isAssumeLikeIntrinsic() || ii->isLifetimeStartOrEnd() || isa<DbgInfoIntrinsic>(ii))
+      return false;
+  if (isa<CallBase>(inst))
+    return !isa<IntrinsicInst>(inst) || inst.mayReadOrWriteMemory();
+  if (!inst.mayReadOrWriteMemory())
+    return false;
+  if (Value *p = getLoadStorePointerOperand(&inst))
+    return !tables.count(getUnderlyingObject(p));
+  return true;
+}
+
+struct RegionPlan {
+  BasicBlock *header;                       // of the region loop
+  SmallVector<CallBase *, 4> calls;         // offload calls inside it
+  SmallVector<Instruction *, 8> flushAt;    // flush right before these
+  SmallVector<BasicBlock *, 4> flushLoops;  // flush in the preheaders of these loops (headers)
+};
+
+// planRegion fills p for loop r, or returns false with why set.
+bool planRegion(Loop *r, const SmallVectorImpl<CallBase *> &gpuCalls, const Function *marker,
+                const SmallPtrSetImpl<const Value *> &tables, LoopInfo &li, DominatorTree &dt,
+                RegionPlan &p, std::string &why) {
+  p = RegionPlan{r->getHeader(), {}, {}, {}};
+  BasicBlock *latch = r->getLoopLatch();
+  if (!latch) {
+    why = "the loop has more than one latch";
+    return false;
+  }
+  SmallVector<BasicBlock *, 4> exits;
+  r->getExitBlocks(exits);
+  for (BasicBlock *e : exits)
+    if (e->isEHPad()) {
+      why = "the loop exits to an exception handler";
+      return false;
+    }
+  SmallPtrSet<Loop *, 8> withCall;
+  for (CallBase *c : gpuCalls)
+    if (r->contains(c->getParent())) {
+      p.calls.push_back(c);
+      for (Loop *l = li.getLoopFor(c->getParent()); l && l != r; l = l->getParentLoop())
+        withCall.insert(l);
+    }
+  SmallPtrSet<Loop *, 4> subs;
+  for (BasicBlock *bb : r->blocks()) {
+    // The outermost loop inside r that holds bb and no offload call.
+    Loop *sub = nullptr;
+    for (Loop *l = li.getLoopFor(bb); l && l != r; l = l->getParentLoop())
+      if (!withCall.count(l))
+        sub = l;
+    bool need = true;
+    for (Instruction &inst : *bb) {
+      if (isGpuFor(inst, marker)) {
+        need = true;
+        continue;
+      }
+      if (!needsFlush(inst, marker, tables))
+        continue;
+      if (sub) {
+        if (subs.insert(sub).second)
+          p.flushLoops.push_back(sub->getHeader());
+        break;
+      }
+      if (need) {
+        p.flushAt.push_back(&inst);
+        need = false;
+      }
+    }
+  }
+  auto hot = [&](BasicBlock *bb) { return dt.dominates(bb, latch); };
+  for (Instruction *inst : p.flushAt)
+    if (hot(inst->getParent())) {
+      std::string s;
+      raw_string_ostream os(s);
+      if (auto *cb = dyn_cast<CallBase>(inst); cb && cb->getCalledFunction())
+        os << "a call to " << cb->getCalledFunction()->getName();
+      else
+        os << "a memory access (" << inst->getOpcodeName() << ")";
+      why = "every pass would flush before " + s;
+      return false;
+    }
+  for (Loop *s : subs)
+    if (hot(s->getHeader())) {
+      why = "every pass runs a loop that touches memory on the host";
+      return false;
+    }
+  return true;
+}
+
+// formRegions picks the regions of f for its offload calls gpuCalls and
+// rewrites f: an rt_gpu_region in the frame, begin in the preheader, flushes,
+// end in every exit. regionOf maps each call in a region to its region
+// pointer.
+void formRegions(Function &f, const SmallVectorImpl<CallBase *> &gpuCalls, const Function *marker,
+                 DenseMap<CallBase *, Value *> &regionOf) {
+  bool remarks = getenv("MARMOT_GPU_REMARKS");
+  SmallPtrSet<const Value *, 16> tables;
+  for (BasicBlock &bb : f)
+    for (Instruction &inst : bb)
+      if (isGpuFor(inst, marker))
+        for (unsigned a : {2u, 4u, 7u})
+          if (auto *al = dyn_cast<AllocaInst>(cast<CallBase>(inst).getArgOperand(a)->stripPointerCasts()))
+            tables.insert(al);
+  SmallVector<RegionPlan, 2> plans;
+  {
+    DominatorTree dt(f);
+    LoopInfo li(dt);
+    SmallPtrSet<Loop *, 4> taken;
+    for (CallBase *c : gpuCalls) {
+      if (llvm::any_of(plans, [&](RegionPlan &p) { return llvm::is_contained(p.calls, c); }))
+        continue;
+      SmallVector<Loop *, 4> chain;
+      for (Loop *l = li.getLoopFor(c->getParent()); l; l = l->getParentLoop())
+        chain.push_back(l);
+      std::string why = "the offloaded loop is in no other loop";
+      bool found = false;
+      for (Loop *r : llvm::reverse(chain)) {
+        if (llvm::any_of(taken, [&](Loop *t) { return t->contains(r) || r->contains(t); }))
+          continue;
+        RegionPlan p;
+        if (planRegion(r, gpuCalls, marker, tables, li, dt, p, why)) {
+          taken.insert(r);
+          if (remarks)
+            RemarkLine() << "gpu: " << f.getName() << ": residency region at loop depth " << r->getLoopDepth()
+                         << ", " << p.calls.size() << " offloaded loops, "
+                         << p.flushAt.size() + p.flushLoops.size() << " flush points\n";
+          plans.push_back(std::move(p));
+          found = true;
+          break;
+        }
+      }
+      if (!found && remarks)
+        RemarkLine() << "gpu: " << f.getName() << ": no residency region: " << why << "\n";
+    }
+  }
+  if (plans.empty())
+    return;
+
+  // CFG changes first: preheaders and dedicated exits.
+  {
+    DominatorTree dt(f);
+    LoopInfo li(dt);
+    auto preheader = [&](BasicBlock *h) {
+      Loop *l = li.getLoopFor(h);
+      if (!l->getLoopPreheader())
+        InsertPreheaderForLoop(l, &dt, &li, nullptr, false);
+    };
+    for (RegionPlan &p : plans) {
+      preheader(p.header);
+      for (BasicBlock *h : p.flushLoops)
+        preheader(h);
+      Loop *r = li.getLoopFor(p.header);
+      if (!r->hasDedicatedExits())
+        formDedicatedExitBlocks(r, &dt, &li, nullptr, false);
+    }
+  }
+
+  LLVMContext &ctx = f.getContext();
+  Module &m = *f.getParent();
+  Type *i64 = Type::getInt64Ty(ctx);
+  Type *ptr = PointerType::get(ctx, 0);
+  Type *voidTy = Type::getVoidTy(ctx);
+  FunctionCallee begin = m.getOrInsertFunction("rt_gpu_region_begin", FunctionType::get(voidTy, {ptr, i64, i64}, false));
+  FunctionCallee flush = m.getOrInsertFunction("rt_gpu_region_flush", FunctionType::get(voidTy, {ptr}, false));
+  FunctionCallee end = m.getOrInsertFunction("rt_gpu_region_end", FunctionType::get(voidTy, {ptr}, false));
+  DominatorTree dt(f);
+  LoopInfo li(dt);
+  TargetLibraryInfoImpl tlii(f.getParent()->getTargetTriple());
+  TargetLibraryInfo tli(tlii);
+  AssumptionCache ac(f);
+  ScalarEvolution se(f, tli, ac, dt, li);
+  IRBuilder<> eb(&*f.getEntryBlock().getFirstInsertionPt());
+  for (RegionPlan &p : plans) {
+    Loop *r = li.getLoopFor(p.header);
+    AllocaInst *rg = eb.CreateAlloca(ArrayType::get(Type::getInt8Ty(ctx), kRegionBytes), nullptr, "gpu.region");
+    rg->setAlignment(Align(8));
+    BasicBlock *pre = r->getLoopPreheader();
+    // trips: the expected number of passes, so the cost model counts the
+    // copies once for all of them (1 when unknown).
+    Value *trips = ConstantInt::get(i64, 1);
+    if (unsigned tc = se.getSmallConstantTripCount(r)) {
+      trips = ConstantInt::get(i64, tc);
+    } else {
+      const SCEV *btc = se.getBackedgeTakenCount(r);
+      if (!isa<SCEVCouldNotCompute>(btc) && btc->getType()->isIntegerTy()) {
+        const SCEV *t = se.getAddExpr(se.getTruncateOrZeroExtend(btc, i64), se.getOne(i64));
+        SCEVExpander exp(se, "gpu.region");
+        if (exp.isSafeToExpand(t))
+          trips = exp.expandCodeFor(t, i64, pre->getTerminator());
+      }
+    }
+    IRBuilder<> b(pre->getTerminator());
+    b.CreateCall(begin, {rg, ConstantInt::get(i64, kRegionBytes), trips});
+    for (Instruction *inst : p.flushAt)
+      IRBuilder<>(inst).CreateCall(flush, {rg});
+    for (BasicBlock *h : p.flushLoops)
+      IRBuilder<>(li.getLoopFor(h)->getLoopPreheader()->getTerminator()).CreateCall(flush, {rg});
+    SmallVector<BasicBlock *, 4> exits;
+    r->getUniqueExitBlocks(exits);
+    for (BasicBlock *e : exits)
+      IRBuilder<>(&*e->getFirstInsertionPt()).CreateCall(end, {rg});
+    for (CallBase *c : p.calls)
+      regionOf[c] = rg;
+  }
+}
+
 Constant *cstring(Module &m, StringRef data, const Twine &name) {
   Constant *init = ConstantDataArray::getString(m.getContext(), data, /*AddNull=*/true);
   auto *g = new GlobalVariable(m, init->getType(), true, GlobalValue::PrivateLinkage, init,
@@ -294,6 +551,8 @@ bool lowerGpuLoops(Module &m, const std::string &gpuArch, std::string &err) {
   for (Use &u : marker->uses())
     if (auto *cb = dyn_cast<CallBase>(u.getUser()); cb && cb->isCallee(&u))
       calls.push_back(cb);
+  // First compile every body, so regions know which calls go to the GPU.
+  DenseMap<CallBase *, bool> onGpu;
   for (CallBase *cb : calls) {
     if (cb->arg_size() != 10 || !cb->getType()->isIntegerTy(1)) {
       err = "marmot_gpu_for is i1 (body, n, ctx, ctxsize, ranges, nranges, costPerIter, ptrs, "
@@ -316,11 +575,40 @@ bool lowerGpuLoops(Module &m, const std::string &gpuArch, std::string &err) {
                           {cstring(m, kname, body->getName() + ".kname"), ptx.size() + 1}};
       }
     }
+    onGpu[cb] = gpu;
+  }
+  DenseMap<CallBase *, Value *> regionOf;
+  if (!gpuArch.empty() && residentEnabled())
+    for (Function &f : m) {
+      SmallVector<CallBase *, 4> gpuCalls;
+      for (CallBase *cb : calls)
+        if (cb->getFunction() == &f && onGpu[cb])
+          gpuCalls.push_back(cb);
+      if (!gpuCalls.empty())
+        formRegions(f, gpuCalls, marker, regionOf);
+    }
+  // rt_gpu_for_region(region, then rt_gpu_for's arguments) -> i1
+  FunctionCallee gpuForRegion;
+  if (!regionOf.empty())
+    gpuForRegion = m.getOrInsertFunction(
+        "rt_gpu_for_region",
+        FunctionType::get(Type::getInt1Ty(ctx),
+                          {ptr, ptr, i64, ptr, i64, ptr, i64, ptr, i64, i64, ptr, i64, i64}, false));
+  for (CallBase *cb : calls) {
     Value *repl;
-    if (gpu) {
+    if (onGpu[cb]) {
+      auto *body = cast<Function>(cb->getArgOperand(0)->stripPointerCasts());
       IRBuilder<> b(cb);
       auto &[ptxG, kn] = compiled[body];
-      repl = b.CreateCall(gpuFor, {ptxG, ConstantInt::get(i64, kn.second), kn.first,
+      if (Value *rg = regionOf.lookup(cb))
+        repl = b.CreateCall(gpuForRegion, {rg, ptxG, ConstantInt::get(i64, kn.second), kn.first,
+                                           cb->getArgOperand(1), cb->getArgOperand(2),
+                                           cb->getArgOperand(3), cb->getArgOperand(4),
+                                           cb->getArgOperand(5), cb->getArgOperand(6),
+                                           cb->getArgOperand(7), cb->getArgOperand(8),
+                                           cb->getArgOperand(9)});
+      else
+        repl = b.CreateCall(gpuFor, {ptxG, ConstantInt::get(i64, kn.second), kn.first,
                                    cb->getArgOperand(1), cb->getArgOperand(2),
                                    cb->getArgOperand(3), cb->getArgOperand(4),
                                    cb->getArgOperand(5), cb->getArgOperand(6),

@@ -439,6 +439,39 @@ _Bool rt_gpu_for(const char *ptx, int64_t ptxlen, const char *kname, int64_t n, 
                  int64_t ctxsize, rt_gpu_range *ranges, int64_t nranges, int64_t cost,
                  rt_gpu_ptr *ptrs, int64_t nptrs, int64_t inner);
 
+// Residency regions (compiler switch MARMOT_GPU_RESIDENT=1). The compiler puts
+// an rt_gpu_region in the frame of a function whose loop holds offloaded loops,
+// calls rt_gpu_region_begin(rg, sizeof, trips) before the loop (trips: its
+// expected trip count, or 1), rt_gpu_for_region instead of rt_gpu_for inside
+// it, rt_gpu_region_flush before any other memory access or call inside it,
+// and rt_gpu_region_end on every exit. Ranges stay on the device between
+// calls; written bytes go back at a flush or the end. rt_gpu_for_region
+// returns false with nothing left on the device. gpu.c has the soundness
+// argument.
+#define RT_GPU_REGION_RANGES 8
+#define RT_GPU_REGION_DIRTY 4
+typedef struct rt_gpu_resident {
+  void *host;
+  int64_t bytes;
+  void *dev;
+  int64_t ndirty;
+  int64_t dlo[RT_GPU_REGION_DIRTY], dhi[RT_GPU_REGION_DIRTY];  // written offsets
+} rt_gpu_resident;
+typedef struct rt_gpu_region {
+  int64_t state;  // 0 undecided, 1 on the GPU, 2 on the CPU
+  int64_t trips;
+  int64_t nres;
+  int64_t calls, flushes, bytes_in, bytes_out;
+  rt_gpu_resident res[RT_GPU_REGION_RANGES];
+} rt_gpu_region;
+void rt_gpu_region_begin(rt_gpu_region *rg, int64_t size, int64_t trips);
+_Bool rt_gpu_for_region(rt_gpu_region *rg, const char *ptx, int64_t ptxlen, const char *kname,
+                        int64_t n, void *ctx, int64_t ctxsize, rt_gpu_range *ranges,
+                        int64_t nranges, int64_t cost, rt_gpu_ptr *ptrs, int64_t nptrs,
+                        int64_t inner);
+void rt_gpu_region_flush(rt_gpu_region *rg);
+void rt_gpu_region_end(rt_gpu_region *rg);
+
 // ---- Locks (for the Go runtime's own data structures) ----
 
 typedef struct rt_mutex { uint32_t state; } rt_mutex; // zero value is unlocked

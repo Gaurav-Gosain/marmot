@@ -146,6 +146,73 @@ void marmot_main(void) {
     CHECK(!rt_gpu_for(ptx, sizeof ptx, "saxpy_ctx", m2, &c, sizeof c, rg, 2, 100000, bad, 1, 0));
     CHECK(c.count == 5 + (uint64_t)m2);
   }
+  // Residency region: two calls over the same ranges keep x and y on the
+  // device (the host y keeps its old value until the end), and the end copies
+  // back exactly the written bytes of y. A range that overlaps a resident one
+  // without containing it sends that one back first; a flush and a failed
+  // call leave nothing on the device; a region of the wrong size stays on the
+  // CPU.
+  {
+    int64_t m2 = 1000003;
+    double *buf = rt_alloc((uintptr_t)(2 * m2 + 4) * 8, RT_ALLOC_NOSCAN, 0, 0);
+    double *e1 = rt_alloc((uintptr_t)m2 * 8, RT_ALLOC_NOSCAN, 0, 0);
+    double *e2 = rt_alloc((uintptr_t)m2 * 8, RT_ALLOC_NOSCAN, 0, 0);
+    for (int64_t i = 0; i < 2 * m2 + 4; i++) buf[i] = (double)i / 7.0;
+    double *x = buf, *y = buf + m2 + 1;
+    double av = 1.25;
+    for (int64_t i = 0; i < m2; i++) {
+      e1[i] = av * x[i] + y[i];
+      e2[i] = av * x[i] + e1[i];
+    }
+    double y0 = y[0];
+    struct { double a; double *x; double *y; uint64_t count; } c = {av, x, y, 0};
+    rt_gpu_range rg[2] = {{x, m2 * 8, 1, 0, 0}, {y - 1, (m2 + 2) * 8, 3, 8, m2 * 8}};
+    rt_gpu_ptr pm[2] = {{8, 0}, {16, 1}};
+    rt_gpu_region reg;
+    CHECK(sizeof reg == 824);  // kRegionBytes in backend/lib/Driver/Gpu.cpp
+    rt_gpu_region_begin(&reg, sizeof reg, 2);
+    CHECK(rt_gpu_for_region(&reg, ptx, sizeof ptx, "saxpy_ctx", m2, &c, sizeof c, rg, 2, 100000, pm, 2, 0));
+    CHECK(reg.nres == 2 && u64f(y[0]) == u64f(y0));
+    CHECK(rt_gpu_for_region(&reg, ptx, sizeof ptx, "saxpy_ctx", m2, &c, sizeof c, rg, 2, 100000, pm, 2, 0));
+    CHECK(reg.calls == 2 && reg.bytes_in == (2 * m2 + 2) * 8 && reg.bytes_out == 0 && u64f(y[0]) == u64f(y0));
+    CHECK(c.count == 2 * (uint64_t)m2 && c.y == y);
+    rt_gpu_region_end(&reg);
+    CHECK(reg.nres == 0 && reg.bytes_out == m2 * 8);
+    for (int64_t i = 0; i < m2; i++) CHECK(u64f(y[i]) == u64f(e2[i]) && u64f(x[i]) == u64f((double)i / 7.0));
+    CHECK(buf[m2] == (double)m2 / 7.0 && buf[2 * m2 + 1] == (double)(2 * m2 + 1) / 7.0);
+    // Partial overlap: the second call's y range reaches one element past the
+    // resident one, so the resident y goes back to the host first.
+    for (int64_t i = 0; i < 2 * m2 + 4; i++) buf[i] = (double)i / 7.0;
+    rt_gpu_region_begin(&reg, sizeof reg, 2);
+    CHECK(rt_gpu_for_region(&reg, ptx, sizeof ptx, "saxpy_ctx", m2, &c, sizeof c, rg, 2, 100000, pm, 2, 0));
+    rt_gpu_range wide[2] = {rg[0], {y, (m2 + 2) * 8, 3, 0, m2 * 8}};
+    CHECK(rt_gpu_for_region(&reg, ptx, sizeof ptx, "saxpy_ctx", m2, &c, sizeof c, wide, 2, 100000, pm, 2, 0));
+    CHECK(reg.bytes_out == m2 * 8);
+    for (int64_t i = 0; i < m2; i++) CHECK(u64f(y[i]) == u64f(e1[i]));
+    rt_gpu_region_end(&reg);
+    for (int64_t i = 0; i < m2; i++) CHECK(u64f(y[i]) == u64f(e2[i]));
+    CHECK(buf[2 * m2 + 2] == (double)(2 * m2 + 2) / 7.0);
+    // A flush writes back and leaves nothing on the device.
+    for (int64_t i = 0; i < 2 * m2 + 4; i++) buf[i] = (double)i / 7.0;
+    rt_gpu_region_begin(&reg, sizeof reg, 2);
+    CHECK(rt_gpu_for_region(&reg, ptx, sizeof ptx, "saxpy_ctx", m2, &c, sizeof c, rg, 2, 100000, pm, 2, 0));
+    rt_gpu_region_flush(&reg);
+    CHECK(reg.nres == 0 && reg.state == 0);
+    for (int64_t i = 0; i < m2; i++) CHECK(u64f(y[i]) == u64f(e1[i]));
+    // A call that fails (a written range overlaps another) writes back first.
+    for (int64_t i = 0; i < 2 * m2 + 4; i++) buf[i] = (double)i / 7.0;
+    CHECK(rt_gpu_for_region(&reg, ptx, sizeof ptx, "saxpy_ctx", m2, &c, sizeof c, rg, 2, 100000, pm, 2, 0));
+    rt_gpu_range ov[2] = {{buf, (2 * m2 + 2) * 8, 1, 0, 0}, rg[1]};
+    CHECK(!rt_gpu_for_region(&reg, ptx, sizeof ptx, "saxpy_ctx", m2, &c, sizeof c, ov, 2, 100000, pm, 2, 0));
+    CHECK(reg.nres == 0);
+    for (int64_t i = 0; i < m2; i++) CHECK(u64f(y[i]) == u64f(e1[i]));
+    rt_gpu_region_end(&reg);
+    // A compiler with another layout: every call stays on the CPU.
+    rt_gpu_region_begin(&reg, 8, 2);
+    CHECK(!rt_gpu_for_region(&reg, ptx, sizeof ptx, "saxpy_ctx", m2, &c, sizeof c, rg, 2, 100000, pm, 2, 0));
+    rt_gpu_region_end(&reg);
+    CHECK(u64f(y[0]) == u64f(e1[0]));
+  }
   // A module that fails to load is remembered: the second call does not retry.
   {
     static const char bad[] = ".version 99.0\n.target sm_999\n.address_size 64\n";
