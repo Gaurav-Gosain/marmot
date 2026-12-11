@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/Gaurav-Gosain/marmot/internal/checkflags"
-	"github.com/Gaurav-Gosain/marmot/internal/driver"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // The analyzers of marmot check live in a separate binary, marmot-check,
@@ -38,7 +38,7 @@ func checkTool() (string, error) {
 			dirs = append(dirs, filepath.Dir(exe))
 		}
 	}
-	if root, err := driver.FindRoot(); err == nil {
+	if root, err := rootdir.Find(); err == nil {
 		dirs = append(dirs, filepath.Join(root, "build", "bin"))
 	}
 	for _, d := range dirs {

@@ -10,18 +10,18 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Gaurav-Gosain/marmot/internal/driver"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // ownEnv are the variables that marmot env answers itself. go env answers
 // the others.
 var ownEnv = map[string]func() (string, error){
 	// MARMOT_ROOT: the directory that holds lib/src and build/bin.
-	"MARMOT_ROOT": driver.FindRoot,
+	"MARMOT_ROOT": rootdir.Find,
 	// MARMOT_WASM_EXEC: the wasm_exec.js that a page loads with a js/wasm
 	// program that marmot built, in place of $(go env GOROOT)/lib/wasm/wasm_exec.js.
 	"MARMOT_WASM_EXEC": func() (string, error) {
-		r, err := driver.FindRoot()
+		r, err := rootdir.Find()
 		if err != nil {
 			return "", err
 		}

@@ -33,6 +33,15 @@ func Find() (string, error) {
 	return "", fmt.Errorf("cannot find the marmot root; set MARMOT_ROOT")
 }
 
+// Dir is Find's root, or "" when none is found.
+func Dir() string {
+	r, err := Find()
+	if err != nil {
+		return ""
+	}
+	return r
+}
+
 // Cache size cap. Everything under build/cache (the MLIR
 // cache, cached executables, link templates and the backend's object
 // cache) shares one cap, MARMOT_CACHE_MAX_MB (default DefaultCacheMB; 0 means

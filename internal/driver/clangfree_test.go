@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // TestClangFreeJobs: for the link argument sets marmot uses, marmot-backend's in-process
@@ -14,7 +16,7 @@ import (
 // and answers the -print queries the same. Skipped without a root whose marmot-backend has
 // the driver.
 func TestClangFreeJobs(t *testing.T) {
-	root, err := FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		t.Skip("no marmot root")
 	}

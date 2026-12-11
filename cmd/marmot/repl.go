@@ -24,6 +24,7 @@ import (
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
 	"github.com/Gaurav-Gosain/marmot/internal/driver"
 	"github.com/Gaurav-Gosain/marmot/internal/repl"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // The REPL keeps a session (imports, declarations, statements) and runs
@@ -58,7 +59,7 @@ func cmdRepl(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return usageError("repl", err)
 	}
-	root, err := driver.FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "marmot:", err)
 		return 2

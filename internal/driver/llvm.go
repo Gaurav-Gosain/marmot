@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // homebrewLLVM is the bin directory of Homebrew's llvm@22 on Apple silicon.
@@ -23,7 +25,7 @@ const LLVMRecord = "build/llvm-bin"
 // recordedLLVM is the bin directory in the root's LLVMRecord, "" when there
 // is none or it has no clang. Read once.
 var recordedLLVM = sync.OnceValues(func() (dir, file string) {
-	root, err := FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		return "", ""
 	}

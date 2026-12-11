@@ -91,23 +91,6 @@ type Config struct {
 	AllocReport io.Writer
 }
 
-// FindRoot locates the marmot repository root.
-func FindRoot() (string, error) {
-	if r := os.Getenv("MARMOT_ROOT"); r != "" {
-		return r, nil
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	exe, _ = filepath.EvalSymlinks(exe)
-	root := filepath.Dir(filepath.Dir(filepath.Dir(exe))) // build/bin/marmot
-	if _, err := os.Stat(filepath.Join(root, "lib", "src")); err == nil {
-		return root, nil
-	}
-	return "", fmt.Errorf("cannot find the marmot root; set MARMOT_ROOT")
-}
-
 type build struct {
 	pins           *rootdir.Pins // pins of the cache entries this build reads (rootdir/pin.go)
 	mgoErrs        error         // gen errors of .mgo files left out of the overlay (mgo.go)

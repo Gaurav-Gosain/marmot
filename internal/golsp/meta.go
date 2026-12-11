@@ -55,7 +55,7 @@ func goCmd(env []string, dir string, args ...string) ([]byte, error) {
 		if !hostmod.Missing(text) {
 			return out, err // lists once, as before
 		}
-		if f := hostmod.Retry(dir, marmotRoot(), env, text); f != "" {
+		if f := hostmod.Retry(dir, rootdir.Dir(), env, text); f != "" {
 			return goCmd1(env, dir, append([]string{"list", f}, args[1:]...)...)
 		}
 	}
@@ -67,15 +67,6 @@ var onList atomic.Pointer[func(dir string)]
 
 // goLists counts go list runs (tests).
 var goLists atomic.Int64
-
-// marmotRoot is the marmot root of the host packages, or "" when none is found.
-func marmotRoot() string {
-	r, err := rootdir.Find()
-	if err != nil {
-		return ""
-	}
-	return r
-}
 
 func goCmd1(env []string, dir string, args ...string) ([]byte, error) {
 	if len(args) > 0 && args[0] == "list" {

@@ -15,9 +15,9 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/Gaurav-Gosain/marmot/internal/driver"
 	"github.com/Gaurav-Gosain/marmot/internal/mgo"
 	"github.com/Gaurav-Gosain/marmot/internal/play"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 type playFlags struct {
@@ -93,7 +93,7 @@ func cmdPlay(args []string) int {
 		}
 		initial = string(data)
 	}
-	root, err := driver.FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "marmot play:", err)
 		return 2
@@ -167,7 +167,7 @@ func playJSON(args []string, mode, stages, target string) int {
 			q.Lang = "mgo" // the superset: the service lowers it first
 		}
 	}
-	root, err := driver.FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "marmot play:", err)
 		return 2

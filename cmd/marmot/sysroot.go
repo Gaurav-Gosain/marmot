@@ -8,6 +8,7 @@ import (
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
 	"github.com/Gaurav-Gosain/marmot/internal/driver"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 	"github.com/Gaurav-Gosain/marmot/internal/sysroot"
 )
 
@@ -31,7 +32,7 @@ func cmdSysroot(args []string) int {
 		}
 		return usage("unknown subcommand `"+args[0]+"` of `marmot sysroot`", help...)
 	}
-	root, err := driver.FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "marmot:", err)
 		return 2

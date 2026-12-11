@@ -28,6 +28,7 @@ import (
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
 	"github.com/Gaurav-Gosain/marmot/internal/driver"
 	"github.com/Gaurav-Gosain/marmot/internal/play"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 func main() { os.Exit(run(os.Args[1:])) }
@@ -50,7 +51,7 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, "marmot-play:", err)
 		return 1
 	}
-	root, err := driver.FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "marmot-play:", err)
 		return 2
@@ -127,7 +128,7 @@ func build(_ context.Context, dir string, args, env []string) ([]byte, error) {
 		k, v, _ := strings.Cut(kv, "=")
 		_ = os.Setenv(k, v) // this process does nothing else
 	}
-	root, err := driver.FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		return nil, err
 	}

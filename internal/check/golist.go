@@ -69,15 +69,6 @@ type graph struct {
 // onList, when set (tests), is called with the directory of each go list command.
 var onList atomic.Pointer[func(dir string)]
 
-// marmotRoot is the marmot root of the host packages, or "" when none is found.
-func marmotRoot() string {
-	r, err := rootdir.Find()
-	if err != nil {
-		return ""
-	}
-	return r
-}
-
 // goList runs go list for the patterns in dir and builds the graph. Env is
 // added to the environment of the go command.
 func goList(dir string, patterns []string, tags []string, env []string, tests bool) (*graph, error) {
@@ -110,7 +101,7 @@ func goList(dir string, patterns []string, tags []string, env []string, tests bo
 	// list again with the host module, as a build does (hostmod). Others list once.
 	if err == nil {
 		if text := out.String(); hostmod.Missing(text) {
-			if f := hostmod.Retry(dir, marmotRoot(), env, text); f != "" {
+			if f := hostmod.Retry(dir, rootdir.Dir(), env, text); f != "" {
 				out, err = run(append([]string{args[0], f}, args[1:]...))
 			}
 		}

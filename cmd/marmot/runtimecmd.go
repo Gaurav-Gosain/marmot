@@ -8,6 +8,7 @@ import (
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
 	"github.com/Gaurav-Gosain/marmot/internal/driver"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // cmdRuntime implements marmot runtime add [-libc musl] GOOS/GOARCH and
@@ -31,7 +32,7 @@ func cmdRuntime(args []string) int {
 		}
 		return usage("unknown subcommand `"+args[0]+"` of `marmot runtime`", help...)
 	}
-	root, err := driver.FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "marmot:", err)
 		return 2

@@ -26,6 +26,7 @@ import (
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
 	"github.com/Gaurav-Gosain/marmot/internal/driver"
 	"github.com/Gaurav-Gosain/marmot/internal/mgo"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 func main() {
@@ -180,7 +181,7 @@ func cmdBuild(args []string, run bool) int {
 	if len(patterns) == 0 {
 		patterns = []string{"."}
 	}
-	root, err := driver.FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "marmot:", err)
 		return 2
@@ -537,7 +538,7 @@ func testOne(buildArgs []string, pkg string, testArgs []string) int {
 			*dialect = "go"
 		}
 	}
-	root, err := driver.FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "marmot:", err)
 		return 2
@@ -707,7 +708,7 @@ func runFlag(testArgs []string) string {
 }
 
 func cmdCache(args []string) int {
-	root, err := driver.FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "marmot:", err)
 		return 1

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 	"github.com/Gaurav-Gosain/marmot/internal/sysroot"
 )
 
@@ -85,7 +86,7 @@ func NativeLinker() (path, from string) {
 			from = "clang's default: no ld.lld found"
 		}
 	}
-	root, _ := FindRoot() // "" without a root: the clang program
+	root, _ := rootdir.Find() // "" without a root: the clang program
 	return linkerPath(linkClang(root), args), from
 }
 

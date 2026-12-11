@@ -17,6 +17,7 @@ import (
 	"github.com/Gaurav-Gosain/marmot/internal/driver"
 	"github.com/Gaurav-Gosain/marmot/internal/loader"
 	"github.com/Gaurav-Gosain/marmot/internal/mgo"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 type genFlags struct {
@@ -75,7 +76,7 @@ func cmdGen(args []string) int {
 	wd, _ := os.Getwd()
 	// A program outside marmot's module may import its host packages (vec):
 	// the type pass finds them through the root, as a build does.
-	root, _ := driver.FindRoot()
+	root, _ := rootdir.Find()
 	all = append(all, files...)
 	var tags []string
 	if *gf.tags != "" {

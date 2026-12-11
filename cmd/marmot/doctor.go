@@ -16,6 +16,7 @@ import (
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
 	"github.com/Gaurav-Gosain/marmot/internal/driver"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 	"github.com/Gaurav-Gosain/marmot/internal/sysroot"
 )
 
@@ -54,7 +55,7 @@ func cmdDoctor(args []string) int {
 	}
 
 	add("marmot", "ok", versionLine()+" "+runtime.GOOS+"/"+runtime.GOARCH, "")
-	root, err := driver.FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		add("install", "fail", err.Error(), "set MARMOT_ROOT to the directory that holds build/ and lib/, or reinstall with make install")
 	} else {

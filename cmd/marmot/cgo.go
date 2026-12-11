@@ -16,6 +16,7 @@ import (
 	"github.com/Gaurav-Gosain/marmot/internal/cgo"
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
 	"github.com/Gaurav-Gosain/marmot/internal/driver"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 type cgoFlags struct {
@@ -119,7 +120,7 @@ func cgoShow(file string) (*cgoReport, string, string, error) {
 	if _, err := os.Stat(file); err != nil {
 		return nil, "", "", err
 	}
-	root, err := driver.FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		return nil, "", "", err
 	}

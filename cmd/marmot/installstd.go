@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Gaurav-Gosain/marmot/internal/driver"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // install-std: compiles the standard library once, so a program's first dev
@@ -39,7 +40,7 @@ func cmdInstallStd(args []string) int {
 	// not start it again. A failed or killed automatic run keeps the "wait"
 	// its starter wrote.
 	if rc == 0 && !hasTarget(args) {
-		if root, err := driver.FindRoot(); err == nil {
+		if root, err := rootdir.Find(); err == nil {
 			m := driver.StdAutoMarker(root)
 			werr := os.MkdirAll(filepath.Dir(m), 0o755)
 			if werr == nil {
@@ -76,7 +77,7 @@ func installStd(args []string) int {
 			return usageError("install-std", fmt.Errorf("unknown argument %q (want -target GOOS/GOARCH)", args[i]))
 		}
 	}
-	root, err := driver.FindRoot()
+	root, err := rootdir.Find()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "marmot:", err)
 		return 1
