@@ -5,6 +5,11 @@
 //
 // Run from the repo root: go run ./tests/fuzz -n 200 -seed 1
 //
+// -modes dev,O2,release,race builds each program once per mode and compares every run with
+// the one stock Go build. Runs see no GODEBUG setting, so both sides use their defaults.
+// -ext3 (on by default; off reproduces seeds of older runs) adds defers, panics and recover,
+// closures, interfaces, generics, select and Goexit (gen3.go).
+//
 // Generated programs never panic and never exceed constant ranges: divisors are forced odd,
 // shift counts are reduced modulo a bound, loops have fixed small bounds.
 package main
@@ -18,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -38,6 +44,8 @@ var (
 	flRoot = flag.String("root", "", "MARMOT_ROOT to use (a snapshot made by tests/snapshot.sh); default is the live tree")
 	flGen  = flag.Int64("print", 0, "print the program for this seed and exit")
 	flExt  = flag.Bool("ext", true, "also generate maps, strings, floats and goroutines")
+	flExt3 = flag.Bool("ext3", true, "with -ext2: also generate defers, panics and recover, closures, interfaces, generics, select and Goexit")
+	flMode = flag.String("modes", "", "comma list of marmot builds to compare with stock Go: dev, O2, release, race; empty: one build with -O and -release")
 )
 
 type ivar struct {
@@ -220,6 +228,10 @@ func (g *gen) extStmt() {
 }
 
 func (g *gen) stmt() {
+	if *flExt3 && *flExt2 && g.depth == 0 && g.r.Intn(4) == 0 {
+		g.ext3Stmt()
+		return
+	}
 	if *flExt2 && g.depth == 0 && g.r.Intn(3) == 0 {
 		g.ext2Stmt()
 		return
@@ -281,7 +293,12 @@ func program(seed int64) string {
 		g.emit("package main")
 		g.emit("")
 		g.emit("import (")
-		for _, im := range []string{"cmp", "encoding/json", "fmt", "slices", "sort", "strings"} {
+		imports := []string{"cmp", "encoding/json", "fmt", "slices", "sort", "strings"}
+		if *flExt3 {
+			imports = append(imports, ext3Imports...)
+			slices.Sort(imports)
+		}
+		for _, im := range imports {
 			g.emit("\t%q", im)
 		}
 		g.emit(")")
@@ -292,6 +309,13 @@ func program(seed int64) string {
 		g.emit("var _ = slices.Sort[[]int]")
 		g.emit("var _ = sort.Ints")
 		g.emit("var _ strings.Builder")
+		if *flExt3 {
+			for _, u := range ext3Uses {
+				g.emit("%s", u)
+			}
+			g.emit("")
+			g.lines = append(g.lines, strings.Split(strings.TrimRight(ext3Decls, "\n"), "\n")...)
+		}
 		g.emit("")
 		for _, d := range g.decls {
 			g.lines = append(g.lines, strings.TrimRight(d, "\n"))
@@ -339,6 +363,9 @@ func program(seed int64) string {
 		g.emit("}")
 		g.emit("println(len(m), s, len(s), f)")
 	}
+	if *flExt3 && *flExt2 && g.r.Intn(8) == 0 {
+		g.ext3Final()
+	}
 	g.ind = 0
 	g.emit("}")
 	return strings.Join(g.lines, "\n") + "\n"
@@ -355,7 +382,8 @@ func sh(timeout time.Duration, dir string, env []string, name string, args ...st
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
+	// No GODEBUG from the caller: both toolchains run with their defaults.
+	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GODEBUG=") }), env...)
 	cmd.WaitDelay = time.Second
 	killGroupOnCancel(cmd)
 	var so, se bytes.Buffer
@@ -381,16 +409,53 @@ type runner struct {
 	n                         int
 }
 
-// check compiles and runs src with both toolchains. It returns a description of the difference,
-// or "" when they agree or when stock Go rejects the program.
-func (rn *runner) check(src string) string {
-	why, _ := rn.checkLog(src)
+// mode is one marmot build of a program: its name in -modes and its build flags.
+type mode struct {
+	name string
+	args []string
+}
+
+// parseModes returns the builds -modes names, or the single build of -O and -release.
+func parseModes(s string) ([]mode, error) {
+	if s == "" {
+		var a []string
+		if *flRel {
+			a = append(a, "-release")
+		}
+		if *flO != "" {
+			a = append(a, "-O", *flO)
+		}
+		return []mode{{"", a}}, nil
+	}
+	var ms []mode
+	for _, m := range strings.Split(s, ",") {
+		switch m {
+		case "dev":
+			ms = append(ms, mode{m, nil})
+		case "O2":
+			ms = append(ms, mode{m, []string{"-O", "2"}})
+		case "release":
+			ms = append(ms, mode{m, []string{"-release"}})
+		case "race":
+			ms = append(ms, mode{m, []string{"-race"}})
+		default:
+			return nil, fmt.Errorf("unknown mode %q (dev, O2, release, race)", m)
+		}
+	}
+	return ms, nil
+}
+
+// check compiles and runs src with stock Go and with marmot in each mode of ms. It returns a
+// description of the first difference, or "" when they agree or when stock Go rejects the
+// program.
+func (rn *runner) check(src string, ms []mode) string {
+	why, _, _ := rn.checkLog(src, ms)
 	return why
 }
 
-// checkLog is check that also returns, for a difference, the full output
-// of the marmot build and of both runs, for the failure log (failLog).
-func (rn *runner) checkLog(src string) (why, detail string) {
+// checkLog is check that also returns the mode that differed and, for the failure log
+// (failLog), the full output of that marmot build and of both runs.
+func (rn *runner) checkLog(src string, ms []mode) (why, detail string, failed mode) {
 	rn.mu.Lock()
 	rn.n++
 	id := rn.n
@@ -402,27 +467,37 @@ func (rn *runner) checkLog(src string) (why, detail string) {
 	os.WriteFile(file, []byte(src), 0o644)
 	ref, bad := sh(2*time.Minute, rn.root, nil, "go", "build", "-o", filepath.Join(dir, "ref"), file)
 	if bad != "" || ref.code != 0 {
-		return "", ""
+		return "", "", mode{}
 	}
 	want, bad := sh(10*time.Second, dir, nil, filepath.Join(dir, "ref"))
 	if bad != "" {
-		return "", ""
+		return "", "", mode{}
 	}
-	args := []string{"build", "-o", filepath.Join(dir, "got")}
-	if *flRel {
-		args = append(args, "-release")
+	for _, m := range ms {
+		if why, detail := rn.checkMode(dir, file, m, want); why != "" {
+			if m.name != "" {
+				why = m.name + ": " + why
+			}
+			return why, detail, m
+		}
 	}
-	if *flO != "" {
-		args = append(args, "-O", *flO)
+	return "", "", mode{}
+}
+
+// checkMode builds file with marmot in mode m, runs it and compares the run with want.
+func (rn *runner) checkMode(dir, file string, m mode, want outcome) (why, detail string) {
+	exe := filepath.Join(dir, "got")
+	if m.name != "" {
+		exe += "-" + m.name
 	}
-	args = append(args, file)
+	args := append(append([]string{"build", "-o", exe}, m.args...), file)
 	env := append(append([]string{"MARMOT_ROOT=" + rn.mroot, "MARMOT_CACHE_MAX_MB=512"}, tier1Off()...), stressEnv()...)
 	b, bad := sh(2*time.Minute, rn.root, env, rn.marmot, args...)
 	build := fmt.Sprintf("marmot %s\nenv %s\nexit %d %s\n%s%s", strings.Join(args, " "), strings.Join(env, " "), b.code, bad, b.stdout, b.stderr)
 	if bad != "" || b.code != 0 {
 		return "compile error: " + firstLine(b.stdout+b.stderr+bad), build
 	}
-	got, bad := sh(10*time.Second, dir, stressEnv(), filepath.Join(dir, "got"))
+	got, bad := sh(10*time.Second, dir, stressEnv(), exe)
 	runs := func() string {
 		return fmt.Sprintf("%s\n== go run: exit %d\n-- stdout\n%s-- stderr\n%s\n== marmot run: exit %d %s\n-- stdout\n%s-- stderr\n%s",
 			build, want.code, want.stdout, want.stderr, got.code, bad, got.stdout, got.stderr)
@@ -433,7 +508,7 @@ func (rn *runner) checkLog(src string) (why, detail string) {
 	case got.code != want.code:
 		return fmt.Sprintf("exit %d, want %d", got.code, want.code), runs()
 	case got.stdout != want.stdout:
-		return "stdout differs", runs()
+		return "stdout differs: " + diffLine(want.stdout, got.stdout), runs()
 	case normStderr(got.stderr) != normStderr(want.stderr):
 		return "stderr differs: " + diffLine(normStderr(want.stderr), normStderr(got.stderr)), runs()
 	}
@@ -503,9 +578,25 @@ func diffLine(want, got string) string {
 	return ""
 }
 
-// shrink removes lines while the program still fails the same way (any difference).
-func (rn *runner) shrink(src string) string {
+// shrink removes whole blocks, then single lines, while the program still differs in a mode
+// of ms (any difference).
+func (rn *runner) shrink(src string, ms []mode) string {
 	lines := strings.Split(strings.TrimRight(src, "\n"), "\n")
+	for changed := true; changed; {
+		changed = false
+		for i := len(lines) - 1; i >= 0; i-- {
+			j := blockEnd(lines, i)
+			if j < 0 {
+				continue
+			}
+			cand := append(append([]string{}, lines[:i]...), lines[j+1:]...)
+			if rn.check(strings.Join(cand, "\n")+"\n", ms) != "" {
+				lines = cand
+				changed = true
+				i = min(i, len(lines))
+			}
+		}
+	}
 	for changed := true; changed; {
 		changed = false
 		for i := len(lines) - 1; i >= 0; i-- {
@@ -514,13 +605,34 @@ func (rn *runner) shrink(src string) string {
 				continue
 			}
 			cand := append(append([]string{}, lines[:i]...), lines[i+1:]...)
-			if rn.check(strings.Join(cand, "\n")+"\n") != "" {
+			if rn.check(strings.Join(cand, "\n")+"\n", ms) != "" {
 				lines = cand
 				changed = true
 			}
 		}
 	}
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// blockEnd returns the last line of the block that line i opens: i ends in "{" and the
+// block ends at the next line with the same indentation that starts with "}". It returns -1
+// when line i opens no block, and for func main, which the shrinker keeps.
+func blockEnd(lines []string, i int) int {
+	l := lines[i]
+	t := strings.TrimSpace(l)
+	if !strings.HasSuffix(t, "{") || t == "func main() {" {
+		return -1
+	}
+	ind := l[:len(l)-len(strings.TrimLeft(l, "\t"))]
+	for j := i + 1; j < len(lines); j++ {
+		if strings.HasPrefix(lines[j], ind+"}") {
+			return j
+		}
+		if strings.TrimSpace(lines[j]) != "" && !strings.HasPrefix(lines[j], ind+"\t") && !strings.HasSuffix(strings.TrimSpace(lines[j]), ":") {
+			return -1
+		}
+	}
+	return -1
 }
 
 func main() {
@@ -533,6 +645,11 @@ func main() {
 	// JSON under coding agents).
 	os.Setenv("MARMOT_OUTPUT", "plain")
 	flag.Parse()
+	modes, err := parseModes(*flMode)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "fuzz:", err)
+		os.Exit(2)
+	}
 	if *flGen != 0 {
 		fmt.Print(program(*flGen))
 		return
@@ -552,6 +669,16 @@ func main() {
 		fmt.Fprintln(os.Stderr, "fuzz: build/bin/marmot not found (make frontend)")
 		os.Exit(2)
 	}
+	for _, m := range modes {
+		if m.name != "race" {
+			continue
+		}
+		// A missing race runtime fails every build in that mode; stop once here.
+		if rt, _ := filepath.Glob(filepath.Join(mroot, "build", "lib", "race", "race_*.o")); len(rt) == 0 {
+			fmt.Fprintln(os.Stderr, "fuzz: -modes race needs the race runtime in build/lib/race (make -C runtime/core race)")
+			os.Exit(2)
+		}
+	}
 	rn := &runner{root: root, mroot: mroot, work: work, marmot: marmot}
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, min(max(*flJ, 1), 4))
@@ -568,14 +695,14 @@ func main() {
 			if *flKeep {
 				os.WriteFile(filepath.Join(work, fmt.Sprintf("seed%d.go", seed)), []byte(src), 0o644)
 			}
-			why, detail := rn.checkLog(src)
+			why, detail, failed := rn.checkLog(src, modes)
 			if why == "" {
 				return
 			}
 			var swhy, sdetail string
 			if *flShr {
-				src = rn.shrink(src)
-				swhy, sdetail = rn.checkLog(src)
+				src = rn.shrink(src, []mode{failed})
+				swhy, sdetail, _ = rn.checkLog(src, []mode{failed})
 			}
 			path := filepath.Join(work, fmt.Sprintf("fail_seed%d.go", seed))
 			os.WriteFile(path, []byte(src), 0o644)

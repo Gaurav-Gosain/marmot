@@ -1,6 +1,11 @@
 package main
 
 import (
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	gotypes "go/types"
 	"strings"
 	"testing"
 )
@@ -38,5 +43,57 @@ func TestNormStderr(t *testing.T) {
 	}
 	if normStderr("only output\n") != "only output\n" {
 		t.Error("stderr without a panic is changed")
+	}
+}
+
+// Generated programs with every generator on type-check, and the ext3 statements and the
+// final panic show up across the seeds.
+func TestProgramsTypeCheck(t *testing.T) {
+	n := 300
+	if testing.Short() {
+		n = 40
+	}
+	fset := token.NewFileSet()
+	conf := gotypes.Config{Importer: importer.ForCompiler(fset, "source", nil)}
+	seen := map[string]bool{}
+	for seed := int64(1); seed <= int64(n); seed++ {
+		src := program(seed)
+		f, err := parser.ParseFile(fset, "p.go", src, 0)
+		if err != nil {
+			t.Fatalf("seed %d: %v\n%s", seed, err, src)
+		}
+		if _, err := conf.Check("main", fset, []*ast.File{f}, nil); err != nil {
+			t.Fatalf("seed %d: %v\n%s", seed, err, src)
+		}
+		for _, mark := range []string{"try(func()", "select {", "runtime.Goexit()", "gsum(xs)", "deferOrder(", "sh.(type)"} {
+			if strings.Contains(src[strings.Index(src, "func main() {"):], mark) {
+				seen[mark] = true
+			}
+		}
+	}
+	if len(seen) != 6 {
+		t.Errorf("%d programs use only %v of the ext3 statements", n, seen)
+	}
+}
+
+func TestParseModes(t *testing.T) {
+	ms, err := parseModes("dev,O2,release,race")
+	if err != nil || len(ms) != 4 || ms[1].args[1] != "2" || ms[3].args[0] != "-race" {
+		t.Errorf("parseModes: %v %v", ms, err)
+	}
+	if _, err := parseModes("dev,O9"); err == nil {
+		t.Error("an unknown mode is accepted")
+	}
+	if ms, _ := parseModes(""); len(ms) != 1 || ms[0].name != "" {
+		t.Errorf("empty -modes: %v", ms)
+	}
+}
+
+func TestBlockEnd(t *testing.T) {
+	lines := strings.Split("func main() {\n\tx := 1\n\t{\n\t\ty := 2\n\tl3:\n\t\tfor {\n\t\t}\n\t}\n\tfmt.Println(try(func() {\n\t\tpanic(x)\n\t}))\n}", "\n")
+	for i, want := range map[int]int{0: -1, 1: -1, 2: 7, 5: 6, 8: 10} {
+		if got := blockEnd(lines, i); got != want {
+			t.Errorf("blockEnd(%d) = %d, want %d", i, got, want)
+		}
 	}
 }

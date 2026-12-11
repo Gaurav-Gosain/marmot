@@ -1,0 +1,119 @@
+type shape interface {
+	area() int
+	name() string
+}
+
+type sq struct{ s int }
+
+func (q sq) area() int    { return q.s * q.s }
+func (q sq) name() string { return "sq" }
+
+type rect struct{ w, h int }
+
+func (r *rect) area() int    { return r.w * r.h }
+func (r *rect) name() string { return "rect" }
+
+type named struct {
+	sq
+	tag string
+}
+
+type small int16
+
+type number interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64
+}
+
+func gsum[T number](xs []T) T {
+	var s T
+	for _, x := range xs {
+		s += x
+	}
+	return s
+}
+
+func gmax[T number](a, b T) T {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func gmap[T, U any](xs []T, f func(T) U) []U {
+	out := make([]U, 0, len(xs))
+	for _, x := range xs {
+		out = append(out, f(x))
+	}
+	return out
+}
+
+type stack[T any] struct{ xs []T }
+
+func (s *stack[T]) push(x T) { s.xs = append(s.xs, x) }
+
+func (s *stack[T]) pop() (T, bool) {
+	var z T
+	if len(s.xs) == 0 {
+		return z, false
+	}
+	x := s.xs[len(s.xs)-1]
+	s.xs = s.xs[:len(s.xs)-1]
+	return x, true
+}
+
+type codeErr struct{ code int }
+
+func (e *codeErr) Error() string { return fmt.Sprintf("code %d", e.code) }
+
+var errBase = errors.New("base")
+
+// try runs f and returns what it recovered, as text.
+func try(f func()) (s string) {
+	defer func() {
+		if r := recover(); r != nil {
+			s = fmt.Sprint("recovered: ", r)
+		}
+	}()
+	f()
+	return "ok"
+}
+
+// deferOrder defers n closures that fold the loop variable into the named result.
+func deferOrder(n int) (res int) {
+	for i := 0; i < n; i++ {
+		defer func() { res = res*3 + i }()
+	}
+	return 1
+}
+
+// indirectRecover is not called directly by a deferred function, so recover returns nil.
+func indirectRecover() any { return recover() }
+
+func viaHelper(p bool) (s string) {
+	defer func() { s = fmt.Sprint(s, " helper:", indirectRecover() == nil) }()
+	if p {
+		panic("not recovered by helper")
+	}
+	return "no panic"
+}
+
+func repanic(k int) {
+	defer func() {
+		r := recover()
+		panic(fmt.Sprint("again ", r, " ", k))
+	}()
+	panic(k)
+}
+
+func errPanic(k int) {
+	switch k % 3 {
+	case 0:
+		panic(&codeErr{k})
+	case 1:
+		panic(fmt.Errorf("wrapped: %w", errBase))
+	}
+	panic(errBase)
+}
+
+//go:noinline
+func idx(s []int, i int) int { return s[i] }
