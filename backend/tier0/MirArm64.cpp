@@ -10,6 +10,7 @@
 #include "Arm64.h"
 #include "MirEmit.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -186,7 +187,8 @@ private:
     e(0);
   }
   void addressOf(unsigned d, uint32_t sym, int64_t off);
-  void copyMem(unsigned db, int64_t doff, unsigned sb, int64_t soff, uint64_t n);
+  void copyMem(unsigned db, int64_t doff, unsigned sb, int64_t soff, uint64_t n, bool backward = false);
+  void moveMem(unsigned db, int64_t doff, unsigned sb, int64_t soff, uint64_t n);
   void zeroMem(unsigned base, int64_t off, uint64_t n);
 };
 
@@ -564,9 +566,10 @@ void Emitter::addressOf(unsigned d, uint32_t sym, int64_t off) {
   if (off) addConst(d, d, off);
 }
 
-// Copies n bytes (no overlap) 16 at a time where the offsets allow, through
-// S1 and S2.
-void Emitter::copyMem(unsigned db, int64_t doff, unsigned sb, int64_t soff, uint64_t n) {
+// Copies n bytes 16 at a time where the offsets allow, through S1 and S2.
+// Each chunk is loaded before it is stored; with backward, the chunks go
+// from the last to the first.
+void Emitter::copyMem(unsigned db, int64_t doff, unsigned sb, int64_t soff, uint64_t n, bool backward) {
   if (doff < 0 || soff < 0 || doff + int64_t(n) > 4096 || soff + int64_t(n) > 4096) {
     // Through S0 (destination, made first) and SA (source); db is never SA
     // and sb never S0 (addrOf's scratch registers are SC and SA).
@@ -576,18 +579,54 @@ void Emitter::copyMem(unsigned db, int64_t doff, unsigned sb, int64_t soff, uint
     sb = SA;
     doff = soff = 0;
   }
+  std::vector<std::pair<uint64_t, unsigned>> chunks;  // offset, size
   uint64_t i = 0;
   for (; i + 16 <= n && (doff + int64_t(i)) % 8 == 0 && (soff + int64_t(i)) % 8 == 0 && doff + int64_t(i) + 8 <= 504 &&
          soff + int64_t(i) + 8 <= 504;
-       i += 16) {
-    e(ldpOff(S1, S2, sb, int32_t(soff + int64_t(i))));
-    e(stpOff(S1, S2, db, int32_t(doff + int64_t(i))));
-  }
+       i += 16)
+    chunks.push_back({i, 16});
   for (unsigned sz = 8; sz >= 1; sz /= 2)
-    for (; i + sz <= n; i += sz) {
-      ld(S1, sb, soff + int64_t(i), sz);
-      st(S1, db, doff + int64_t(i), sz);
+    for (; i + sz <= n; i += sz) chunks.push_back({i, sz});
+  if (backward) std::reverse(chunks.begin(), chunks.end());
+  for (auto [o, sz] : chunks) {
+    if (sz == 16) {
+      e(ldpOff(S1, S2, sb, int32_t(soff + int64_t(o))));
+      e(stpOff(S1, S2, db, int32_t(doff + int64_t(o))));
+    } else {
+      ld(S1, sb, soff + int64_t(o), sz);
+      st(S1, db, doff + int64_t(o), sz);
     }
+  }
+}
+
+// A copy that stands for a load of the whole value and then a store
+// (Op::Copy8): the ranges may overlap, as in
+// *(*[3]byte)(b[1:4]) = *(*[3]byte)(b[0:3]). Forward is right for a
+// destination at or below the source, backward above it. With one chunk
+// (1, 2, 4 or 8 bytes) or one base register the direction is known here;
+// otherwise the code compares the two addresses. The x64 emitter does the
+// same (MirX64.cpp moveMem).
+void Emitter::moveMem(unsigned db, int64_t doff, unsigned sb, int64_t soff, uint64_t n) {
+  if (n == 1 || n == 2 || n == 4 || n == 8 || db == sb) {
+    copyMem(db, doff, sb, soff, n, db == sb && doff > soff);
+    return;
+  }
+  // Both addresses in registers (S0 the destination, made first, and SA the
+  // source; db is never SA and sb never S0: addrOf's scratch registers are
+  // SC and SA), then b.hi to the backward copy.
+  addConst(S0, db, doff);
+  addConst(SA, sb, soff);
+  e(cmpReg(S0, SA));
+  uint64_t up = here();
+  e(0);
+  copyMem(S0, 0, SA, 0, n, false);
+  uint64_t done = here();
+  e(0);
+  uint32_t word = bcond(HI, int32_t(here() - up));
+  std::memcpy(&w.bytes(Sect::Text)[up], &word, 4);
+  copyMem(S0, 0, SA, 0, n, true);
+  word = b(int32_t(here() - done));
+  std::memcpy(&w.bytes(Sect::Text)[done], &word, 4);
 }
 
 void Emitter::zeroMem(unsigned base, int64_t off, uint64_t n) {
@@ -1190,7 +1229,7 @@ void Emitter::emit(uint32_t i) {
   case Op::Copy8: {
     auto [db, doff] = addrOf(in.a, in.imm, SC);
     auto [sb, soff] = addrOf(in.b, in.imm2, SA);
-    copyMem(db, doff, sb, soff, in.aux2);
+    moveMem(db, doff, sb, soff, in.aux2);
     return;
   }
   case Op::MemCall: {

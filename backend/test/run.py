@@ -147,6 +147,7 @@ SUBST = [
     ("%llvm-profdata", tool_path("%llvm-profdata", "llvm-profdata")),
     ("%llvm-dwarfdump", tool_path("%llvm-dwarfdump", "llvm-dwarfdump")),
     ("%llvm-objcopy", tool_path("%llvm-objcopy", "llvm-objcopy")),
+    ("%llvm-objdump", tool_path("%llvm-objdump", "llvm-objdump")),
     ("%dsymutil", tool_path("%dsymutil", "dsymutil")),
     ("%pcln", os.path.join(TOOLS, "marmot-pcln")),
 ]
