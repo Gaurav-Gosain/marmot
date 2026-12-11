@@ -1034,7 +1034,9 @@ const buildJobs = 8
 
 func build(s side, p program, mode, work string) (string, time.Duration, error) {
 	bin := filepath.Join(work, fmt.Sprintf("%s-%s-%s", p.name, mode, s.label)+binSuffix())
+	marmot := filepath.Join(s.root, "build", "bin", "marmot")
 	args := append([]string{"build", "-o", bin}, targetBuildArgs()...)
+	args = append(args, noVCSArgs(marmot)...)
 	switch mode {
 	case "release":
 		args = append(args, "-release")
@@ -1045,7 +1047,7 @@ func build(s side, p program, mode, work string) (string, time.Duration, error) 
 		return "", 0, fmt.Errorf("unknown mode %q", mode)
 	}
 	args = append(args, p.pkg)
-	cmd := exec.Command(filepath.Join(s.root, "build", "bin", "marmot"), args...)
+	cmd := exec.Command(marmot, args...)
 	cmd.Dir = p.dir
 	// MARMOT_MAX_SECONDS (the backend's hang guard, default 300 s) and MARMOT_TOOL_TIMEOUT (the
 	// driver's limit per tool run, default 10m) are raised for builds only, so a large -release
