@@ -16,7 +16,7 @@
 // RUN: grep -q "rt_gpu_for(" %t.off.ll
 // REMARK-DAG: gpu: passes: residency region at loop depth 1, 1 offloaded loops
 // REMARK-DAG: gpu: coldtouch: residency region at loop depth 1, 1 offloaded loops
-// REMARK-DAG: gpu: hottouch: no residency region: every pass would flush before a memory access (load)
+// REMARK-DAG: gpu: hottouch: no residency region: every pass would flush before a memory access (load of ptr %y)
 // CHECK-LABEL: define {{.*}}@passes(
 // CHECK-DAG: %gpu.region = alloca [824 x i8], align 8
 // CHECK-DAG: call void @rt_gpu_region_begin(ptr {{.*}}%gpu.region, i64 824, i64 20)

@@ -392,10 +392,16 @@ bool planRegion(Loop *r, const SmallVectorImpl<CallBase *> &gpuCalls, const Func
     if (hot(inst->getParent())) {
       std::string s;
       raw_string_ostream os(s);
-      if (auto *cb = dyn_cast<CallBase>(inst); cb && cb->getCalledFunction())
+      if (auto *cb = dyn_cast<CallBase>(inst); cb && cb->getCalledFunction()) {
         os << "a call to " << cb->getCalledFunction()->getName();
-      else
-        os << "a memory access (" << inst->getOpcodeName() << ")";
+      } else {
+        os << "a memory access (" << inst->getOpcodeName();
+        if (Value *ptr = getLoadStorePointerOperand(inst)) {
+          os << " of ";
+          getUnderlyingObject(ptr)->printAsOperand(os, false);
+        }
+        os << ")";
+      }
       why = "every pass would flush before " + s;
       return false;
     }
