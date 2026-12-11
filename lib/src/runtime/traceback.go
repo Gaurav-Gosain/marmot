@@ -11,10 +11,10 @@ package runtime
 func printTraceback(fp uintptr) {
 	var pcs [100]uintptr
 	k := callers(fp, 0, pcs[:])
-	c := frameCursor{pcs: pcs[:k]}
+	var c frameCursor
 	first := true
 	for {
-		info, pc, _, ok := c.next()
+		info, pc, _, ok := c.next(pcs[:k])
 		if !ok {
 			return
 		}

@@ -140,9 +140,11 @@ func mapEntry(f *pcInfo, kind int) {
 var framesTruncated uint32
 
 // frameCursor yields the logical frames of physical return addresses,
-// innermost first, with gc's elision applied.
+// innermost first, with gc's elision applied. The addresses are not a field:
+// each next call takes them, so that a walk's fixed array stays in its
+// frame (escape analysis treats what a cursor holds as leaving the
+// function, since next returns values it loads from the cursor).
 type frameCursor struct {
-	pcs  []uintptr
 	i    int // next physical frame
 	fr   [maxInlineDepth]pcInfo
 	n, j int // logical frames of pc, next one
@@ -158,10 +160,10 @@ type frameCursor struct {
 	goexitPC   uintptr
 }
 
-// next returns the next frame to show and the physical return address it
-// came from; last reports that it is the outermost logical frame of that
-// address.
-func (c *frameCursor) next() (f pcInfo, pc uintptr, last, ok bool) {
+// next returns the next frame of pcs to show and the physical return
+// address it came from; last reports that it is the outermost logical frame
+// of that address. Every call of one walk passes the same pcs.
+func (c *frameCursor) next(pcs []uintptr) (f pcInfo, pc uintptr, last, ok bool) {
 	if c.pendGoexit {
 		c.pendGoexit, c.done = false, true
 		return c.goexit, c.goexitPC, true, true
@@ -171,10 +173,10 @@ func (c *frameCursor) next() (f pcInfo, pc uintptr, last, ok bool) {
 	}
 	for {
 		if c.j >= c.n {
-			if c.i >= len(c.pcs) {
+			if c.i >= len(pcs) {
 				return pcInfo{}, 0, false, false
 			}
-			c.pc = c.pcs[c.i]
+			c.pc = pcs[c.i]
 			c.i++
 			c.n = pcFrames(c.pc-1, c.fr[:])
 			c.j = 0

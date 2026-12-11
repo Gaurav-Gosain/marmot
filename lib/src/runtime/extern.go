@@ -188,9 +188,9 @@ func Caller(skip int) (pc uintptr, file string, line int, ok bool) {
 		rpc = make([]uintptr, skip+16)
 		n = callers(getcallerfp(), 0, rpc)
 	}
-	c := frameCursor{pcs: rpc[:n]}
+	var c frameCursor
 	for {
-		f, p, _, more := c.next()
+		f, p, _, more := c.next(rpc[:n])
 		if !more {
 			return 0, "", 0, false
 		}
@@ -247,9 +247,9 @@ func Callers(skip int, pc []uintptr) int {
 		buf = make([]uintptr, need)
 		k = callers(getcallerfp(), 0, buf)
 	}
-	c := frameCursor{pcs: buf[:k]}
+	var c frameCursor
 	for ; skip > 0; skip-- {
-		if _, _, _, ok := c.next(); !ok {
+		if _, _, _, ok := c.next(buf[:k]); !ok {
 			return 0
 		}
 	}
@@ -266,7 +266,7 @@ func Callers(skip int, pc []uintptr) int {
 		}
 	}
 	inner := c.innerPanic
-	for _, p := range c.pcs[c.i:] {
+	for _, p := range buf[c.i:k] {
 		if n >= len(pc) {
 			break
 		}
@@ -376,13 +376,12 @@ func CallersFrames(callers []uintptr) *Frames {
 func (ci *Frames) fill() bool {
 	if !ci.started {
 		ci.started = true
-		ci.cur.pcs = ci.callers
 		if g := getg(); len(ci.callers) > 0 && g.callersTrimN > 0 && g.callersTrimPC == ci.callers[0] {
 			ci.trim = int(g.callersTrimN)
 		}
 	}
 	for {
-		info, pc, last, ok := ci.cur.next()
+		info, pc, last, ok := ci.cur.next(ci.callers)
 		if !ok {
 			return false
 		}
@@ -469,9 +468,9 @@ const (
 // middle ones are one "...N frames elided..." line, as in gc.
 func stackFrames(buf []byte, pcs []uintptr) int {
 	total := 0
-	c := frameCursor{pcs: pcs}
+	var c frameCursor
 	for first := true; ; {
-		info, _, _, ok := c.next()
+		info, _, _, ok := c.next(pcs)
 		if !ok {
 			break
 		}
@@ -482,10 +481,10 @@ func stackFrames(buf []byte, pcs []uintptr) int {
 	}
 	elide := total - tracebackInnerFrames - tracebackOuterFrames
 	n := 0
-	c = frameCursor{pcs: pcs}
+	c = frameCursor{}
 	first := true
 	for i := 0; ; {
-		info, pc, _, ok := c.next()
+		info, pc, _, ok := c.next(pcs)
 		if !ok {
 			return n
 		}
