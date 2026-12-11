@@ -117,12 +117,10 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 			return fmt.Errorf("MARMOT_WASM_FRAMES needs %s (the runtime build for wasip1/wasm)", fr)
 		}
 		// The goroutine switch keeps each goroutine's frame stack top
-		// (wasm-frames.o defines the wrappers). A release module holds the
-		// runtime, and the backend pass already sent its calls there.
-		args = append(args, fr)
-		if !b.cfg.Release {
-			args = append(args, "--wrap=rt_ctx_switch", "--wrap=rt_ctx_init_wasm")
-		}
+		// (wasm-frames.o defines the wrappers). The runtime archive defines
+		// both functions in every mode (-release modules hold runtime
+		// bodies only for inlining), so --wrap reaches every call.
+		args = append(args, fr, "--wrap=rt_ctx_switch", "--wrap=rt_ctx_init_wasm")
 	}
 	if hostCallers {
 		// The host's stack and pc table imports (marmot.callers,

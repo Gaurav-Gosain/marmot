@@ -45,10 +45,11 @@
 // MARMOT_WASM_FRAMES=fn has one site per function (its first line) and stores
 // nothing before calls: names in profiles and tracebacks, no lines, less code.
 //
-// The goroutine switch must keep each goroutine's top: in a module that holds
-// the runtime (release: the runtime bitcode is linked in), the pass renames
-// rt_ctx_switch and rt_ctx_init_wasm to __real_* and calls __wrap_*, which
-// wasm-frames.o defines; dev links do the same with wasm-ld --wrap.
+// The goroutine switch must keep each goroutine's top: the link sends the
+// calls of rt_ctx_switch and rt_ctx_init_wasm to wasm-frames.o's __wrap_*
+// (wasm-ld --wrap). The definitions are always in the runtime archive, also
+// at -release, where the runtime bitcode in the module only lends bodies
+// for inlining, so every call reaches the wrappers.
 
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Constants.h"
@@ -160,17 +161,6 @@ std::pair<std::string, std::string> splitName(const std::string &name) {
   return {name.substr(0, dot + 1), name.substr(dot + 1)};
 }
 
-// In a module that defines fn (the runtime bitcode), rename the definition
-// to __real_<fn> and send every call to __wrap_<fn>, as wasm-ld --wrap does.
-void wrap(llvm::Module &m, llvm::StringRef fn) {
-  llvm::Function *f = m.getFunction(fn);
-  if (!f || f->isDeclaration())
-    return;
-  llvm::FunctionCallee w = m.getOrInsertFunction(("__wrap_" + fn).str(), f->getFunctionType());
-  f->setName("__real_" + fn);
-  f->replaceUsesWithIf(w.getCallee(), [](llvm::Use &u) { return llvm::isa<llvm::CallBase>(u.getUser()); });
-}
-
 } // namespace
 
 bool marmotWasmFrames(llvm::Module &m) {
@@ -180,8 +170,6 @@ bool marmotWasmFrames(llvm::Module &m) {
   Mode mode = frameMode();
   if (mode == Mode::Off)
     return true;
-  wrap(m, "rt_ctx_switch");
-  wrap(m, "rt_ctx_init_wasm");
   llvm::LLVMContext &ctx = m.getContext();
   llvm::PointerType *ptr = llvm::PointerType::get(ctx, 0);
   llvm::Type *ip = m.getDataLayout().getIntPtrType(ctx);
