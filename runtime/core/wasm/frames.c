@@ -141,13 +141,19 @@ static uint32_t get_uvarint(const uint8_t **pp, const uint8_t *end) {
   return v;
 }
 
+// A walk that reaches the bottom of the frame stack ends with the pc of
+// gstart, the C base of every goroutine (one past the last block: the
+// table's last function). Native stacks end in gstart too, and the runtime
+// shows it as runtime.goexit, as gc does; on the frame stack, the main
+// goroutine has no other frame below runtime.main.
 int32_t rt_wasm_host_callers(uint32_t *buf, int32_t max) {
   if (!__start_marmot_sites) return 0;
   uintptr_t base = (uintptr_t)__start_marmot_sites, end = (uintptr_t)__stop_marmot_sites;
   int32_t n = 0;
   uintptr_t cur = get_ftop();
   uint32_t i = get_fsite();  // the innermost frame's site
-  for (int steps = 0; cur && !(cur & 3) && n < max && steps < 1 << 20; steps++) {
+  int steps = 0;
+  for (; cur && !(cur & 3) && n < max && steps < 1 << 20; steps++) {
     if ((cur & FRAMES_MASK) == FRAMES_HDR) {
       cur = *(uint32_t *)(cur - FRAMES_HDR);  // the segment below
       continue;
@@ -163,6 +169,7 @@ int32_t rt_wasm_host_callers(uint32_t *buf, int32_t max) {
     if (si >= nsites) si = 0;  // fn mode, or no call yet
     buf[n++] = (uint32_t)(blk + si - base);
   }
+  if (!cur && n < max) buf[n++] = (uint32_t)(end - base);
   return n;
 }
 
@@ -384,14 +391,20 @@ static void inline_tree(wbuf *w, const block *b, uint32_t *nameRec) {
   }
 }
 
+// gstart, the last function of the table: one quantum past the last block,
+// a C function (an empty package prefix, no line).
+static const char gstart_name[] = "gstart", no_prefix[] = "";
+
 // The table in w (a version 3 MRMTPCLN table behind the MPCW header): the
 // "code" is the section, each function covers its block, one quantum (1)
-// per site.
+// per site, and gstart follows them.
 static void encode(wbuf *w) {
   const uint8_t *start = __start_marmot_sites;
   uint32_t nfuncs = 0, linesz = 0, ninl = 0, inlsz = 0;
   block b;
   wbuf cnt = {0};
+  nfuncs++;  // gstart
+  intern(&pkgs, no_prefix, 1);
   FOR_BLOCKS(b) {
     nfuncs++;
     intern(&files, b.file, 1);
@@ -415,6 +428,10 @@ static void encode(wbuf *w) {
     uvarint(&cnt, intern(&pkgs, b.prefix, 0) + 1);
     nodeStr += cnt.n + slen(b.tail) + 1;
   }
+  uint32_t gstartStr = nodeStr;
+  cnt.n = 0;
+  uvarint(&cnt, intern(&pkgs, no_prefix, 0) + 1);
+  nodeStr += cnt.n + slen(gstart_name) + 1;
   uint32_t nodeNames = nodeStr;
   FOR_BLOCKS(b) {
     cnt.n = 0;
@@ -427,6 +444,8 @@ static void encode(wbuf *w) {
       inlsz += cnt.n;
     }
   }
+  uint32_t gstartLines = linesz;
+  linesz += 3;  // gstart: no rows, line 0, file 0
   const uint32_t hdr = 8 + 4 * 16;
   uint32_t funcOff = hdr, fileOff = funcOff + 12 * nfuncs, dirOff = fileOff + 4 * files.n, pkgOff = dirOff + 4,
            lineOff = pkgOff + 4 * pkgs.n, inlIdxOff = lineOff + linesz, inlOff = inlIdxOff + 8 * ninl,
@@ -440,7 +459,7 @@ static void encode(wbuf *w) {
   put32(w, 1);  // one directory prefix: ""
   put32(w, pkgs.n);
   put32(w, 1);  // quantum: a site
-  put32(w, (uint32_t)(__stop_marmot_sites - start));
+  put32(w, (uint32_t)(__stop_marmot_sites - start) + 1);  // gstart's quantum too
   put32(w, funcOff);
   put32(w, fileOff);
   put32(w, dirOff);
@@ -463,6 +482,9 @@ static void encode(wbuf *w) {
     line_program(&cnt, &b);
     lo += cnt.n;
   }
+  put32(w, (uint32_t)(__stop_marmot_sites - start));
+  put32(w, gstartStr);
+  put32(w, gstartLines);
   for (uint32_t i = 0, fs = fileStr; i < files.n; i++) {
     put32(w, fs);
     fs += 1 + slen(files.s[i]) + 1;
@@ -473,6 +495,9 @@ static void encode(wbuf *w) {
     ps += slen(pkgs.s[i]) + 1;
   }
   FOR_BLOCKS(b) line_program(w, &b);
+  uvarint(w, 0);
+  uvarint(w, 0);
+  uvarint(w, 0);
   // The inline index: function, tree offset.
   uint32_t k = 0, io = 0, nr = nodeStr;
   FOR_BLOCKS(b) {
@@ -498,6 +523,8 @@ static void encode(wbuf *w) {
     uvarint(w, intern(&pkgs, b.prefix, 0) + 1);
     put(w, b.tail, slen(b.tail) + 1);
   }
+  uvarint(w, intern(&pkgs, no_prefix, 0) + 1);
+  put(w, gstart_name, sizeof gstart_name);
   FOR_BLOCKS(b) for (uint32_t j = 1; j <= b.nnodes; j++) {
     node n = read_node(&b, j);
     uvarint(w, intern(&pkgs, n.prefix, 0) + 1);

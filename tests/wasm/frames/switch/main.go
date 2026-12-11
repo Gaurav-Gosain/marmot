@@ -25,9 +25,7 @@ func report(tag string) {
 	for {
 		f, more := fr.Next()
 		names = append(names, f.Function)
-		// The first runtime frame ends the list: gc shows runtime.goexit
-		// below runtime.main too, which is not what this test checks.
-		if !more || strings.HasPrefix(f.Function, "runtime.") {
+		if !more {
 			break
 		}
 	}

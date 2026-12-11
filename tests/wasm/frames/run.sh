@@ -7,7 +7,8 @@
 #   sh tests/wasm/frames/run.sh [MODE...]   modes: dev (default), release
 #
 # switch checks that each goroutine resumes with its own frames after a
-# goroutine switch (a channel, a sync.Mutex, time.Sleep). twoblock checks
+# goroutine switch (a channel, a sync.Mutex, time.Sleep), and that the
+# frames of the main goroutine end in runtime.main and runtime.goexit. twoblock checks
 # the line of each of two blocked goroutines, in its stack and in the block
 # profile.
 #
