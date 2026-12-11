@@ -6,8 +6,8 @@
   <nav class="toc" aria-label="On this page">
     <ul class="sec-links">
       <li><a href="#pkg-overview">Overview</a></li>
+      {{if .TopExamples}}<li><a href="#pkg-examples">Examples</a></li>{{end}}
       <li><a href="#pkg-index">Index</a></li>
-      {{if .AllExamples}}<li><a href="#pkg-examples">Examples</a></li>{{end}}
       {{if .Consts}}<li><a href="#pkg-constants">Constants</a></li>{{end}}
       {{if .Vars}}<li><a href="#pkg-variables">Variables</a></li>{{end}}
     </ul>
@@ -31,8 +31,12 @@
     <h2>Overview</h2>
     {{with .Usage}}<div class="usage" id="{{.ID}}"><h3>Usage</h3><div class="ex-body">{{template "exbody" .}}</div></div>
     {{end}}<div class="prose">{{.Overview}}</div>
-    {{template "examples" .PkgExamples}}
   </section>
+
+  {{if .TopExamples}}<section id="pkg-examples" class="sec">
+    <h2>Examples</h2>
+    {{template "topexamples" .TopExamples}}
+  </section>{{end}}
 
   <section id="pkg-index" class="sec">
     <div class="sec-head"><h2>Index</h2><button id="toggle-all" class="btn" type="button">Expand all methods</button></div>
@@ -45,11 +49,6 @@
     </ul>
     <p class="filter-empty" hidden>No symbol matches the filter.</p>
   </section>
-
-  {{if .AllExamples}}<section id="pkg-examples" class="sec">
-    <h2>Examples</h2>
-    <ul class="ex-index">{{range .AllExamples}}<li><a href="#{{.ID}}">{{if .For}}{{.For}}{{else}}Package{{end}}{{if ne .Title "Example"}} {{slice .Title 8}}{{end}}</a></li>{{end}}</ul>
-  </section>{{end}}
 
   {{if .Consts}}<section id="pkg-constants" class="sec"><h2>Constants</h2><div class="card">{{range .Consts}}{{template "value" .}}{{end}}</div></section>{{end}}
   {{if .Vars}}<section id="pkg-variables" class="sec"><h2>Variables</h2><div class="card">{{range .Vars}}{{template "value" .}}{{end}}</div></section>{{end}}
@@ -71,8 +70,8 @@
   <ul>
     <li><a href="#pkg-overview">Overview</a>{{if .Headings}}
       <ul>{{range .Headings}}<li><a href="{{.URL}}">{{.Name}}</a></li>{{end}}</ul>{{end}}</li>
+    {{if .TopExamples}}<li><a href="#pkg-examples">Examples</a></li>{{end}}
     <li><a href="#pkg-index">Index</a></li>
-    {{if .AllExamples}}<li><a href="#pkg-examples">Examples</a></li>{{end}}
     {{if .Consts}}<li><a href="#pkg-constants">Constants</a></li>{{end}}
     {{if .Vars}}<li><a href="#pkg-variables">Variables</a></li>{{end}}
     {{if .Funcs}}<li><a href="#pkg-functions">Functions</a></li>{{end}}

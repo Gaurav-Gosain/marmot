@@ -16,7 +16,9 @@ var (
 )
 
 // CheckLinks checks every relative link and anchor in the HTML pages
-// under dir and returns the broken ones as "page: link".
+// under dir and returns the broken ones as "page: link". A link that starts
+// with / leaves the site, such as a link to a playground: it is not
+// checked.
 func CheckLinks(dir string) ([]string, error) {
 	ids := map[string]map[string]bool{}
 	idsOf := func(name string) map[string]bool {
@@ -44,7 +46,7 @@ func CheckLinks(dir string) ([]string, error) {
 		seen := map[string]bool{}
 		for _, m := range hrefRE.FindAllSubmatch(b, -1) {
 			link := unescape(string(m[1]))
-			if seen[link] || link == "" || strings.Contains(link, "://") || strings.HasPrefix(link, "mailto:") {
+			if seen[link] || link == "" || strings.Contains(link, "://") || strings.HasPrefix(link, "mailto:") || strings.HasPrefix(link, "/") {
 				continue
 			}
 			seen[link] = true

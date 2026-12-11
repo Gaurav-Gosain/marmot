@@ -22,6 +22,7 @@ type docFlags struct {
 	verbose                 *bool
 	examples                examplesFlag
 	jobs                    *int
+	play, playPkgs          *string
 }
 
 // examplesFlag is -examples: alone it selects every package, and
@@ -65,6 +66,8 @@ func newDocFlags() (*flag.FlagSet, *docFlags) {
 	fs.Var(&f.examples, "examples", "build the examples that are complete programs to WebAssembly, so their pages can run them; -examples=PATTERNS builds them only for the matching packages")
 	f.jobs = fs.Int("j", 4, "examples built at a time")
 	f.serve = fs.String("serve", "", "serve the site on this address, such as localhost:6060, and rebuild it when a file changes")
+	f.play = fs.String("play", "", "link each example that is a complete program to the playground at this URL, such as /play")
+	f.playPkgs = fs.String("play-pkgs", "", "comma-separated patterns of the packages outside the standard library that the playground can import")
 	return fs, f
 }
 
@@ -112,7 +115,10 @@ func cmdDoc(args []string) int {
 			}
 		}
 	}
-	opt := pkgdoc.Options{Out: *f.out, Title: title, GoVersion: goRelease()}
+	opt := pkgdoc.Options{Out: *f.out, Title: title, GoVersion: goRelease(), PlayURL: *f.play}
+	if *f.playPkgs != "" {
+		opt.PlayFor = pkgdoc.MatchPackages(wd, strings.Split(*f.playPkgs, ","))
+	}
 	if f.examples.on {
 		exe, err := os.Executable()
 		if err != nil {

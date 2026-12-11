@@ -33,11 +33,14 @@
 </html>
 {{end}}
 
-{{define "examples"}}{{range .}}<details class="example" id="{{.ID}}">
-<summary><span class="ex-title">{{.Title}}</span>{{if .Run}}<span class="tag run-tag">Runnable</span>{{end}}</summary>
+{{define "topexamples"}}{{range $i, $e := .}}<details class="example" id="{{.ID}}"{{if lt $i 3}} open{{end}}>
+<summary><span class="ex-title">{{.Label}}</span>{{if .Run}}<span class="tag run-tag">Runnable</span>{{end}}</summary>
 <div class="ex-body">
 {{template "exbody" .}}</div>
 </details>
+{{end}}{{end}}
+
+{{define "exlinks"}}{{with .}}<p class="ex-links">{{if eq (len .) 1}}Example{{else}}Examples{{end}}: {{range $i, $e := .}}{{if $i}}, {{end}}<a href="#{{.ID}}">{{.Label}}</a>{{end}}</p>
 {{end}}{{end}}
 
 {{define "exbody"}}{{with .Doc}}<div class="prose">{{.}}</div>{{end}}
@@ -49,8 +52,8 @@
 </div>
 </div>
 {{else}}<pre class="code"><code>{{.Code}}</code></pre>
-{{end}}{{if .Run}}<div class="run-bar"><button class="btn run" type="button" data-wasm="{{.Run}}"{{if .Unordered}} data-unordered="1"{{end}}{{with .TestPkg}} data-testpkg="{{.}}"{{end}}>Run</button><span class="run-status" role="status" aria-live="polite"></span></div>
-<pre class="output run-out" hidden><code></code></pre>
+{{end}}{{if or .Run .Play}}<div class="run-bar">{{if .Run}}<button class="btn run" type="button" data-wasm="{{.Run}}"{{if .Unordered}} data-unordered="1"{{end}}{{with .TestPkg}} data-testpkg="{{.}}"{{end}}>Run</button>{{end}}{{with .Play}}<a class="btn play" href="{{.}}">Run in the playground</a>{{end}}{{if .Run}}<span class="run-status" role="status" aria-live="polite"></span>{{end}}</div>
+{{end}}{{if .Run}}<pre class="output run-out" hidden><code></code></pre>
 {{end}}{{if .HasOutput}}<p class="out-label">{{if .Run}}Expected output{{else}}Output{{end}}{{if .Unordered}}, in any order{{end}}</p>
 <pre class="output expected"><code>{{.Output}}</code></pre>{{end}}
 {{with .NoRun}}<p class="norun">{{.}}</p>{{end}}
@@ -76,7 +79,7 @@
 <header class="card-head"><h3><a class="self" href="#{{.ID}}"><span class="kw">{{if eq .Kind "type"}}type{{else}}func{{end}}</span> <span class="nm">{{.Name}}</span></a></h3>{{template "srclink" .}}</header>
 <pre class="code sig"><code>{{.Code}}</code></pre>
 {{with .Doc}}<div class="prose">{{.}}</div>{{end}}
-{{template "usedby" .}}{{template "examples" .Examples}}
+{{template "usedby" .}}{{template "exlinks" .Examples}}
 {{if eq .Kind "type"}}{{range .Consts}}{{template "value" .}}{{end}}{{range .Vars}}{{template "value" .}}{{end}}
 {{if .Funcs}}<div class="members"><p class="members-head">Constructors</p>{{range .Funcs}}{{template "member" .}}{{end}}</div>{{end}}
 {{if .Methods}}<div class="members"><p class="members-head">Methods <span class="count">{{len .Methods}}</span></p>{{range .Methods}}{{template "member" .}}{{end}}</div>{{end}}{{end}}
@@ -89,7 +92,7 @@
 <div class="member-meta">{{template "srclink" .}}</div>
 <pre class="code sig"><code>{{.Code}}</code></pre>
 {{with .Doc}}<div class="prose">{{.}}</div>{{end}}
-{{template "usedby" .}}{{template "examples" .Examples}}
+{{template "usedby" .}}{{template "exlinks" .Examples}}
 </div>
 </details>
 {{end}}

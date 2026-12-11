@@ -2,14 +2,18 @@ package pkgdoc
 
 import (
 	"bytes"
+	"compress/flate"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -299,7 +303,7 @@ func ExampleTwice() {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	if err := Generate(pkgs, Options{Out: out}); err != nil {
+	if err := Generate(pkgs, Options{Out: out, PlayURL: "/play", PlayFor: func(*Package) bool { return true }}); err != nil {
 		t.Fatal(err)
 	}
 	page, _ := os.ReadFile(filepath.Join(out, "example.com/m/index.html"))
@@ -328,6 +332,32 @@ func ExampleTwice() {
 	}
 	if i, j := strings.Index(string(md), "\x60\x60\x60mgo"), strings.Index(string(md), "Package m has examples"); i < 0 || j < 0 || i > j {
 		t.Errorf("the usage block does not come before the overview in pkg.md")
+	}
+	// The Examples section comes before the Index. Twice links to its example there.
+	if i, j := strings.Index(string(page), `id="pkg-examples"`), strings.Index(string(page), `id="pkg-index"`); i < 0 || j < 0 || i > j {
+		t.Errorf("the Examples section does not come before the Index")
+	}
+	if !strings.Contains(string(page), `<p class="ex-links">Example: <a href="#example-Twice">Twice</a></p>`) {
+		t.Errorf("Twice does not link to its example")
+	}
+	// Each example opens in the playground as the Go program it is.
+	links := map[string]string{}
+	for _, m := range regexp.MustCompile(`id="(example-[^"]*)"[^\x00]*?<a class="btn play" href="/play#src=([^"]*)"`).FindAllStringSubmatch(string(page), -1) {
+		links[m[1]] = m[2]
+	}
+	for id, want := range map[string]string{
+		"example-package": "type Dir int",
+		"example-Twice":   "func main() {\n\tfmt.Println(m.Twice(1))\n}\n",
+	} {
+		b, err := base64.RawURLEncoding.DecodeString(links[id])
+		if err != nil {
+			t.Errorf("%s: link %q: %v", id, links[id], err)
+			continue
+		}
+		src, err := io.ReadAll(flate.NewReader(bytes.NewReader(b)))
+		if err != nil || !strings.Contains(string(src), want) || !strings.HasPrefix(string(src), "package main\n") {
+			t.Errorf("%s: the playground program lacks %q: %v\n%s", id, want, err, src)
+		}
 	}
 	bad, err := CheckLinks(out)
 	if err != nil {

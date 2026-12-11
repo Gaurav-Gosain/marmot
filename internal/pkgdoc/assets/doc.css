@@ -284,7 +284,9 @@ html:not(.js) .pane + .pane { margin-top: 0.75rem; }
 .index a { color: var(--c-text); }
 .index code { font-size: 0.8125rem; }
 .index a:hover code { color: var(--accent); }
-.ex-index { columns: 2 15rem; margin: 0; padding: 0; list-style: none; font-family: var(--font-mono); font-size: 0.8125rem; }
+.btn.play { display: inline-flex; align-items: center; height: 1.9rem; text-decoration: none; }
+.ex-links { margin: 0 0 0.9rem; color: var(--muted); font-size: 0.8125rem; }
+.ex-links a { font-family: var(--font-mono); }
 .filter-empty { color: var(--muted); }
 
 /* source pages */

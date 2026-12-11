@@ -67,6 +67,8 @@ type exampleView struct {
 	TestPkg string
 	Run     string // URL of the example's WASI module, relative to the page
 	NoRun   string // why the example cannot run, when examples are built
+	Play    string // URL that opens the example in a playground, or ""
+	Label   string // the example's name in a list: its symbol and suffix
 
 	play *ast.File // the complete program, or nil
 }
@@ -400,6 +402,13 @@ func (g *pageGen) examples(exs []*doc.Example, owner string) []*exampleView {
 		}
 		if pn := g.p.testPkg[g.p.Fset.File(ex.Code.Pos()).Name()]; strings.HasSuffix(pn, "_test") {
 			ev.TestPkg = pn
+		}
+		ev.Label = owner
+		if ev.Label == "" {
+			ev.Label = "Package"
+		}
+		if ex.Suffix != "" {
+			ev.Label += " (" + ex.Suffix + ")"
 		}
 		if mgoText != "" {
 			ev.MgoText = mgoText

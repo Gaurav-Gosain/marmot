@@ -34,8 +34,8 @@
   <nav class="toc" aria-label="On this page">
     <ul class="sec-links">
       <li><a href="#pkg-overview">Overview</a></li>
-      <li><a href="#pkg-index">Index</a></li>
       <li><a href="#pkg-examples">Examples</a></li>
+      <li><a href="#pkg-index">Index</a></li>
       <li><a href="#pkg-constants">Constants</a></li>
       <li><a href="#pkg-variables">Variables</a></li>
     </ul>
@@ -172,8 +172,12 @@ grows it. See also <a href="https://pkg.go.dev/fmt#Stringer">fmt.Stringer</a> an
 fmt.Println(s.Area())
 </pre>
 </div>
-    <details class="example" id="example-package">
-<summary><span class="ex-title">Example</span></summary>
+  </section>
+
+  <section id="pkg-examples" class="sec">
+    <h2>Examples</h2>
+    <details class="example" id="example-package" open>
+<summary><span class="ex-title">Package</span></summary>
 <div class="ex-body">
 
 <pre class="code"><code>s := demo.NewSquare(<span class="m">3</span>)
@@ -181,6 +185,32 @@ fmt.Println(s.Area())
 </code></pre>
 <p class="out-label">Output</p>
 <pre class="output expected"><code>9
+</code></pre>
+
+</div>
+</details>
+<details class="example" id="example-Square_Scale" open>
+<summary><span class="ex-title">Square.Scale</span></summary>
+<div class="ex-body">
+
+<pre class="code"><code><span class="c">// Doubling the side gives four times the area.</span>
+s := demo.NewSquare(<span class="m">1</span>).Scale(<span class="m">2</span>)
+fmt.Println(demo.Area(s))
+</code></pre>
+<p class="out-label">Output</p>
+<pre class="output expected"><code>4
+</code></pre>
+
+</div>
+</details>
+<details class="example" id="example-Unit_String_short" open>
+<summary><span class="ex-title">Unit.String (short)</span></summary>
+<div class="ex-body">
+
+<pre class="code"><code>fmt.Println(demo.Metre, demo.Millimetre)
+</code></pre>
+<p class="out-label">Output</p>
+<pre class="output expected"><code>m mm
 </code></pre>
 
 </div>
@@ -200,11 +230,6 @@ fmt.Println(s.Area())
         <ul><li data-sym="Unit.String"><a href="#Unit.String"><code><span class="k">func</span> (u Unit) <span class="d">String</span>() string</code></a></li></ul></li>
     </ul>
     <p class="filter-empty" hidden>No symbol matches the filter.</p>
-  </section>
-
-  <section id="pkg-examples" class="sec">
-    <h2>Examples</h2>
-    <ul class="ex-index"><li><a href="#example-package_sizes">Package (sizes)</a></li><li><a href="#example-package">Package</a></li><li><a href="#example-Square_Scale">Square.Scale</a></li><li><a href="#example-Unit_String_short">Unit.String (short)</a></li></ul>
   </section>
 
   <section id="pkg-constants" class="sec"><h2>Constants</h2><div class="card"><div class="value" id="MaxSide">
@@ -323,20 +348,7 @@ for a <a href="#Square">Square</a> reads <a href="#Square.Side">Square.Side</a>.
 <pre class="code sig"><code><span class="k">func</span> (s *<a href="#Square">Square</a>) <span class="d">Scale</span>(k <a href="https://pkg.go.dev/builtin#float64">float64</a>) *<a href="#Square">Square</a></code></pre>
 <div class="prose"><p>Scale multiplies the side by k and returns s.
 </div>
-<details class="example" id="example-Square_Scale">
-<summary><span class="ex-title">Example</span></summary>
-<div class="ex-body">
-
-<pre class="code"><code><span class="c">// Doubling the side gives four times the area.</span>
-s := demo.NewSquare(<span class="m">1</span>).Scale(<span class="m">2</span>)
-fmt.Println(demo.Area(s))
-</code></pre>
-<p class="out-label">Output</p>
-<pre class="output expected"><code>4
-</code></pre>
-
-</div>
-</details>
+<p class="ex-links">Example: <a href="#example-Square_Scale">Square.Scale</a></p>
 
 </div>
 </details>
@@ -379,18 +391,7 @@ fmt.Println(demo.Area(s))
 <pre class="code sig"><code><span class="k">func</span> (u <a href="#Unit">Unit</a>) <span class="d">String</span>() <a href="https://pkg.go.dev/builtin#string">string</a></code></pre>
 <div class="prose"><p>String returns the unit&apos;s name.
 </div>
-<details class="example" id="example-Unit_String_short">
-<summary><span class="ex-title">Example (short)</span></summary>
-<div class="ex-body">
-
-<pre class="code"><code>fmt.Println(demo.Metre, demo.Millimetre)
-</code></pre>
-<p class="out-label">Output</p>
-<pre class="output expected"><code>m mm
-</code></pre>
-
-</div>
-</details>
+<p class="ex-links">Example: <a href="#example-Unit_String_short">Unit.String (short)</a></p>
 
 </div>
 </details>
@@ -416,8 +417,8 @@ fmt.Println(demo.Area(s))
   <ul>
     <li><a href="#pkg-overview">Overview</a>
       <ul><li><a href="#hdr-Shapes">Shapes</a></li></ul></li>
-    <li><a href="#pkg-index">Index</a></li>
     <li><a href="#pkg-examples">Examples</a></li>
+    <li><a href="#pkg-index">Index</a></li>
     <li><a href="#pkg-constants">Constants</a></li>
     <li><a href="#pkg-variables">Variables</a></li>
     <li><a href="#pkg-functions">Functions</a></li>

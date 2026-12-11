@@ -44,6 +44,15 @@ type Options struct {
 	// ExamplesFor, when set, selects the packages whose examples Build
 	// compiles. nil selects every package.
 	ExamplesFor func(*Package) bool
+
+	// PlayURL, when set, names a playground page that opens a Go program
+	// from its fragment: #src= holds the program, compressed with raw
+	// DEFLATE and encoded as unpadded base64url. An example that is a
+	// complete program links to it when PlayFor accepts each package
+	// outside the standard library that it imports. A nil PlayFor accepts
+	// none.
+	PlayURL string
+	PlayFor func(*Package) bool
 }
 
 type site struct {
@@ -152,6 +161,7 @@ type pageData struct {
 	PkgExamples        []*exampleView
 	Usage              *exampleView // the first package example written in .mgo, shown first
 	AllExamples        []*exampleView
+	TopExamples        []*exampleView // AllExamples without Usage: the Examples section near the top
 	Consts, Vars       []*declView
 	Funcs, Types       []*declView
 	Files              []crumb
@@ -253,6 +263,12 @@ func (s *site) pkg(p *Package) (jsonPackage, string, error) {
 	if runs {
 		if err := s.buildExamples(p, d.AllExamples); err != nil {
 			return jsonPackage{}, "", err
+		}
+	}
+	for _, ex := range d.AllExamples {
+		ex.Play = s.playLink(p, ex)
+		if ex != d.Usage {
+			d.TopExamples = append(d.TopExamples, ex)
 		}
 	}
 	for _, f := range p.Files {
