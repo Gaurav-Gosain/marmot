@@ -3,7 +3,7 @@
 // timer, so concurrent requests interleave), variables, and a fetch that
 // answers for one upstream URL. Prints one line per check.
 //
-//   node tests/wasm/workers/harness.mjs DIR hello|kv|d1
+//   node tests/wasm/workers/harness.mjs DIR hello|kv|d1|todo
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -88,7 +88,7 @@ if (which === "hello") {
   line("concurrent: 50 answered " + ok + ", kv ops " + (kvOps.n - before) + ", interleaved " + (distinct < 50));
   await Promise.all(waits);
   line("waitUntil promises settled " + waits.length);
-} else if (which === "d1") {
+} else if (which === "d1" || which === "todo") {
   // A D1 mock on node:sqlite. Like D1: arguments bind as given, raw()
   // returns the column names and then rows as arrays, integers come back as
   // JavaScript numbers (so beyond 2^53 they lose precision) and blobs as
@@ -134,10 +134,33 @@ if (which === "hello") {
       }
     },
   };
-  const r = await req("/check");
-  line("check " + r.status);
-  for (const l of (await r.text()).trimEnd().split("\n")) line(l);
+  if (which === "d1") {
+    const r = await req("/check");
+    line("check " + r.status);
+    for (const l of (await r.text()).trimEnd().split("\n")) line(l);
+  } else {
+    const form = (path, f) => req(path, { method: "POST", body: new URLSearchParams(f) });
+    const page = async () => {
+      const r = await req("/");
+      const t = await r.text();
+      line("list " + r.status + " " + r.headers.get("content-type") + " items " + (t.match(/<li/g) || []).length + " done " + (t.match(/class=done/g) || []).length);
+      line("timing " + /^d1;dur=[\d.]+, go;dur=[\d.]+$/.test(r.headers.get("server-timing")));
+      return t;
+    };
+    await page();
+    let r = await form("/add", { title: "<b>milk</b> & 'eggs'" });
+    line("add " + r.status + " " + r.headers.get("location"));
+    await form("/add", { title: "bread" });
+    let t = await page();
+    line("escaped " + t.includes("<span>&lt;b&gt;milk&lt;/b&gt; &amp; &#39;eggs&#39;</span>"));
+    r = await form("/toggle", { id: "1" });
+    line("toggle " + r.status);
+    await page();
+    line("add empty " + (await form("/add", { title: " " })).status);
+    line("toggle no id " + (await form("/toggle", {})).status);
+    line("debug off " + (await req("/debug/gc")).status);
+  }
 } else {
-  line("usage: harness.mjs DIR hello|kv|d1");
+  line("usage: harness.mjs DIR hello|kv|d1|todo");
   process.exit(2);
 }
