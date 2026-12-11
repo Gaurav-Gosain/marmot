@@ -990,12 +990,19 @@ void start_the_world(void) {
   for (int32_t i = 0; i < n; i++) {
     rt_p *p = sched.allp[i];
     if (atomic_load(&p->status) != P_GCSTOP) continue;
-    if (p->m)
+    if (p->m) {
       atomic_store(&p->status, P_RUNNING);
-    else if (p->id < np)
+    } else if (p->id < np) {
       pidleput(p);
-    else
+    } else {
+      // A P that GOMAXPROCS retired and no M holds (it was idle, or taken
+      // from a system call by the stop): its goroutines go to the global
+      // queue, as gc's procresize moves them when it destroys a P. No M
+      // steals from a dead P, so left in its queue they never ran.
+      rt_g *g;
+      while ((g = runqget(p)) != NULL) globrunqput(g);
       atomic_store(&p->status, P_DEAD);
+    }
   }
   atomic_store(&sched.gcwaiting, 0);
   atomic_fetch_add(&sched.worldgen, 1);

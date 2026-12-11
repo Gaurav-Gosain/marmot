@@ -30,6 +30,12 @@ package model
 // not started, a run the model already has. It calls sync's pool cleanup with the world stopped
 // (ce85a874): Go code that neither allocates nor yields, so no scheduling point.
 //
+// Re-read for the retired-P run queue (pin of start_the_world): a P at or above the new
+// GOMAXPROCS that no M holds now moves its local run queue to the global queue before it
+// becomes P_DEAD, and the work check after the loop then sees it. The model has no GOMAXPROCS
+// change and empty local run queues, so the new branch is outside it; the paths it models
+// did not change.
+//
 // Re-read for the WASI rt_safepoint (pin of rt_safepoint, now pp): on WASI the function is
 // empty, since one thread runs and no stop can be pending at a safepoint there. The model
 // follows the host branch, which did not change.

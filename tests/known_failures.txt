@@ -42,5 +42,6 @@ run/sched/wait_reasons_io@wasm  # wasip1 has no os.Pipe (gc has none on wasip1 e
 run/sched/exec_fork_child@wasm  # wasip1 has no processes: os/exec cannot start a child
 run/sched/lockosthread_deadlock@wasm  # the case runs in a child process, and wasip1 has no os/exec
 run/sched/raw_syscall_keeps_p@wasm  # wasip1 has no raw system calls (syscall.SYS_WAIT4 is undefined)
+run/sched/gomaxprocs_retired_runq@wasm  # wasip1 has no syscall.Pipe (gc has none on wasip1 either), and one P: GOMAXPROCS does not change
 run/sched/timer_wake_idle_p@wasm  # wasm runs one thread without preemption: the spinning goroutine never lets the second one run
 run/gc/atomicwb_pull@wasm  # wasm: uintptr is 8 bytes and a pointer 4; the 8-byte atomic store over a pointer slot writes past it (target layout, wasm owns the fix)
