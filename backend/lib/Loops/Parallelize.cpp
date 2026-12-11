@@ -72,6 +72,11 @@ constexpr uint64_t GrainWorkInner = 200000;
 // GPU's driver kills a kernel that runs for seconds; one thread runs about
 // 0.4 units per ns, so this bound is about 100 ms.
 constexpr uint64_t MaxGpuIterCost = 40000000;
+// A go for loop under -gpu reaches the GPU runtime from this many iterations
+// on, below the CPU's work floor too: the runtime's cost model decides, and
+// its CPU fallback runs the loop in one chunk on the calling thread. Below
+// this a kernel launch (about 5 us) cannot pay off.
+constexpr uint64_t GpuGoForMinIters = 4096;
 } // namespace
 // Testing aid: run every accepted loop in parallel, however small, so test
 // suites with small loops exercise the parallel path (chunks of 1 iteration).
@@ -2121,7 +2126,15 @@ void Parallelizer::transform(Plan &P) {
   uint64_t minIters = std::max<uint64_t>(2, (minWork + P.costPerIter - 1) / P.costPerIter);
   if (ForcePar)
     minIters = 1;
-  Value *cond = b.CreateICmpUGE(tc, ConstantInt::get(i64, minIters), "par.big");
+  Value *big = b.CreateICmpUGE(tc, ConstantInt::get(i64, minIters), "par.big");
+  Value *cond = big;
+  // A go for loop under -gpu below the CPU's work floor still goes to the
+  // GPU runtime (GpuGoForMinIters). Without it, the cost model never saw a
+  // go for loop of under 200000 iterations (cost 10), and MARMOT_GPU_FORCE
+  // did nothing for it.
+  bool gpuSmall = opts.gpu && P.gpuOK && goForLoop(L) && minIters > GpuGoForMinIters;
+  if (gpuSmall)
+    cond = b.CreateICmpUGE(tc, ConstantInt::get(i64, GpuGoForMinIters), "par.gpuoffer");
   for (auto &c : P.leChecks) {
     Value *l = exp.expandCodeFor(c.first, nullptr, at);
     Value *r = exp.expandCodeFor(c.second, l->getType(), at);
@@ -2173,6 +2186,9 @@ void Parallelizer::transform(Plan &P) {
                           : b.CreateBinaryIntrinsic(Intrinsic::umax,
                                                     ConstantInt::get(i64, grainIters), share,
                                                     nullptr, "par.grain");
+  // The CPU fallback of a small loop (gpuSmall): one chunk, no helpers.
+  if (gpuSmall)
+    grain = b.CreateSelect(big, grain, tc, "par.grain.cpu");
 
   BasicBlock *par = BasicBlock::Create(C, "par.run", &F, header);
   b.CreateCondBr(cond, par, header);
