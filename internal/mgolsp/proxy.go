@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Gaurav-Gosain/marmot/internal/golsp"
 	"github.com/Gaurav-Gosain/marmot/internal/mgo"
 )
 
@@ -43,8 +44,8 @@ type gen struct {
 
 type proxy struct {
 	cfg     Config
-	client  *writer
-	server  *writer
+	client  *golsp.FrameWriter
+	server  *golsp.FrameWriter
 	mu      sync.Mutex
 	docs    map[string]*doc // by .mgo path
 	gens    map[string]*gen // by output path
@@ -62,7 +63,7 @@ func Serve(cfg Config, clientIn io.Reader, clientOut io.Writer, serverIn io.Writ
 		cfg.Log = func(string, ...any) {}
 	}
 	p := &proxy{
-		cfg: cfg, client: &writer{w: clientOut}, server: &writer{w: serverIn},
+		cfg: cfg, client: golsp.NewFrameWriter(clientOut), server: golsp.NewFrameWriter(serverIn),
 		docs: map[string]*doc{}, gens: map[string]*gen{}, byMgo: map[string]*gen{},
 		roots: map[string]bool{}, arity: map[string]mgo.Result{}, pending: map[string]*gen{}, typing: map[string]bool{},
 	}
@@ -99,10 +100,10 @@ func (p *proxy) fromClient(r *reader) error {
 				p.mu.Unlock()
 			}
 			if method == "exit" {
-				_ = p.server.write(m)
+				_ = p.server.Write(m)
 				return nil
 			}
-			if err := p.server.write(m); err != nil {
+			if err := p.server.Write(m); err != nil {
 				return err
 			}
 			continue
@@ -112,12 +113,12 @@ func (p *proxy) fromClient(r *reader) error {
 			p.document(method, path, m["params"])
 		case "textDocument/formatting":
 			if isReq {
-				_ = p.client.write(message{"jsonrpc": raw("2.0"), "id": m["id"], "result": raw(p.format(path))})
+				_ = p.client.Write(message{"jsonrpc": raw("2.0"), "id": m["id"], "result": raw(p.format(path))})
 			}
 		case "textDocument/semanticTokens/full", "textDocument/semanticTokens/range", "textDocument/semanticTokens/full/delta",
 			"textDocument/rangeFormatting", "textDocument/onTypeFormatting":
 			if isReq {
-				_ = p.client.write(message{"jsonrpc": raw("2.0"), "id": m["id"], "result": raw(nil)})
+				_ = p.client.Write(message{"jsonrpc": raw("2.0"), "id": m["id"], "result": raw(nil)})
 			}
 		default:
 			if !isReq {
@@ -132,11 +133,11 @@ func (p *proxy) fromClient(r *reader) error {
 			p.pending[id] = g
 			p.mu.Unlock()
 			if g == nil {
-				_ = p.client.write(message{"jsonrpc": raw("2.0"), "id": m["id"], "result": raw(nil)})
+				_ = p.client.Write(message{"jsonrpc": raw("2.0"), "id": m["id"], "result": raw(nil)})
 				continue
 			}
 			m["params"] = raw(params)
-			if err := p.server.write(m); err != nil {
+			if err := p.server.Write(m); err != nil {
 				return err
 			}
 		}
@@ -202,7 +203,7 @@ func (p *proxy) fromServer(r *reader) error {
 				p.mu.Unlock()
 			}
 		}
-		if err := p.client.write(m); err != nil {
+		if err := p.client.Write(m); err != nil {
 			return err
 		}
 	}
@@ -333,7 +334,7 @@ func (p *proxy) regen(root string) {
 			g = &gen{mgo: mgoPath, version: 1}
 			p.gens[o.Name], p.byMgo[mgoPath] = g, g
 			g.text, g.sm = o.Src, o.Map
-			_ = p.server.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": map[string]any{
+			_ = p.server.Write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": map[string]any{
 				"textDocument": map[string]any{"uri": pathURI(o.Name), "languageId": "go", "version": g.version, "text": string(o.Src)}}})
 			continue
 		}
@@ -343,7 +344,7 @@ func (p *proxy) regen(root string) {
 		}
 		g.text = o.Src
 		g.version++
-		_ = p.server.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didChange", "params": map[string]any{
+		_ = p.server.Write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didChange", "params": map[string]any{
 			"textDocument":   map[string]any{"uri": pathURI(o.Name), "version": g.version},
 			"contentChanges": []any{map[string]any{"text": string(o.Src)}}}})
 	}
@@ -422,7 +423,7 @@ func (p *proxy) publish(path string) {
 	if g := p.byMgo[path]; g != nil && len(d.errs) == 0 {
 		diags = append(diags, g.diags...)
 	}
-	_ = p.client.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
+	_ = p.client.Write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
 		"params": map[string]any{"uri": pathURI(path), "diagnostics": diags}})
 }
 

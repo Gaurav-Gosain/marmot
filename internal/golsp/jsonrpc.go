@@ -39,9 +39,23 @@ type reader struct{ r *bufio.Reader }
 func newReader(r io.Reader) *reader { return &reader{bufio.NewReaderSize(r, 1<<16)} }
 
 func (r *reader) read() (*message, error) {
+	body, err := ReadFrame(r.r)
+	if err != nil {
+		return nil, err
+	}
+	m := new(message)
+	if err := json.Unmarshal(body, m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// ReadFrame reads the body of one Content-Length framed message: the
+// header lines, then the body. Blank lines before a header are skipped.
+func ReadFrame(r *bufio.Reader) ([]byte, error) {
 	n := -1
 	for {
-		line, err := r.r.ReadString('\n')
+		line, err := r.ReadString('\n')
 		if err != nil {
 			return nil, err
 		}
@@ -59,23 +73,24 @@ func (r *reader) read() (*message, error) {
 		}
 	}
 	body := make([]byte, n)
-	if _, err := io.ReadFull(r.r, body); err != nil {
+	if _, err := io.ReadFull(r, body); err != nil {
 		return nil, err
 	}
-	m := new(message)
-	if err := json.Unmarshal(body, m); err != nil {
-		return nil, err
-	}
-	return m, nil
+	return body, nil
 }
 
-// writer writes framed messages; it is safe for concurrent use.
-type writer struct {
+// FrameWriter writes Content-Length framed messages. It is safe for
+// concurrent use.
+type FrameWriter struct {
 	mu sync.Mutex
 	w  io.Writer
 }
 
-func (w *writer) write(m any) error {
+// NewFrameWriter returns a FrameWriter that writes to w.
+func NewFrameWriter(w io.Writer) *FrameWriter { return &FrameWriter{w: w} }
+
+// Write writes m as JSON in one frame.
+func (w *FrameWriter) Write(m any) error {
 	body, err := json.Marshal(m)
 	if err != nil {
 		return err

@@ -131,7 +131,7 @@ type doc struct {
 
 type server struct {
 	cfg        Config
-	out        *writer
+	out        *FrameWriter
 	mu         sync.Mutex
 	docs       map[string]*doc
 	metas      map[string]*pkgMeta // by file
@@ -177,7 +177,7 @@ func Serve(cfg Config, in io.Reader, out io.Writer) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	s := &server{cfg: cfg, out: &writer{w: out}, docs: map[string]*doc{}, metas: map[string]*pkgMeta{}, tmp: tmp,
+	s := &server{cfg: cfg, out: NewFrameWriter(out), docs: map[string]*doc{}, metas: map[string]*pkgMeta{}, tmp: tmp,
 		worker: map[string]map[string][]diag{}, wgen: map[string]int{}, wdone: map[string]int{}, shown: map[string]bool{}, timers: map[string]*time.Timer{},
 		files: map[string]map[string]bool{}, parsed: map[string]*ast.File{}, pfset: token.NewFileSet(), roots: map[string]string{}, pubVer: map[string]int{}, pendingImp: map[string]bool{}, workerVer: map[string]map[string]int{}}
 	r := newReader(in)
@@ -206,7 +206,7 @@ func (s *server) reply(m *message, result any, err error) {
 	} else {
 		resp.Result = raw(result)
 	}
-	_ = s.out.write(resp)
+	_ = s.out.Write(resp)
 }
 
 type tdParams struct {
@@ -429,7 +429,7 @@ func (s *server) handle(m *message) {
 		s.reply(m, res, err)
 	default:
 		if m.isRequest() {
-			_ = s.out.write(message{JSONRPC: "2.0", ID: m.ID, Error: &rpcError{Code: -32601, Message: "method not supported: " + m.Method}})
+			_ = s.out.Write(message{JSONRPC: "2.0", ID: m.ID, Error: &rpcError{Code: -32601, Message: "method not supported: " + m.Method}})
 		}
 	}
 }
@@ -985,7 +985,7 @@ func (s *server) publish(file string, text []byte, ds []diag) {
 	if d := s.docs[file]; d != nil {
 		params["version"] = d.version
 	}
-	_ = s.out.write(message{JSONRPC: "2.0", Method: "textDocument/publishDiagnostics", Params: raw(params)})
+	_ = s.out.Write(message{JSONRPC: "2.0", Method: "textDocument/publishDiagnostics", Params: raw(params)})
 }
 
 // objectAt returns the checked package of path and the object named by

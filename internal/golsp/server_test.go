@@ -17,7 +17,7 @@ import (
 // client drives a server in process.
 type client struct {
 	t     *testing.T
-	w     *writer
+	w     *FrameWriter
 	mu    sync.Mutex
 	id    int
 	resp  map[string]chan *message
@@ -40,7 +40,7 @@ func startServerWith(t *testing.T, cfg Config) *client {
 	}
 	cr, sw := io.Pipe()
 	sr, cw := io.Pipe()
-	c := &client{t: t, w: &writer{w: cw}, resp: map[string]chan *message{}, diags: map[string][]map[string]any{}, dch: make(chan struct{}, 100)}
+	c := &client{t: t, w: NewFrameWriter(cw), resp: map[string]chan *message{}, diags: map[string][]map[string]any{}, dch: make(chan struct{}, 100)}
 	var done atomic.Bool
 	logf := func(f string, a ...any) {
 		if !done.Load() {
@@ -55,7 +55,7 @@ func startServerWith(t *testing.T, cfg Config) *client {
 	go c.readLoop(cr)
 	t.Cleanup(func() {
 		done.Store(true)
-		_ = c.w.write(message{JSONRPC: "2.0", Method: "exit"})
+		_ = c.w.Write(message{JSONRPC: "2.0", Method: "exit"})
 		_ = cw.Close()
 	})
 	return c
@@ -99,7 +99,7 @@ func (c *client) call(method string, params any) json.RawMessage {
 	ch := make(chan *message, 1)
 	c.resp[string(id)] = ch
 	c.mu.Unlock()
-	if err := c.w.write(message{JSONRPC: "2.0", ID: id, Method: method, Params: raw(params)}); err != nil {
+	if err := c.w.Write(message{JSONRPC: "2.0", ID: id, Method: method, Params: raw(params)}); err != nil {
 		c.t.Fatal(err)
 	}
 	select {
@@ -123,7 +123,7 @@ func (c *client) callErr(method string, params any) string {
 	ch := make(chan *message, 1)
 	c.resp[string(id)] = ch
 	c.mu.Unlock()
-	_ = c.w.write(message{JSONRPC: "2.0", ID: id, Method: method, Params: raw(params)})
+	_ = c.w.Write(message{JSONRPC: "2.0", ID: id, Method: method, Params: raw(params)})
 	select {
 	case m := <-ch:
 		if m.Error != nil {
@@ -137,7 +137,7 @@ func (c *client) callErr(method string, params any) string {
 }
 
 func (c *client) notify(method string, params any) {
-	_ = c.w.write(message{JSONRPC: "2.0", Method: method, Params: raw(params)})
+	_ = c.w.Write(message{JSONRPC: "2.0", Method: method, Params: raw(params)})
 }
 
 // waitDiags waits until file has diagnostics that satisfy ok.

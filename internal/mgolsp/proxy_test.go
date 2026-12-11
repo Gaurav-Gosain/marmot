@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Gaurav-Gosain/marmot/internal/golsp"
 	"github.com/Gaurav-Gosain/marmot/internal/mgo"
 )
 
@@ -33,12 +34,12 @@ func quarter(s string) (int, error) {
 // session is a proxy between a test client and a fake gopls.
 type session struct {
 	t       *testing.T
-	toProxy *writer      // the client's writes
-	fromPrx *reader      // what the client gets
-	srvIn   *reader      // what gopls gets
-	srvOut  *writer      // gopls's writes
-	got     chan message // messages gopls got
-	cgot    chan message // messages the client got
+	toProxy *golsp.FrameWriter // the client's writes
+	fromPrx *reader            // what the client gets
+	srvIn   *reader            // what gopls gets
+	srvOut  *golsp.FrameWriter // gopls's writes
+	got     chan message       // messages gopls got
+	cgot    chan message       // messages the client got
 }
 
 func newSession(t *testing.T) *session {
@@ -46,7 +47,7 @@ func newSession(t *testing.T) *session {
 	pr, pw := io.Pipe() // proxy to client
 	sr, sw := io.Pipe() // proxy to server
 	or, ow := io.Pipe() // server to proxy
-	s := &session{t: t, toProxy: &writer{w: cw}, fromPrx: newReader(pr), srvIn: newReader(sr), srvOut: &writer{w: ow}, got: make(chan message, 100), cgot: make(chan message, 100)}
+	s := &session{t: t, toProxy: golsp.NewFrameWriter(cw), fromPrx: newReader(pr), srvIn: newReader(sr), srvOut: golsp.NewFrameWriter(ow), got: make(chan message, 100), cgot: make(chan message, 100)}
 	none := func(string, []mgo.File) mgo.Arity {
 		return func([]mgo.Site) (map[mgo.Site]mgo.Result, error) { return nil, nil }
 	}
@@ -132,7 +133,7 @@ func TestProxy(t *testing.T) {
 	out := mgo.OutputName(path)
 	s := newSession(t)
 
-	s.toProxy.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": map[string]any{
+	s.toProxy.Write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": map[string]any{
 		"textDocument": map[string]any{"uri": pathURI(path), "languageId": "mgo", "version": 1, "text": testSrc}}})
 	open := s.server("textDocument/didOpen")
 	td := get[struct {
@@ -152,7 +153,7 @@ func TestProxy(t *testing.T) {
 
 	// definition of half, asked on the call in quarter (a lowered line).
 	use := at(t, []byte(testSrc), "half(s)?", 0)
-	s.toProxy.write(map[string]any{"jsonrpc": "2.0", "id": 7, "method": "textDocument/definition", "params": map[string]any{
+	s.toProxy.Write(map[string]any{"jsonrpc": "2.0", "id": 7, "method": "textDocument/definition", "params": map[string]any{
 		"textDocument": map[string]any{"uri": pathURI(path)}, "position": use}})
 	req := s.server("textDocument/definition")
 	rp := get[struct {
@@ -163,7 +164,7 @@ func TestProxy(t *testing.T) {
 		t.Fatalf("definition went to gopls as %s %v", rp.TextDocument.URI, rp.Position)
 	}
 	def := at(t, gtext, "half(s string)", 0)
-	s.srvOut.write(map[string]any{"jsonrpc": "2.0", "id": 7, "result": []any{map[string]any{
+	s.srvOut.Write(map[string]any{"jsonrpc": "2.0", "id": 7, "result": []any{map[string]any{
 		"uri": pathURI(out), "range": rng{def, pos{def.Line, def.Character + 4}}}}})
 	resp := s.client(func(m message) bool { id, ok := m.id(); return ok && id == "7" })
 	locs := get[[]struct {
@@ -177,7 +178,7 @@ func TestProxy(t *testing.T) {
 
 	// a gopls diagnostic on h after the edits of its line.
 	hg := at(t, gtext, "h / 2", 0)
-	s.srvOut.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": map[string]any{
+	s.srvOut.Write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": map[string]any{
 		"uri": pathURI(out), "diagnostics": []any{map[string]any{"range": rng{hg, pos{hg.Line, hg.Character + 1}}, "message": "x"}}}})
 	pd := s.client(func(m message) bool {
 		if m.method() != "textDocument/publishDiagnostics" {
@@ -198,10 +199,10 @@ func TestProxy(t *testing.T) {
 	// formatting answers from marmot fmt, without gopls: the whole text
 	// in one edit.
 	messy := strings.Replace(testSrc, "enum Color { Red, Green }", "enum   Color {Red,Green}", 1)
-	s.toProxy.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didChange", "params": map[string]any{
+	s.toProxy.Write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didChange", "params": map[string]any{
 		"textDocument":   map[string]any{"uri": pathURI(path), "version": 2},
 		"contentChanges": []any{map[string]any{"text": messy}}}})
-	s.toProxy.write(map[string]any{"jsonrpc": "2.0", "id": 9, "method": "textDocument/formatting", "params": map[string]any{
+	s.toProxy.Write(map[string]any{"jsonrpc": "2.0", "id": 9, "method": "textDocument/formatting", "params": map[string]any{
 		"textDocument": map[string]any{"uri": pathURI(path)}, "options": map[string]any{"tabSize": 4, "insertSpaces": false}}})
 	fr := s.client(func(m message) bool { id, ok := m.id(); return ok && id == "9" })
 	edits := get[[]struct {
@@ -214,8 +215,8 @@ func TestProxy(t *testing.T) {
 
 	// gopls's warning about edits to a generated file does not reach the
 	// editor (the editor edits the .mgo file). Other messages do.
-	s.srvOut.write(map[string]any{"jsonrpc": "2.0", "method": "window/showMessage", "params": map[string]any{"type": 2, "message": "Warning: editing a.mgo.go, a generated file."}})
-	s.srvOut.write(map[string]any{"jsonrpc": "2.0", "method": "window/showMessage", "params": map[string]any{"type": 3, "message": "other"}})
+	s.srvOut.Write(map[string]any{"jsonrpc": "2.0", "method": "window/showMessage", "params": map[string]any{"type": 2, "message": "Warning: editing a.mgo.go, a generated file."}})
+	s.srvOut.Write(map[string]any{"jsonrpc": "2.0", "method": "window/showMessage", "params": map[string]any{"type": 3, "message": "other"}})
 	sm := s.client(func(m message) bool { return m.method() == "window/showMessage" })
 	if v := get[struct{ Message string }](t, sm["params"]); v.Message != "other" {
 		t.Fatalf("the editor got %q", v.Message)
@@ -223,7 +224,7 @@ func TestProxy(t *testing.T) {
 
 	// a .go request passes through unchanged.
 	gofile := pathURI(filepath.Join(dir, "x.go"))
-	s.toProxy.write(map[string]any{"jsonrpc": "2.0", "id": 8, "method": "textDocument/hover", "params": map[string]any{
+	s.toProxy.Write(map[string]any{"jsonrpc": "2.0", "id": 8, "method": "textDocument/hover", "params": map[string]any{
 		"textDocument": map[string]any{"uri": gofile}, "position": pos{3, 4}}})
 	hv := s.server("textDocument/hover")
 	hp := get[struct {
