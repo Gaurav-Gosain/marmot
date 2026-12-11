@@ -266,7 +266,8 @@ check-targets:
 # with Asyncify and with JSPI), each also with the trace hooks
 # (RT_TRACE=1) and, on linux, with the race hooks (RT_RACE=1); darwin/arm64
 # and darwin/amd64 too when a macOS SDK is found (xcrun, or DARWIN_SDK=dir).
-# A preprocessor guard that leaves a call without its definition on one
+# The tests (test/*.c) are checked too, for i686 and darwin (see
+# SYNTAX_TESTS). A preprocessor guard that leaves a call without its definition on one
 # target fails here, and so does code the target's backend rejects
 # (__builtin_return_address on wasm), which -fsyntax-only does not reach.
 # It writes nothing. go test ./internal/driver
@@ -278,6 +279,12 @@ SYNTAX_NATIVE := $(SYNTAX_SRCS) $(wildcard gpu/*.c)
 # A release clang does not add Debian's multiarch include directory for a
 # --target (bits/libc-header-start.h is not found): the target's own, else
 # the host's, comes after the system ones.
+# The tests (test/*.c) for i686, where intptr_t (int) and int64_t (long
+# long) differ as they do on darwin (long and long long), so a test that
+# passes an intptr_t * for an int64_t * out-pointer fails on Linux too; and
+# for darwin when a macOS SDK is found.
+SYNTAX_TESTS := $(wildcard test/*.c)
+SYNTAX_TESTFLAGS := -Iinclude -Werror=incompatible-pointer-types
 SYNTAX_HOSTMA := $(firstword $(wildcard /usr/include/x86_64-linux-gnu /usr/include/aarch64-linux-gnu))
 check-syntax:
 	@fail=0; \
@@ -300,6 +307,12 @@ check-syntax:
 		run "wasip1-jspi$$v" "$(SYNTAX_SRCS) src/jspi_wasm32.c" --target=wasm32-unknown-wasip1 $(WASM_TARGET_FLAGS) -DRT_WASM_JSPI=1 $(CFLAGS_LANG) $(CFLAGS_CODE) $(WASM_SJLJ_FLAGS) $$v; \
 	done; \
 	[ -n "$(DARWIN_SDK)" ] || echo "check-syntax: darwin skipped: no macOS SDK (set DARWIN_SDK)"; \
+	if printf '#include <stdint.h>\n#include <stdio.h>\n#include <signal.h>\n' | $(CC) --target=i686-linux-gnu -fsyntax-only -x c - 2>/dev/null; then \
+		run "tests-i686" "$(SYNTAX_TESTS)" -fsyntax-only --target=i686-linux-gnu $(SYNTAX_TESTFLAGS); \
+	else echo "check-syntax: tests-i686 skipped: no 32-bit libc headers (lib32-glibc, libc6-dev-i386)"; fi; \
+	if [ -n "$(DARWIN_SDK)" ]; then for t in arm64-apple-macosx11.0 x86_64-apple-macosx11.0; do \
+		run "tests-$$t" "$(SYNTAX_TESTS)" -fsyntax-only --target=$$t -isysroot $(DARWIN_SDK) $(SYNTAX_TESTFLAGS); \
+	done; fi; \
 	exit $$fail
 
 # print-llvm: the LLVM prefix and the clang this Makefile uses (it writes

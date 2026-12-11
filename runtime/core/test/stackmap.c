@@ -179,7 +179,7 @@ __attribute__((noinline)) static void holder(void) {
 
 static void scan(void) {
   const uint8_t *t;
-  intptr_t n;
+  int64_t n;
   CHECK(rt_pcln(&t, &n, &image_base) == 1 && t == live);
   weak = rt_alloc(NS * sizeof *weak, RT_ALLOC_NOSCAN, 0, 0);
   holder();

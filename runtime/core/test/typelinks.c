@@ -14,7 +14,7 @@ static int t1, t2, t3;
 __attribute__((used, retain, section(TL_SECTION))) static void *links[3] = {&t1, &t2, &t3};
 
 void marmot_main(void) {
-  intptr_t n = -1;
+  int64_t n = -1;
   void **p = rt_typelinks(&n);
   CHECK(p != 0 && n == 3);
   CHECK(p[0] == &t1 && p[1] == &t2 && p[2] == &t3);

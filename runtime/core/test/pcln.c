@@ -15,7 +15,7 @@ __attribute__((used, section(PCLN_SECTION))) static const uint8_t table[64] = "M
 
 void marmot_main(void) {
   const uint8_t *t = 0;
-  intptr_t n = 0;
+  int64_t n = 0;
   uintptr_t base = 0;
   CHECK(rt_pcln(&t, &n, &base) == 1);
   CHECK(n >= 64 && memcmp(t, "MRMTPCLN-test-table", 19) == 0);
@@ -24,7 +24,7 @@ void marmot_main(void) {
   CHECK(base != 0 && base <= pc && pc - base < (64u << 20));
   // Cached: the same answer again.
   const uint8_t *t2;
-  intptr_t n2;
+  int64_t n2;
   uintptr_t b2;
   CHECK(rt_pcln(&t2, &n2, &b2) == 1 && t2 == t && n2 == n && b2 == base);
   (void)table;
