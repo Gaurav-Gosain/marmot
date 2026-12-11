@@ -3,7 +3,7 @@
 // timer, so concurrent requests interleave), variables, and a fetch that
 // answers for one upstream URL. Prints one line per check.
 //
-//   node tests/wasm/workers/harness.mjs DIR hello|kv
+//   node tests/wasm/workers/harness.mjs DIR hello|kv|d1
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -88,7 +88,56 @@ if (which === "hello") {
   line("concurrent: 50 answered " + ok + ", kv ops " + (kvOps.n - before) + ", interleaved " + (distinct < 50));
   await Promise.all(waits);
   line("waitUntil promises settled " + waits.length);
+} else if (which === "d1") {
+  // A D1 mock on node:sqlite. Like D1: arguments bind as given, raw()
+  // returns the column names and then rows as arrays, integers come back as
+  // JavaScript numbers (so beyond 2^53 they lose precision) and blobs as
+  // arrays of numbers, and batch() is one transaction.
+  const { DatabaseSync } = await import("node:sqlite");
+  const sq = new DatabaseSync(":memory:");
+  const out = (x) => (typeof x === "bigint" ? Number(x) : x instanceof Uint8Array ? [...x] : x);
+  const bind = (a) => (a instanceof ArrayBuffer ? new Uint8Array(a) : a);
+  const stmt = (sql, args = []) => ({
+    sql,
+    args,
+    bind: (...a) => stmt(sql, a.map(bind)),
+    async raw(o) {
+      await tick();
+      const s = sq.prepare(sql);
+      s.setReturnArrays(true);
+      s.setReadBigInts(true);
+      const rows = s.all(...args).map((r) => r.map(out));
+      return o && o.columnNames ? [s.columns().map((c) => c.name), ...rows] : rows;
+    },
+    async run() {
+      await tick();
+      const r = sq.prepare(sql).run(...args);
+      return { success: true, meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
+    },
+  });
+  env.DB = {
+    prepare: (sql) => stmt(sql),
+    async batch(stmts) {
+      await tick();
+      sq.exec("BEGIN");
+      try {
+        const rs = [];
+        for (const s of stmts) {
+          const r = sq.prepare(s.sql).run(...s.args);
+          rs.push({ success: true, meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } });
+        }
+        sq.exec("COMMIT");
+        return rs;
+      } catch (e) {
+        sq.exec("ROLLBACK");
+        throw e;
+      }
+    },
+  };
+  const r = await req("/check");
+  line("check " + r.status);
+  for (const l of (await r.text()).trimEnd().split("\n")) line(l);
 } else {
-  line("usage: harness.mjs DIR hello|kv");
+  line("usage: harness.mjs DIR hello|kv|d1");
   process.exit(2);
 }

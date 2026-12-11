@@ -353,6 +353,107 @@ const kv = (p, n) => {
   return ns;
 };
 
+// ---- D1 (workers/d1.go has the record format) ----
+
+const d1 = (p, n) => {
+  const db = env[str(p, n)];
+  if (!db) throw new Error("no D1 binding " + str(p, n));
+  return db;
+};
+
+// d1Stmts reads count statements from rec at o and prepares them on db.
+function d1Stmts(db, rec, o, count) {
+  const v = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const sn = v.getUint32(o, true);
+    const sql = dec.decode(rec.subarray(o + 4, o + 4 + sn));
+    o += 4 + sn;
+    const na = v.getUint32(o, true);
+    o += 4;
+    const args = [];
+    for (let j = 0; j < na; j++) {
+      const tag = rec[o++];
+      if (tag === 0) args.push(null);
+      else if (tag === 1) (args.push(Number(v.getBigInt64(o, true))), (o += 8));
+      else if (tag === 2) (args.push(v.getFloat64(o, true)), (o += 8));
+      else {
+        const n = v.getUint32(o, true);
+        const b = rec.slice(o + 4, o + 4 + n);
+        args.push(tag === 3 ? dec.decode(b) : b.buffer);
+        o += 4 + n;
+      }
+    }
+    out.push(db.prepare(sql).bind(...args));
+  }
+  return out;
+}
+
+// d1Out builds the records d1.go reads.
+class d1Out {
+  parts = [];
+  u32(n) {
+    const b = new Uint8Array(4);
+    new DataView(b.buffer).setUint32(0, n, true);
+    this.parts.push(b);
+  }
+  tagged(tag, f) {
+    const b = new Uint8Array(9);
+    b[0] = tag;
+    const d = new DataView(b.buffer);
+    if (tag === 2 || tag === 5) d.setFloat64(1, f, true);
+    else d.setBigInt64(1, BigInt(f), true);
+    this.parts.push(b);
+  }
+  bytes(tag, b) {
+    if (tag !== undefined) this.parts.push(new Uint8Array([tag]));
+    this.u32(b.length);
+    this.parts.push(b);
+  }
+  value(x) {
+    if (x === null || x === undefined) this.parts.push(new Uint8Array([0]));
+    else if (typeof x === "bigint") Number.isSafeInteger(Number(x)) ? this.tagged(1, x) : this.tagged(5, Number(x));
+    else if (typeof x === "number") Number.isInteger(x) ? (Number.isSafeInteger(x) ? this.tagged(1, x) : this.tagged(5, x)) : this.tagged(2, x);
+    else if (typeof x === "string") this.bytes(3, enc.encode(x));
+    else if (typeof x === "boolean") this.tagged(1, x ? 1 : 0);
+    else if (Array.isArray(x)) this.bytes(4, Uint8Array.from(x));
+    else if (x instanceof ArrayBuffer) this.bytes(4, new Uint8Array(x));
+    else if (ArrayBuffer.isView(x)) this.bytes(4, new Uint8Array(x.buffer, x.byteOffset, x.byteLength));
+    else this.bytes(3, enc.encode(String(x)));
+  }
+  result(r) {
+    const m = (r && r.meta) || {};
+    this.tagged(1, m.changes || 0);
+    this.tagged(1, m.last_row_id || 0);
+  }
+  done() {
+    return value(concat(this.parts));
+  }
+}
+
+async function d1Query(db, rec, mode) {
+  const [stmt] = d1Stmts(db, rec, 0, 1);
+  const o = new d1Out();
+  if (mode === 1) {
+    o.result(await stmt.run());
+    return o.done();
+  }
+  const [cols = [], ...rows] = await stmt.raw({ columnNames: true });
+  o.u32(cols.length);
+  for (const c of cols) o.bytes(undefined, enc.encode(c));
+  o.u32(rows.length);
+  for (const r of rows) for (const x of r) o.value(x);
+  return o.done();
+}
+
+async function d1Batch(db, rec) {
+  const count = new DataView(rec.buffer, rec.byteOffset).getUint32(0, true);
+  const rs = await db.batch(d1Stmts(db, rec, 4, count));
+  const o = new d1Out();
+  for (const r of rs) o.result(r);
+  return o.done();
+}
+
 const workers = {
   req_record: (id, p, n) => copyOut(requests.get(id).record, p, n),
   req_body: (id, p, n) => copyOut(requests.get(id).body, p, n),
@@ -385,6 +486,14 @@ const workers = {
   kv_put: (bp, bn, kp, kn, vp, vn, ttl) =>
     track(kv(bp, bn).put(str(kp, kn), bytes(vp, vn), ttl > 0n ? { expirationTtl: Number(ttl) } : {}).then(() => value(new Uint8Array()))),
   kv_delete: (bp, bn, kp, kn) => track(kv(bp, bn).delete(str(kp, kn)).then(() => value(new Uint8Array()))),
+  d1_query: (bp, bn, rp, rn, mode) => {
+    const rec = bytes(rp, rn);
+    return track(Promise.resolve().then(() => d1Query(d1(bp, bn), rec, mode)));
+  },
+  d1_batch: (bp, bn, rp, rn) => {
+    const rec = bytes(rp, rn);
+    return track(Promise.resolve().then(() => d1Batch(d1(bp, bn), rec)));
+  },
   fetch(rp, rn, bp, bn) {
     const rec = bytes(rp, rn);
     const v = new DataView(rec.buffer);

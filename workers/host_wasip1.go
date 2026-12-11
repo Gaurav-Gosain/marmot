@@ -56,6 +56,15 @@ func kvPut(binding, key string, p *byte, n int32, ttl int64) int32
 //go:wasmimport workers kv_delete
 func kvDelete(binding, key string) int32
 
+// d1_query runs one statement (the record in workers/d1.go) in mode 0
+// (rows) or 1 (changes); d1_batch runs a list of them in one D1 batch.
+
+//go:wasmimport workers d1_query
+func d1Query(binding string, rec *byte, n int32, mode int32) int32
+
+//go:wasmimport workers d1_batch
+func d1Batch(binding string, rec *byte, n int32) int32
+
 //go:wasmimport workers fetch
 func fetch(rec *byte, n int32, body *byte, bn int32) int32
 
