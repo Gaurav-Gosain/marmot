@@ -22,6 +22,10 @@ package model
 // still reachable. Before the fix, start_the_world retired a P that no M held and left its
 // run queue in place: nothing steals from a P_DEAD P, and the workers never ran (the
 // tracestress hang; catcher tests/run/sched/gomaxprocs_retired_runq).
+//
+// Re-read 2026-12-14 (procs_set): the id swap now writes trace events (GoStop and
+// ProcStop on the old id, ProcStart and GoStart on the new one) inside the same
+// sched.lock section. Owners, ids and run queues move as before: the model holds.
 
 import (
 	"fmt"

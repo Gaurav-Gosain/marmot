@@ -2219,6 +2219,18 @@ static int32_t procs_set(int32_t n, bool dflt) {
         break;
       }
     }
+#if RT_TRACE
+    // The trace names a P by its id: the caller stops on its old id and
+    // starts again on the new one, as gc's procresize does when it moves
+    // the caller to allp[0]. Without the pair the trace left the caller's M
+    // on the old id, and its next event with a P sequence number
+    // (GoSyscallBegin) carried the sequence of the other id.
+    bool tv2_move = tv2_active() && me->curg;
+    if (tv2_move) {
+      tv2_ev(me, TV2_EV_GO_STOP, 2, TV2_STR_GOSCHED, tv2_stack_here(me->curg, __builtin_frame_address(0)), 0, 0);
+      tv2_ev(me, TV2_EV_PROC_STOP, 0, 0, 0, 0, 0);
+    }
+#endif
     int32_t a = mine->id, b = q->id;
     sched.allp[a] = q;
     sched.allp[b] = mine;
@@ -2228,6 +2240,10 @@ static int32_t procs_set(int32_t n, bool dflt) {
     uint64_t seq = q->tv2_seq;
     q->tv2_seq = mine->tv2_seq;
     mine->tv2_seq = seq;
+    if (tv2_move) {
+      tv2_ev(me, TV2_EV_PROC_START, 2, (uint64_t)mine->id, ++mine->tv2_seq, 0, 0);
+      tv2_ev(me, TV2_EV_GO_START, 2, (uint64_t)me->curg->id, ++me->curg->tv2_seq, 0, 0);
+    }
 #endif
   }
   spin_unlock(&sched.lock);

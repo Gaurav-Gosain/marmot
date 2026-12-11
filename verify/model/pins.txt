@@ -125,7 +125,7 @@ lean/MapMatch.lean lib/src/runtime/map.go matchFull c725b3c6f996619d
 
 lean/SliceGrow.lean lib/src/runtime/slice.go nextslicecap f28e2c5a6f36f2d9
 lean/SliceGrow.lean lib/src/runtime/slice.go growslice 01989626a590fa16
-model/retire_test.go runtime/core/src/sched.c procs_set ff6a0618ecf82241 pp
+model/retire_test.go runtime/core/src/sched.c procs_set f2868c14e21dbb42 pp
 model/retire_test.go runtime/core/src/sched.c stop_the_world 6e527fb75489de35 pp
 model/retire_test.go runtime/core/src/sched.c start_the_world e6aa1e80f9b42c6e pp
 model/retire_test.go runtime/core/src/sched.c rt_entersyscall 4662d52145cccbda pp

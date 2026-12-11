@@ -3,7 +3,9 @@
 // logs, allocation that runs GC cycles across generations (with concurrent
 // GC, MARMOT_GC_CONC=1), ReadMemStats and GOMAXPROCS stops. Each pattern once
 // broke the trace writer: a P stolen in a syscall and won back by its first M,
-// a P brought back by GOMAXPROCS within a generation.
+// a P brought back by GOMAXPROCS within a generation, GOMAXPROCS lowered by a
+// goroutine on a P above the new count (its P takes another id) followed by
+// a system call.
 package main
 
 import (
@@ -123,6 +125,26 @@ func main() {
 	runtime.GC()
 	old := runtime.GOMAXPROCS(2)
 	time.Sleep(20 * time.Millisecond)
+	runtime.GOMAXPROCS(old + 1)
+	// Lower GOMAXPROCS to 1 from whatever P the sleep woke main on, then
+	// make a system call: its GoSyscallBegin carries the sequence number of
+	// main's P under the P's new id.
+	for i := 0; i < 40; i++ {
+		runtime.GOMAXPROCS(4)
+		var spin sync.WaitGroup
+		for k := 0; k < 3; k++ {
+			spin.Add(1)
+			go func() {
+				defer spin.Done()
+				for t := time.Now(); time.Since(t) < time.Millisecond; {
+				}
+			}()
+		}
+		time.Sleep(200 * time.Microsecond)
+		runtime.GOMAXPROCS(1)
+		syscall.Write(p[1], []byte{2})
+		spin.Wait()
+	}
 	runtime.GOMAXPROCS(old + 1)
 	wg.Wait()
 	trace.Log(ctx, "phase", "end")
