@@ -22,6 +22,7 @@
 
 #include <cstdlib>
 #include <mutex>
+#include <string_view>
 
 #if MARMOT_HAVE_NVPTX
 extern "C" {
@@ -58,7 +59,12 @@ std::unique_ptr<TargetMachine> nvptxMachine(const std::string &arch, std::string
   if (!t)
     return nullptr;
   TargetOptions to;
-  to.AllowFPOpFusion = FPOpFusion::Strict; // Go: no contraction into fma
+  // Go: no contraction into fma by default, so a kernel gives the CPU loop's
+  // bits. MARMOT_GPU_FMA=1 lets NVPTX fuse a*b+c into fma.rn in offloaded
+  // bodies only (the Go spec permits fused operations; gc fuses on arm64):
+  // results may then differ from the CPU in the last bits.
+  const char *fma = std::getenv("MARMOT_GPU_FMA");
+  to.AllowFPOpFusion = fma && std::string_view(fma) == "1" ? FPOpFusion::Fast : FPOpFusion::Strict;
   return std::unique_ptr<TargetMachine>(t->createTargetMachine(
       triple, arch, "", to, std::nullopt, std::nullopt, CodeGenOptLevel::Aggressive));
 #endif
