@@ -1,0 +1,78 @@
+// Kernel funcs for gpu-kernel-run.mlir: each runs on the GPU in a -gpu
+// build where a GPU is present, and prints what the CPU device prints.
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+kernel func saxpy(t gpu.Thread, a float32, x, y []float32) {
+	i := t.Global.X
+	if i < uint32(len(y)) {
+		y[i] = a*x[i] + y[i]
+	}
+}
+
+const block = 64
+
+kernel func blockSum(t gpu.Thread, x []float32, sums []float32) {
+	shared var part [block]float32
+	i, l := t.Global.X, t.Local.X
+	part[l] = x[i]
+	t.Barrier()
+	for s := uint32(block / 2); s > 0; s /= 2 {
+		if l < s {
+			part[l] += part[l+s]
+		}
+		t.Barrier()
+	}
+	if l == 0 {
+		sums[t.Group.X] = part[0] / float32(int32(t.Group.X)+1)
+	}
+}
+
+kernel func grid2(t gpu.Thread, w int32, out []int32) {
+	x, y := int32(t.Global.X), int32(t.Global.Y)
+	out[y*w+x] = x*100 + y + int32(t.Grid.X)*1000
+}
+
+kernel func oob(t gpu.Thread, x []int32) {
+	x[t.Global.X] = int32(t.Global.X)
+}
+
+kernel func sine(t gpu.Thread, x []float32) {
+	x[t.Global.X] = gpu.Sin(x[t.Global.X])
+}
+
+func main() {
+	fmt.Fprintln(os.Stderr, "device", gpu.Default().Name())
+	x := make([]float32, 256)
+	y := make([]float32, 256)
+	for i := range x {
+		x[i] = float32(i)
+		y[i] = 1
+	}
+	<-gpu.Launch(saxpy, gpu.Grid{X: 4}, gpu.Block{X: 64}, 2, x, y)
+	fmt.Println("saxpy", y[0], y[3], y[255])
+	sums := make([]float32, 4)
+	<-gpu.Launch(blockSum, gpu.Grid{X: 4}, gpu.Block{X: block}, x, sums)
+	fmt.Println("blockSum", sums)
+	out := make([]int32, 8*6)
+	<-gpu.Launch(grid2, gpu.Grid{X: 2, Y: 3}, gpu.Block{X: 4, Y: 2}, 8, out)
+	fmt.Println("grid2", out[0], out[9], out[47])
+	s := []float32{0, 1}
+	<-gpu.Launch(sine, gpu.Grid{X: 1}, gpu.Block{X: 2}, s)
+	fmt.Printf("sine %.4f\n", s[1])
+	func() {
+		defer func() {
+			r := recover()
+			fmt.Println("oob recovered:", r != nil)
+			fmt.Fprintln(os.Stderr, "oob:", r)
+		}()
+		v := make([]int32, 60)
+		<-gpu.Launch(oob, gpu.Grid{X: 1}, gpu.Block{X: 64}, v)
+	}()
+}
