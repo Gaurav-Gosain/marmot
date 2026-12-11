@@ -6,7 +6,15 @@ const $ = (id) => document.getElementById(id);
 const src = $('src'), layer = $('layer'), gutter = $('gutter'), stageEl = $('stage');
 const labels = { ssa: 'SSA', mlir: 'MLIR', llvm: 'LLVM IR', asm: 'Assembly', size: 'Size' };
 const modeLabels = { dev: 'dev', O2: '-O 2', release: '-release' };
-const state = { mode: 'dev', stage: 'mlir', stages: [], modes: [], result: null, diags: [], seq: 0, hot: 0, tints: new Map() };
+const state = {
+  mode: 'dev', stage: 'mlir', stages: [], modes: [], result: null, diags: [], seq: 0, tints: new Map(),
+  // sel: the selected source line (0 for none). The cursor sets it while follow is on; a click on
+  // a source line, a line number or a stage line sets it always. blocks: for each source line,
+  // the runs of stage rows [first, last] it produced, built once per stage render. rows: the
+  // stage row elements. lit: the elements that carry .hot now. blk: the block the last jump
+  // went to, or -1.
+  sel: 0, follow: true, blocks: new Map(), rows: [], lit: [], blk: -1,
+};
 
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 
@@ -112,12 +120,12 @@ function renderEditor() {
       [h, st] = highlightGo(text, st);
     }
     const tint = state.tints.has(n) ? ` tint-${state.tints.get(n)}` : '';
-    const hot = state.hot === n ? ' hot' : '';
-    html += `<span class="ln${tint}${hot}" data-n="${n}">${h || ' '}</span>`;
-    gut += `<div class="${ds ? 'err' : ''}${tint}${hot}">${n}</div>`;
+    html += `<span class="ln${tint}" data-n="${n}">${h || ' '}</span>`;
+    gut += `<div class="${ds ? 'err' : ''}${tint}">${n}</div>`;
   });
   layer.innerHTML = html;
   gutter.innerHTML = gut;
+  paintSel();
 }
 
 function renderDiags() {
@@ -159,33 +167,93 @@ src.addEventListener('keydown', (e) => {
   }
 });
 
-// hovering a source line lights it and its instructions in the stage
-const lineHeight = () => parseFloat(getComputedStyle(layer).lineHeight) || 20;
-$('editor').addEventListener('mousemove', (e) => {
-  const r = layer.getBoundingClientRect();
-  const n = Math.floor((e.clientY - r.top - parseFloat(getComputedStyle(layer).paddingTop)) / lineHeight()) + 1;
-  setHot(n >= 1 && n <= lines().length ? n : 0);
+// ---- the selected line ----
+// The pointer lights nothing. The selected line comes from the cursor in the source (while follow
+// is on) or from a click on a source line, a line number or a stage line. Its stage lines take
+// one tint, and a badge counts their blocks: n and shift+n jump between them. Only a jump
+// scrolls the stage. Esc clears the selection.
+
+// the line of the cursor: newlines before it, plus one
+const cursorLine = () => { const v = src.value, at = src.selectionStart; let n = 1; for (let i = v.indexOf('\n'); i >= 0 && i < at; i = v.indexOf('\n', i + 1)) n++; return n; };
+
+// a cursor that moves fast (a held arrow key) sets the line once per frame
+let selFrame = 0, selNext = 0;
+function selectSoon(n) {
+  selNext = n;
+  if (!selFrame) selFrame = requestAnimationFrame(() => { selFrame = 0; setSel(selNext); });
+}
+function cancelSoon() { if (selFrame) cancelAnimationFrame(selFrame); selFrame = 0; }
+
+document.addEventListener('selectionchange', () => {
+  if (state.follow && document.activeElement === src) selectSoon(cursorLine());
 });
-$('editor').addEventListener('mouseleave', () => setHot(0));
+src.addEventListener('click', () => selectSoon(cursorLine()));
+gutter.addEventListener('click', (e) => {
+  const i = [...gutter.children].indexOf(e.target.closest('.gutter > div'));
+  if (i >= 0) { cancelSoon(); setSel(i + 1); }
+});
+stageEl.addEventListener('click', (e) => {
+  const row = e.target.closest('.row');
+  // a click that selects text in the stage keeps its selection
+  if (row && +row.dataset.src && !String(getSelection())) { cancelSoon(); setSel(+row.dataset.src); }
+});
 
-function setHot(n) {
-  if (state.hot === n) return;
-  state.hot = n;
-  for (const el of layer.querySelectorAll('.ln.hot, .gutter .hot')) el.classList.remove('hot');
-  for (const el of gutter.querySelectorAll('.hot')) el.classList.remove('hot');
-  for (const el of stageEl.querySelectorAll('.row.hot')) el.classList.remove('hot');
-  if (!n) return;
-  layer.querySelector(`.ln[data-n="${n}"]`)?.classList.add('hot');
-  gutter.children[n - 1]?.classList.add('hot');
-  let first = null;
-  for (const el of stageEl.querySelectorAll(`.row[data-src="${n}"]`)) { el.classList.add('hot'); first = first || el; }
-  if (first && !inView(first, stageEl)) first.scrollIntoView({ block: 'center' });
+function setSel(n) {
+  if (state.sel === n) return;
+  state.sel = n;
+  state.blk = -1;
+  paintSel();
 }
 
-function inView(el, box) {
-  const a = el.getBoundingClientRect(), b = box.getBoundingClientRect();
-  return a.top >= b.top && a.bottom <= b.bottom;
+// paintSel moves .hot to the selected line and its stage rows, without scrolling.
+function paintSel() {
+  for (const el of state.lit) el.classList.remove('hot');
+  state.lit = [];
+  const n = state.sel;
+  if (n) {
+    const add = (el) => { if (el) { el.classList.add('hot'); state.lit.push(el); } };
+    add(layer.children[n - 1]);
+    add(gutter.children[n - 1]);
+    for (const [a, b] of state.blocks.get(n) || []) for (let i = a; i <= b; i++) add(state.rows[i]);
+  }
+  paintBadge();
 }
+
+function paintBadge() {
+  const bs = state.blocks.get(state.sel) || [];
+  $('blocks').hidden = !bs.length;
+  $('blk-text').textContent = state.blk >= 0 ? (state.blk + 1) + ' of ' + bs.length + ' blocks' : bs.length + (bs.length === 1 ? ' block' : ' blocks');
+}
+
+// stepBlock jumps to the next (d = 1) or the previous (d = -1) block of the selected line and
+// scrolls the stage to it.
+function stepBlock(d) {
+  const bs = state.blocks.get(state.sel) || [];
+  if (!bs.length) return;
+  state.blk = state.blk < 0 ? (d > 0 ? 0 : bs.length - 1) : (state.blk + d + bs.length) % bs.length;
+  const row = state.rows[bs[state.blk][0]];
+  if (row) stageEl.scrollTop = row.offsetTop - stageEl.clientHeight / 3;
+  paintBadge();
+}
+$('blk-prev').onclick = () => stepBlock(-1);
+$('blk-next').onclick = () => stepBlock(1);
+
+window.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Escape') { cancelSoon(); setSel(0); return; }
+  const t = e.target;
+  if (e.defaultPrevented || t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+  if (e.key === 'n' || e.key === 'N') { e.preventDefault(); stepBlock(e.shiftKey ? -1 : 1); }
+});
+
+function setFollow(on) {
+  state.follow = on;
+  const b = $('follow');
+  b.textContent = 'Follow cursor ' + (on ? 'on' : 'off');
+  b.setAttribute('aria-pressed', String(on));
+  try { localStorage.setItem('marmot-play-follow', on ? '1' : '0'); } catch {}
+}
+$('follow').onclick = () => setFollow(!state.follow);
 
 // ---- stages ----
 
@@ -223,6 +291,9 @@ async function loadStage() {
 function renderStage(stage, res) {
   $('note').textContent = res.note || '';
   state.tints = new Map();
+  state.blocks = new Map();
+  state.rows = [];
+  state.lit = [];
   if (res.error) {
     stageEl.innerHTML = `<div class="msg err">${esc(res.diagnostics && res.diagnostics.length ? 'The program does not build: see the messages under the editor.' : res.error)}</div>`;
     return;
@@ -238,13 +309,17 @@ function renderStage(stage, res) {
     return `<div class="row${tint}" data-src="${n}"><span class="src">${n || ''}</span><span class="txt">${highlightStage(stage, t.replace(/\t/g, '    ')) || ' '}</span></div>`;
   });
   stageEl.innerHTML = `<pre>${rows.join('')}</pre>`;
+  // the line index: for each source line, its runs of consecutive stage rows
+  for (let i = 0; i < text.length; i++) {
+    const n = map[i] || 0;
+    if (!n) continue;
+    const bs = state.blocks.get(n) || state.blocks.set(n, []).get(n);
+    const last = bs[bs.length - 1];
+    if (last && last[1] === i - 1) last[1] = i;
+    else bs.push([i, i]);
+  }
+  state.rows = [...stageEl.querySelectorAll('.row')];
 }
-
-stageEl.addEventListener('mouseover', (e) => {
-  const row = e.target.closest('.row');
-  if (row) setHot(+row.dataset.src || 0);
-});
-stageEl.addEventListener('mouseleave', () => setHot(0));
 
 function human(n) {
   if (n >= 1 << 20) return (n / (1 << 20)).toFixed(1) + ' MB';
@@ -342,7 +417,9 @@ function setupModes() {
     const m = localStorage.getItem('marmot-play-mode'), s = localStorage.getItem('marmot-play-stage');
     if (state.modes.includes(m)) state.mode = m;
     if (state.stages.includes(s)) state.stage = s;
+    state.follow = localStorage.getItem('marmot-play-follow') !== '0';
   } catch {}
+  setFollow(state.follow);
   src.value = r.source;
   setupModes();
   setupTabs();

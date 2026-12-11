@@ -12,6 +12,7 @@
   <h1>marmot play</h1>
   <div class="controls">
     <div class="seg" id="modes" role="radiogroup" aria-label="Build mode"></div>
+    <button id="follow" class="toggle" aria-pressed="true" title="The selected line follows the cursor in the source">Follow cursor on</button>
     <button id="run" class="primary" title="Run (Cmd or Ctrl + Enter)">Run</button>
   </div>
 </header>
@@ -35,7 +36,14 @@
   </section>
   <section class="right pane">
     <nav class="tabs" id="tabs" role="tablist"></nav>
-    <p class="note" id="note"></p>
+    <div class="stage-bar">
+      <p class="note" id="note"></p>
+      <div class="blocks" id="blocks" role="group" aria-label="Blocks of the selected line" hidden>
+        <button id="blk-prev" type="button" aria-label="Previous block (shift+N)" title="Previous block (shift+N)">&lsaquo;</button>
+        <span id="blk-text"></span>
+        <button id="blk-next" type="button" aria-label="Next block (n)" title="Next block (n)">&rsaquo;</button>
+      </div>
+    </div>
     <div class="stage" id="stage" tabindex="0"></div>
   </section>
 </main>

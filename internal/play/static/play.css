@@ -75,8 +75,8 @@ button.primary:disabled { opacity: 0.6; cursor: progress; }
 .tint-3 { background: color-mix(in srgb, var(--term-yellow) 15%, transparent); }
 .tint-4 { background: color-mix(in srgb, var(--term-cyan) 14%, transparent); }
 .tint-5 { background: color-mix(in srgb, var(--stage-3) 16%, transparent); }
-.hot { background: var(--lichen) !important; color: var(--on-lichen); }
-.hot * { color: var(--on-lichen) !important; }
+/* the selected line and its stage lines: one calm tint over the line tints, syntax colors kept */
+.hot { background: color-mix(in srgb, var(--lichen) 30%, transparent) !important; }
 
 .diags { max-height: 9.5rem; overflow: auto; border-top: 1px solid var(--border); }
 .diags:empty { display: none; }
@@ -99,8 +99,16 @@ button.primary:disabled { opacity: 0.6; cursor: progress; }
 .tabs button::before { content: ""; position: absolute; left: var(--space-3); right: var(--space-3); top: 0; height: 4px; background: var(--ramp); opacity: 0.35; }
 .tabs button[aria-selected="true"] { color: var(--text); }
 .tabs button[aria-selected="true"]::before { opacity: 1; }
-.note { margin: 0; padding: var(--space-2) var(--space-4); font-size: var(--text-xs); color: var(--muted); border-bottom: 1px solid var(--border); }
-.stage { flex: 1; min-height: 0; overflow: auto; position: relative; border-left: 6px solid var(--ramp, var(--stage-1)); }
+.stage-bar { display: flex; align-items: center; gap: var(--space-3); border-bottom: 1px solid var(--border); padding-right: var(--space-3); }
+.note { flex: 1; min-width: 0; margin: 0; padding: var(--space-2) var(--space-4); font-size: var(--text-xs); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.blocks { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); font: 600 var(--text-xs) var(--font-sans); font-variant-numeric: tabular-nums; }
+/* a hidden badge keeps its space: the stage keeps its size, and its rows are not laid out again */
+.blocks[hidden] { display: inline-flex; visibility: hidden; }
+.blocks button { padding: 0 var(--space-2); line-height: 1.4; }
+button.toggle[aria-pressed="false"] { color: var(--muted); }
+/* the stage takes its size from the pane, never from its rows (contain): a change elsewhere in
+   the pane, such as the blocks badge, does not lay out thousands of rows again */
+.stage { flex: 1; min-height: 0; overflow: auto; position: relative; border-left: 6px solid var(--ramp, var(--stage-1)); contain: strict; }
 .stage pre { margin: 0; padding: var(--space-3) 0; font: var(--text-xs)/1.6 var(--font-mono); white-space: pre; tab-size: 4; }
 .stage .row { display: flex; }
 .stage .src { flex: none; width: 3.4em; text-align: right; padding-right: var(--space-3); color: var(--muted); user-select: none; }
