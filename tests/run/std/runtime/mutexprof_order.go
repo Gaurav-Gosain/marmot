@@ -2,9 +2,14 @@
 // the waiter runs, as gc's semrelease1 does: a waiter that reads the
 // profile right after its Lock returns finds the event. Each of 200 rounds
 // contends once and checks that the record count grew.
+//
+// The holder unlocks only after main is parked in Lock. A fixed sleep
+// let a loaded or frozen host run main's Lock after the unlock: the round
+// had no contention and counted as a miss.
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"runtime"
 	"sync"
@@ -29,11 +34,21 @@ func count() int64 {
 	}
 }
 
+// waiterParked reports whether a goroutine is parked in sync.Mutex.Lock.
+func waiterParked(buf []byte) bool {
+	n := runtime.Stack(buf, true)
+	return bytes.Contains(buf[:n], []byte("[sync.Mutex.Lock"))
+}
+
 //go:noinline
 func hold(locked chan struct{}) {
 	mu.Lock()
 	close(locked)
-	time.Sleep(time.Millisecond)
+	buf := make([]byte, 1<<16)
+	deadline := time.Now().Add(10 * time.Second)
+	for !waiterParked(buf) && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Microsecond)
+	}
 	mu.Unlock()
 }
 
