@@ -58,15 +58,8 @@ type gpuKernel struct {
 func (p *Program) findGPUKernels(pkgs []*ssa.Package, files map[*types.Package][]*ast.File) {
 	for _, pkg := range pkgs {
 		for _, file := range files[pkg.Pkg] {
-			gpuName := ""
-			for _, im := range file.Imports {
-				if path, _ := strconv.Unquote(im.Path.Value); path == gpuPkgPath && im.Name != nil {
-					gpuName = im.Name.Name
-				} else if path == gpuPkgPath {
-					gpuName = "gpu"
-				}
-			}
-			if gpuName == "" {
+			gpuNames := gpuImportNames(file)
+			if len(gpuNames) == 0 {
 				continue
 			}
 			ast.Inspect(file, func(n ast.Node) bool {
@@ -84,7 +77,7 @@ func (p *Program) findGPUKernels(pkgs []*ssa.Package, files map[*types.Package][
 				if !ok || !strings.HasPrefix(sel.Sel.Name, "NewKernel") {
 					return true
 				}
-				if x, ok := sel.X.(*ast.Ident); !ok || x.Name != gpuName {
+				if x, ok := sel.X.(*ast.Ident); !ok || !gpuNames[x.Name] {
 					return true
 				}
 				id, ok := ast.Unparen(call.Args[0]).(*ast.Ident)
@@ -122,6 +115,23 @@ func (p *Program) findGPUKernels(pkgs []*ssa.Package, files map[*types.Package][
 			})
 		}
 	}
+}
+
+// gpuImportNames returns the names file imports package gpu as: marmot gen
+// adds _mgoG next to the program's own import.
+func gpuImportNames(file *ast.File) map[string]bool {
+	names := map[string]bool{}
+	for _, im := range file.Imports {
+		if path, _ := strconv.Unquote(im.Path.Value); path != gpuPkgPath {
+			continue
+		}
+		if im.Name != nil {
+			names[im.Name.Name] = true
+		} else {
+			names["gpu"] = true
+		}
+	}
+	return names
 }
 
 // isGPUThread reports whether t is gpu.Thread.
