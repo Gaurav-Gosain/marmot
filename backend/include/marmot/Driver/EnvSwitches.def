@@ -88,6 +88,8 @@ MARMOT_ENV_OWN(MARMOT_BACKEND_FLAGS)
 // The target triple, which is in the key.
 MARMOT_ENV_OWN(MACOSX_DEPLOYMENT_TARGET)
 
+// tier0 branch decisions with the MIR they were made on, for verify/check -tier0decide (MirBuild.cpp).
+MARMOT_ENV_NOKEY(MARMOT_TIER0_DECIDE_REPORT)
 MARMOT_ENV_NOKEY(MARMOT_ADMIT_MB)
 MARMOT_ENV_NOKEY(MARMOT_BCE_REPORT)
 MARMOT_ENV_NOKEY(MARMOT_CACHE_MAX_MB)

@@ -14,7 +14,11 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <functional>
+#include <mutex>
+#include <string>
+#include <unistd.h>
 #include <tuple>
 #include <unordered_set>
 
@@ -33,6 +37,21 @@ bool satNarrowOn() {
     return !(e && *e == '0');  // on by default; =0 turns it off
   }();
   return on;
+}
+
+// appendReport appends s to the file at path with one write, so the reports of functions
+// built on other threads or by other backend processes do not interleave.
+void appendReport(const char *path, const std::string &s) {
+  static std::mutex mu;
+  std::lock_guard<std::mutex> l(mu);
+  int fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
+  if (fd < 0) return;
+  for (size_t off = 0; off < s.size();) {
+    ssize_t n = write(fd, s.data() + off, s.size() - off);
+    if (n <= 0) break;
+    off += size_t(n);
+  }
+  close(fd);
 }
 
 // Pieces of a type: (offset, scalar type); i128 is two i64 words.
@@ -513,6 +532,25 @@ void Builder::decideNilChecks() {
 bool Builder::decideByDominators() {
   using P = LL::ICmpPredicate;
   const uint32_t nb = uint32_t(f.blocks.size());
+  // MARMOT_TIER0_DECIDE_REPORT=FILE (off by default; output unchanged): the MIR this walk
+  // decides on, then a line per decided branch, appended to FILE for verify/check -tier0decide,
+  // which re-derives every decision with its own dominators and rules.
+  static const char *reportPath = [] {
+    const char *e = getenv("MARMOT_TIER0_DECIDE_REPORT");
+    return e && *e ? e : nullptr;
+  }();
+  std::string reportMIR;
+  std::vector<std::pair<uint32_t, int>> reportRows;
+  if (reportPath) {
+    reportMIR = print(f);
+    // Integer values narrower than 64 bits (canonical, zero extended), and floats as width 0:
+    // the rules read widths and classes that the text form does not show for block parameters.
+    for (VId v = 0; v < f.vals.size(); v++) {
+      const Val &x = f.vals[v];
+      if (x.cls != Cls::Int || x.width < 64)
+        reportMIR += "width %" + std::to_string(v) + " " + std::to_string(x.cls == Cls::Int ? x.width : 0) + "\n";
+    }
+  }
   // Reverse postorder from the entry over the terminators' edges.
   auto succs = [&](uint32_t b, llvm::SmallVectorImpl<uint32_t> &out) {
     const BB &bl = f.blocks[b];
@@ -914,6 +952,7 @@ bool Builder::decideByDominators() {
     else if (facts.count(key(inv(p), *c, false)) || facts.count(key(inv(p), *c, true))) decided = 0;
     else decided = byRange(p, *c);
     if (decided < 0) return;
+    if (reportPath) reportRows.push_back({b, decided});
     Inst &t = f.insts[f.blocks[b].end - 1];
     uint32_t keep = decided ? t.extra : t.aux2, drop = decided ? t.aux2 : t.extra;
     f.vals[t.a].uses--;
@@ -937,6 +976,12 @@ bool Builder::decideByDominators() {
     for (size_t n = mark.back(); undo.size() > n; undo.pop_back()) facts.erase(undo.back());
     mark.pop_back();
     walk.pop_back();
+  }
+  if (!reportRows.empty()) {
+    std::string s = std::move(reportMIR);
+    for (auto [b, d] : reportRows) s += "decide ^" + std::to_string(b) + (d ? " true\n" : " false\n");
+    s += "end\n";
+    appendReport(reportPath, s);
   }
   return any;
 }
@@ -1944,6 +1989,12 @@ std::string print(const Func &f) {
         os << ")";
       } else if (in.op == Op::Ret) {
         for (VId x : f.rets[in.extra].pieces) os << " " << v(x);
+      } else if (in.op == Op::Switch) {
+        const SwitchRec &sw = f.switches[in.extra];
+        for (size_t k = 0; k < sw.edges.size(); k++) {
+          os << (k < sw.values.size() ? " " + std::to_string(sw.values[k]) + ":" : " default:");
+          edge(sw.edges[k]);
+        }
       }
       os << "\n";
     }

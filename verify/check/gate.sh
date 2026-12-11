@@ -4,7 +4,8 @@
 # or stated rule, and fails on a change it cannot account for.
 #   verify/check/gate.sh [dir ...]   default: tests/run and every module in tests/world
 # Checkers: go-escape and go-bce (corpus.sh); the frontend escape analysis and pointer-free
-# sections (ssacheck.sh, in-process, MARMOT_PASSCHECK=all).
+# sections (ssacheck.sh, in-process, MARMOT_PASSCHECK=all); the branches tier0 decides in dev
+# builds (tier0decide.sh).
 # The last line sums up every checker, so the tail of the log always shows the counts.
 # Exit 1 if any checker rejects a decision or a program does not build, 2 on a setup error.
 # Environment: CORPUS_BIN, CORPUS_J, CORPUS_SKIP_OK as in corpus.sh, SSACHECK_MODES as in
@@ -39,6 +40,7 @@ run() {
 }
 run "go-escape, go-bce" corpus.sh "$@"
 run "frontend ssacheck" ssacheck.sh "$@"
+run "tier0 decisions" tier0decide.sh "$@"
 echo "gate summary:$sum"
 echo "gate: status $st"
 exit $st

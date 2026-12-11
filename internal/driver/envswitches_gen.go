@@ -5,6 +5,7 @@ package driver
 // backendNoKey are the backend's MARMOT_ENV_NOKEY switches: they do not
 // change objects, so they stay out of the package keys (noCodeEffect).
 var backendNoKey = []string{
+	"MARMOT_TIER0_DECIDE_REPORT",
 	"MARMOT_ADMIT_MB",
 	"MARMOT_BCE_REPORT",
 	"MARMOT_CACHE_MAX_MB",

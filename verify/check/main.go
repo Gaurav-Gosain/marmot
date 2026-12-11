@@ -8,6 +8,7 @@
 //	check -gcsites prog.mlir (go dialect)
 //	check -opendefers prog.mlir (llvm dialect)
 //	check -loops-version-report version.jsonl
+//	check -tier0decide report (MARMOT_TIER0_DECIDE_REPORT=FILE of dev builds; tier0decide.go)
 //
 // in.mlir is the go dialect MLIR the frontend emits (marmot build -dialect=go -emit mlir),
 // out.mlir is `marmot-opt --go-bce in.mlir`. go.index checks are matched one to one (the
@@ -41,7 +42,23 @@ func main() {
 	escape := flag.Bool("escape", false, "-before and -after are the MLIR before and after go-escape: check its stack decisions and go.noescape summaries")
 	versionReport := flag.String("loops-version-report", "", "a Rule V report (-loops-version-report=FILE): check every versioned loop against RuleV.lean")
 	opendefers := flag.String("opendefers", "", "llvm dialect MLIR whose open-coded defer runners and exit sequences to check")
+	tier0 := flag.String("tier0decide", "", "a tier0 branch decision report (MARMOT_TIER0_DECIDE_REPORT=FILE): justify every decided branch")
 	flag.Parse()
+	if *tier0 != "" {
+		funcs, decisions, bad, err := CheckTier0Decide(*tier0)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "check:", err)
+			os.Exit(2)
+		}
+		for _, b := range bad {
+			fmt.Println("MISMATCH", b)
+		}
+		fmt.Printf("check: %d functions, %d decided branches, %d mismatches\n", funcs, decisions, len(bad))
+		if len(bad) > 0 {
+			os.Exit(1)
+		}
+		return
+	}
 	if *versionReport != "" {
 		loops, checks, trusted, bad, err := CheckVersionReportT(*versionReport)
 		if err != nil {

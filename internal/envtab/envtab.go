@@ -228,6 +228,7 @@ var Table = []Var{
 	{Name: "MARMOT_CHECK_MEMPROFILE", Kind: Debug, Default: "off", Area: "verify", Note: "=FILE memory profile of marmot check"},
 	{Name: "MARMOT_PASSCHECK", Kind: Debug, Default: "-release: escape,noptr,bigval; dev: none", Area: "verify", Note: "per-compile checkers (verify/ssacheck); reject fails the build"},
 	{Name: "MARMOT_PASSCHECK_LOG", Kind: Debug, Default: "off", Area: "verify", Note: "=FILE appends decisions checked per module"},
+	{Name: "MARMOT_TIER0_DECIDE_REPORT", Kind: Debug, Default: "off", Area: "verify", Note: "=FILE appends tier0's decided branches with their MIR, for verify/check -tier0decide"},
 	{Name: "MARMOT_VERIFY_DEBUG", Kind: Debug, Default: "off", Area: "verify", Note: "=FUNC traces verification of one function"},
 	{Name: "MARMOT_VERIFY_KEEP", Kind: Debug, Default: "off", Area: "verify", Note: "keeps the verify search temp dir"},
 	{Name: "MARMOT_VERIFY_SLOW", Kind: Debug, Default: "off", Area: "verify", Note: "reports functions slower than 50 ms"},
