@@ -15,6 +15,7 @@ import "unsafe"
 func rt_isatty(fd int32) int32
 
 //go:linkname rt_gstates rt_gstates
+//go:noescape
 func rt_gstates(out *[3]int64)
 
 //go:linkname rt_output_json rt_output_json

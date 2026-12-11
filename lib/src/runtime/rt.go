@@ -46,6 +46,7 @@ const rtJmpbufWords = 32
 func rt_exit(code int32)
 
 //go:linkname rt_fatal rt_fatal
+//go:noescape
 func rt_fatal(msg unsafe.Pointer, n uintptr)
 
 //go:linkname rt_argc rt_argc
@@ -59,16 +60,21 @@ func rt_envp() unsafe.Pointer
 
 // Memory.
 
+// keeps: ptrmap, in the span of a large object.
+//
 //go:linkname rt_alloc rt_alloc
 func rt_alloc(size uintptr, kind uint32, ptrmap unsafe.Pointer, elemsize uintptr) unsafe.Pointer
 
 //go:linkname rt_gc_collect rt_gc_collect
 func rt_gc_collect()
 
+// keeps: fn, called at each collection.
+//
 //go:linkname rt_gc_set_poolcleanup rt_gc_set_poolcleanup
 func rt_gc_set_poolcleanup(fn unsafe.Pointer)
 
 //go:linkname rt_cgo_unwind_to rt_cgo_unwind_to
+//go:noescape
 func rt_cgo_unwind_to(target unsafe.Pointer)
 
 //go:linkname rt_procpin rt_procpin
@@ -80,12 +86,18 @@ func rt_procunpin()
 //go:linkname rt_gc_free_os_memory rt_gc_free_os_memory
 func rt_gc_free_os_memory()
 
+// keeps: start and end, as a root range.
+//
 //go:linkname rt_gc_add_roots rt_gc_add_roots
 func rt_gc_add_roots(start, end unsafe.Pointer)
 
+// keeps: obj and fn, in the finalizer table.
+//
 //go:linkname rt_gc_set_finalizer rt_gc_set_finalizer
 func rt_gc_set_finalizer(obj unsafe.Pointer, fn unsafe.Pointer)
 
+// keeps: obj and fn, in the finalizer table.
+//
 //go:linkname rt_gc_set_cleanup rt_gc_set_cleanup
 func rt_gc_set_cleanup(obj unsafe.Pointer, fn unsafe.Pointer)
 
@@ -136,11 +148,15 @@ func rt_dit_set(on int32) int32
 
 // Goroutines.
 
+// keeps: fn and arg, for the new goroutine.
+//
 //go:linkname rt_go rt_go
 func rt_go(fn unsafe.Pointer, arg unsafe.Pointer)
 
 // rt_go with the go statement's pc in the creator (runtime.Stack's
 // "created by").
+//
+// keeps: fn and arg, for the new goroutine.
 //
 //go:linkname rt_go_at rt_go_at
 func rt_go_at(fn unsafe.Pointer, arg unsafe.Pointer, gopc uintptr)
@@ -167,9 +183,13 @@ func rt_can_spin(iter int32) int32
 //go:linkname rt_procyield rt_procyield
 func rt_procyield(n int32)
 
+// keeps: lock, until the unlock callback runs on g0.
+//
 //go:linkname rt_park rt_park
 func rt_park(unlock unsafe.Pointer, lock unsafe.Pointer)
 
+// keeps: g, on a run queue.
+//
 //go:linkname rt_ready rt_ready
 func rt_ready(g unsafe.Pointer)
 
@@ -185,6 +205,8 @@ func rt_getg_cached() unsafe.Pointer
 //go:linkname rt_gc_sudogs rt_gc_sudogs
 func rt_gc_sudogs(gcache, gwaiting, snext, swaitlink uintptr)
 
+// keeps: g, in the result.
+//
 //go:linkname rt_gparam rt_gparam
 func rt_gparam(g unsafe.Pointer) *unsafe.Pointer
 
@@ -203,9 +225,11 @@ func rt_numcpu() int32
 // Locks.
 
 //go:linkname rt_lock rt_lock
+//go:noescape
 func rt_lock(m *rtMutex)
 
 //go:linkname rt_unlock rt_unlock
+//go:noescape
 func rt_unlock(m *rtMutex)
 
 // Time.
@@ -220,13 +244,18 @@ func rt_walltime(sec *int64, nsec *int32)
 //go:linkname rt_sleep rt_sleep
 func rt_sleep(ns int64)
 
+// keeps: fn and arg, in the timer.
+//
 //go:linkname rt_timer_start rt_timer_start
 func rt_timer_start(when int64, fn unsafe.Pointer, arg unsafe.Pointer) unsafe.Pointer
 
+// keeps: h, fn and arg, in the timer.
+//
 //go:linkname rt_timer_reset rt_timer_reset
 func rt_timer_reset(h unsafe.Pointer, when int64, fn unsafe.Pointer, arg unsafe.Pointer, seq uintptr) unsafe.Pointer
 
 //go:linkname rt_timer_stop rt_timer_stop
+//go:noescape
 func rt_timer_stop(timer unsafe.Pointer) int32
 
 // Raw I/O.
@@ -240,6 +269,7 @@ func rt_write(fd int32, buf unsafe.Pointer, n uintptr) int
 func rt_read(fd int32, buf unsafe.Pointer, n uintptr) int
 
 //go:linkname rt_open rt_open
+//go:noescape
 func rt_open(path unsafe.Pointer, flags int32, mode uint32) int
 
 //go:linkname rt_close rt_close
@@ -259,17 +289,25 @@ func rt_exitsyscall()
 
 // Panic support.
 
+// keeps: buf, until the matching rt_longjmp.
+//
 //go:linkname rt_setjmp rt_setjmp
 func rt_setjmp(buf unsafe.Pointer) int32
 
+// keeps: buf, in a static on wasm (arch_wasm32.c).
+//
 //go:linkname rt_longjmp rt_longjmp
 func rt_longjmp(buf unsafe.Pointer, val int32)
 
 // Faults.
 
+// keeps: fn, in a global.
+//
 //go:linkname rt_set_sigpanic rt_set_sigpanic
 func rt_set_sigpanic(fn unsafe.Pointer)
 
+// keeps: fn, in a global.
+//
 //go:linkname rt_set_main_exit rt_set_main_exit
 func rt_set_main_exit(fn unsafe.Pointer)
 
@@ -294,12 +332,15 @@ func rt_signal_recv() int32
 // sized calls inline.
 
 //go:linkname libc_memmove memmove
+//go:noescape
 func libc_memmove(dst, src unsafe.Pointer, n uintptr) unsafe.Pointer
 
 //go:linkname libc_memset memset
+//go:noescape
 func libc_memset(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer
 
 //go:linkname libc_memcmp memcmp
+//go:noescape
 func libc_memcmp(a, b unsafe.Pointer, n uintptr) int32
 
 // dlInfo is the C library's Dl_info.

@@ -10,16 +10,22 @@ import "unsafe"
 //go:linkname rt_poll_open rt_poll_open
 func rt_poll_open(fd int32) unsafe.Pointer
 
+// keeps: pd, on the free list.
+//
 //go:linkname rt_poll_close rt_poll_close
 func rt_poll_close(pd unsafe.Pointer)
 
+// keeps: pd, in its deadline timer.
+//
 //go:linkname rt_poll_wait rt_poll_wait
 func rt_poll_wait(pd unsafe.Pointer, mode int32, deadline int64) int32
 
 //go:linkname rt_poll_evict rt_poll_evict
+//go:noescape
 func rt_poll_evict(pd unsafe.Pointer)
 
 //go:linkname rt_poll_wake rt_poll_wake
+//go:noescape
 func rt_poll_wake(pd unsafe.Pointer, mode int32)
 
 // Error codes returned to internal/poll (see internal/poll/fd_poll_runtime.go).

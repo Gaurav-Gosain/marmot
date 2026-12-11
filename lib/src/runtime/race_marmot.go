@@ -13,15 +13,23 @@ const raceenabled = true
 // A pc of 0 below asks the C side for the caller of the internal/race
 // function (__builtin_return_address(1); Go frames keep frame records).
 
+// keeps: addr, as the key of a TSan sync object.
+//
 //go:linkname rt_race_acquire rt_race_acquire
 func rt_race_acquire(addr unsafe.Pointer)
 
+// keeps: addr, as the key of a TSan sync object.
+//
 //go:linkname rt_race_release rt_race_release
 func rt_race_release(addr unsafe.Pointer)
 
+// keeps: addr, as the key of a TSan sync object.
+//
 //go:linkname rt_race_release_merge rt_race_release_merge
 func rt_race_release_merge(addr unsafe.Pointer)
 
+// keeps: addr, as the key of a TSan sync object.
+//
 //go:linkname rt_race_release_acquire rt_race_release_acquire
 func rt_race_release_acquire(addr unsafe.Pointer)
 
@@ -59,6 +67,8 @@ func rt_race_skip(d int32)
 // raceReset: the object at p starts a new life without an allocation.
 func raceReset(p unsafe.Pointer, n uintptr) { rt_race_reset(p, n) }
 
+// keeps: p, as the key of a TSan block.
+//
 //go:linkname rt_race_reset rt_race_reset
 func rt_race_reset(p unsafe.Pointer, n uintptr)
 
@@ -66,15 +76,19 @@ func rt_race_reset(p unsafe.Pointer, n uintptr)
 func rt_race_fingo()
 
 //go:linkname rt_race_read rt_race_read
+//go:noescape
 func rt_race_read(addr unsafe.Pointer, pc uintptr)
 
 //go:linkname rt_race_write rt_race_write
+//go:noescape
 func rt_race_write(addr unsafe.Pointer, pc uintptr)
 
 //go:linkname rt_race_read_range rt_race_read_range
+//go:noescape
 func rt_race_read_range(addr unsafe.Pointer, n uintptr, pc uintptr)
 
 //go:linkname rt_race_write_range rt_race_write_range
+//go:noescape
 func rt_race_write_range(addr unsafe.Pointer, n uintptr, pc uintptr)
 
 //go:linkname rt_race_ignore rt_race_ignore

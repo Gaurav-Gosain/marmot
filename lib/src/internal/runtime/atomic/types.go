@@ -486,6 +486,8 @@ func (u *UnsafePointer) Store(value unsafe.Pointer) {
 
 // provided by runtime
 //
+// keeps: new, stored through ptr.
+//
 //go:linkname storePointer
 func storePointer(ptr *unsafe.Pointer, new unsafe.Pointer)
 

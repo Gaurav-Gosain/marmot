@@ -16,10 +16,13 @@ import (
 // on average one per MemProfileRate bytes allocated; 0 records none.
 var MemProfileRate int = 512 * 1024
 
+// keeps: rate, read at each allocation.
+//
 //go:linkname rt_memprof_init rt_memprof_init
 func rt_memprof_init(rate *int)
 
 //go:linkname rt_memprof_read rt_memprof_read
+//go:noescape
 func rt_memprof_read(out unsafe.Pointer, n int, inuseZero int32) int
 
 // memprofRec is rt_memprof_rec (memprof.c). Both sides pin its size, 296
@@ -142,6 +145,7 @@ func rt_prof_start(hz int32) int32
 func rt_prof_stop()
 
 //go:linkname rt_prof_read rt_prof_read
+//go:noescape
 func rt_prof_read(buf *uint64, n int, ntagsp *int) int
 
 //go:linkname rt_prof_take_tag rt_prof_take_tag

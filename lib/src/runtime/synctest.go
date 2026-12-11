@@ -19,12 +19,18 @@ import (
 	"unsafe"
 )
 
+// keeps: onIdle and arg, in the group.
+//
 //go:linkname rt_group_new rt_group_new
 func rt_group_new(onIdle unsafe.Pointer, arg unsafe.Pointer) unsafe.Pointer
 
+// keeps: grp, in the goroutine.
+//
 //go:linkname rt_group_join rt_group_join
 func rt_group_join(grp unsafe.Pointer)
 
+// keeps: lock, until the unlock callback runs on g0.
+//
 //go:linkname rt_park_durable rt_park_durable
 func rt_park_durable(unlock unsafe.Pointer, lock unsafe.Pointer)
 
@@ -32,6 +38,8 @@ func rt_park_durable(unlock unsafe.Pointer, lock unsafe.Pointer)
 //go:noescape
 func rt_group_counts(grp unsafe.Pointer, running, alive *int64)
 
+// keeps: grp, on a free list.
+//
 //go:linkname rt_group_free rt_group_free
 func rt_group_free(grp unsafe.Pointer)
 
@@ -323,6 +331,7 @@ var (
 )
 
 //go:linkname rt_heap_object rt_heap_object
+//go:noescape
 func rt_heap_object(p unsafe.Pointer) int32
 
 //go:linkname synctest_associate internal/synctest.associate

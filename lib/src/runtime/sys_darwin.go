@@ -11,9 +11,11 @@ import (
 )
 
 //go:linkname rt_libcall rt_libcall
+//go:noescape
 func rt_libcall(fn unsafe.Pointer, args unsafe.Pointer, nargs, nfixed int32, err *int32) int
 
 //go:linkname rt_libcall_raw rt_libcall_raw
+//go:noescape
 func rt_libcall_raw(fn unsafe.Pointer, args unsafe.Pointer, nargs, nfixed int32, err *int32) int
 
 // The variadic libSystem functions that package syscall calls. Their
@@ -164,6 +166,7 @@ func crypto_x509_syscall(fn, a1, a2, a3, a4, a5 uintptr, f1 float64) uintptr {
 }
 
 //go:linkname rt_libcall_f64 rt_libcall_f64
+//go:noescape
 func rt_libcall_f64(fn unsafe.Pointer, args unsafe.Pointer, f0 float64, err *int32) int
 
 // os_executablePath returns the path of the executable for

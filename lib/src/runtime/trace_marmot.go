@@ -38,6 +38,8 @@ func rt_tv2_switch(mode int32, out *rtTv2Out) int32
 //go:noescape
 func rt_tv2_buf(b unsafe.Pointer, n *int32, next *unsafe.Pointer) unsafe.Pointer
 
+// keeps: b, on a free list.
+//
 //go:linkname rt_tv2_free rt_tv2_free
 func rt_tv2_free(b unsafe.Pointer)
 

@@ -57,6 +57,7 @@ func vgetrandom(p []byte, flags uint32) (ret int, supported bool) {
 }
 
 //go:linkname rt_auxv rt_auxv
+//go:noescape
 func rt_auxv(n *int) unsafe.Pointer
 
 // getAuxv is pulled by golang.org/x/sys/cpu (AT_HWCAP, AT_HWCAP2): the

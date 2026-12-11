@@ -569,6 +569,7 @@ func hexString(v uint64) string {
 }
 
 //go:linkname rt_gstacks rt_gstacks
+//go:noescape
 func rt_gstacks(out unsafe.Pointer, n int) int
 
 // gstatusName is the bracketed state Stack prints for a goroutine.

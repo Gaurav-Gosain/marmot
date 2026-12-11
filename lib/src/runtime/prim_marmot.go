@@ -327,6 +327,7 @@ func canSpin(i int) bool { return rt_can_spin(int32(i)) != 0 }
 // rt_atomicwb is the barrier of runtime.atomicwb (linkname_compat.go).
 //
 //go:linkname rt_atomicwb rt_atomicwb
+//go:noescape
 func rt_atomicwb(slot *unsafe.Pointer, new unsafe.Pointer)
 
 //go:linkname rt_set_waitreason rt_set_waitreason

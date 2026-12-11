@@ -158,6 +158,7 @@ const rtHeapObjPrecise = 2
 func rt_heap_object_span(p unsafe.Pointer, base *unsafe.Pointer, size *uintptr) int32
 
 //go:linkname rt_heap_ptr_word rt_heap_ptr_word
+//go:noescape
 func rt_heap_ptr_word(base unsafe.Pointer, off uintptr) int32
 
 // cgoCheckValue panics if the value of type t at p holds a pointer to

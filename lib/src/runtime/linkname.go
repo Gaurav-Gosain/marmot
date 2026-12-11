@@ -594,6 +594,8 @@ func subtle_setDITDisabled() { rt_dit_set(0) }
 // the table does not keep objects alive; an entry whose handle was zeroed
 // is replaced when its address is used again.
 
+// keeps: slot, in the weak table.
+//
 //go:linkname rt_gc_weak_register rt_gc_weak_register
 func rt_gc_weak_register(slot *uintptr)
 

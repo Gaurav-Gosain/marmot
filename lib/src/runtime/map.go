@@ -840,6 +840,8 @@ func (m *hmap) resize(n uintptr) {
 	}
 }
 
+// keeps: p, on a free list.
+//
 //go:linkname rt_free_idle rt_free_idle
 func rt_free_idle(p unsafe.Pointer, size uintptr)
 
