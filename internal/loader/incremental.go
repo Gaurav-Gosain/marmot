@@ -428,23 +428,18 @@ func (st *incrState) importsOf(p *packages.Package) map[string]*types.Package {
 }
 
 // parseFiles parses the compiled Go files of p (overlays applied).
-func (st *incrState) parseFiles(p *packages.Package) ([]*ast.File, error) {
+func (st *incrState) parseFiles(p *packages.Package, rewrites map[string][]byte) ([]*ast.File, error) {
 	files := make([]*ast.File, len(p.CompiledGoFiles))
 	errs := make([]error, len(files))
-	// Other packages' loads add their embed and asm helpers to st.overlay
-	// under st.mu (loadOne): read this package's entries under it too.
-	srcs := make([]any, len(files))
-	st.mu.Lock()
-	for i, name := range p.CompiledGoFiles {
-		if data, ok := st.overlay[name]; ok {
-			srcs[i] = data
-		}
-	}
-	st.mu.Unlock()
 	var wg sync.WaitGroup
 	for i, name := range p.CompiledGoFiles {
 		wg.Go(func() {
-			src := srcs[i]
+			var src any
+			if data, ok := rewrites[name]; ok {
+				src = data
+			} else if data, ok := st.overlay[name]; ok {
+				src = data
+			}
 			files[i], errs[i] = parser.ParseFile(st.fset, name, src, parser.AllErrors|parser.ParseComments|parser.SkipObjectResolution)
 		})
 	}
@@ -902,7 +897,7 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 			return nil
 		}
 	}
-	files, err := st.parseFiles(p)
+	files, err := st.parseFiles(p, nil)
 	if err != nil {
 		return err
 	}
@@ -918,11 +913,9 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 			return err
 		}
 		if ov != nil {
-			st.mu.Lock()
-			maps.Copy(st.overlay, ov)
-			st.mu.Unlock()
+			// Test variants can share source paths. Keep generated rewrites local to each variant.
 			p.CompiledGoFiles = append(p.CompiledGoFiles, helpers...)
-			if files, err = st.parseFiles(p); err != nil {
+			if files, err = st.parseFiles(p, ov); err != nil {
 				return err
 			}
 			if tpkg, info, err = st.typeCheck(p, files); err != nil {
