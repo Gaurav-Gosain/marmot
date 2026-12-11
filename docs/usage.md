@@ -12,9 +12,12 @@ marmot follows the `go` command where it can. Run it inside a Go module.
 | `marmot fix [packages]` | Apply the suggested fixes of build errors, then of check findings (see [Fixes](#fixes)). |
 | `marmot explain CODE` | Describe an error code. With no code, list all of them. |
 | `marmot check [packages]` | Run vet, lint, format and the other code checks in one pass (see [Checks](#checks)). |
+| `marmot verify [packages]` | Find operations that can panic at run time, and prove the others safe (see [Verify](#verify)). |
 | `marmot watch [build\|run\|test]` | Build, run or test again after every change to a `.go` file, `go.mod` or `go.sum`. |
 | `marmot repl` | Evaluate Go declarations, statements and expressions interactively. |
 | `marmot mcp` | Serve build, run, test, fix and explain to coding agents over the Model Context Protocol. |
+| `marmot lsp` | Serve the language server for `.mgo` files on stdin and stdout, as a proxy over gopls. `MARMOT_GOPLS` sets the gopls command. |
+| `marmot play [dir]` | Serve a playground on this machine: an editor, Run, and the program at each compiler stage (see [Playground](#playground)). |
 | `marmot fmt [packages]` | Format Go source and fix its imports, as goimports does. `-l` lists, `-d` shows a diff, `-check` fails when a file is not formatted. |
 | `marmot generate [packages]` | Run `//go:generate` directives, restoring cached outputs when nothing they depend on changed. |
 | `marmot size BINARY` | Size by section, package and function; `-why FUNC` shows a chain of calls from `main` to a function. |
@@ -22,6 +25,7 @@ marmot follows the `go` command where it can. Run it inside a Go module.
 | `marmot prof PROFILE` | Read a pprof profile: top functions, call tree (`-tree`), annotated source (`-list`). |
 | `marmot sysroot add linux/arm64` | Fetch the C headers of a target and build marmot's runtime for it, to cross compile. |
 | `marmot runtime add linux/arm64` | Build marmot's runtime for a target again (`sysroot add` does it for you). |
+| `marmot install-std` | Compile the standard library into the build cache once, so that the first build of a program is fast. Run it after each install or upgrade, and once for each cross target (`-target`). |
 | `marmot cgo show main.go` | List a file's C functions with their prototypes and call paths, its C types and exports. |
 | `marmot doc [packages]` | Write a static documentation site for packages, with pages for people and files for coding agents (see [Package documentation](#package-documentation)). |
 | `marmot bind HEADER` | Generate Go bindings (a plain cgo file) from a C header; see [Bindings from C headers](#bindings-from-c-headers). |
@@ -68,6 +72,12 @@ Release builds never use tier 0.
 | `-v`, `-x` | Print progress and timing, or the commands that run. |
 | `-cover` | Build with coverage counters, as `go build -cover` does (see [Coverage](#coverage)). |
 | `-allocs`, `-allocs-all` | Report the allocation sites of the main module (or of every package): heap or stack, and why (see [Allocation report](#allocation-report)). |
+| `-gc precise`, `-gc none` | Garbage collector. The default is `precise`. With `none`, the program never collects garbage. |
+| `-gpu`, `-gpu=sm_XX` | Run parallel loops on an NVIDIA GPU when the machine has one at run time. The default code is PTX for sm_75. `MARMOT_GPU=0` at run time keeps the loops on the CPU. |
+| `-gpu-remarks` | With `-gpu`: print for each parallel loop if it became a GPU kernel, and the reason when it did not. The build does not use the object cache. |
+| `-dialect llvm`, `-dialect go` | MLIR dialect level. The default is `go` with `-release` and `llvm` otherwise, or the value of `MARMOT_DIALECT`. |
+| `-work` | Print the temporary work directory and keep it after the build. |
+| `-color auto` | Color in human output: `auto`, `always` or `never`. `NO_COLOR` turns `auto` off. |
 
 ## Examples
 
@@ -215,12 +225,16 @@ runs them alternately (`-count`, default 6), and prints the median and spread of
 change and whether it is significant (Mann-Whitney U, as benchstat does). Benchmarks are built
 at `-O 2` unless you give a level or `-release`. A benchmark under 1 ns per iteration gets a
 note: the optimizer probably removed work whose result was unused. `-cpuprofile FILE` profiles
-the last run; read it with `marmot prof FILE`.
+the last run; read it with `marmot prof FILE`. `-bench REGEXP` selects the benchmarks, and
+`-benchtime` sets the time or the iterations of each run, as `-test.benchtime` does. `-timeout`
+limits each run of a benchmark binary (default 30m). `-save FILE` writes the raw results, which
+`-compare FILE` reads in a later run.
 
 `marmot prof` reads any pprof CPU or memory profile: the functions with the most cost (flat
 and cumulative), the hottest path, `-tree` for the call tree as a text flame graph, `-list
 REGEXP` for the source of matching functions with the cost of each line, `-sample
-alloc_space` and friends for memory profiles, `-json` for programs.
+alloc_space` and friends for memory profiles, `-json` for programs. `-min PCT` leaves out the
+tree nodes below PCT percent of the total (default 1).
 
 `marmot prof -wakeups PROGRAM [arguments]` shows what a long running program costs while
 idle: it runs the program, leaves out the first 10 seconds (`-settle`), and reports the next 60
@@ -652,7 +666,8 @@ How C maps to Go:
 What bind cannot decide is not guessed: a `char *` or `void *` result whose owner is unknown, a
 pointer to a scalar that may be an out parameter or an array, callbacks, and variadic functions
 are left out and listed in the report on standard error (`-report FILE` writes it to a file).
-Settle them in `bind.toml`:
+Settle them in `bind.toml`. bind reads the `bind.toml` next to the output file, or the file that
+`-config FILE` names:
 
 ```toml
 package = "sqlite3"
@@ -838,7 +853,27 @@ others. Tab or the right arrow accepts the completion shown in grey; history is 
 
 Each entry is compiled and run as a whole program with the entries before it, and only the new
 output is shown. Earlier statements run again each time, so their side effects repeat. An entry
-that does not compile or panics is not kept.
+that does not compile or panics is not kept. `marmot repl -time` prints how long each entry
+takes to build and run.
+
+## Playground
+
+`marmot play` serves a page on this machine with an editor for a Go program: the sample, or the
+`main.go` of the directory that you name. Run shows the output and the exit status of the
+program. The page also shows the program at each stage of the compiler: x/tools SSA, MLIR, LLVM
+IR and machine code, for dev, `-O 2` and `-release` builds. Programs run unconfined with a time
+limit, so keep the server on the loopback.
+
+| Flag | Meaning |
+| --- | --- |
+| `-addr host:port` | Address to serve on. The default is `127.0.0.1:7375`. |
+| `-open` | Open the page in the browser. |
+| `-service` | Serve only the compile API (`POST /compile`, `GET /healthz`). There is no page, and programs never run. |
+| `-allow-origin origin` | With `-service`: the `Access-Control-Allow-Origin` of `/compile`. |
+| `-json` | Do not serve. Compile one program once and print the JSON reply of the compile API. |
+| `-mode dev`, `-mode O2`, `-mode release` | With `-json`: the build mode. The default is `O2`. |
+| `-stages a,b` | With `-json`: the stages to show. The default is all stages. |
+| `-target web` | With `-json`: build a program for a web page, as `marmot build -target web` does. |
 
 ## Checks
 
@@ -868,7 +903,8 @@ package graph. With no packages it checks every module of the `go.work`, or the 
 `-watch` runs the checks again after every save and prints only the findings that are new and
 those that went away. `-staged` checks what git has staged rather than the working tree, for a
 pre-commit hook (`marmot check -staged` in `.git/hooks/pre-commit`); nothing in the repository
-changes.
+changes. `-details` shows each finding with its source and its suggested fix. `-offline` uses no
+network, so the vulnerability check does not run.
 
 Results are cached per package, keyed by its files and what its dependencies export, so an
 unchanged tree answers at once and an edit reanalyzes only what it affects (`-nocache` turns this
@@ -969,6 +1005,8 @@ The second command adds the standard library to the site. With `-serve`, marmot 
 | `-examples=patterns` | Compile the examples of the matching packages only, for example `-examples=./...`. Use this for a site that includes `std`. |
 | `-j n` | Number of examples that compile at the same time. The default is 4. |
 | `-tags a,b` | Build tags. |
+| `-play URL` | Link each example that is a complete program to the playground at this URL, for example `/play`. |
+| `-play-pkgs patterns` | Packages outside the standard library that the playground can import, as comma-separated patterns. |
 | `-v` | Print the packages that have errors. |
 
 Example files in `.mgo` show the `.mgo` source first, with the Go that it lowers to next to it.
@@ -986,7 +1024,8 @@ Each module gets its own `llms.txt` at `MODULE/llms.txt`. Point coding agents to
 
 `marmot mcp` is a Model Context Protocol server on stdin and stdout. Its tools `build`, `run`,
 `test`, `check`, `fix` and `explain` take a directory and return the JSON output described
-below. To register it with Claude Code: `claude mcp add marmot -- marmot mcp`.
+below. To register it with Claude Code: `claude mcp add marmot -- marmot mcp`. `-timeout`
+limits one tool call (default 5m).
 
 ## Error messages
 
