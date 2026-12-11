@@ -31,6 +31,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -631,7 +632,7 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 
 func cacheKey(files map[string][]byte, q *Request) string {
 	h := sha256.New()
-	for _, n := range sortedNames(files) {
+	for _, n := range slices.Sorted(maps.Keys(files)) {
 		fmt.Fprintf(h, "%s %d\n", n, len(files[n]))
 		h.Write(files[n])
 	}
@@ -1081,13 +1082,4 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		res["error"] = other
 	}
 	writeJSON(w, http.StatusOK, res)
-}
-
-func sortedNames(m map[string][]byte) []string {
-	names := make([]string, 0, len(m))
-	for n := range m {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	return names
 }

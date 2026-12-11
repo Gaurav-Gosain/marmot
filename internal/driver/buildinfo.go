@@ -2,6 +2,7 @@ package driver
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/binary"
 	"fmt"
 	"os"
@@ -227,9 +228,9 @@ func (b *build) buildInfoText(lp *loader.Program) string {
 	set("GOOS", b.srcGOOS())
 	switch b.goarch {
 	case "amd64":
-		set("GOAMD64", envOr("GOAMD64", "v1"))
+		set("GOAMD64", cmp.Or(os.Getenv("GOAMD64"), "v1"))
 	case "arm64":
-		set("GOARM64", envOr("GOARM64", "v8.0"))
+		set("GOARM64", cmp.Or(os.Getenv("GOARM64"), "v8.0"))
 	}
 	if mod != nil && b.buildVCS() != "false" && !b.cfg.Test {
 		dir := mod.Dir
@@ -243,13 +244,6 @@ func (b *build) buildInfoText(lp *loader.Program) string {
 	}
 	set("marmot.version", marmotVersion())
 	return modinfoStart + bi.String() + modinfoEnd
-}
-
-func envOr(k, def string) string {
-	if v := os.Getenv(k); v != "" {
-		return v
-	}
-	return def
 }
 
 // inDir reports whether dir is top or below it.

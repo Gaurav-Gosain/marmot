@@ -115,7 +115,7 @@ func (g *gen) splitLoop(rs *ast.RangeStmt, call *ast.CallExpr) {
 		Cond: more,
 		Body: body,
 	}
-	g.replaceStmt(rs, loop)
+	g.replace(rs, loop)
 }
 
 func (g *gen) fieldsLoop(rs *ast.RangeStmt, call *ast.CallExpr) {
@@ -132,7 +132,7 @@ func (g *gen) fieldsLoop(rs *ast.RangeStmt, call *ast.CallExpr) {
 	}
 	seq := &ast.CallExpr{Fun: &ast.SelectorExpr{X: ast.NewIdent(g.stringsName()), Sel: ast.NewIdent("FieldsSeq")}, Args: call.Args}
 	loop := &ast.RangeStmt{For: rs.For, Key: rs.Value, Tok: token.DEFINE, Range: rs.Range, X: seq, Body: rs.Body}
-	g.replaceStmt(rs, loop)
+	g.replace(rs, loop)
 }
 
 // stringsName returns the name under which the current file refers to

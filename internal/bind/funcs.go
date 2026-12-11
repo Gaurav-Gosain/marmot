@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -53,7 +54,7 @@ func parseType(t Type, typedefs map[string]Type) ctype {
 			if !ok || scalars[name] != "" {
 				break
 			}
-			d = strings.Replace(d, name, or(td.D, td.Q), 1)
+			d = strings.Replace(d, name, cmp.Or(td.D, td.Q), 1)
 		}
 	}
 	base := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(d, "const ", ""), " const", ""))
@@ -73,7 +74,7 @@ func parseType(t Type, typedefs map[string]Type) ctype {
 		if !ok || scalars[base] != "" {
 			break
 		}
-		base = strings.TrimSpace(strings.ReplaceAll(or(td.D, td.Q), "const ", ""))
+		base = strings.TrimSpace(strings.ReplaceAll(cmp.Or(td.D, td.Q), "const ", ""))
 	}
 	c.base = base
 	c.isCost = isConst

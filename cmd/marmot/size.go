@@ -149,10 +149,3 @@ func human(n uint64) string {
 	}
 	return fmt.Sprintf("%d B", n)
 }
-
-func pct(a, b uint64) float64 {
-	if b == 0 {
-		return 0
-	}
-	return 100 * float64(a) / float64(b)
-}

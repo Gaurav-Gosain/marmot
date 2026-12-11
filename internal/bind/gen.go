@@ -3,8 +3,9 @@ package bind
 import (
 	"fmt"
 	"go/format"
+	"maps"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -119,7 +120,7 @@ func (g *gen) setup() {
 	// the C struct (complete).
 	seen := map[*Record]bool{}
 	var recs []*Record
-	for _, k := range sortedKeys(g.h.Records) {
+	for _, k := range slices.Sorted(maps.Keys(g.h.Records)) {
 		r := g.h.Records[k]
 		if !seen[r] {
 			seen[r] = true
@@ -248,15 +249,6 @@ func goPkgName(include string) string {
 		return "c" + out.String()
 	}
 	return out.String()
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	var ks []string
-	for k := range m {
-		ks = append(ks, k)
-	}
-	sort.Strings(ks)
-	return ks
 }
 
 // doc writes a Go doc comment: a first line naming the Go and C names, then
@@ -405,7 +397,7 @@ func (g *gen) emitEnums() {
 
 func (g *gen) emitTypes() {
 	done := map[string]bool{}
-	for _, k := range sortedKeys(g.handles) {
+	for _, k := range slices.Sorted(maps.Keys(g.handles)) {
 		hd := g.handles[k]
 		if done[hd.goName] || !g.usedType[hd.goName] {
 			continue
@@ -424,7 +416,7 @@ func (g *gen) emitTypes() {
 		}
 	}
 	g.emitStructs()
-	for _, k := range sortedKeys(g.aliases) {
+	for _, k := range slices.Sorted(maps.Keys(g.aliases)) {
 		r := g.h.Records[k]
 		name := g.aliases[k]
 		if done[name] || r == nil || !g.usedType[name] || g.structs[k] != nil {

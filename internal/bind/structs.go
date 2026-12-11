@@ -1,8 +1,11 @@
 package bind
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -72,13 +75,13 @@ func (g *gen) planStructs() {
 		}
 		return gs
 	}
-	for _, k := range sortedKeys(g.h.Records) {
+	for _, k := range slices.Sorted(maps.Keys(g.h.Records)) {
 		plan(g.h.Records[k])
 	}
 	// Typedefs naming a mapped struct by another name (Texture2D for
 	// Texture) are aliases of it.
 	g.structAlias = map[string]string{}
-	for _, td := range sortedKeys(g.h.Typedef) {
+	for _, td := range slices.Sorted(maps.Keys(g.h.Typedef)) {
 		t := g.h.Typedef[td]
 		if g.structs[td] != nil || strings.Contains(t.Q, "*") {
 			continue
@@ -133,7 +136,7 @@ func (g *gen) fieldType(t Type, plan func(*Record) *goStruct) (string, bool) {
 	}
 	// A typedef of a scalar, array or another struct.
 	if td, ok := g.h.Typedef[q]; ok {
-		d := or(td.D, td.Q)
+		d := cmp.Or(td.D, td.Q)
 		if d != q {
 			return g.fieldType(Type{d, d}, plan)
 		}
@@ -204,13 +207,13 @@ func (g *gen) emitStructs() {
 			}
 		}
 	}
-	for _, k := range sortedKeys(g.structs) {
+	for _, k := range slices.Sorted(maps.Keys(g.structs)) {
 		gs := g.structs[k]
 		if g.usedType[gs.name] {
 			emit(gs)
 		}
 	}
-	for _, a := range sortedKeys(g.structAlias) {
+	for _, a := range slices.Sorted(maps.Keys(g.structAlias)) {
 		if g.usedType[a] {
 			fmt.Fprintf(&g.body, "// %s is %s.\ntype %s = %s\n\n", a, g.structAlias[a], a, g.structAlias[a])
 			if gs := g.structs[g.structAlias[a]]; gs != nil {

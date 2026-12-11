@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -223,15 +224,8 @@ func genEnv(d genDirective, dir string) map[string]string {
 	}
 	return map[string]string{
 		"GOFILE": filepath.Base(d.file), "GOLINE": fmt.Sprint(d.line), "GOPACKAGE": pkg,
-		"GOARCH": envOr("GOARCH", runtime.GOARCH), "GOOS": envOr("GOOS", runtime.GOOS), "DOLLAR": "$",
+		"GOARCH": cmp.Or(os.Getenv("GOARCH"), runtime.GOARCH), "GOOS": cmp.Or(os.Getenv("GOOS"), runtime.GOOS), "DOLLAR": "$",
 	}
-}
-
-func envOr(k, d string) string {
-	if v := os.Getenv(k); v != "" {
-		return v
-	}
-	return d
 }
 
 // splitGenerate splits a directive into words; double quoted strings are

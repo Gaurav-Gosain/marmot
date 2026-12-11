@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/Gaurav-Gosain/marmot/internal/cgo"
 )
 
 // The runtime bitcode (rtcore.bc) is linked into -release programs by the
@@ -26,7 +28,7 @@ import (
 // checkRuntimeBitcode fails when the bitcode file bc was made by an LLVM
 // with another major version than the backend's.
 func (b *build) checkRuntimeBitcode(bc string) error {
-	key := statSig(bc) + "\n" + statSig(b.backendPath())
+	key := cgo.FileSig(bc) + "\n" + cgo.FileSig(b.backendPath())
 	if v, ok := bcChecks.Load(key); ok {
 		if v == errNoMismatch {
 			return nil
@@ -45,7 +47,7 @@ func (b *build) checkRuntimeBitcode(bc string) error {
 }
 
 var (
-	bcChecks      sync.Map // statSig(bc) and statSig(backend) -> error or errNoMismatch
+	bcChecks      sync.Map // cgo.FileSig(bc) and cgo.FileSig(backend) -> error or errNoMismatch
 	errNoMismatch = errors.New("no mismatch")
 )
 
@@ -80,7 +82,7 @@ func (b *build) backendPath() string {
 // backend file, so a build runs the backend for it once.
 func (b *build) backendLLVMVersion() string {
 	be := b.backendPath()
-	sum := sha256.Sum256([]byte(statSig(be)))
+	sum := sha256.Sum256([]byte(cgo.FileSig(be)))
 	file := filepath.Join(b.cfg.Root, "build", "cache", "llvm-version-"+hex.EncodeToString(sum[:12]))
 	if data, err := os.ReadFile(file); err == nil {
 		return strings.TrimSpace(string(data))

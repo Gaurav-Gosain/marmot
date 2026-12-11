@@ -27,6 +27,7 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -176,9 +177,9 @@ func (b *sumBuilder) visit(fs *fnSummary, fn *ssa.Function) {
 		}
 	}
 	walk(fn)
-	fs.Calls = sortedKeys(calls)
-	fs.Types = sortedKeys(tys)
-	fs.ByName = sortedKeys(names)
+	fs.Calls = slices.Sorted(maps.Keys(calls))
+	fs.Types = slices.Sorted(maps.Keys(tys))
+	fs.ByName = slices.Sorted(maps.Keys(names))
 	for v := range invs {
 		fs.Invokes = append(fs.Invokes, v)
 	}

@@ -683,35 +683,9 @@ func calleeFunc(info *types.Info, call *ast.CallExpr) *types.Func {
 	return fn
 }
 
-// replaceStmt replaces statement old with new in the current file, with
-// undo.
-func (g *gen) replaceStmt(old, new ast.Stmt) {
-	f := g.curFile
-	done := false
-	astutil.Apply(f, nil, func(c *astutil.Cursor) bool {
-		if !done && c.Node() == old {
-			c.Replace(new)
-			done = true
-		}
-		return true
-	})
-	if !done {
-		return
-	}
-	g.count()
-	g.undos = append(g.undos, func() {
-		astutil.Apply(f, nil, func(c *astutil.Cursor) bool {
-			if c.Node() == new {
-				c.Replace(old)
-			}
-			return true
-		})
-	})
-}
-
-// replaceExpr replaces expression old with new in the current file, with
-// undo.
-func (g *gen) replaceExpr(old, new ast.Expr) {
+// replace replaces node old (a statement or an expression) with new in the
+// current file, with undo.
+func (g *gen) replace(old, new ast.Node) {
 	f := g.curFile
 	done := false
 	astutil.Apply(f, nil, func(c *astutil.Cursor) bool {

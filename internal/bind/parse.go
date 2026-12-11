@@ -10,6 +10,7 @@ package bind
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -157,7 +158,7 @@ func Parse(clang, header string, cflags, files []string) (*Header, error) {
 		if n.Kind == "TypedefDecl" && !ours {
 			// Typedefs of other headers still name the types used here
 			// (zlib's uLong comes from zconf.h).
-			h.Typedef[n.Name] = Type{n.Type.Q, or(n.Type.D, n.Type.Q)}
+			h.Typedef[n.Name] = Type{n.Type.Q, cmp.Or(n.Type.D, n.Type.Q)}
 			continue
 		}
 		if !ours || n.IsImplicit {
@@ -175,7 +176,7 @@ func Parse(clang, header string, cflags, files []string) (*Header, error) {
 				Variadic: strings.HasSuffix(strings.TrimSpace(n.Type.Q), "...)")}
 			for _, p := range n.Inner {
 				if p.Kind == "ParmVarDecl" {
-					fn.Params = append(fn.Params, Param{Name: p.Name, Type: Type{p.Type.Q, or(p.Type.D, p.Type.Q)}})
+					fn.Params = append(fn.Params, Param{Name: p.Name, Type: Type{p.Type.Q, cmp.Or(p.Type.D, p.Type.Q)}})
 				}
 			}
 			h.Funcs = append(h.Funcs, fn)
@@ -189,7 +190,7 @@ func Parse(clang, header string, cflags, files []string) (*Header, error) {
 			}
 			h.Records[r.Name] = r
 		case "TypedefDecl":
-			t := Type{n.Type.Q, or(n.Type.D, n.Type.Q)}
+			t := Type{n.Type.Q, cmp.Or(n.Type.D, n.Type.Q)}
 			h.Typedef[n.Name] = t
 			if owned := ownedTag(n); owned != nil {
 				switch owned.Kind {
@@ -250,20 +251,13 @@ func Parse(clang, header string, cflags, files []string) (*Header, error) {
 			pendingEnum[n.ID] = e
 		}
 	}
-	trailingDocs(h, or(mainFile, header))
+	trailingDocs(h, cmp.Or(mainFile, header))
 	macros, err := readMacros(clang, src, header, cflags, want)
 	if err != nil {
 		return nil, err
 	}
 	h.Macros = macros
 	return h, nil
-}
-
-func or(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 // retType is the result type of a function type "R (P1, P2)".
@@ -316,10 +310,10 @@ func nodeFile(n *node, cur *string) (string, int) {
 }
 
 func recordOf(n *node) *Record {
-	r := &Record{Tag: or(n.TagUsed, "struct"), Name: n.Name, Complete: n.CompleteDefinition, Doc: docOf(n)}
+	r := &Record{Tag: cmp.Or(n.TagUsed, "struct"), Name: n.Name, Complete: n.CompleteDefinition, Doc: docOf(n)}
 	for _, f := range n.Inner {
 		if f.Kind == "FieldDecl" {
-			r.Fields = append(r.Fields, Param{Name: f.Name, Type: Type{f.Type.Q, or(f.Type.D, f.Type.Q)}})
+			r.Fields = append(r.Fields, Param{Name: f.Name, Type: Type{f.Type.Q, cmp.Or(f.Type.D, f.Type.Q)}})
 		}
 	}
 	return r

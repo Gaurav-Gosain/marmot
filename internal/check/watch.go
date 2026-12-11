@@ -1,6 +1,7 @@
 package check
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -28,7 +29,7 @@ const (
 // incremental: only the packages an edit reaches are analyzed again. It
 // returns when interrupted.
 func Watch(opts Options, rep *diag.Reporter, details bool) int {
-	dir, err := filepath.Abs(cmpOr(opts.Dir, "."))
+	dir, err := filepath.Abs(cmp.Or(opts.Dir, "."))
 	if err != nil {
 		return rep.Usage("marmot check: " + err.Error())
 	}

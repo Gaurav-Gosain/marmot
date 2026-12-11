@@ -42,7 +42,7 @@ func (b *build) prepareCgo(pkgs map[string]*cgo.Package) error {
 		return err
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\n", statSig(rt))
+	fmt.Fprintf(h, "%s\n", cgo.FileSig(rt))
 	for _, bc := range bcs {
 		fmt.Fprintf(h, "%s\n", bc) // content keyed
 	}
@@ -86,7 +86,7 @@ func (b *build) cgoObjects(pkgs map[string]*cgo.Package, bitcode bool) ([]string
 	var jobs []job
 	var ldflags []string
 	cc := llvmTool("clang")
-	ccSig := statSig(cc)
+	ccSig := cgo.FileSig(cc)
 	cacheDir := filepath.Join(b.cfg.Root, "build", "cache", "cgo-obj")
 	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
 		return nil, nil, nil, err
@@ -233,18 +233,10 @@ func headerSig(dir string) string {
 	var b strings.Builder
 	for _, e := range ents {
 		if strings.HasSuffix(e.Name(), ".h") {
-			b.WriteString(statSig(filepath.Join(dir, e.Name())) + "\n")
+			b.WriteString(cgo.FileSig(filepath.Join(dir, e.Name())) + "\n")
 		}
 	}
 	return b.String()
-}
-
-func statSig(path string) string {
-	st, err := os.Stat(path)
-	if err != nil {
-		return path + " missing"
-	}
-	return fmt.Sprintf("%s %d %d", path, st.Size(), st.ModTime().UnixNano())
 }
 
 // cgoLoaderFlags are the target flags for cgo's own use of clang (its

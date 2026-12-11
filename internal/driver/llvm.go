@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Gaurav-Gosain/marmot/internal/cgo"
 	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
@@ -137,7 +138,7 @@ var reClangVersion = regexp.MustCompile(`clang version ([0-9][0-9A-Za-z.+-]*)`)
 // clangVersion is the version that clang --version prints ("22.1.8"), or "" when it prints
 // none. The answer is cached in build/cache by the clang's path, size and time.
 func (b *build) clangVersion(clang string) string {
-	sum := sha256.Sum256([]byte(clang + " " + statSig(clang)))
+	sum := sha256.Sum256([]byte(clang + " " + cgo.FileSig(clang)))
 	file := filepath.Join(b.cfg.Root, "build", "cache", "clang-version-"+hex.EncodeToString(sum[:12]))
 	if data, err := os.ReadFile(file); err == nil {
 		return strings.TrimSpace(string(data))

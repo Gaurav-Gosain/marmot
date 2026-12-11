@@ -8,6 +8,7 @@
 package check
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -544,15 +545,8 @@ func envKey(tags []string, goos, goarch string) string {
 	return strings.Join([]string{goos, goarch, strings.Join(tags, ","), os.Getenv("GOFLAGS"), os.Getenv("CGO_ENABLED"), os.Getenv("GOEXPERIMENT"), runtime.Version()}, "|")
 }
 
-func hostGOOS() string   { return goenv("GOOS", runtime.GOOS) }
-func hostGOARCH() string { return goenv("GOARCH", runtime.GOARCH) }
-
-func goenv(k, def string) string {
-	if v := os.Getenv(k); v != "" {
-		return v
-	}
-	return def
-}
+func hostGOOS() string   { return cmp.Or(os.Getenv("GOOS"), runtime.GOOS) }
+func hostGOARCH() string { return cmp.Or(os.Getenv("GOARCH"), runtime.GOARCH) }
 
 func (o Options) progress(format string, args ...any) {
 	if o.Progress != nil {

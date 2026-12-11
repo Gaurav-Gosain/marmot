@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -723,7 +724,7 @@ func loadIncremental(cfg Config, pcfg *packages.Config, patterns []string, confS
 		}
 		// A package loaded for its generic bodies needs the generic
 		// packages those bodies instantiate.
-		for queue := sortedKeys(force); len(queue) > 0; {
+		for queue := slices.Sorted(maps.Keys(force)); len(queue) > 0; {
 			d := queue[0]
 			queue = queue[1:]
 			_, g := st.lastGenericDeps(d)
@@ -1050,7 +1051,7 @@ func genericDeps(tpkg *types.Package, info *types.Info, files []*ast.File) (all,
 	for e, tv := range info.Types {
 		walk(tv.Type, e.Pos())
 	}
-	return sortedKeys(seen), sortedKeys(seenG)
+	return slices.Sorted(maps.Keys(seen)), slices.Sorted(maps.Keys(seenG))
 }
 
 // genericDecl reports whether d declares a generic function, a method of a
@@ -1090,13 +1091,4 @@ func unparen(e ast.Expr) ast.Expr {
 		}
 		e = p.X
 	}
-}
-
-func sortedKeys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

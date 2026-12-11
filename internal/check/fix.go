@@ -2,6 +2,7 @@ package check
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -67,7 +68,7 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		fo.Rounds = 1
 	}
 	res := &FixResult{}
-	dir, err := filepath.Abs(cmpOr(fo.Dir, "."))
+	dir, err := filepath.Abs(cmp.Or(fo.Dir, "."))
 	if err != nil {
 		return nil, err
 	}
@@ -165,13 +166,6 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		}
 	}
 	return res, nil
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 type candidate struct {

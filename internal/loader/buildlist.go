@@ -6,9 +6,11 @@ import (
 	"go/build"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -255,7 +257,7 @@ func (l *lister) loadFiles(files []string) *packages.Package {
 		}
 	}
 	p.CompiledGoFiles = p.GoFiles
-	l.linkImports(p, sortedSet(imports), filepath.Dir(files[0]))
+	l.linkImports(p, slices.Sorted(maps.Keys(imports)), filepath.Dir(files[0]))
 	l.setModule(p)
 	return p
 }
@@ -311,15 +313,6 @@ func (l *lister) setModule(p *packages.Package) {
 		p.Module = &packages.Module{Path: r.path, Version: r.version, Dir: r.dir, GoVersion: r.goVersion,
 			Replace: &packages.Module{Path: r.newPath, Dir: r.dir, GoVersion: r.goVersion}}
 	}
-}
-
-func sortedSet(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // fileHead is the package name and imports of a Go file.

@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -162,7 +163,7 @@ func lintFamily(c *lintConfig, moduleGo string) *family {
 		for l := range knownLinters {
 			enabled[l] = true
 		}
-		f.notes = append(f.notes, "linters.default: all runs only the linters marmot has: "+strings.Join(sortedKeys(knownLinters), ", "))
+		f.notes = append(f.notes, "linters.default: all runs only the linters marmot has: "+strings.Join(slices.Sorted(maps.Keys(knownLinters)), ", "))
 	case "none":
 	case "fast":
 		enabled["ineffassign"] = true
@@ -246,15 +247,6 @@ func lintFamily(c *lintConfig, moduleGo string) *family {
 		}
 	}
 	return f
-}
-
-func sortedKeys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // goAtLeast compares Go versions like "1.22" or "1.22.3".

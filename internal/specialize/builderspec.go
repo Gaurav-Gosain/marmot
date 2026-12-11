@@ -110,7 +110,7 @@ func rewriteBuilder(g *gen, f *ast.File) {
 				}},
 			}},
 		)
-		g.replaceStmt(es, &ast.BlockStmt{List: stmts})
+		g.replace(es, &ast.BlockStmt{List: stmts})
 		return true
 	})
 }

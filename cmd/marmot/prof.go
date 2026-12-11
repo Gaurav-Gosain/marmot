@@ -121,7 +121,7 @@ func cmdProf(args []string) int {
 			if i == *pf.top {
 				break
 			}
-			fmt.Printf("%10s %5.1f%% %10s %5.1f%%  %s %s\n", fmtValue(f.Flat, unit), pct64(f.Flat, total), fmtValue(f.Cum, unit), pct64(f.Cum, total),
+			fmt.Printf("%10s %5.1f%% %10s %5.1f%%  %s %s\n", fmtValue(f.Flat, unit), pct(f.Flat, total), fmtValue(f.Cum, unit), pct(f.Cum, total),
 				f.Name, bar(f.Flat, total, st))
 		}
 		// The hottest path, top down.
@@ -143,7 +143,7 @@ func cmdProf(args []string) int {
 			if rec > 0 {
 				more = fmt.Sprintf(", recursive: %d more frames", rec)
 			}
-			fmt.Printf("%s%s %s(%.1f%%%s)%s\n", strings.Repeat("  ", depth), n.Name, st.Dim, pct64(v, total), more, st.Reset)
+			fmt.Printf("%s%s %s(%.1f%%%s)%s\n", strings.Repeat("  ", depth), n.Name, st.Dim, pct(v, total), more, st.Reset)
 			depth++
 		}
 		fmt.Printf("\n%s(-tree for the call tree, -list FUNC for source lines)%s\n", st.Dim, st.Reset)
@@ -162,7 +162,8 @@ func bar(v, total int64, st diag.Style) string {
 	return st.Gutter + strings.Repeat("#", w) + st.Reset
 }
 
-func pct64(a, b int64) float64 {
+// pct is a as a percentage of b, 0 when b is 0.
+func pct[T int64 | uint64](a, b T) float64 {
 	if b == 0 {
 		return 0
 	}
@@ -192,12 +193,12 @@ func fmtValue(v int64, unit string) string {
 // printTree prints the call tree as an indented text flame graph.
 func printTree(n *pprof.Node, total int64, minPct float64, unit string, st diag.Style, prefix string, root bool) {
 	if !root {
-		fmt.Printf("%s%s %s%5.1f%% %s%s %s\n", prefix, n.Name, st.Dim, pct64(n.Value, total), fmtValue(n.Value, unit), st.Reset, bar(n.Value, total, st))
+		fmt.Printf("%s%s %s%5.1f%% %s%s %s\n", prefix, n.Name, st.Dim, pct(n.Value, total), fmtValue(n.Value, unit), st.Reset, bar(n.Value, total, st))
 		prefix += "  "
 	}
 	shown := 0
 	for _, c := range n.Children {
-		if pct64(c.Value, total) < minPct {
+		if pct(c.Value, total) < minPct {
 			continue
 		}
 		printTree(c, total, minPct, unit, st, prefix, false)
@@ -258,7 +259,7 @@ func listSource(p *pprof.Profile, idx int, re *regexp.Regexp, total int64, unit 
 			}
 			if has && s.Cum > 0 {
 				color := st.Reset
-				if pct64(s.Cum, total) >= 5 {
+				if pct(s.Cum, total) >= 5 {
 					color = st.Error
 				}
 				fmt.Printf("%s%10s %10s%s %s%5d |%s %s\n", color, fmtValue(s.Flat, unit), fmtValue(s.Cum, unit), st.Reset, st.Gutter, l, st.Reset, src)

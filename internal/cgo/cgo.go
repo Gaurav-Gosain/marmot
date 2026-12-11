@@ -151,11 +151,11 @@ func Prepare(cfg Config, dir, importPath string, files []string) (*Package, erro
 	// The key covers the inputs cgo reads.
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\n%s\n%s/%s\n%q\n%q\n", version, importPath, cfg.GOOS, cfg.GOARCH, flags, cfg.Tags)
-	fmt.Fprintf(h, "%s\n%q\n", fileSig(cfg.CC), cfg.CCFlags)
-	fmt.Fprintf(h, "%s\n", fileSig(cgoTool(cfg.RealGOROOT)))
+	fmt.Fprintf(h, "%s\n%q\n", FileSig(cfg.CC), cfg.CCFlags)
+	fmt.Fprintf(h, "%s\n", FileSig(cgoTool(cfg.RealGOROOT)))
 	// The rewrite is part of marmot: a new marmot generates again.
 	if exe, err := os.Executable(); err == nil {
-		fmt.Fprintf(h, "%s\n", fileSig(exe))
+		fmt.Fprintf(h, "%s\n", FileSig(exe))
 	}
 	var inputs []string
 	for _, f := range bp.CgoFiles {
@@ -213,7 +213,9 @@ func Prepare(cfg Config, dir, importPath string, files []string) (*Package, erro
 	return p, nil
 }
 
-func fileSig(path string) string {
+// FileSig is path with its size and modification time, or "path missing".
+// Build keys hash it to notice a changed tool or input file.
+func FileSig(path string) string {
 	st, err := os.Stat(path)
 	if err != nil {
 		return path + " missing"

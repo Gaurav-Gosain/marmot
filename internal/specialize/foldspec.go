@@ -51,7 +51,7 @@ func rewriteFold(g *gen, f *ast.File) {
 		}
 		name := g.newName("fold")
 		g.raw = append(g.raw, fmt.Sprintf("var %s = %s(%s)\n", name, typ, val))
-		g.replaceExpr(call, ast.NewIdent(name))
+		g.replace(call, ast.NewIdent(name))
 		return false
 	})
 }
