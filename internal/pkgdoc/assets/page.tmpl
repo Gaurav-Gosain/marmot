@@ -37,8 +37,8 @@
   <section id="pkg-index" class="sec">
     <div class="sec-head"><h2>Index</h2><button id="toggle-all" class="btn" type="button">Expand all methods</button></div>
     <ul class="index card">
-      {{if .Consts}}<li><a href="#pkg-constants">Constants</a></li>{{end}}
-      {{if .Vars}}<li><a href="#pkg-variables">Variables</a></li>{{end}}
+      {{if .Consts}}<li><a href="#pkg-constants"><code><span class="k">const</span> {{names .Consts}}</code></a></li>{{end}}
+      {{if .Vars}}<li><a href="#pkg-variables"><code><span class="k">var</span> {{names .Vars}}</code></a></li>{{end}}
       {{range .Funcs}}<li data-sym="{{.Name}}"><a href="#{{.ID}}"><code>{{.SigHTML}}</code></a></li>{{end}}
       {{range .Types}}<li data-sym="{{.Name}}"><a href="#{{.ID}}"><code>{{.SigHTML}}</code></a>{{if or .Funcs .Methods}}
         <ul>{{range .Funcs}}<li data-sym="{{.Name}}"><a href="#{{.ID}}"><code>{{.SigHTML}}</code></a></li>{{end}}{{range .Methods}}<li data-sym="{{.ID}}"><a href="#{{.ID}}"><code>{{.SigHTML}}</code></a></li>{{end}}</ul>{{end}}</li>{{end}}

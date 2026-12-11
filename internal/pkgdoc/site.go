@@ -21,6 +21,7 @@ var assets embed.FS
 
 var tmpl = template.Must(template.New("").Funcs(template.FuncMap{
 	"join":     strings.Join,
+	"names":    indexNames,
 	"relpath":  relPath,
 	"slashwbr": slashWbr,
 }).ParseFS(assets, "assets/*.tmpl"))
@@ -371,6 +372,21 @@ func relPath(mod, p string) string {
 		return p[len(mod)+1:]
 	}
 	return p
+}
+
+// indexNames lists the names of constant or variable groups for the index
+// of a package page: the first six, then how many more there are.
+func indexNames(ds []*declView) string {
+	var names []string
+	for _, d := range ds {
+		names = append(names, d.ID)
+		names = append(names, d.IDs...)
+	}
+	const show = 6
+	if len(names) <= show {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:show], ", "), len(names)-show)
 }
 
 // slashWbr escapes a package path for the home page. Each element, with
