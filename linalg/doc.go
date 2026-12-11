@@ -15,6 +15,27 @@
 //
 // Every function is plain Go that any Go compiler builds. marmot compiles
 // the micro-kernels to vector code.
+//
+// # Common tasks
+//
+//   - Multiply matrices: [Sgemm] and [Dgemm]. Set a trans flag to use the
+//     transpose of an operand without a copy.
+//   - Multiply a matrix by a vector: [Sgemv] and [Dgemv].
+//   - Vector operations: [Sdot], [Saxpy] and [Sscal].
+//   - Neural network layers: [Softmax], [RMSNorm], [LayerNorm] and [SiLU].
+//   - Quantized weights in the formats of llama.cpp: [QuantizeQ4_0],
+//     [QuantizeQ8_0], [MatMulQ4_0] and [MatMulQ8_0].
+//
+// # Differences from Go
+//
+// The kernels carry two directives that gc reads as comments.
+// //marmot:fastmath lets marmot fuse a multiply and an add into one FMA
+// instruction (contract) and reorder a sum so that it vectorizes (reassoc).
+// //marmot:target x86-64-v3 makes marmot compile a second copy of the
+// function for AVX2, which runs when the processor has it. A sum can then
+// differ from the gc result in the last bits. Inputs whose products and
+// sums are exact in float32, such as small integers, give the same results
+// with both compilers.
 package linalg
 
 //go:generate go test -run TestGenerated -update

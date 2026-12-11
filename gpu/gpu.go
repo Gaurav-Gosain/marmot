@@ -37,6 +37,25 @@
 // block must reach each Barrier: marmot gen rejects a Barrier after a
 // condition that depends on the thread (M0422). On the CPU device each
 // thread of such a kernel runs on a goroutine of its own.
+//
+// # Running on a GPU
+//
+// Build the program with marmot build -target web and open it in a browser
+// that has WebGPU. When the browser has no GPU adapter, the kernels run on
+// the CPU device. A build for any other target runs the kernels on the CPU
+// device, so the same program and its tests run on the host. To check a GPU
+// result, run the kernel again with LaunchOn(CPU(), ...) and compare.
+//
+// Launch also runs a plain Go function of the shape of a kernel, without
+// kernel func. It always runs on the CPU device.
+//
+// # Differences from Go
+//
+// gc cannot read a .mgo file. It builds the Go that marmot gen writes: a
+// kernel func becomes a plain Go function and a Kernel value that holds its
+// WGSL. With gc the kernels run on the CPU device, so a program gives the
+// same results as with marmot. A shared var becomes a call to Shared and
+// t.Barrier() a call to Thread.Barrier.
 package gpu
 
 import (

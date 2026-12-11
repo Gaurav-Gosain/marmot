@@ -1,6 +1,14 @@
-// Package cpu holds hints to the processor. marmot compiles each hint to an
-// instruction. gc compiles it to nothing, so the same source builds with go
-// build. A hint never changes what a program computes.
+// Package cpu holds hints to the processor and the byte dot products of
+// quantized matrix kernels. marmot compiles each call to one or a few
+// instructions. A hint never changes what a program computes.
+//
+// # Differences from Go
+//
+// The package is plain Go, so the same source builds with go build. With gc,
+// Prefetch compiles to nothing and each dot product runs the loop of its Go
+// body. marmot compiles Prefetch to one prefetch instruction on amd64 and
+// arm64, and each dot product to a few vector instructions. Both compilers
+// give the same results: the Go bodies define them.
 package cpu
 
 // The access that Prefetch prepares for.

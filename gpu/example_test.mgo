@@ -1,0 +1,76 @@
+package gpu_test
+
+import (
+	"fmt"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+// scale multiplies each element of x by a. A kernel func runs once for each
+// thread. marmot gen checks that it uses only what WGSL has.
+kernel func scale(t gpu.Thread, a float32, x []float32) {
+	i := t.Global.X
+	if i < uint32(len(x)) {
+		x[i] *= a
+	}
+}
+
+// A kernel func runs on the GPU in a program that marmot builds with
+// -target web, and on the CPU everywhere else. Wait for the channel that
+// Launch returns before the program reads x.
+func Example_kernel() {
+	x := []float32{1, 2, 3, 4, 5}
+	<-gpu.Launch(scale, gpu.Grid{X: 1}, gpu.Block{X: 64}, 3, x)
+	fmt.Println(x)
+	// Output: [3 6 9 12 15]
+}
+
+const tile = 2
+
+// matmul sets c = a b for n x n matrices, n a multiple of tile. Each block
+// computes one tile of c: it loads a tile of a and a tile of b into shared
+// arrays, waits at a barrier, and adds their products.
+kernel func matmul(t gpu.Thread, n uint32, a, b, c []float32) {
+	shared var ta [tile * tile]float32
+	shared var tb [tile * tile]float32
+	lx, ly := t.Local.X, t.Local.Y
+	row, col := t.Global.Y, t.Global.X
+	var sum float32
+	for k0 := uint32(0); k0 < n; k0 += tile {
+		ta[ly*tile+lx] = a[row*n+k0+lx]
+		tb[ly*tile+lx] = b[(k0+ly)*n+col]
+		t.Barrier()
+		for k := range uint32(tile) {
+			sum += ta[ly*tile+k] * tb[k*tile+lx]
+		}
+		t.Barrier()
+	}
+	c[row*n+col] = sum
+}
+
+// A tiled matrix product with shared var and Barrier. The CPU device runs
+// the same kernel, which checks a GPU result.
+func Example_matmul() {
+	const n = 4
+	a := make([]float32, n*n)
+	b := make([]float32, n*n)
+	for i := range a {
+		a[i] = float32(i)
+	}
+	for i := range n {
+		b[i*n+i] = 2 // b = 2I, so c = 2a
+	}
+	c := make([]float32, n*n)
+	grid, block := gpu.Grid{X: n / tile, Y: n / tile}, gpu.Block{X: tile, Y: tile}
+	<-gpu.Launch(matmul, grid, block, n, a, b, c)
+	cpu := make([]float32, n*n)
+	<-gpu.LaunchOn(gpu.CPU(), matmul, grid, block, n, a, b, cpu)
+	for r := range n {
+		fmt.Println(c[r*n:r*n+n], cpu[r*n:r*n+n])
+	}
+	// Output:
+	// [0 2 4 6] [0 2 4 6]
+	// [8 10 12 14] [8 10 12 14]
+	// [16 18 20 22] [16 18 20 22]
+	// [24 26 28 30] [24 26 28 30]
+}
