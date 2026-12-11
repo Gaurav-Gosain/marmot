@@ -97,6 +97,7 @@ var Table = []Var{
 	{Name: "MARMOT_PCLN_DSYM", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-18", Note: "macOS: dsymutil path instead of pc table fragments"},
 	{Name: "MARMOT_STRIP", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-18", Note: "skips the pc table (as -s)"},
 	{Name: "MARMOT_TRACE_V2", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-18", Note: "=1 links the execution tracer (runtime tag marmot_tracev2)"},
+	{Name: "MARMOT_MSAMPLE", Kind: Switch, Default: "off", Area: "driver", Due: "2027-01-15", Note: "=1 samples the heap profile in the allocation fast paths (build/lib/msample)"},
 	{Name: "MARMOT_API_KEYS", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "incremental modules keyed by dependency API; =0 keys by source"},
 	{Name: "MARMOT_BRANCH_ALIGN", Kind: Switch, Default: "on (amd64 non-dev)", Area: "driver", Due: "2026-12-18", Note: "JCC erratum branch alignment; =0 off"},
 	{Name: "MARMOT_BUILDINFO", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "stamps build info; =0 links without it"},

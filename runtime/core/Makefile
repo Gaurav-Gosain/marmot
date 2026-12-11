@@ -149,7 +149,7 @@ S_OBJS  := $(patsubst src/%.S,$(OBJ)/%.o,$(S_SRCS))
 BCS     := $(patsubst %.c,$(OBJ)/%.bc,$(notdir $(C_SRCS)))
 HDRS    := $(wildcard src/*.h) include/rt.h
 
-.PHONY: all test stack-depth test-asan test-tsan bench clean check-targets check-syntax print-llvm race tracev2 snap
+.PHONY: all test stack-depth test-asan test-tsan bench clean check-targets check-syntax print-llvm race tracev2 msample snap
 
 all: $(OUT)/librtcore.a $(OUT)/rtcore.bc $(if $(WASM),$(OUT)/wasm-callers.o $(OUT)/wasm-frames.o) $(OUT)/rtcore.src
 
@@ -268,7 +268,8 @@ check-targets:
 # check-syntax: every source compiled to /dev/null for each target
 # the driver builds a runtime for (linux/amd64, linux/arm64, wasip1/wasm
 # with Asyncify and with JSPI), each also with the trace hooks
-# (RT_TRACE=1) and, on linux, with the race hooks (RT_RACE=1); darwin/arm64
+# (RT_TRACE=1) and, on linux, with the race hooks (RT_RACE=1) and the
+# fast-path heap profile (RT_MSAMPLE=1); darwin/arm64
 # and darwin/amd64 too when a macOS SDK is found (xcrun, or DARWIN_SDK=dir).
 # The tests (test/*.c) are checked too, for i686 and darwin (see
 # SYNTAX_TESTS). A preprocessor guard that leaves a call without its definition on one
@@ -299,14 +300,14 @@ check-syntax:
 		if printf '%s\n' "$$out" | grep -q -e 'error:' -e '^check-syntax:'; then \
 			echo "== $$name: FAIL"; printf '%s\n' "$$out" | grep -e 'error:' -e '^check-syntax:' | head -20; fail=1; \
 		else echo "== $$name: ok"; fi; }; \
-	for v in "" -DRT_TRACE=1 -DRT_RACE=1; do \
+	for v in "" -DRT_TRACE=1 -DRT_RACE=1 -DRT_MSAMPLE=1; do \
 		for t in x86_64-linux-gnu aarch64-linux-gnu; do \
 			run "$$t$$v" "$(SYNTAX_NATIVE)" --target=$$t $$(ma $$t) $(CFLAGS_LANG) $(CFLAGS_CODE) -fno-omit-frame-pointer $$v; \
 		done; \
 		if [ -n "$(DARWIN_SDK)" ]; then for t in arm64-apple-macosx11.0 x86_64-apple-macosx11.0; do \
 			run "$$t$$v" "$(SYNTAX_NATIVE)" --target=$$t $(CFLAGS_LANG) -isysroot $(DARWIN_SDK) $(CFLAGS_CODE) -fno-omit-frame-pointer $$v; \
 		done; fi; \
-		[ "$$v" = -DRT_RACE=1 ] && continue; \
+		[ "$$v" = -DRT_RACE=1 ] || [ "$$v" = -DRT_MSAMPLE=1 ] && continue; \
 		run "wasip1$$v" "$(SYNTAX_SRCS)" --target=wasm32-unknown-wasip1 $(WASM_TARGET_FLAGS) $(CFLAGS_LANG) $(CFLAGS_CODE) $$v; \
 		run "wasip1-jspi$$v" "$(SYNTAX_SRCS) src/jspi_wasm32.c" --target=wasm32-unknown-wasip1 $(WASM_TARGET_FLAGS) -DRT_WASM_JSPI=1 $(CFLAGS_LANG) $(CFLAGS_CODE) $(WASM_SJLJ_FLAGS) $$v; \
 	done; \
@@ -343,6 +344,14 @@ race:
 TRACEV2_OUT := $(OUT)/tracev2
 tracev2:
 	$(MAKE) OUT=$(TRACEV2_OUT) OBJ=$(OBJ)-tracev2 CFLAGS="$(CFLAGS) -DRT_TRACE=1" all
+
+# ---- allocation profile in the fast paths (MARMOT_MSAMPLE=1 marmot build) ----
+# build/lib/msample: librtcore.a and rtcore.bc built with RT_MSAMPLE=1 (the
+# allocation fast paths count bytes to the next heap profile sample,
+# src/memprof.c). The default build samples in the slow path only.
+MSAMPLE_OUT := $(OUT)/msample
+msample:
+	$(MAKE) OUT=$(MSAMPLE_OUT) OBJ=$(OBJ)-msample CFLAGS="$(CFLAGS) -DRT_MSAMPLE=1" all
 
 # build/lib/snap: librtcore.a and rtcore.bc built with RT_SNAP=1 (the init
 # snapshot runner and apply step, src/snap.c, and its taint hooks), for

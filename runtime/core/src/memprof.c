@@ -1,6 +1,7 @@
 // memprof.c: allocation sampling for runtime.MemProfile (MemProfileRate).
 //
-// The allocation fast paths are inlined into compiled code, so sampling is
+// MARMOT_MSAMPLE builds (RT_MSAMPLE) sample in the fast paths: see below.
+// Otherwise the allocation fast paths are inlined into compiled code, so sampling is
 // done in the slow path: the bytes the program allocates advance
 // stat_total_alloc (span refills and large objects), and each time it
 // passes the next sample point (MemProfileRate bytes on average, random
@@ -36,20 +37,28 @@ static mp_obj *mp_objs;  // open addressing, power of two
 uintptr_t memprof_cap;  // sampled object table size (0: nothing sampled yet)
 static uintptr_t mp_used;
 #define mp_cap memprof_cap
+#if !RT_MSAMPLE
 static _Atomic uint64_t mp_next;  // stat_total_alloc value of the next sample
+#endif
 static int64_t *mp_rate;          // Go's runtime.MemProfileRate (NULL before it registers)
 
 RT_API void rt_memprof_init(int64_t *rate) { mp_rate = rate; }
 
 static int64_t rate_now(void) { return mp_rate ? *(volatile int64_t *)mp_rate : 512 * 1024; }
 
+#if !RT_MSAMPLE
 static uint64_t distance(int64_t rate) {
   if (rate <= 1) return 0;
   return rt_fastrand() % (2 * (uint64_t)rate);
 }
+#endif
 
 static void obj_insert(uintptr_t obj, mp_bucket *b);
 
+#if RT_MSAMPLE
+// Record the allocation of size bytes at p with the stack above the frame fp.
+static void record(void *p, uintptr_t size, void *fp) {
+#else
 // The program allocated size bytes at p (alloc_slow, any size): sample it
 // if the allocation counter passed the sample point. fp is the frame of the
 // runtime function that the program called.
@@ -60,6 +69,7 @@ NOINLINE void memprof_maybe(void *p, uintptr_t size, void *fp) {
   uint64_t next = atomic_load_explicit(&mp_next, memory_order_relaxed);
   if (now < next) return;
   if (!atomic_compare_exchange_strong(&mp_next, &next, now + distance(rate))) return;
+#endif
   uintptr_t stk[MP_FRAMES];
   uint32_t n = 0;
   uintptr_t f = (uintptr_t)fp;
@@ -102,6 +112,89 @@ NOINLINE void memprof_maybe(void *p, uintptr_t size, void *fp) {
   obj_insert((uintptr_t)p, b);
   spin_unlock(&mp_lock);
 }
+
+#if RT_MSAMPLE
+// MARMOT_MSAMPLE builds: every allocation counts down mcache.next_sample by
+// its size-class bytes, in the inlined fast paths too (malloc.c), and the
+// one that takes it below zero is recorded, with the next distance drawn
+// from an exponential distribution of mean MemProfileRate (gc's
+// nextSample). Each sampled object is the program's own allocation, and
+// its stack starts at the caller of the allocation function. MemProfileRate
+// 1 records every allocation through the same hook.
+
+// -ln(u) for u in (0, 1], without libm: u = m * 2^e with m in [1, 2), and
+// ln m = 2 atanh(z), z = (m - 1) / (m + 1) <= 1/3, by its series.
+static double neg_log(double u) {
+  int e = 0;
+  while (u < 1.0) {
+    u *= 2.0;
+    e--;
+  }
+  double z = (u - 1.0) / (u + 1.0), z2 = z * z, t = z, s = 0;
+  for (int k = 1; k <= 21; k += 2) {
+    s += t / k;
+    t *= z2;
+  }
+  return -(e * 0.69314718055994530942 + 2 * s);
+}
+
+// The bytes to the next sample at the current rate: INT64_MAX when the
+// profile is off (the next GC arms the caches again, memprof_rearm).
+static int64_t draw(void) {
+  int64_t rate = rate_now();
+  if (rate <= 0) return INT64_MAX;
+  if (rate == 1) return 0;
+  double u = (double)((rt_fastrand() >> 11) + 1) * (1.0 / 9007199254740992.0);  // (0, 1]
+  double d = neg_log(u) * (double)rate;
+  return d >= 9e18 ? INT64_MAX : (int64_t)d;
+}
+
+static int64_t armed_rate = -1;  // the rate the caches were armed with (world stopped)
+
+void memprof_arm(mcache *c) { c->next_sample = draw(); }
+
+// World stopped (memprof_sweep): a changed MemProfileRate takes effect now
+// on every P, as gc's does at the next sample.
+static void memprof_rearm(void) {
+  int64_t rate = rate_now();
+  if (rate == armed_rate) return;
+  armed_rate = rate;
+  mcache_arm_all();
+}
+
+// An allocation of the fast paths took next_sample below zero: draw the next
+// distance and record p. Called from compiled code (the inlined fast path),
+// so its caller is the program's allocation site.
+NOINLINE void *rt_alloc_sampled(void *p, uintptr_t size) {
+  rt_m *m = getm();
+  m->locks++;
+  m->mcache->next_sample = draw();
+  m->locks--;
+  if (rate_now() > 0) record(p, size, __builtin_frame_address(0));
+  return p;
+}
+
+static _Atomic int64_t nop_next;  // allocations on an M with no P
+
+// The slow path allocated p (clsize bytes): count it. fp is the frame of the
+// exported allocation function that the program called.
+void memprof_count(void *p, uintptr_t size, uintptr_t clsize, void *fp) {
+  rt_m *m = getm();
+  m->locks++;
+  mcache *c = m->p ? m->p->mcache : NULL;
+  bool hit;
+  if (c) {
+    hit = (c->next_sample -= (int64_t)clsize) < 0;
+    if (hit) c->next_sample = draw();
+  } else {
+    hit = atomic_fetch_sub(&nop_next, (int64_t)clsize) - (int64_t)clsize < 0;
+    if (hit) atomic_store(&nop_next, draw());
+  }
+  m->locks--;
+  if (hit && rate_now() > 0) record(p, size, fp);
+}
+
+#endif
 
 static uintptr_t slot_of(uintptr_t obj) { return (obj >> 4) * 0x9E3779B97F4A7C15ull; }
 
@@ -153,6 +246,9 @@ void memprof_free(uintptr_t obj) {
 // World stopped, after marking: sampled objects the mark did not reach are
 // freed by this cycle's sweep.
 void memprof_sweep(bool (*marked)(uintptr_t)) {
+#if RT_MSAMPLE
+  memprof_rearm();
+#endif
   if (!mp_cap) return;
   spin_lock(&mp_lock);
   for (uintptr_t i = 0; i < mp_cap; i++)

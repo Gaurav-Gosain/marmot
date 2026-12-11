@@ -74,6 +74,9 @@ struct mcache {
   mcentry e[NUM_SPANCLASS];
   uint64_t nreuse;       // allocations served from an rt_free list (each also ends a dead object)
   uint64_t reuse_bytes;  // their bytes
+#if RT_MSAMPLE
+  int64_t next_sample;  // bytes left before the allocation profile samples one (memprof.c)
+#endif
 };
 
 // World stopped: allocations made from the caches but not yet in stat_mallocs.
@@ -93,6 +96,15 @@ void rt_heapbits_set(uintptr_t p, uintptr_t size, uintptr_t clsize, const uint8_
                      uintptr_t elemsize) NOINLINE;
 void rt_alloc_finish(uintptr_t p, uintptr_t size, uintptr_t clsize, uint32_t kind,
                      const uint8_t *ptrmap, uintptr_t elemsize, bool zero) NOINLINE;
+#if RT_MSAMPLE
+// MARMOT_MSAMPLE builds (build/lib/msample): the allocation profile counts
+// the bytes of every allocation down from mcache.next_sample, in the fast
+// paths too, and records the one that takes it below zero (memprof.c).
+void *rt_alloc_sampled(void *p, uintptr_t size) NOINLINE;
+void memprof_count(void *p, uintptr_t size, uintptr_t clsize, void *fp);
+void memprof_arm(mcache *c);
+void mcache_arm_all(void);  // memprof_arm for every P's cache
+#endif
 
 // Internal to the heap.
 extern rt_spin heap_lock;

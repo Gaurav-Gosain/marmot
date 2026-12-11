@@ -354,6 +354,9 @@ func (b *build) run1() (string, error) {
 	if err := b.checkTraceV2(); err != nil {
 		return "", err
 	}
+	if err := b.checkMSample(); err != nil {
+		return "", err
+	}
 	if cfg.Static && goos != "linux" {
 		return "", fmt.Errorf("-static links Linux executables (with musl); %s executables link the system C library dynamically: add -target linux/%s", goos, goarch)
 	}
@@ -1294,6 +1297,9 @@ func (b *build) rtLib(name string) string {
 	if b.traceV2() && !b.cfg.Static && !b.cross() {
 		return filepath.Join(b.cfg.Root, "build", "lib", "tracev2", name) // tracev2.go
 	}
+	if b.msample() && !b.cfg.Static && !b.cross() {
+		return filepath.Join(b.cfg.Root, "build", "lib", "msample", name) // msample.go
+	}
 	if b.cfg.Static {
 		// The runtime of static builds is compiled against musl.
 		return filepath.Join(b.cfg.Root, "build", "lib", b.goos+"-"+b.goarch+"-musl", name)
@@ -1314,7 +1320,7 @@ func (b *build) checkRuntime() error {
 		return nil
 	}
 	if rt := b.rtLib("librtcore.a"); !fileExists(rt) {
-		if b.cfg.Race || (b.traceV2() && !b.cfg.Static && !b.cross()) {
+		if b.cfg.Race || ((b.traceV2() || b.msample()) && !b.cfg.Static && !b.cross()) {
 			return fmt.Errorf("%s is missing; run %q in %s", rt, b.rtMake(), b.cfg.Root)
 		}
 		return fmt.Errorf("%s is missing; run %s", rt, b.runtimeAddCommand())
@@ -1330,6 +1336,8 @@ func (b *build) rtMake() string {
 		return "make -C runtime/core race"
 	case b.traceV2() && !b.cfg.Static && !b.cross():
 		return "make -C runtime/core tracev2"
+	case b.msample() && !b.cfg.Static && !b.cross():
+		return "make -C runtime/core msample"
 	case b.cfg.Static:
 		return fmt.Sprintf("make -C runtime/core GOOS=%s GOARCH=%s LIBC=musl", b.goos, b.goarch)
 	case b.cross():

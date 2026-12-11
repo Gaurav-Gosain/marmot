@@ -43,7 +43,8 @@ func inRuntime(name string) bool { return len(name) > 8 && name[:8] == "runtime.
 
 // memprofRecords reads the C core's buckets. Each stack starts at the
 // allocating function, as gc's: the frames of the C core (no pc table
-// entry) and of package runtime before it are dropped.
+// entry, or in a MARMOT_MSAMPLE build a C function's entry) and of package
+// runtime before it are dropped.
 func memprofRecords(inuseZero bool) []memprofRec {
 	z := int32(0)
 	if inuseZero {
@@ -61,7 +62,8 @@ func memprofRecords(inuseZero bool) []memprofRec {
 				k := 0
 				for k < int(r.nstk) {
 					m := pcFrames(r.stk[k]-1, fr[:])
-					if m > 0 && !inRuntime(fr[m-1].namePrefix+fr[m-1].name) {
+					if m > 0 && !inRuntime(fr[m-1].namePrefix+fr[m-1].name) &&
+						!(msampleBuild && frameKindOf(&fr[m-1]) == frameC) {
 						break
 					}
 					k++

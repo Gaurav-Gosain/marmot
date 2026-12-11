@@ -44,6 +44,7 @@ test suite include:
 
 Known gaps: `reflect.MakeFunc`, and parts of `runtime` that expose Go's own scheduler
 internals. CPU profiles from `runtime/pprof` work (see [marmot prof](usage.md#tests-benchmarks-and-profiles)).
+Heap profiles attribute samples to the right allocation sites only with `MARMOT_MSAMPLE=1` (see [usage](usage.md)).
 
 ## Test results
 

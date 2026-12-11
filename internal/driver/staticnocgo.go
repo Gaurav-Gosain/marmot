@@ -19,7 +19,7 @@ func (b *build) staticNoCgo() bool {
 	if v, set := os.LookupEnv("CGO_ENABLED"); !set || v != "0" {
 		return false
 	}
-	if b.goos != "linux" || b.cfg.Emit != "exe" || b.cfg.Race || b.cfg.GPU != "" || b.cfg.BuildMode == "pie" || b.traceV2() {
+	if b.goos != "linux" || b.cfg.Emit != "exe" || b.cfg.Race || b.cfg.GPU != "" || b.cfg.BuildMode == "pie" || b.traceV2() || b.msample() {
 		return false
 	}
 	// rtLib and crossSysroot answer for a static build.

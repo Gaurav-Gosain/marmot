@@ -183,6 +183,7 @@ change the cap.
 | `MARMOT_GPU_FMA=1` | Opt-in. With `-gpu`, `go for` loops on the GPU can fuse a multiply and an add into one instruction (FMA). Float results can then differ from the CPU in the last bits. |
 | `MARMOT_ESC_CAPTURE=1` | Opt-in. A value stored into a variable that closures capture escapes only if a load of the variable escapes or a capturing closure escapes. Closures that stay in the frame and only read the variable then keep the value on the stack. |
 | `MARMOT_DWARF=1` | Linux: keep DWARF line tables and the function symbols in the binary. gdb and lldb can then stop at file:line, and `perf report` shows function names and lines. The binary is larger. `MARMOT_DWARF=raw` does not compress the sections. Delve does not work with marmot binaries. |
+| `MARMOT_MSAMPLE=1` | Opt-in. Native builds: the heap profile (`runtime.MemProfile`, the pprof heap and allocs profiles) samples allocations as gc does, at the line that allocates. Without it, the runtime samples only allocations that take its slow path, so a site can get too many samples or none. With `runtime.MemProfileRate = 1` it records every allocation. Build the runtime for it once with `make -C runtime/core msample` in the marmot root. |
 
 ### marmot.env
 

@@ -645,11 +645,22 @@ static void mcache_refill(mcache *c, uint32_t spc) {
 mcache *mcache_new(void) {
   mcache *c = persistent_alloc(sizeof(mcache), 64);
   for (int i = 0; i < NUM_SPANCLASS; i++) c->e[i].span = &empty_span;
+#if RT_MSAMPLE
+  memprof_arm(c);
+#endif
   spin_lock(&heap_lock);
   all_mcaches[nmcaches++] = c;
   spin_unlock(&heap_lock);
   return c;
 }
+
+#if RT_MSAMPLE
+void mcache_arm_all(void) {
+  spin_lock(&heap_lock);
+  for (int32_t i = 0; i < nmcaches; i++) memprof_arm(all_mcaches[i]);
+  spin_unlock(&heap_lock);
+}
+#endif
 
 // World stopped. Return all cached spans; central lists are rebuilt by the
 // sweep that follows.
@@ -763,8 +774,17 @@ static void *alloc_small_locked(mcache *c, uint32_t spc, uintptr_t size,
   return (void *)p;
 }
 
+#if RT_MSAMPLE
+// The frame of the exported allocation function: the profile's stack starts
+// at its caller.
+#define ALLOC_FP , void *entry_fp
+#define ALLOC_FP_ARG , __builtin_frame_address(0)
+#else
+#define ALLOC_FP
+#define ALLOC_FP_ARG
+#endif
 static void *alloc_slow(uintptr_t size, uint32_t kind, const uint8_t *ptrmap, uintptr_t elemsize,
-                        bool zero) {
+                        bool zero ALLOC_FP) {
   if (size == 0) return zerobase;
   if (kind > RT_ALLOC_PRECISE) rt_throw("rt_alloc: bad kind");
   if (kind == RT_ALLOC_PRECISE && (!ptrmap || elemsize == 0 || elemsize % WORDSZ != 0))
@@ -796,7 +816,11 @@ static void *alloc_slow(uintptr_t size, uint32_t kind, const uint8_t *ptrmap, ui
   }
   if (atomic_load_explicit(&heap_live, memory_order_relaxed) >= gc_trigger && gc_trigger != UINT64_MAX)
     gc_collect(false);
+#if RT_MSAMPLE
+  memprof_count(p, size, size > MAX_SMALL ? size : rt_class_size[size_class(size)], entry_fp);
+#else
   memprof_maybe(p, size, __builtin_frame_address(0));
+#endif
   return p;
 }
 
@@ -804,14 +828,14 @@ void *rt_alloc_slow(uintptr_t size, uint32_t kind, const uint8_t *ptrmap, uintpt
 #if !RT_ARCH_WASM32  // wasm has no __builtin_return_address, and no asynchronous preemption
   if (UNLIKELY(preempt_on)) preempt_kept((uintptr_t)__builtin_return_address(0));
 #endif
-  return alloc_slow(size, kind, ptrmap, elemsize, true);
+  return alloc_slow(size, kind, ptrmap, elemsize, true ALLOC_FP_ARG);
 }
 
 // MARMOT_POISON: rt_alloc_nozero memory is filled with 0xFB (0xFA marks
 // freed memory), so a caller that reads a byte it did not write sees a
 // nonzero value in tests instead of a lucky zero.
 NOINLINE void *rt_alloc_nozero_slow(uintptr_t size) {
-  void *p = alloc_slow(size, RT_ALLOC_NOSCAN, NULL, 0, false);
+  void *p = alloc_slow(size, RT_ALLOC_NOSCAN, NULL, 0, false ALLOC_FP_ARG);
   if (UNLIKELY(rt_poison) && size) __builtin_memset(p, 0xFB, size);
   if (SNAP_SLACK && size - 1 < MAX_SMALL) {
     uintptr_t cs = rt_class_size[size_class(size)];
@@ -843,6 +867,12 @@ RT_API void *rt_alloc_nozero(uintptr_t size) {
       if (UNLIKELY(rt_gc_marking)) gc_mark_new(fr);
       m->mcache->nreuse++;
       m->mcache->reuse_bytes += rt_class_size[cls];
+#if RT_MSAMPLE
+      if (UNLIKELY((m->mcache->next_sample -= (int64_t)rt_class_size[cls]) < 0)) {
+        m->locks--;
+        return rt_alloc_sampled(fr, size);
+      }
+#endif
       m->locks--;
       return fr;
     }
@@ -855,6 +885,12 @@ RT_API void *rt_alloc_nozero(uintptr_t size) {
       if (LIKELY(idx < s->nelems && (fi % 64 != 0 || fi == s->nelems))) {
         s->alloc_cache = (cache >> b) >> 1;
         s->freeindex = fi;
+#if RT_MSAMPLE
+        if (UNLIKELY((m->mcache->next_sample -= (int64_t)s->elemsize) < 0)) {
+          m->locks--;
+          return rt_alloc_sampled((void *)(s->base + idx * s->elemsize), size);
+        }
+#endif
         m->locks--;
         return (void *)(s->base + idx * s->elemsize);
       }
@@ -906,6 +942,12 @@ RT_API void *rt_alloc(uintptr_t size, uint32_t kind, const uint8_t *ptrmap, uint
       } else {
         rt_alloc_finish(p, size, es, kind, ptrmap, elemsize, true);
       }
+#if RT_MSAMPLE
+      if (UNLIKELY((m->mcache->next_sample -= (int64_t)es) < 0)) {
+        m->locks--;
+        return rt_alloc_sampled(fr, size);
+      }
+#endif
       m->locks--;
       return fr;
     }
@@ -930,6 +972,12 @@ RT_API void *rt_alloc(uintptr_t size, uint32_t kind, const uint8_t *ptrmap, uint
         } else {
           rt_alloc_finish(p, size, es, kind, ptrmap, elemsize, zero);
         }
+#if RT_MSAMPLE
+        if (UNLIKELY((m->mcache->next_sample -= (int64_t)es) < 0)) {
+          m->locks--;
+          return rt_alloc_sampled((void *)p, size);
+        }
+#endif
         m->locks--;
         return (void *)p;
       }
