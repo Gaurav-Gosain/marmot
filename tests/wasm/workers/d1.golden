@@ -1,0 +1,26 @@
+check 200
+create: <nil>
+insert: {RowsAffected:1 LastInsertID:1} <nil>
+insert nulls: {RowsAffected:1 LastInsertID:2} <nil>
+insert 2^53: argument 1: integer 9007199254740992 is beyond 2^53, which D1 cannot hold exactly
+columns: [id name n f b at]
+row: 1 "héllo" 42 2.5 []byte{0x0, 0x1, 0xff} "2026-12-11T10:30:00Z"
+row: 2 <nil> 9007199254740991 <nil> <nil> <nil>
+typed: true 2.5 [0 1 255] <nil>
+no row: true
+null into string: workers: column name: the value is NULL: scan into *any, or use a sql.Null type through database/sql
+big into int64: workers: column 9007199254740993: integer beyond 2^53 lost precision in D1: scan into *float64
+big into float64: 9.007199254740992e+15 <nil>
+bad sql fails: true
+batch: [{RowsAffected:1 LastInsertID:3} {RowsAffected:2 LastInsertID:3}] <nil>
+failed batch: true, rows kept 0
+sql exec: id 4 rows 1
+sql nulls: {String: Valid:false} {Float64:0 Valid:false} <nil>
+sql big into int64 fails: true
+sql names: ["héllo" "a" "sql"] <nil>
+sql prepared: 7 <nil>
+sql tx: workers: D1 has no interactive transactions: use D1(name).Batch
+sql no rows: true
+missing binding: workers: no D1 binding MISSING
+cancelled: true
+done

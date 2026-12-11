@@ -421,10 +421,14 @@ class d1Out {
     else if (ArrayBuffer.isView(x)) this.bytes(4, new Uint8Array(x.buffer, x.byteOffset, x.byteLength));
     else this.bytes(3, enc.encode(String(x)));
   }
+  // result appends changes and the last row id: two int64s, no tags.
   result(r) {
     const m = (r && r.meta) || {};
-    this.tagged(1, m.changes || 0);
-    this.tagged(1, m.last_row_id || 0);
+    const b = new Uint8Array(16);
+    const d = new DataView(b.buffer);
+    d.setBigInt64(0, BigInt(m.changes || 0), true);
+    d.setBigInt64(8, BigInt(m.last_row_id || 0), true);
+    this.parts.push(b);
   }
   done() {
     return value(concat(this.parts));

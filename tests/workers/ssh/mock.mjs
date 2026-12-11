@@ -219,7 +219,8 @@ let ok = true;
   const errs = [];
   const realError = console.error;
   console.error = (...a) => errs.push(a.join(" "));
-  const sessionOk = await run(label, "curve25519-sha256", (r) => m.default.fetch(r, {}, { waitUntil() {} }));
+  // mlkem768x25519 needs the deepest stack: over 64K, so over 32K too.
+  const sessionOk = await run(label, "mlkem768x25519-sha256", (r) => m.default.fetch(r, {}, { waitUntil() {} }));
   const later = await Promise.race([
     m.default.fetch(new Request("https://w.example/"), {}, { waitUntil() {} }).then((r) => r, (e) => e),
     sleep(2000).then(() => "no answer in 2 s"),

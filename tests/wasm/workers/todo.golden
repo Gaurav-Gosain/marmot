@@ -1,0 +1,12 @@
+list 200 text/html; charset=utf-8 items 0 done 0
+timing true
+add 303 /
+list 200 text/html; charset=utf-8 items 2 done 0
+timing true
+escaped true
+toggle 303
+list 200 text/html; charset=utf-8 items 2 done 1
+timing true
+add empty 400
+toggle no id 400
+debug off 404

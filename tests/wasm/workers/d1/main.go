@@ -105,9 +105,14 @@ func check(w http.ResponseWriter, r *http.Request) {
 		say("sql exec: id %d rows %d", id, ra)
 	}
 	var ns sql.NullString
-	var nn sql.NullInt64
-	err = sdb.QueryRowContext(ctx, "SELECT name, n FROM t WHERE id = ?", 2).Scan(&ns, &nn)
-	say("sql nulls: %+v %+v %v", ns, nn, err)
+	var nf sql.NullFloat64
+	err = sdb.QueryRowContext(ctx, "SELECT name, f FROM t WHERE id = ?", 2).Scan(&ns, &nf)
+	say("sql nulls: %+v %+v %v", ns, nf, err)
+	// The batch above made row 2's n 2^53, beyond what D1 holds exactly:
+	// database/sql gets a float64, which does not scan into an int64.
+	var n64 int64
+	err = sdb.QueryRowContext(ctx, "SELECT n FROM t WHERE id = ?", 2).Scan(&n64)
+	say("sql big into int64 fails: %v", err != nil)
 	srows, err := sdb.QueryContext(ctx, "SELECT name FROM t WHERE name IS NOT NULL ORDER BY id")
 	if err != nil {
 		fail("sql query", err)

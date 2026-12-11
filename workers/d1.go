@@ -346,7 +346,7 @@ func (v value) any() any {
 	return nil
 }
 
-var errNull = errors.New("NULL into a non-pointer value: scan into *any")
+var errNull = errors.New("the value is NULL: scan into *any, or use a sql.Null type through database/sql")
 
 func (v value) int() (int64, error) {
 	switch v.tag {
