@@ -46,7 +46,9 @@ const cpu = () => {
 };
 const wasm = await WebAssembly.compile(await readFile(join(dist, "app.wasm")));
 globalThis.__appWasm = wasm;
-const src = (await readFile(join(dist, "worker.mjs"), "utf8")).replace('import wasm from "./app.wasm";', "const wasm = globalThis.__appWasm;");
+const src = (await readFile(join(dist, "worker.mjs"), "utf8"))
+  .replace('import wasm from "./app.wasm";', "const wasm = globalThis.__appWasm;")
+  .replace('import { env as workerEnv } from "cloudflare:workers";', "const workerEnv = globalThis.__workerEnv || {};");
 
 // The mock WebSocketPair: the server end sends to the client process.
 let current = null;
@@ -200,5 +202,40 @@ let ok = true;
   o = new m.MarmotObject(state, {});
   ok = (await run("object, mlkem768x25519, first request an upgrade", "mlkem768x25519-sha256", (r) => o.fetch(r), o)) && ok;
   realClearTimeout(alarm);
+}
+// A program that stops. A Worker var reaches the Go runtime: with
+// MARMOT_STACKSIZE=32K (the default is larger) the SSH handshake overflows
+// its goroutine stack, and the stack check stops the program. The isolate
+// must then answer a later request at once with a 500, not run it on what
+// is left of the runtime.
+{
+  const label = "32K stack from a Worker var: the program stops, a later request gets a 500";
+  globalThis.__workerEnv = { MARMOT_STACKSIZE: "32K" };
+  const m = await fresh();
+  globalThis.__workerEnv = undefined;
+  let thrown = null;
+  const onThrow = (e) => (thrown = thrown || e);
+  process.on("uncaughtException", onThrow);
+  const errs = [];
+  const realError = console.error;
+  console.error = (...a) => errs.push(a.join(" "));
+  const sessionOk = await run(label, "curve25519-sha256", (r) => m.default.fetch(r, {}, { waitUntil() {} }));
+  const later = await Promise.race([
+    m.default.fetch(new Request("https://w.example/"), {}, { waitUntil() {} }).then((r) => r, (e) => e),
+    sleep(2000).then(() => "no answer in 2 s"),
+  ]);
+  const text = later instanceof Response ? await later.text() : String(later);
+  console.error = realError;
+  process.off("uncaughtException", onThrow);
+  const why = [];
+  if (sessionOk) why.push("the session went through: the stack var did not reach the runtime");
+  if (!errs.some((l) => l.includes("stack overflow"))) why.push("no stack overflow in the log");
+  if (!thrown) why.push("the stop did not reach the event");
+  if (!(later instanceof Response) || later.status !== 500 || !text.includes("the Go program stopped")) why.push("the later request: " + (later instanceof Response ? later.status + " " + JSON.stringify(text) : text));
+  if (why.length) {
+    console.error("FAIL ssh mock " + label + ": " + why.join("; "));
+    for (const l of errs.slice(-10)) console.error("  " + l);
+    ok = false;
+  } else console.error("ok   ssh mock " + label);
 }
 process.exit(ok ? 0 : 1);

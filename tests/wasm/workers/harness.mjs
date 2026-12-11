@@ -10,7 +10,7 @@ import { join } from "node:path";
 const [dir, which] = process.argv.slice(2);
 const wasm = await WebAssembly.compile(await readFile(join(dir, "app.wasm")));
 let src = await readFile(join(dir, "worker.mjs"), "utf8");
-src = src.replace('import wasm from "./app.wasm";', "const wasm = globalThis.__appWasm;");
+src = src.replace('import wasm from "./app.wasm";', "const wasm = globalThis.__appWasm;").replace('import { env as workerEnv } from "cloudflare:workers";', "const workerEnv = globalThis.__workerEnv || {};");
 globalThis.__appWasm = wasm;
 const worker = (await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"))).default;
 

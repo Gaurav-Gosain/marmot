@@ -64,7 +64,7 @@ test("-target web: run's terminal option gives a terminal", async () => {
 test("-target workers: the log is not a terminal", async () => {
   let src = await readFile(join(root, "internal/driver/workers/worker.mjs"), "utf8");
   assert.ok(src.includes('import wasm from "./app.wasm";'));
-  src = src.replace('import wasm from "./app.wasm";', "const wasm = globalThis.__fdstatWasm;");
+  src = src.replace('import wasm from "./app.wasm";', "const wasm = globalThis.__fdstatWasm;").replace('import { env as workerEnv } from "cloudflare:workers";', "const workerEnv = globalThis.__workerEnv || {};");
   globalThis.__fdstatWasm = new WebAssembly.Module(bytes);
   // _initialize runs at import, and its proc_exit throws the exit.
   const err = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64")).then(() => null, (e) => e);

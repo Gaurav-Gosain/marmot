@@ -16,6 +16,7 @@
 // all the work after the upgrade counts against the upgrade request, and
 // a session ends when that request runs out of CPU time.
 import wasm from "./app.wasm";
+import { env as workerEnv } from "cloudflare:workers";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -58,6 +59,20 @@ class Exit extends Error {
 }
 
 const ESUCCESS = 0, EBADF = 8, ENOSYS = 52;
+
+// environ is the program's environment, NUL-terminated entries: the
+// defaults below, then each Worker var (a string binding) whose name starts
+// with MARMOT_, which wins over a default. The Go runtime reads it at
+// startup, in the global scope, where only the importable env has the
+// bindings. MARMOT_STACKSIZE: the runtime's default of 64 KiB overflowed in
+// the SSH handshake of real programs (x/crypto/ssh with Bubble Tea: the
+// deepest stack is between 64 and 96 KiB), and the stack check stops the
+// program then.
+const environ = (() => {
+  const m = new Map([["MARMOT_STACKSIZE", "256K"]]);
+  for (const [k, v] of Object.entries(workerEnv || {})) if (k.startsWith("MARMOT_") && typeof v === "string") m.set(k, v);
+  return [...m].map(([k, v]) => enc.encode(k + "=" + v + "\0"));
+})();
 const lines = ["", "", ""];
 const nowNs = () => BigInt(Math.round(performance.now() * 1e6));
 const wasi = {
@@ -72,11 +87,19 @@ const wasi = {
     return ESUCCESS;
   },
   environ_sizes_get(pn, pb) {
-    view().setUint32(pn, 0, true);
-    view().setUint32(pb, 0, true);
+    view().setUint32(pn, environ.length, true);
+    view().setUint32(pb, environ.reduce((n, e) => n + e.length, 0), true);
     return ESUCCESS;
   },
-  environ_get: () => ESUCCESS,
+  environ_get(p, b) {
+    for (const e of environ) {
+      view().setUint32(p, b, true);
+      u8().set(e, b);
+      p += 4;
+      b += e.length;
+    }
+    return ESUCCESS;
+  },
   clock_res_get(id, p) {
     view().setBigUint64(p, 1000n, true);
     return ESUCCESS;
@@ -201,11 +224,54 @@ function readHeaders(b) {
   return [h, o];
 }
 
+// ---- calls into Go ----
+
+// stopped is the error that ended the Go program (an exit, a fatal error
+// such as a stack overflow, a trap), or null. The runtime's state is gone
+// then, and a later call into Go runs on what is left of it ("two
+// goroutines wait for idle"). So every call into Go goes through call, and
+// after a stop the Worker refuses events: requests get a 500, WebSockets
+// are closed, and no timer or alarm calls Go. A new isolate starts the
+// program again.
+let stopped = null;
+
+function call(f) {
+  if (stopped) throw stopped;
+  try {
+    return f();
+  } catch (e) {
+    stop(e);
+    throw e;
+  }
+}
+
+function stop(e) {
+  if (stopped) return;
+  stopped = e;
+  console.error("marmot: the Go program stopped (" + ((e && e.message) || e) + "). This isolate refuses later events.");
+  if (timer !== null) clearTimeout(timer);
+  timer = null;
+  for (const s of sockets.values()) {
+    try {
+      s.ws.close(1011, "the Go program stopped");
+    } catch {}
+  }
+  sockets.clear();
+  for (const r of requests.values()) {
+    r.reject(e);
+    r.done();
+  }
+  requests.clear();
+}
+
+const stoppedText = () => "the Go program stopped: " + ((stopped && stopped.message) || stopped) + "\n";
+
 // ---- calls from Go ----
 
 // after runs an export's returned idle state: a timeout for Go's next
 // timer.
 function after(ns) {
+  if (stopped) return;
   ns = Number(ns);
   if (objectState && sockets.size > 0 && (ns < 0 || ns / 1e6 > KEEP_MS)) ns = KEEP_MS * 1e6;
   if (ns < 0) return;
@@ -232,7 +298,7 @@ function after(ns) {
   timer = setTimeout(() => {
     timer = null;
     timerAt = Infinity;
-    after(ex.marmot_host_tick());
+    after(call(() => ex.marmot_host_tick()));
   }, ms);
 }
 
@@ -243,7 +309,7 @@ function track(p) {
   p.then(
     (r) => results.set(h, r),
     (e) => results.set(h, { status: 2, bytes: enc.encode(String(e && e.message ? e.message : e)) }),
-  ).then(() => after(ex.marmot_host_complete(h)));
+  ).then(() => stopped || after(call(() => ex.marmot_host_complete(h))));
   return h;
 }
 
@@ -376,8 +442,9 @@ let nextSocket = 1;
 function park(o, ready, give) {
   const h = nextHandle++;
   const answer = (r) => {
+    if (stopped) return;
     results.set(h, r);
-    after(ex.marmot_host_complete(h));
+    after(call(() => ex.marmot_host_complete(h)));
   };
   if (o.wake) {
     const old = o.wake;
@@ -444,6 +511,15 @@ function closed(s) {
 // restart, Go's sessions are gone, and such a socket is closed.
 const instance = Math.random().toString(36).slice(2);
 
+// refuse closes ws when the Go program has stopped.
+function refuse(ws) {
+  if (!stopped) return false;
+  try {
+    ws.close(1011, "the Go program stopped");
+  } catch {}
+  return true;
+}
+
 // socketOf returns the state of a hibernatable WebSocket ws, or closes ws
 // when this instance did not accept it.
 function socketOf(ws) {
@@ -474,7 +550,7 @@ let atStartup = true;
 {
   const imports = { wasi_snapshot_preview1: new Proxy(wasi, { get: (t, k) => t[k] || (() => ENOSYS) }), workers, marmot_host };
   ex = new WebAssembly.Instance(wasm, imports).exports;
-  ex._initialize();
+  call(() => ex._initialize());
 }
 atStartup = false;
 
@@ -488,10 +564,11 @@ let goStarted = false;
 
 // handle runs request: a WebSocket for a listener, or Go's handler.
 async function handle(request, bindings, ctx) {
+  if (stopped) return new Response(stoppedText(), { status: 500 });
   env = bindings;
   if (!goStarted) {
     goStarted = true;
-    after(ex.marmot_host_tick());
+    after(call(() => ex.marmot_host_tick()));
   }
   if (isUpgrade(request) && listening.has(new URL(request.url).pathname)) return upgrade(request);
   const parts = [];
@@ -506,7 +583,7 @@ async function handle(request, bindings, ctx) {
   return new Promise((resolve, reject) => {
     requests.set(id, { record: concat(parts), body, method: request.method, resolve, reject, done, writer: null });
     try {
-      after(ex.marmot_workers_request(id));
+      after(call(() => ex.marmot_workers_request(id)));
     } catch (e) {
       requests.delete(id);
       done();
@@ -539,20 +616,24 @@ export class MarmotObject {
     return handle(request, this.bindings, null);
   }
   webSocketMessage(ws, d) {
+    if (refuse(ws)) return;
     const s = socketOf(ws);
     if (s) message(s, d);
   }
   webSocketClose(ws) {
+    if (refuse(ws)) return;
     const s = socketOf(ws);
     if (s) closed(s);
   }
   webSocketError(ws) {
+    if (refuse(ws)) return;
     const s = socketOf(ws);
     if (s) closed(s);
   }
   alarm() {
     alarmAt = Infinity;
+    if (stopped) return;
     env = this.bindings;
-    after(ex.marmot_host_tick());
+    after(call(() => ex.marmot_host_tick()));
   }
 }
