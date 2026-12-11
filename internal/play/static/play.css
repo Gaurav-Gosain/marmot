@@ -108,7 +108,7 @@ button.primary:disabled { opacity: 0.6; cursor: progress; }
 button.toggle[aria-pressed="false"] { color: var(--muted); }
 /* the stage takes its size from the pane, never from its rows (contain): a change elsewhere in
    the pane, such as the blocks badge, does not lay out thousands of rows again */
-.stage { flex: 1; min-height: 0; overflow: auto; position: relative; border-left: 6px solid var(--ramp, var(--stage-1)); contain: strict; }
+.stage { flex: 1; min-height: 0; overflow: auto; position: relative; contain: strict; }
 .stage pre { margin: 0; padding: var(--space-3) 0; font: var(--text-xs)/1.6 var(--font-mono); white-space: pre; tab-size: 4; }
 .stage .row { display: flex; }
 .stage .src { flex: none; width: 3.4em; text-align: right; padding-right: var(--space-3); color: var(--muted); user-select: none; }
