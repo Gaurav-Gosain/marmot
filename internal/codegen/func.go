@@ -270,7 +270,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 		for i, fv := range fn.FreeVars {
 			p := f.gep(f.ctx, st, 0, i+1)
 			f.vals[fv] = f.load(p, fvt[i])
-			if goFor && !byv[i] && goForInvariant(fv) {
+			if goFor && !byv[i] && (goForInvariant(fv) || f.m.p.goForScalar(fn, i)) {
 				// Loaded once, before the go for loop (gofor.go).
 				f.vals[fv] = f.load(f.vals[fv], fv.Type().(*types.Pointer).Elem())
 				if f.fvValue == nil {

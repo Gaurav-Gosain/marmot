@@ -20,7 +20,8 @@ var sharedEnv = []string{
 	"MARMOT_BACKEND_FLAGS", // the driver passes it on to the backend
 	"MARMOT_CACHE_MAX_MB",  // one cache budget for both
 	"MARMOT_GPU_REMARKS",
-	"MARMOT_ITABCACHE", // per-site itab caches: codegen (llvm dialect) and GoToLLVM (go dialect)
+	"MARMOT_GPU_RESIDENT", // residency regions: go for scalars by value (codegen) and the region pass (Gpu.cpp)
+	"MARMOT_ITABCACHE",    // per-site itab caches: codegen (llvm dialect) and GoToLLVM (go dialect)
 	"MARMOT_LOOPNF_ALIGN",
 	"MARMOT_MAX_JOBS",  // one job limit for both
 	"MARMOT_PANICSITE", // a panic call per check: codegen (llvm dialect) and GoToLLVM (go dialect)

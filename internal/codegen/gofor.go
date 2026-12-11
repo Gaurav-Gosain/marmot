@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"hash/fnv"
+	"os"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -94,6 +95,79 @@ func goForInvariant(fv *ssa.FreeVar) bool {
 		case *ssa.DebugRef:
 		case *ssa.UnOp:
 			if x.Op != token.MUL {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// goForScalars (MARMOT_GPU_RESIDENT=1, shared with the backend): a
+// captured number or bool that the body only reads is also loaded once,
+// before the loop, so the loop gets it by value. Read through its cell, the
+// variable is one of the loop's memory ranges, and on the GPU a residency
+// region must flush before the store that sets it on every pass
+// (backend/lib/Driver/Gpu.cpp).
+var goForScalars = os.Getenv("MARMOT_GPU_RESIDENT") == "1"
+
+// goForScalar reports whether free variable i of the go for body fn is a
+// number or bool that one load before the loop may serve (goForScalars).
+// Unlike a slice, a number can change through a plain store to an alias, so
+// the variable's cell must have no other address: its only users in the
+// enclosing function are stores to it, loads of it and the go for closure.
+// Then no store can change it while the body runs (the body's own users of
+// it are loads, as goForInvariant checks).
+func (p *Program) goForScalar(fn *ssa.Function, i int) bool {
+	if !goForScalars {
+		return false
+	}
+	fv := fn.FreeVars[i]
+	pt, ok := fv.Type().(*types.Pointer)
+	if !ok {
+		return false
+	}
+	b, ok := pt.Elem().Underlying().(*types.Basic)
+	if !ok || b.Info()&(types.IsNumeric|types.IsBoolean) == 0 {
+		return false
+	}
+	for _, r := range *fv.Referrers() {
+		switch x := r.(type) {
+		case *ssa.DebugRef:
+		case *ssa.UnOp:
+			if x.Op != token.MUL {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	site := p.goForSite(fn)
+	if site == nil {
+		return false
+	}
+	mc, ok := site.Call.Args[1].(*ssa.MakeClosure)
+	if !ok || i >= len(mc.Bindings) {
+		return false
+	}
+	cell, ok := mc.Bindings[i].(*ssa.Alloc)
+	if !ok {
+		return false
+	}
+	for _, r := range *cell.Referrers() {
+		switch x := r.(type) {
+		case *ssa.DebugRef:
+		case *ssa.Store:
+			if x.Addr != cell || x.Val == cell {
+				return false
+			}
+		case *ssa.UnOp:
+			if x.Op != token.MUL {
+				return false
+			}
+		case *ssa.MakeClosure:
+			if x != mc {
 				return false
 			}
 		default:
