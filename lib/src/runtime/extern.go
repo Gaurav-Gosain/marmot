@@ -180,10 +180,14 @@ func Caller(skip int) (pc uintptr, file string, line int, ok bool) {
 	// physical frames, expand the inlined calls of each, elide wrappers.
 	var arr [128]uintptr
 	rpc := arr[:]
-	if skip+16 > len(rpc) { // gc's Caller reaches any depth
-		rpc = make([]uintptr, skip+16)
-	}
 	n := callers(getcallerfp(), 0, rpc)
+	if n == len(rpc) && skip+16 > len(rpc) {
+		// gc's Caller reaches any depth: a skip past a full array walks
+		// again into a buffer that holds it. Only such a deep call
+		// allocates.
+		rpc = make([]uintptr, skip+16)
+		n = callers(getcallerfp(), 0, rpc)
+	}
 	c := frameCursor{pcs: rpc[:n]}
 	for {
 		f, p, _, more := c.next()
@@ -231,14 +235,18 @@ func Callers(skip int, pc []uintptr) int {
 	// whose every logical frame is elided. When skip ends inside the inlined
 	// frames of one address, that address comes first and the goroutine
 	// records how many of its frames CallersFrames leaves out.
-	// The walk takes every frame pc and skip can need (gc's Callers is not
-	// capped): a deep stack takes a larger buffer than the array.
+	// gc's Callers is not capped. A walk that fills the array, when pc and
+	// skip can need more, walks again into a buffer that holds them: only
+	// a stack deeper than the array allocates. The runtime's own walks
+	// (the block and mutex profiles) ask for fewer frames than the array
+	// holds and never allocate.
 	var arr [128]uintptr
 	buf := arr[:]
-	if need := len(pc) + skip + 16; need > len(buf) {
-		buf = make([]uintptr, need)
-	}
 	k := callers(getcallerfp(), 0, buf)
+	if need := len(pc) + skip + 16; k == len(buf) && need > len(buf) {
+		buf = make([]uintptr, need)
+		k = callers(getcallerfp(), 0, buf)
+	}
 	c := frameCursor{pcs: buf[:k]}
 	for ; skip > 0; skip-- {
 		if _, _, _, ok := c.next(); !ok {

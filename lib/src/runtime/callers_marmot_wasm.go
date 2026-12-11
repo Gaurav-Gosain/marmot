@@ -13,9 +13,12 @@ func rt_wasm_callers(pc unsafe.Pointer, max int32) int32
 // C runtime frames stay, as in the native walk (callers' skip counts
 // them). Without such a host there are no frames.
 func callers(fp uintptr, skip int, pc []uintptr) int {
-	// The walk's own frames, its caller's and skip come before pc: a stack
-	// deeper than the array takes a larger buffer.
-	var arr [128]uintptr
+	// The walk's own frames, its caller's and skip come before pc. The
+	// array holds them for every walk of the runtime (Callers and Stack
+	// pass 128 entries, tracebacks 100) without allocating. Only a larger
+	// pc, which Callers passes for a stack deeper than its array, takes a
+	// buffer from the heap.
+	var arr [144]uintptr
 	buf := arr[:]
 	if need := len(pc) + skip + 8; need > len(buf) {
 		buf = make([]uintptr, need)
