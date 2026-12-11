@@ -240,6 +240,54 @@ Programs built by marmot record CPU profiles with the standard `runtime/pprof` A
 (`pprof.StartCPUProfile`), so the same profile can be read with `marmot prof` or `go tool
 pprof`. On Linux each thread is sampled on its own CPU clock; on macOS the process timer is used.
 
+## Execution trace and marmot top
+
+A program built with `MARMOT_TRACE_V2=1` in the environment of `marmot build` has the execution
+tracer. It writes the trace format of Go 1.26, so `go tool trace` and `golang.org/x/exp/trace`
+read it. The program can start the tracer with `runtime/trace`, as with gc. To trace a program
+from its start with no change to it, run it with `MARMOT_TRACE=v2=PATH`:
+
+    MARMOT_TRACE_V2=1 marmot build -o app .
+    MARMOT_TRACE=v2=app.trace ./app
+
+- PATH must not exist. A child process gets the same variable, and it does not write over the trace
+  of its parent.
+- A PATH that ends in `/` names a directory. Each process writes its own file there, `trace.N`.
+- `MARMOT_TRACE_PERIOD=MS` sets the length of a generation (1000 ms by default).
+- The trace ends with the last generation that ended before the program exited.
+- The tracer works in native builds without `-race` and `-static`.
+
+`marmot top` shows a running program from its trace: a strip of heap, goroutines, GC cycles and
+stop-the-world pauses per generation, goroutine lanes coloured by state and wait reason, and the
+sites that blocked the longest. Build it from `tools/marmot-top` (a module of its own):
+
+    cd tools/marmot-top && go build -o marmot-top .
+    marmot-top app.trace          # follow a trace that a program writes
+    marmot-top -- ./app ARGS      # run the program with the tracer on and follow it
+
+With `--`, the output of the program goes to `output.log` beside the trace. For a program that uses
+the terminal, such as a TUI, run it in one pane with `MARMOT_TRACE=v2=FILE` and `marmot-top FILE` in
+another.
+
+| Key | Action |
+|---|---|
+| left, right | move the window by one generation |
+| shift+left, shift+right | widen or narrow the window |
+| f | follow the newest generation |
+| space | pause the view |
+| up, down, enter | select a group, open it into its goroutines |
+| q | quit |
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-mem` | 64 | memory limit of marmot-top in MiB; it also sets how many lane segments it keeps |
+| `-frames` | 480 | generations to keep |
+| `-segs` | from `-mem` | lane segments to keep |
+| `-period` | 250 | generation length in ms for a program that marmot-top runs |
+| `-once` | off | read a trace file to its end and stop following it |
+
+A trace grows by about 2.5 MB a minute for an interactive program at a 250 ms period.
+
 ## Race detector
 
 `-race` builds the program with the data race detector, as `go build -race` does. Use it with

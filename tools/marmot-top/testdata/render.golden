@@ -1,0 +1,29 @@
+marmot top  fixture  ended  gen 6  window 5 gen, 505ms
+heap        ▄▆▅█▇▇                                                    8.1 MB of goal 8.6 MB
+goroutines  ██████                                                    11, 1 running
+GC          █▆█▄▆                                                     16 cycles in the window
+STW         ▂▇█▂▃                                                     p99 6.023ms, max 6.023ms
+goroutines (5 groups)        █running █runnable █syscall █chan █sync █sleep █GC █I/O █other wait
+▾ (runtime) (3)              ███████████████████████████████████████████████████████████████████████
+    g2                       ███████████████████████████████████████████████████████████████████████
+    g5                       ███████████████████████████████████████████████████████████████████████
+    g11                      ███████████████████████████████████████████████████████████████████████
+▸ (tracer) (2)               ███████████████████████████████████████████████████████████████████████
+▸ main.init (1)              ███████████████████████████████████████████████████████████████████████
+▸ main.sleeper (1)           ███████████████████████████████████████████████████████████████████████
+▸ main.worker (4)            ███████████████████████████████████████████████████████████████████████
+
+
+
+
+
+
+
+blocked longest in the window
+█ 1.442895s  sync.Mutex.Lock        sync.runtime_SemacquireMutex:48 < sync.(*Mutex).lockSlow:149 < …
+█ 500.076ms  select                 main.sleeper:36 < main.main$thunk2:1 < runtime.gostart:140      
+█ 479.909ms  sleep                  time.Sleep:20 < main.worker:29 < main.main$thunk1:1 < runtime.g…
+█ 331.408ms  sleep                  time.Sleep:20 < main.main:56                                    
+█ 137.456ms  chan send              main.main:55                                                    
+█  11.675ms  chan receive           main.worker:20 < main.main$thunk1:1 < runtime.gostart:140       
+←/→ move  shift+←/→ widen/narrow  f follow  space pause  ↑/↓ select  enter open  q quit
