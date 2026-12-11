@@ -17,6 +17,13 @@
 // A program that imports the package needs a host with its imports (module
 // "fetch"): it runs in the page's terminal, and other wasip1 hosts refuse
 // to start it. Built for any other system, the import changes nothing.
+//
+// # Differences from Go
+//
+// In Go's wasip1 port, net/http has no network, and http.Get returns an
+// error. With this package, the same call fetches through the page. On the
+// host, requests use the network as usual, so a program that imports the
+// package runs its tests there.
 package fetch
 
 import (

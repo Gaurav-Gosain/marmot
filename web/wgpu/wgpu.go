@@ -10,7 +10,22 @@
 // render pipelines, command encoders, passes, the queue and the canvas
 // surface. Samplers, textures as bindings, depth and stencil, and render
 // bundles are not there yet.
+//
+// Web builds only: the package works in a program built with marmot build
+// -target web. Serve the output directory (see package web). The browser
+// must support WebGPU.
+//
+// # Differences from Go
+//
+// gc has no web target. The package builds for every target, so a program
+// that imports it builds and runs its tests on the host. Outside a marmot
+// web build, a function with an error result returns an error, and the
+// other functions panic with "wgpu: needs marmot build -target web".
+// Calls that wait for the browser, such as RequestAdapter and MapAsync,
+// return when the result is there.
 package wgpu
+
+//go:generate go test -run TestHostStubs -update
 
 import "unsafe"
 

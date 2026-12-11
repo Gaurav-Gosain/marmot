@@ -1,0 +1,15 @@
+package mgo_test
+
+import "fmt"
+
+// In a .mgo file, go for runs the iterations of a loop at the same time.
+// Each iteration writes only its own element of y.
+func Example_goFor() {
+	const n = 8
+	y := make([]float32, n)
+	go for i := range n {
+		y[i] = float32(i) * 0.5
+	}
+	fmt.Println(y)
+	// Output: [0 0.5 1 1.5 2 2.5 3 3.5]
+}

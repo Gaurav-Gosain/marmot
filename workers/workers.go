@@ -13,8 +13,20 @@
 //		workers.Serve(nil)
 //	}
 //
-// Outside a Worker (any other target) the package builds, and Serve
-// reports an error.
+// Build the program into a directory. marmot writes app.wasm, worker.mjs
+// and wrangler.jsonc there. Run it locally with wrangler, and deploy it with
+// wrangler:
+//
+//	marmot build -target workers -o worker ./cmd/api
+//	cd worker && npx wrangler dev
+//	npx wrangler deploy
+//
+// # Differences from Go
+//
+// gc has no Workers target. The package builds for every target. Outside a
+// Worker, Serve and the KV methods return ErrNotWorker, and Env returns "".
+// The handlers are plain net/http handlers, so the tests of a program run
+// them on the host with net/http/httptest.
 package workers
 
 import (

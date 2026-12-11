@@ -27,8 +27,16 @@
 //
 // In Go, call the methods: Add, Sub, Scale, Mul, MulVec.
 //
-// Every method has a plain Go body that any Go compiler builds. marmot
-// compiles the hot methods (Mul, MulVec, Dot, Cross) to vector code.
+// # Differences from Go
+//
+// The package is plain Go. gc builds it, and every method has a plain Go
+// body. Two things need marmot:
+//
+//   - The operators on vectors and matrices are .mgo syntax. gc does not
+//     read .mgo files. Run marmot gen to write the plain Go, or build with
+//     marmot and MARMOT_MGO=1.
+//   - marmot compiles the hot methods (Mul, MulVec, Dot, Cross) to vector
+//     instructions. gc compiles them to scalar code.
 //
 // Operations follow the Go rules for float32 and float64 arithmetic: no
 // fused multiply-add is assumed, so results match across compilers within

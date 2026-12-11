@@ -12,6 +12,17 @@
 // Objects (buffers, shaders, uniform locations) are handles into a table
 // on the JavaScript side. Release one that the program gets often, such
 // as a uniform location that it looks up each frame.
+//
+// Web builds only: the package works in a program built with marmot build
+// -target web. Serve the output directory (see package web). Package web
+// gives the frame loop, the size of the canvas and its input.
+//
+// # Differences from Go
+//
+// gc has no web target. The package builds for every target, so a program
+// that imports it builds and runs its tests on the host. Outside a marmot
+// web build, GetContext returns an error, and the methods of a Context
+// panic with "webgl: needs marmot build -target web".
 package webgl
 
 //go:generate go test ../../internal/webidl -run TestWebGLBindings -update

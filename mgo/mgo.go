@@ -1,5 +1,30 @@
-// Package mgo is the run time support of the .mgo lowering: the Go code
-// that marmot gen writes for a .mgo file calls these functions.
+// Package mgo is the run time support of the .mgo lowering. A .mgo file is
+// Go with the additions of marmot, and marmot gen lowers it to plain Go. The
+// Go code that marmot gen writes calls the functions of this package. Go
+// code can also call them directly.
+//
+// A go for statement runs the iterations of a loop at the same time:
+//
+//	go for i := range n {
+//		y[i] = a*x[i] + y[i]
+//	}
+//
+// marmot gen writes the loop as a call of ParallelFor, with a body that
+// runs one range [lo, hi) of the iterations:
+//
+//	mgo.ParallelFor(int(n), func(lo, hi int) {
+//		first, last := mgo.Bounds(n, lo, hi)
+//		for i := first; i < last; i++ {
+//			y[i] = a*x[i] + y[i]
+//		}
+//	})
+//
+// # Differences from Go
+//
+// The package is plain Go, and gc builds the lowered code. Under gc,
+// ParallelFor runs the ranges on goroutines. marmot runs the body once over
+// [0, n) as one parallel loop of its loop parallelizer. With -gpu, marmot
+// runs the loop on the GPU when the loop qualifies.
 package mgo
 
 import (

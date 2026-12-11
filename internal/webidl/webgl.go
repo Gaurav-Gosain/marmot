@@ -2,8 +2,8 @@ package webidl
 
 // WebGL generates package web/webgl from WebGL 2 (webgl1.idl and
 // webgl2.idl in testdata, from w3c/webref): TestWebGLBindings writes or
-// checks web/webgl/webgl_gen.go, web/webgl/webgl_gen_web.go and
-// internal/driver/web/webgl.mjs.
+// checks web/webgl/webgl_gen.go, web/webgl/webgl_gen_web.go, the host
+// stubs web/webgl/webgl_gen_other.go and internal/driver/web/webgl.mjs.
 var WebGL = Config{
 	Package:    "webgl",
 	Module:     "webgl",

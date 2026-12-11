@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Gaurav-Gosain/marmot/internal/hoststub"
 )
 
 var update = flag.Bool("update", false, "write the generated bindings in place of checking them")
@@ -18,10 +20,27 @@ func TestWebGLBindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	other, err := hoststub.Generate(out.Methods, [][]byte{out.Types}, hoststub.Config{
+		Package:    WebGL.Package,
+		Constraint: "!(" + WebGL.BuildTag + ")",
+		From:       "webgl_gen_web.go",
+		Err:        "errNotWeb",
+		Panic:      "webgl: needs marmot build -target web",
+		ErrDecl:    `var errNotWeb = errors.New("webgl: the program does not run in a web page (build with -target web)")`,
+		ErrImports: []string{"errors"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A stub never looks like it worked: it panics or returns errNotWeb.
+	if err := hoststub.Verify(other, "errNotWeb"); err != nil {
+		t.Error(err)
+	}
 	files := map[string][]byte{
-		"../../web/webgl/webgl_gen.go":     out.Types,
-		"../../web/webgl/webgl_gen_web.go": out.Methods,
-		"../driver/web/webgl.mjs":          out.JS,
+		"../../web/webgl/webgl_gen.go":       out.Types,
+		"../../web/webgl/webgl_gen_web.go":   out.Methods,
+		"../../web/webgl/webgl_gen_other.go": other,
+		"../driver/web/webgl.mjs":            out.JS,
 	}
 	for path, want := range files {
 		if *update {
