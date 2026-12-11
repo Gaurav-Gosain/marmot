@@ -111,6 +111,47 @@ if ok_parser and parser then
   has(19, 10, "function.method.call") -- Println, from the inherited Go queries
   local ok_f, f = pcall(vim.treesitter.query.get, "mgo", "folds")
   check("folds query compiles", ok_f and f ~= nil, f)
+
+  -- kernel func, shared var and go for, in a buffer outside the module.
+  local gb = vim.api.nvim_create_buf(true, true)
+  vim.api.nvim_buf_set_lines(gb, 0, -1, false, {
+    "package main", -- 0
+    "",
+    "kernel func scale(t gpu.Thread, a float32, x []float32) {", -- 2
+    "\tshared var tile [64]float32", -- 3
+    "\ttile[t.Local.X] = a * x[t.Global.X]",
+    "\tt.Barrier()",
+    "}",
+    "",
+    "func run(x []float32) {", -- 8
+    "\tgo for i := range len(x) {", -- 9
+    "\t\tx[i]++",
+    "\t}",
+    "\tshared := 1", -- 12
+    "\t_ = shared",
+    "}",
+  })
+  vim.bo[gb].filetype = "mgo"
+  local gp = vim.treesitter.get_parser(gb, "mgo")
+  check("kernel, shared var and go for parse without errors", not gp:parse()[1]:root():has_error())
+  local function gcaps(row, col)
+    local names = {}
+    for _, c in ipairs(vim.treesitter.get_captures_at_pos(gb, row, col)) do
+      names[#names + 1] = c.capture
+    end
+    return " " .. table.concat(names, " ") .. " "
+  end
+  local function ghas(row, col, want, yes)
+    local got = gcaps(row, col)
+    local found = got:find(" " .. want .. " ", 1, true) ~= nil
+    check(("%s capture %s at %d:%d"):format(yes and "has" or "no", want, row, col), found == yes, got)
+  end
+  ghas(2, 0, "keyword.modifier", true) -- kernel
+  ghas(2, 12, "function", true) -- scale
+  ghas(3, 1, "keyword.modifier", true) -- shared
+  ghas(9, 1, "keyword.coroutine", true) -- go
+  ghas(9, 4, "keyword.repeat", true) -- for
+  ghas(12, 1, "keyword.modifier", false) -- shared as a variable
 end
 
 -- LSP.

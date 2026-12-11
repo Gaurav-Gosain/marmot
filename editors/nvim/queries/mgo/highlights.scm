@@ -4,6 +4,13 @@
 
 "match" @keyword.conditional
 
+; kernel func and shared var. go of go for is a Go keyword, which the Go
+; queries color.
+[
+  "kernel"
+  "shared"
+] @keyword.modifier
+
 (try_expression
   "?" @keyword.exception)
 

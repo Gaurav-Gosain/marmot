@@ -108,6 +108,10 @@
         {
           "type": "SYMBOL",
           "name": "enum_declaration"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "kernel_declaration"
         }
       ]
     },
@@ -2380,6 +2384,14 @@
         {
           "type": "SYMBOL",
           "name": "match_statement"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "shared_var_declaration"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "go_for_statement"
         }
       ]
     },
@@ -3539,6 +3551,10 @@
               {
                 "type": "STRING",
                 "value": "match"
+              },
+              {
+                "type": "STRING",
+                "value": "shared"
               }
             ]
           },
@@ -7096,6 +7112,57 @@
           }
         ]
       }
+    },
+    "kernel_declaration": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "kernel"
+        },
+        {
+          "type": "FIELD",
+          "name": "function",
+          "content": {
+            "type": "SYMBOL",
+            "name": "function_declaration"
+          }
+        }
+      ]
+    },
+    "shared_var_declaration": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "shared"
+        },
+        {
+          "type": "FIELD",
+          "name": "declaration",
+          "content": {
+            "type": "SYMBOL",
+            "name": "var_declaration"
+          }
+        }
+      ]
+    },
+    "go_for_statement": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "go"
+        },
+        {
+          "type": "FIELD",
+          "name": "loop",
+          "content": {
+            "type": "SYMBOL",
+            "name": "for_statement"
+          }
+        }
+      ]
     },
     "try_expression": {
       "type": "PREC",

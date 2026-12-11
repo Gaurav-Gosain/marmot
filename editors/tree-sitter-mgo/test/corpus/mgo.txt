@@ -504,3 +504,384 @@ enum Expr {
         (type_identifier))
       (enum_variant
         (type_identifier)))))
+
+============================================================
+kernel: kernel func with shared var and Barrier
+============================================================
+
+package p
+
+kernel func blockSum(t gpu.Thread, x []float32, sums []float32) {
+	shared var part [256]float32
+	part[t.Local.X] = x[t.Global.X]
+	t.Barrier()
+	if t.Local.X == 0 {
+		sums[t.Group.X] = part[0]
+	}
+}
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (kernel_declaration
+    (function_declaration
+      (identifier)
+      (parameter_list
+        (parameter_declaration
+          (identifier)
+          (qualified_type
+            (package_identifier)
+            (type_identifier)))
+        (parameter_declaration
+          (identifier)
+          (slice_type
+            (type_identifier)))
+        (parameter_declaration
+          (identifier)
+          (slice_type
+            (type_identifier))))
+      (block
+        (statement_list
+          (shared_var_declaration
+            (var_declaration
+              (var_spec
+                (identifier)
+                (array_type
+                  (int_literal)
+                  (type_identifier)))))
+          (assignment_statement
+            (expression_list
+              (index_expression
+                (identifier)
+                (selector_expression
+                  (selector_expression
+                    (identifier)
+                    (field_identifier))
+                  (field_identifier))))
+            (expression_list
+              (index_expression
+                (identifier)
+                (selector_expression
+                  (selector_expression
+                    (identifier)
+                    (field_identifier))
+                  (field_identifier)))))
+          (expression_statement
+            (call_expression
+              (selector_expression
+                (identifier)
+                (field_identifier))
+              (argument_list)))
+          (if_statement
+            (binary_expression
+              (selector_expression
+                (selector_expression
+                  (identifier)
+                  (field_identifier))
+                (field_identifier))
+              (int_literal))
+            (block
+              (statement_list
+                (assignment_statement
+                  (expression_list
+                    (index_expression
+                      (identifier)
+                      (selector_expression
+                        (selector_expression
+                          (identifier)
+                          (field_identifier))
+                        (field_identifier))))
+                  (expression_list
+                    (index_expression
+                      (identifier)
+                      (int_literal))))))))))))
+
+============================================================
+kernel: any function declaration after kernel parses
+============================================================
+
+package p
+
+kernel func f[T any](t gpu.Thread) int {
+	return 0
+}
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (kernel_declaration
+    (function_declaration
+      (identifier)
+      (type_parameter_list
+        (type_parameter_declaration
+          (identifier)
+          (type_constraint
+            (type_identifier))))
+      (parameter_list
+        (parameter_declaration
+          (identifier)
+          (qualified_type
+            (package_identifier)
+            (type_identifier))))
+      (type_identifier)
+      (block
+        (statement_list
+          (return_statement
+            (expression_list
+              (int_literal))))))))
+
+============================================================
+kernel: kernel and shared stay Go names
+============================================================
+
+package p
+
+var kernel, shared = 1, 2
+
+type T struct{ kernel, shared int }
+
+func f(kernel func(), shared []int) {
+	kernel()
+	kernel := 1
+	shared[0] = kernel
+	shared = nil
+	shared.X()
+	shared <- 1
+	x := shared
+}
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (var_declaration
+    (var_spec
+      (identifier)
+      (identifier)
+      (expression_list
+        (int_literal)
+        (int_literal))))
+  (type_declaration
+    (type_spec
+      (type_identifier)
+      (struct_type
+        (field_declaration_list
+          (field_declaration
+            (field_identifier)
+            (field_identifier)
+            (type_identifier))))))
+  (function_declaration
+    (identifier)
+    (parameter_list
+      (parameter_declaration
+        (identifier)
+        (function_type
+          (parameter_list)))
+      (parameter_declaration
+        (identifier)
+        (slice_type
+          (type_identifier))))
+    (block
+      (statement_list
+        (expression_statement
+          (call_expression
+            (identifier)
+            (argument_list)))
+        (short_var_declaration
+          (expression_list
+            (identifier))
+          (expression_list
+            (int_literal)))
+        (assignment_statement
+          (expression_list
+            (index_expression
+              (identifier)
+              (int_literal)))
+          (expression_list
+            (identifier)))
+        (assignment_statement
+          (expression_list
+            (identifier))
+          (expression_list
+            (nil)))
+        (expression_statement
+          (call_expression
+            (selector_expression
+              (identifier)
+              (field_identifier))
+            (argument_list)))
+        (send_statement
+          (identifier)
+          (int_literal))
+        (short_var_declaration
+          (expression_list
+            (identifier))
+          (expression_list
+            (identifier)))))))
+
+============================================================
+go for: range over an integer, a slice and with two variables
+============================================================
+
+package p
+
+func f(x, y []float32) {
+	go for i := range len(y) {
+		y[i] += x[i]
+	}
+	go for i, v := range x {
+		y[i] = v
+	}
+	go for range 4 {
+	}
+}
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (function_declaration
+    (identifier)
+    (parameter_list
+      (parameter_declaration
+        (identifier)
+        (identifier)
+        (slice_type
+          (type_identifier))))
+    (block
+      (statement_list
+        (go_for_statement
+          (for_statement
+            (range_clause
+              (expression_list
+                (identifier))
+              (call_expression
+                (identifier)
+                (argument_list
+                  (identifier))))
+            (block
+              (statement_list
+                (assignment_statement
+                  (expression_list
+                    (index_expression
+                      (identifier)
+                      (identifier)))
+                  (expression_list
+                    (index_expression
+                      (identifier)
+                      (identifier))))))))
+        (go_for_statement
+          (for_statement
+            (range_clause
+              (expression_list
+                (identifier)
+                (identifier))
+              (identifier))
+            (block
+              (statement_list
+                (assignment_statement
+                  (expression_list
+                    (index_expression
+                      (identifier)
+                      (identifier)))
+                  (expression_list
+                    (identifier)))))))
+        (go_for_statement
+          (for_statement
+            (range_clause
+              (int_literal))
+            (block)))))))
+
+============================================================
+go for: other for forms parse (the compiler reports M0420)
+============================================================
+
+package p
+
+func f() {
+	go for i := 0; i < 3; i++ {
+	}
+	go for {
+	}
+}
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (function_declaration
+    (identifier)
+    (parameter_list)
+    (block
+      (statement_list
+        (go_for_statement
+          (for_statement
+            (for_clause
+              (short_var_declaration
+                (expression_list
+                  (identifier))
+                (expression_list
+                  (int_literal)))
+              (binary_expression
+                (identifier)
+                (int_literal))
+              (inc_statement
+                (identifier)))
+            (block)))
+        (go_for_statement
+          (for_statement
+            (block)))))))
+
+============================================================
+go for: go statements keep their Go meaning
+============================================================
+
+package p
+
+func f() {
+	go g()
+	go func() {}()
+	go for i := range 2 {
+		go g()
+	}
+}
+
+------------------------------------------------------------
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (function_declaration
+    (identifier)
+    (parameter_list)
+    (block
+      (statement_list
+        (go_statement
+          (call_expression
+            (identifier)
+            (argument_list)))
+        (go_statement
+          (call_expression
+            (func_literal
+              (parameter_list)
+              (block))
+            (argument_list)))
+        (go_for_statement
+          (for_statement
+            (range_clause
+              (expression_list
+                (identifier))
+              (int_literal))
+            (block
+              (statement_list
+                (go_statement
+                  (call_expression
+                    (identifier)
+                    (argument_list)))))))))))

@@ -230,6 +230,10 @@
         "named": true
       },
       {
+        "type": "go_for_statement",
+        "named": true
+      },
+      {
         "type": "go_statement",
         "named": true
       },
@@ -255,6 +259,10 @@
       },
       {
         "type": "select_statement",
+        "named": true
+      },
+      {
+        "type": "shared_var_declaration",
         "named": true
       },
       {
@@ -1319,6 +1327,22 @@
     }
   },
   {
+    "type": "go_for_statement",
+    "named": true,
+    "fields": {
+      "loop": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "for_statement",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "go_statement",
     "named": true,
     "fields": {},
@@ -1567,6 +1591,22 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "kernel_declaration",
+    "named": true,
+    "fields": {
+      "function": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "function_declaration",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -2141,6 +2181,22 @@
     }
   },
   {
+    "type": "shared_var_declaration",
+    "named": true,
+    "fields": {
+      "declaration": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "var_declaration",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "short_var_declaration",
     "named": true,
     "fields": {
@@ -2251,6 +2307,10 @@
         },
         {
           "type": "import_declaration",
+          "named": true
+        },
+        {
+          "type": "kernel_declaration",
           "named": true
         },
         {
@@ -3116,6 +3176,10 @@
     "named": true
   },
   {
+    "type": "kernel",
+    "named": false
+  },
+  {
     "type": "label_name",
     "named": true
   },
@@ -3157,6 +3221,10 @@
   },
   {
     "type": "select",
+    "named": false
+  },
+  {
+    "type": "shared",
     "named": false
   },
   {

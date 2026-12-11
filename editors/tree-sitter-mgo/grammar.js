@@ -8,10 +8,13 @@
  *   enum Color { Red, Green }     enum_declaration (plain or with payloads)
  *   match s { case Circle{R: r}: } match_statement
  *   import z "c:zlib.h?pkg-config=zlib"   c_import_path in an import_spec
+ *   kernel func f(t gpu.Thread) { }      kernel_declaration
+ *   shared var tile [256]float32         shared_var_declaration
+ *   go for i := range n { }              go_for_statement
  *
- * enum and match are contextual keywords: as in the compiler, a Go file
- * that uses them as names keeps its meaning. The parser reads them as
- * keywords where a declaration or statement can start, and as
+ * enum, match, kernel and shared are contextual keywords: as in the
+ * compiler, a Go file that uses them as names keeps its meaning. The parser
+ * reads them as keywords where a declaration or statement can start, and as
  * identifiers in expressions, like new and make in tree-sitter-go.
  */
 
@@ -34,14 +37,45 @@ module.exports = grammar(go, {
   ]),
 
   rules: {
-    _top_level_declaration: ($, original) => choice(original, $.enum_declaration),
+    _top_level_declaration: ($, original) => choice(
+      original,
+      $.enum_declaration,
+      $.kernel_declaration,
+    ),
 
-    _statement: ($, original) => choice(original, $.match_statement),
+    _statement: ($, original) => choice(
+      original,
+      $.match_statement,
+      $.shared_var_declaration,
+      $.go_for_statement,
+    ),
 
     _expression: ($, original) => choice(
       original,
       $.try_expression,
-      alias(choice('enum', 'match'), $.identifier),
+      alias(choice('enum', 'match', 'shared'), $.identifier),
+    ),
+
+    // kernel func: a function that runs once for each GPU thread. Only a
+    // declaration can start with kernel, so it needs no identifier alias.
+    kernel_declaration: $ => seq(
+      'kernel',
+      field('function', $.function_declaration),
+    ),
+
+    // shared var NAME TYPE in a kernel's body: an array that the threads
+    // of a block share. The compiler checks the form (one variable, an
+    // array type, no value); the grammar takes any var declaration.
+    shared_var_declaration: $ => seq(
+      'shared',
+      field('declaration', $.var_declaration),
+    ),
+
+    // go for: a data-parallel loop. The compiler takes only
+    // go for i := range x (M0420); the grammar takes any for statement.
+    go_for_statement: $ => seq(
+      'go',
+      field('loop', $.for_statement),
     ),
 
     // call? ends a statement in the compiler (M0400 otherwise). The
