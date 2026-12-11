@@ -16,6 +16,10 @@
 #   // timeout: SECONDS      default 60
 #   // ldflags-OS: FLAGS     extra compiler flags on OS (uname -s, lower case)
 set -u
+# Every test starts with SIGPIPE ignored, whatever the caller's disposition
+# (an interactive shell leaves it at the default, a systemd unit ignores it).
+# A test that needs the default says so with RTEST_SIGPIPE_DEFAULT (rtest.h).
+trap '' PIPE
 mkdir -p "$OUT"
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
 pass=0

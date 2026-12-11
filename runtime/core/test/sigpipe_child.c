@@ -8,6 +8,8 @@
 #include <spawn.h>
 #include <sys/wait.h>
 
+RTEST_SIGPIPE_DEFAULT
+
 extern char **environ;
 
 void marmot_main(void) {

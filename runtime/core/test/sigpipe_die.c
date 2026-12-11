@@ -3,6 +3,9 @@
 // expect-exit: 141
 // wasm: skip (no signals)
 #include "rtest.h"
+#include <signal.h>
+
+RTEST_SIGPIPE_DEFAULT
 
 void marmot_main(void) {
   rt_sigpipe();

@@ -5,6 +5,8 @@
 #include "rtest.h"
 #include <signal.h>
 
+RTEST_SIGPIPE_DEFAULT
+
 void marmot_main(void) {
   CHECK(rt_signal_enable(SIGPIPE) == 0);
   rt_sigpipe();

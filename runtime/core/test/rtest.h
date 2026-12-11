@@ -4,6 +4,16 @@
 #include "rt.h"
 #include <string.h>
 
+// RTEST_SIGPIPE_DEFAULT: for a test that needs SIGPIPE at its default action
+// when the runtime starts. The runtime reads the inherited disposition in
+// signal_init (called from main) and keeps SIGPIPE ignored when it starts
+// ignored, as gc does. Parents that ignore it are common (systemd units,
+// nohup, some CI), and test/run.sh ignores it for every test so that a test
+// that depends on the inherited state fails everywhere. The constructor
+// resets it before main runs.
+#define RTEST_SIGPIPE_DEFAULT \
+  __attribute__((constructor)) static void rtest_sigpipe_default(void) { signal(SIGPIPE, SIG_DFL); }
+
 #define CHECK(c)                                                      \
   do {                                                                \
     if (!(c)) {                                                       \
