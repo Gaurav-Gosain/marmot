@@ -323,7 +323,7 @@ func Complete(root, src string, line, col int, frontEnd bool) ([]Completion, err
 			paths = append(paths, p)
 		}
 	}
-	imported, err := loadImports(root, paths, frontEnd)
+	imported, err := loadImports(root, paths, frontEnd, false, "")
 	if err != nil && len(paths) > 0 {
 		// an import that does not load (one being typed): complete without the imports
 		imported, err = map[string]*types.Package{}, nil
@@ -355,7 +355,15 @@ func (f importerFunc) Import(path string) (*types.Package, error) { return f(pat
 
 // loadImports loads the packages of paths through a stub package main that imports each of
 // them for its side effects only, and returns them by path.
-func loadImports(root string, paths []string, frontEnd bool) (map[string]*types.Package, error) {
+func loadImports(root string, paths []string, frontEnd, web bool, userMod string) (map[string]*types.Package, error) {
+	out, _, err := loadImportsChecked(root, paths, frontEnd, web, userMod)
+	return out, err
+}
+
+// loadImportsChecked is loadImports, and the load errors of each import. go/packages gives
+// an import that does not load a placeholder package with errors and no objects: a caller
+// that needs the types (the .mgo type pass) must not take it for the package.
+func loadImportsChecked(root string, paths []string, frontEnd, web bool, userMod string) (map[string]*types.Package, map[string]error, error) {
 	var b strings.Builder
 	b.WriteString("package main\n\n")
 	for _, p := range paths {
@@ -363,14 +371,20 @@ func loadImports(root string, paths []string, frontEnd bool) (map[string]*types.
 	}
 	b.WriteString("\nfunc main() {}\n")
 	files := map[string][]byte{"main.go": []byte(b.String())}
-	// a program for a web page or with modules: the go.mod its compile wrote stays, so the
-	// host packages and the dependency packs load as its build loads them
-	web := slices.ContainsFunc(paths, func(p string) bool { return p == hostWeb || strings.HasPrefix(p, hostWeb+"/") })
+	// The go.mod is the one the compile writes (frontGoMod): the host packages (vec, web) map
+	// to the root. Without it, the front end's workspace has the go.mod of the last compile,
+	// or none, and a host package does not load. A program with modules of its own keeps
+	// the go.mod its compile wrote when the caller does not have the user's go.mod.
+	web = web || slices.ContainsFunc(paths, func(p string) bool { return p == hostWeb || strings.HasPrefix(p, hostWeb+"/") })
+	host := slices.ContainsFunc(paths, func(p string) bool { return strings.HasPrefix(p, loader.MarmotModule+"/") })
+	third := slices.ContainsFunc(paths, func(p string) bool {
+		return strings.Contains(strings.Split(p, "/")[0], ".") && !strings.HasPrefix(p, loader.MarmotModule+"/")
+	})
 	var gomod []byte
 	var err error
-	if !slices.ContainsFunc(paths, func(p string) bool { return strings.Contains(strings.Split(p, "/")[0], ".") }) {
-		if gomod, err = frontGoMod(false, "", ""); err != nil {
-			return nil, err
+	if !third || userMod != "" {
+		if gomod, err = frontGoMod(web || host, root, userMod); err != nil {
+			return nil, nil, err
 		}
 	}
 	var dir string
@@ -381,15 +395,15 @@ func loadImports(root string, paths []string, frontEnd bool) (map[string]*types.
 		defer func() { _ = os.RemoveAll(dir) }()
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cfg := loaderConfig(root, dir, frontEnd, web)
 	cfg.TypesOnly = true
 	lp, err := loader.Load(cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := map[string]*types.Package{}
+	out, bad := map[string]*types.Package{}, map[string]error{}
 	for _, p := range lp.Packages {
 		if p.Name != "main" {
 			continue
@@ -398,12 +412,15 @@ func loadImports(root string, paths []string, frontEnd bool) (map[string]*types.
 			if d.Types != nil {
 				out[path] = d.Types
 			}
+			if len(d.Errors) > 0 {
+				bad[path] = d.Errors[0]
+			}
 		}
 		for _, e := range p.Errors {
-			return out, e
+			return out, bad, e
 		}
 	}
-	return out, nil
+	return out, bad, nil
 }
 
 // fileNamed is the syntax of p's file with base name name, or nil. The loader does not ask

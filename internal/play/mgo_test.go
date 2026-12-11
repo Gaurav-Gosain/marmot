@@ -38,7 +38,7 @@ func main() {
 	fmt.Println(load("/nope"))
 }
 `
-	code, plain, diags := lowerMgo(root, []byte(src), false)
+	code, plain, diags := lowerMgo(root, []byte(src), false, false, "")
 	if diags != nil {
 		t.Fatalf("diagnostics: %+v", diags)
 	}
@@ -56,7 +56,7 @@ func main() {
 	if !strings.Contains(string(code), "//line main.go:10") && !strings.Contains(string(code), "/*line main.go:10") {
 		t.Errorf("lowered Go does not point at main.go line 10:\n%s", code)
 	}
-	if _, _, d := lowerMgo(root, []byte("package main\n\nfunc f() int {\n\treturn g()?\n}\n"), false); d == nil {
+	if _, _, d := lowerMgo(root, []byte("package main\n\nfunc f() int {\n\treturn g()?\n}\n"), false, false, ""); d == nil {
 		t.Errorf("a misused ? gave no diagnostic")
 	}
 }
@@ -78,7 +78,7 @@ func main() {
 	fmt.Println(b, b.zyx)
 }
 `
-	_, plain, diags := lowerMgo(root, []byte(src), false)
+	_, plain, diags := lowerMgo(root, []byte(src), false, false, "")
 	if diags != nil {
 		t.Fatalf("diagnostics: %+v", diags)
 	}
@@ -87,8 +87,23 @@ func main() {
 			t.Errorf("plain Go has no %q:\n%s", want, plain)
 		}
 	}
-	_, _, d := lowerMgo(root, []byte("package main\n\nfunc main() {\n\ta := [2]int{}\n\t_ = a < a\n}\n"), false)
+	_, _, d := lowerMgo(root, []byte("package main\n\nfunc main() {\n\ta := [2]int{}\n\t_ = a < a\n}\n"), false, false, "")
 	if len(d) != 1 || d[0].Code != "M0417" {
 		t.Errorf("< on arrays: diagnostics %+v, want one M0417", d)
+	}
+}
+
+// TestLowerMgoNotLoaded: an import that the type pass cannot load stops the lowering with
+// M0423 at the import, naming the package. Before, the lowering went on without its types:
+// the operators and swizzles on them stayed as written, and a ? guessed one result.
+func TestLowerMgoNotLoaded(t *testing.T) {
+	if testing.Short() {
+		t.Skip("loads the standard library")
+	}
+	root, _ := filepath.Abs("../..")
+	src := "package main\n\nimport \"example.com/nowhere/vecs\"\n\nfunc f() error {\n\tvecs.Load()?\n\treturn nil\n}\n"
+	_, _, d := lowerMgo(root, []byte(src), false, false, "")
+	if len(d) != 1 || d[0].Code != "M0423" || d[0].Line != 3 || !strings.Contains(d[0].Message, "example.com/nowhere/vecs") {
+		t.Fatalf("diagnostics %+v, want one M0423 at line 3 that names example.com/nowhere/vecs", d)
 	}
 }

@@ -32,8 +32,8 @@ var lineComment = regexp.MustCompile(`(?m)^//line [^\n]*\n|/\*line [^*]*\*/`)
 
 // lowerMgo lowers src. It returns the Go to compile, the Go to show (the "go" stage: no
 // //line comments), and the gen errors as diagnostics (then no Go).
-func lowerMgo(root string, src []byte, frontEnd bool) (code, plain []byte, diags []Diagnostic) {
-	outs, err := mgo.Gen([]mgo.File{{Name: mgoName, Src: src}}, typesArity(root, src, frontEnd))
+func lowerMgo(root string, src []byte, frontEnd, web bool, userMod string) (code, plain []byte, diags []Diagnostic) {
+	outs, err := mgo.Gen([]mgo.File{{Name: mgoName, Src: src}}, typesArity(root, src, frontEnd, web, userMod))
 	if err != nil || len(outs) != 1 {
 		el, _ := err.(mgo.ErrorList)
 		for _, e := range el {
@@ -55,8 +55,10 @@ func lowerMgo(root string, src []byte, frontEnd bool) (code, plain []byte, diags
 }
 
 // typesArity is an mgo.Arity that type checks the type pass lowering of src (one file, package
-// main) against the packages it imports, loaded as the hovers load them.
-func typesArity(root string, src []byte, frontEnd bool) mgo.Arity {
+// main) against the packages it imports, loaded as the compile loads them (web: for a web
+// page; userMod: the program's go.mod). An import that does not load is an error that names
+// it: without its types, the operators and swizzles on its types would stay as written.
+func typesArity(root string, src []byte, frontEnd, web bool, userMod string) mgo.Arity {
 	files := []mgo.File{{Name: mgoName, Src: src}}
 	return func(sites []mgo.Site) (map[mgo.Site]mgo.Result, error) {
 		var imported map[string]*types.Package
@@ -69,14 +71,31 @@ func typesArity(root string, src []byte, frontEnd bool) mgo.Arity {
 			if err != nil {
 				return nil, nil
 			}
-			if imported == nil {
-				var paths []string
-				for _, im := range f.Imports {
-					if p, err := strconv.Unquote(im.Path.Value); err == nil {
-						paths = append(paths, p)
-					}
+			var paths []string
+			specs := map[string]*ast.ImportSpec{}
+			for _, im := range f.Imports {
+				if p, err := strconv.Unquote(im.Path.Value); err == nil && p != "C" && p != "unsafe" {
+					paths = append(paths, p)
+					specs[p] = im
 				}
-				imported, _ = loadImports(root, paths, frontEnd) // a missing import: the build says so
+			}
+			if imported == nil {
+				var lerr error
+				var bad map[string]error
+				imported, bad, lerr = loadImportsChecked(root, paths, frontEnd, web, userMod)
+				for _, p := range paths {
+					if imported[p] != nil && bad[p] == nil {
+						continue
+					}
+					if bad[p] != nil {
+						lerr = bad[p]
+					} else if lerr == nil {
+						lerr = errNotLoaded(p)
+					}
+					pos := fset.PositionFor(specs[p].Pos(), true)
+					return nil, mgo.ErrorList{{File: mgoName, Line: pos.Line, Col: pos.Column, Code: mgo.CodeNotLoaded,
+						Msg: fmt.Sprintf("the type pass did not load package %s, so the operators and swizzles on its types cannot be lowered: %v", p, lerr)}}
+				}
 			}
 			info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
 				Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
@@ -107,7 +126,7 @@ func (s *Server) compileMgo(ctx context.Context, q *Request) (*Response, error) 
 		return nil, errors.New("lang mgo: send source, not txtar")
 	}
 	t0 := time.Now()
-	code, plain, diags := lowerMgo(s.opt.Root, []byte(q.Source), s.opt.FrontEnd)
+	code, plain, diags := lowerMgo(s.opt.Root, []byte(q.Source), s.opt.FrontEnd, q.Target == "web", q.GoMod)
 	if diags != nil {
 		var b strings.Builder
 		for _, d := range diags {
