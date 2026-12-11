@@ -84,3 +84,74 @@ func TestTraceV2Stress(t *testing.T) {
 		}
 	}
 }
+
+// MARMOT_TRACE=v2=PATH traces a program from its start with no call to
+// runtime/trace. testdata/traceauto starts itself once as a child. With a
+// directory, each process writes its own trace (trace.0 and trace.1). With a
+// file, the child, which inherits the variable, must not truncate the trace
+// of its parent. Every trace must parse with go tool trace -d=parsed.
+func TestTraceV2Auto(t *testing.T) {
+	if testing.Short() || os.Getenv("MARMOT_TEST_SLOW") != "1" {
+		t.Skip("builds a traced program: set MARMOT_TEST_SLOW=1 to run it")
+	}
+	if runtime.GOOS != "linux" {
+		t.Skip("the trace build is checked on Linux")
+	}
+	root := os.Getenv("MARMOT_ROOT")
+	if root == "" {
+		r, err := filepath.Abs("../..")
+		if err != nil {
+			t.Fatal(err)
+		}
+		root = r
+	}
+	if _, err := os.Stat(filepath.Join(root, "build", "lib", "tracev2", "librtcore.a")); err != nil {
+		t.Skip("no trace build of the runtime core: run make -C runtime/core tracev2")
+	}
+	dir := t.TempDir()
+	marmot := filepath.Join(dir, "marmot")
+	if out, err := exec.Command("go", "build", "-o", marmot, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	src, err := filepath.Abs(filepath.Join("testdata", "traceauto"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, "traceauto")
+	c := exec.Command(marmot, "build", "-o", exe, ".")
+	c.Dir = src
+	c.Env = append(os.Environ(), "MARMOT_ROOT="+root, "MARMOT_TIER1=0", "CGO_ENABLED=0", "MARMOT_TRACE_V2=1")
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("marmot build: %v\n%s", err, out)
+	}
+	run := func(spec string) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		r := exec.CommandContext(ctx, exe)
+		r.Env = append(os.Environ(), "MARMOT_TRACE=v2="+spec, "MARMOT_TRACE_PERIOD=50")
+		if out, err := r.CombinedOutput(); err != nil {
+			t.Fatalf("MARMOT_TRACE=v2=%s: %v\n%s", spec, err, out)
+		}
+	}
+	parsed := func(trace string) {
+		t.Helper()
+		if p, err := exec.Command("go", "tool", "trace", "-d=parsed", trace).CombinedOutput(); err != nil {
+			if len(p) > 2000 {
+				p = p[len(p)-2000:]
+			}
+			t.Errorf("%s: go tool trace -d=parsed: %v\n%s", trace, err, p)
+		}
+	}
+	tdir := filepath.Join(dir, "traces")
+	if err := os.Mkdir(tdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run(tdir + "/")
+	for _, f := range []string{"trace.0", "trace.1"} {
+		parsed(filepath.Join(tdir, f))
+	}
+	one := filepath.Join(dir, "one.trace")
+	run(one)
+	parsed(one)
+}

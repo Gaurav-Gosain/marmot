@@ -196,7 +196,7 @@ var Table = []Var{
 	{Name: "MARMOT_INPUT", Kind: Config, Area: "verify", Note: "input index for a verify search child (set by parent)"},
 	{Name: "MARMOT_SEARCH", Kind: Config, Area: "verify", Note: "function index for a verify search child (set by parent)"},
 	{Name: "MARMOT_VERIFY_SMT", Kind: Config, Default: "off", Area: "verify", Note: "=on lets z3 try what the first engine cannot decide"},
-	{Name: "MARMOT_TRACE", Kind: Config, Default: "off", Area: "runtime-c", Note: "=wakeups=FILE writes the wakeup trace"},
+	{Name: "MARMOT_TRACE", Kind: Config, Default: "off", Area: "runtime-c", Note: "=wakeups=FILE writes the wakeup trace; =v2=PATH (MARMOT_TRACE_V2=1 builds) writes the execution trace from the start, PATH/ gives trace.N per process"},
 	{Name: "MARMOT_CACHE_MAX_MB", Kind: Config, Default: "4096", Area: "backend", Note: "build cache size cap in MB"},
 	{Name: "MARMOT_FAST_PARSE", Kind: Config, Default: "on", Area: "backend", Note: "=0 general MLIR parser instead of the fast reader"},
 	{Name: "MARMOT_VERIFY", Kind: Config, Default: "off (dev)", Area: "backend", Note: "=1 verifies every module in dev builds"},
