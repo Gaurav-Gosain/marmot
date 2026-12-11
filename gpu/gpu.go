@@ -42,9 +42,28 @@
 //
 // Build the program with marmot build -target web and open it in a browser
 // that has WebGPU. When the browser has no GPU adapter, the kernels run on
-// the CPU device. A build for any other target runs the kernels on the CPU
-// device, so the same program and its tests run on the host. To check a GPU
-// result, run the kernel again with LaunchOn(CPU(), ...) and compare.
+// the CPU device.
+//
+// Build the program with marmot build -gpu to run the kernels on an NVIDIA
+// GPU through CUDA. marmot compiles each kernel func to PTX for the
+// architecture that -gpu names (sm_75 by default). When the program finds no
+// CUDA driver or no GPU, or when MARMOT_GPU=0 is set, the kernels run on the
+// CPU device. An index out of range or a division by zero in a kernel stops
+// the kernel, and Launch panics with the position in the .mgo file.
+//
+// A kernel that calls a function marmot cannot compile for the GPU runs on
+// the CPU device. The build prints a line that names the kernel and the
+// reason:
+//
+//	gpu: kernel sine (main.mgo:46) runs on the CPU: it calls math.Sin
+//
+// Build with -gpu=strict (or -gpu=sm_86,strict), or set MARMOT_GPU_STRICT=1,
+// to make this line a build error. Set MARMOT_GPUTRACE=1 to see where each
+// kernel runs.
+//
+// A build for any other target runs the kernels on the CPU device, so the
+// same program and its tests run on the host. To check a GPU result, run
+// the kernel again with LaunchOn(CPU(), ...) and compare.
 //
 // Launch also runs a plain Go function of the shape of a kernel, without
 // kernel func. It always runs on the CPU device.
