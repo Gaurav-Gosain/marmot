@@ -702,11 +702,13 @@ bool Builder::decideByDominators() {
     }
     return false;
   };
-  // Range loops (on by default, MARMOT_TIER0_RANGELOOP=0 off): a block parameter p is at least -1 when
-  // every value it receives is a constant of at least -1, a nonnegative
-  // value, or p + 1 passed on from a block where p + 1 is signed less than
-  // something (so p + 1 never wraps). Then p + 1 is nonnegative, and the
-  // signed loop test i < n decides the unsigned bounds check i < len.
+  // Range loops (on by default, MARMOT_TIER0_RANGELOOP=0 off): a block parameter p is in
+  // [-1, 2^63 - 2] when every value it receives is a constant in that range, a nonnegative
+  // value at most 62 bits wide, a nonnegative value that is signed less than something on
+  // the edge, or p + 1 passed on from a block where p + 1 is signed less than something.
+  // Then p + 1 does not wrap and is nonnegative, and the signed loop test i < n decides the
+  // unsigned bounds check i < len (verify/lean/RangeLoop.lean). The upper bound matters: an
+  // entry value of 2^63 - 1 makes p + 1 wrap to -2^63, which passes i < n.
   static const bool rangeLoopOn = [] {
     const char *e = getenv("MARMOT_TIER0_RANGELOOP");
     return !(e && *e == '0');  // on by default; =0 turns it off
@@ -715,7 +717,7 @@ bool Builder::decideByDominators() {
   llvm::DenseMap<VId, char> m1;  // 1 yes, 0 no, 2 in progress (taken as no)
   std::function<bool(VId)> atLeastMinus1 = [&](VId p) -> bool {
     uint64_t k;
-    if (isConst(p, k)) return int64_t(k) >= -1;
+    if (isConst(p, k)) return int64_t(k) >= -1 && int64_t(k) < INT64_MAX;
     const Val &x = f.vals[p];
     if (x.cls != Cls::Int || x.def != ~0u) return false;
     if (paramBlock.empty()) {
@@ -737,14 +739,16 @@ bool Builder::decideByDominators() {
       if (a == p) return;
       uint64_t c;
       if (isConst(a, c)) {
-        ok = int64_t(c) >= -1;
+        ok = int64_t(c) >= -1 && int64_t(c) < INT64_MAX;
         return;
       }
       if (const Inst *d = defOf(a); d && d->op == Op::Add && d->w == 64 && d->a == p && isConst(d->b, c) && c == 1) {
         ok = guardedBelow(a, src);
         return;
       }
-      ok = nonneg(a);
+      // A nonnegative value may be 2^63 - 1: it needs a bound below that too (entry_guarded),
+      // or a width of at most 62 bits (entry_narrow; 63 bits reach 2^63 - 1).
+      ok = nonneg(a) && (f.vals[a].width < 63 || guardedBelow(a, src));
     };
     for (uint32_t pr : f.blocks[h].preds) {
       if (order[pr] == ~0u) continue;
