@@ -1,3 +1,6 @@
+waiting
 line "one" after ticks
+waiting
 line "two" after ticks
+waiting
 eof

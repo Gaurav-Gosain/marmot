@@ -2,7 +2,10 @@
 // goroutine counts ticks of a 20 ms timer. With a poller, a read that has
 // no data yet parks only its goroutine, so the timer keeps ticking while
 // the input is late. A read that blocks the program stops the ticks too.
-// Each line prints whether at least five ticks came before it.
+// Each line prints whether at least five ticks came before it. After five
+// ticks with no line the program prints "waiting" once: driver.mjs writes
+// the next line only then, so the run does not depend on how fast the host
+// starts the program.
 package main
 
 import (
@@ -31,6 +34,9 @@ func main() {
 		select {
 		case <-tick.C:
 			ticks++
+			if ticks == 5 {
+				fmt.Println("waiting")
+			}
 		case l, ok := <-lines:
 			if !ok {
 				fmt.Println("eof")
