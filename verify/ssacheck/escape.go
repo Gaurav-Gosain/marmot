@@ -41,7 +41,12 @@ type Env struct {
 	Ext       bool // MARMOT_ESCAPE_EXT: the extended rules
 	Devirt1   bool // MARMOT_DEVIRT1: one-type interface receivers
 	CtorSlot  bool // MARMOT_CTORSLOT: slot constructors
-	StackBox  bool // MARMOT_STACKBOX: interface boxes in the frame
+	// CtorSlotPtr: MARMOT_CTORSLOT_PTR: slots of types with pointers, each with a zeroing
+	// plan (slotdead.go). SlotPlan gives the instructions before which codegen zeroes the
+	// slot of call c; ok is false when c has no plan.
+	CtorSlotPtr bool
+	SlotPlan    func(c *ssa.Call) (plan []ssa.Instruction, ok bool)
+	StackBox    bool // MARMOT_STACKBOX: interface boxes in the frame
 	// Fixpoint: MARMOT_ESC_FIXPOINT: plain summaries take the least fixpoint over recursion,
 	// as deep summaries always do (see summary).
 	Fixpoint bool
@@ -145,6 +150,10 @@ func Escape(fn *ssa.Function, stack map[ssa.Value]bool, env *Env) (int, []string
 				}
 			case *ssa.Call:
 				if why := c.ctorRoot(fn, x); why != "" {
+					bad = append(bad, fmt.Sprintf("%s: call %s on the stack: %s", fn, x.Name(), why))
+					continue
+				}
+				if why := c.slotPointers(fn, x); why != "" {
 					bad = append(bad, fmt.Sprintf("%s: call %s on the stack: %s", fn, x.Name(), why))
 					continue
 				}
