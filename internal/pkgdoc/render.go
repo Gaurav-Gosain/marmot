@@ -403,7 +403,7 @@ func (g *pageGen) examples(exs []*doc.Example, owner string) []*exampleView {
 		}
 		if mgoText != "" {
 			ev.MgoText = mgoText
-			ev.Mgo = template.HTML(highlight([]byte(mgoText), mgoKeywords, false))
+			ev.Mgo = template.HTML(highlightMgo([]byte(mgoText)))
 		}
 		out = append(out, ev)
 	}
@@ -473,14 +473,6 @@ func (m *mgoSource) exampleText(fset *token.FileSet, ex *doc.Example) string {
 		return exampleBody(string(m.src[lo:hi]))
 	}
 	return ""
-}
-
-// mgoKeywords marks the keywords that .mgo adds to Go.
-func mgoKeywords(_, _ int, name string) (string, string) {
-	if name == "enum" || name == "match" {
-		return "", "k"
-	}
-	return "", ""
 }
 
 // exampleBody is the body of an example function without its braces:

@@ -1,6 +1,7 @@
 package pkgdoc
 
 import (
+	"bytes"
 	"fmt"
 	"go/scanner"
 	"go/token"
@@ -16,6 +17,39 @@ type identFunc func(i, off int, name string) (href, class string)
 // highlight returns src as HTML with token classes and links. With lines
 // set, each line is a span with an id L1, L2, ... and a line number link.
 func highlight(src []byte, ident identFunc, lines bool) string {
+	return highlightLang(src, ident, lines, false)
+}
+
+// highlightMgo returns .mgo source as HTML: Go plus the forms that .mgo
+// adds. enum and match, kernel before func and shared before var are
+// keywords, and so is the ? that ends a call. go for needs nothing: go and
+// for are Go keywords.
+func highlightMgo(src []byte) string {
+	return highlightLang(src, mgoIdent(src), false, true)
+}
+
+// mgoIdent marks the words that .mgo adds to Go as keywords.
+func mgoIdent(src []byte) identFunc {
+	return func(_, off int, name string) (string, string) {
+		next := func(word string) bool {
+			rest := bytes.TrimLeft(src[off+len(name):], " \t")
+			return bytes.HasPrefix(rest, []byte(word)) && (len(rest) == len(word) || !isIdentByte(rest[len(word)]))
+		}
+		switch {
+		case name == "enum" || name == "match",
+			name == "kernel" && next("func"),
+			name == "shared" && next("var"):
+			return "", "k"
+		}
+		return "", ""
+	}
+}
+
+func isIdentByte(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
+}
+
+func highlightLang(src []byte, ident identFunc, lines, mgo bool) string {
 	h := &hl{lines: lines}
 	h.open()
 	fset := token.NewFileSet()
@@ -58,6 +92,8 @@ func highlight(src []byte, ident identFunc, lines bool) string {
 			h.emit(raw, "m", "")
 		case tok == token.COMMENT:
 			h.emit(raw, "c", "")
+		case mgo && tok == token.ILLEGAL && raw == "?":
+			h.emit(raw, "k", "")
 		default:
 			h.emit(raw, "", "")
 		}
