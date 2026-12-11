@@ -134,6 +134,7 @@ typedef struct rt_memstats {
   uint64_t num_forced_gc;  // collections forced by runtime.GC or debug.FreeOSMemory
   uint64_t heap_goal;      // next_gc: the heap size the next cycle aims at (UINT64_MAX with GOGC=off)
   int64_t gc_percent;      // GOGC, -1 for off
+  uint64_t heap_inuse;     // bytes of spans that hold objects (gc's HeapInuse): live, garbage and free slots
 } rt_memstats;
 void rt_gc_stats(rt_memstats *out);
 // The build info text (runtime/debug.modinfo): *p and its length, 0 when the

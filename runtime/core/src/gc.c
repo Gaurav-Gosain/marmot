@@ -2215,6 +2215,7 @@ RT_API void rt_gc_stats(rt_memstats *out) {
   out->num_forced_gc = atomic_load(&num_forced_gc);
   out->heap_goal = __atomic_load_n(&next_gc, __ATOMIC_RELAXED);
   out->gc_percent = __atomic_load_n(&gc_percent, __ATOMIC_RELAXED);
+  out->heap_inuse = heap_inuse;  // read without the heap lock, as heap_sys
 }
 
 RT_API int64_t rt_gc_set_memory_limit(int64_t limit) {

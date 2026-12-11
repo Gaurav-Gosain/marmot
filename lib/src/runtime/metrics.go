@@ -48,12 +48,22 @@ func readMetrics(samplesp unsafe.Pointer, n int, _ int) {
 			v = st.heapAlloc
 		case "/gc/heap/live:bytes":
 			v = st.lastLive // marked live by the last GC: 0 before the first
-		case "/memory/classes/heap/unused:bytes", "/memory/classes/heap/stacks:bytes":
+		case "/memory/classes/heap/unused:bytes":
+			// Free slots and garbage in spans that hold objects. Pages
+			// returned to the OS inside such spans count as released, not
+			// here, so the classes still add up to the total.
+			if st.heapInuse > st.heapAlloc {
+				v = st.heapInuse - st.heapAlloc
+			}
+			if d := st.heapInuse + st.heapReleased; d > st.heapSys {
+				v -= min(v, d-st.heapSys)
+			}
+		case "/memory/classes/heap/stacks:bytes":
 			v = 0
 		case "/memory/classes/heap/free:bytes":
-			// Free and not returned to the OS.
-			if st.heapSys > st.heapAlloc+st.heapReleased {
-				v = st.heapSys - st.heapAlloc - st.heapReleased
+			// In no span that holds objects, and not returned to the OS.
+			if st.heapSys > st.heapInuse+st.heapReleased {
+				v = st.heapSys - st.heapInuse - st.heapReleased
 			}
 		case "/memory/classes/heap/released:bytes":
 			v = st.heapReleased

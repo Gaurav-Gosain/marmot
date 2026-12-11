@@ -99,7 +99,7 @@ extern rt_spin heap_lock;
 extern mspan **allspans;
 extern int32_t nallspans;
 extern _Atomic uint64_t heap_live;
-extern uint64_t heap_sys, heap_released;
+extern uint64_t heap_sys, heap_released, heap_inuse;
 extern _Atomic uint64_t stat_mallocs, stat_total_alloc, stat_frees;
 extern uint64_t next_gc;
 extern uint64_t gc_trigger;

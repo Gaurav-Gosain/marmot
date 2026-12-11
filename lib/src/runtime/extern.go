@@ -640,10 +640,12 @@ func ReadMemStats(m *MemStats) {
 	m.TotalAlloc = s.totalAlloc
 	m.Sys = s.heapSys
 	m.HeapSys = s.heapSys
-	m.HeapInuse = s.heapAlloc
-	// Idle: obtained from the OS and holding no objects, returned or not.
-	if s.heapSys > s.heapAlloc {
-		m.HeapIdle = s.heapSys - s.heapAlloc
+	// In use: the bytes of spans that hold objects, their free slots
+	// included, as gc's. Idle: obtained from the OS and in no such span,
+	// returned or not.
+	m.HeapInuse = s.heapInuse
+	if s.heapSys > s.heapInuse {
+		m.HeapIdle = s.heapSys - s.heapInuse
 	}
 	m.HeapReleased = s.heapReleased
 	m.NumForcedGC = uint32(s.numForcedGC)

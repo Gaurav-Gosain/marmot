@@ -29,6 +29,7 @@ type rtMemstats struct {
 	numForcedGC  uint64 // collections forced by runtime.GC or debug.FreeOSMemory
 	heapGoal     uint64 // the heap size the next cycle aims at (max uint64 with GOGC=off)
 	gcPercent    int64  // GOGC, -1 for off
+	heapInuse    uint64 // bytes of spans that hold objects, free slots included
 }
 
 // Allocation kinds for rt_alloc.

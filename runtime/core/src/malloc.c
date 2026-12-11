@@ -34,6 +34,7 @@ _Atomic uint64_t heap_live;
 bool rt_madv_reuse;  // unless MARMOT_MADV_REUSE=0 (os_reuse)
 #endif
 uint64_t heap_sys, heap_released;
+uint64_t heap_inuse;  // bytes of spans that hold objects (gc's HeapInuse), under heap_lock
 _Atomic uint64_t stat_mallocs, stat_total_alloc, stat_frees;
 uint64_t next_gc = 4 << 20;
 uint64_t gc_trigger = 4 << 20;  // heap_live that starts a cycle (next_gc unless marking is concurrent)
@@ -364,12 +365,14 @@ static mspan *page_alloc(uintptr_t npages) {
     heap_released -= s->npages * PAGE_SIZE;
     s->released = 0;
   }
+  heap_inuse += s->npages * PAGE_SIZE;
   allspans_add(s);
   return s;
 }
 
 void span_free(mspan *s) {
   allspans_remove(s);
+  heap_inuse -= s->npages * PAGE_SIZE;
   heap_released -= s->partrel;
   s->partrel = 0;
   if (s->allocbits) {
