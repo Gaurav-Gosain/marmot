@@ -9,7 +9,8 @@ import (
 
 // AfterFunc: when Stop returns false the function has been started. Stop
 // racing the expiry must never return false for a function that then
-// never runs.
+// never runs. A started function can run late on a loaded host, so the
+// test waits up to 10 s for the counts to match.
 func main() {
 	runtime.GOMAXPROCS(4)
 	var ran, falses atomic.Int64
@@ -24,6 +25,9 @@ func main() {
 			falses.Add(1)
 		}
 	}
-	time.Sleep(300 * time.Millisecond)
+	deadline := time.Now().Add(10 * time.Second)
+	for falses.Load() != ran.Load() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
 	fmt.Println("lost callbacks:", falses.Load()-ran.Load())
 }

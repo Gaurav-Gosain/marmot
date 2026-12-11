@@ -1,3 +1,6 @@
+// TCP read, write, accept and dial deadlines. The read timer starts before
+// the deadline is set, so the elapsed time is at least the deadline whatever
+// the stall.
 package main
 
 import (
@@ -22,8 +25,8 @@ func main() {
 		fmt.Println(err)
 		return
 	}
-	c.SetReadDeadline(time.Now().Add(40 * time.Millisecond))
 	start := time.Now()
+	c.SetReadDeadline(start.Add(40 * time.Millisecond))
 	_, err = c.Read(make([]byte, 1))
 	var ne net.Error
 	fmt.Println(errors.As(err, &ne) && ne.Timeout(), errors.Is(err, os.ErrDeadlineExceeded), time.Since(start) >= 35*time.Millisecond)
