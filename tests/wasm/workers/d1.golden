@@ -1,4 +1,5 @@
 check 200
+gogc: 400, OTHER set: false
 create: <nil>
 insert: {RowsAffected:1 LastInsertID:1} <nil>
 insert nulls: {RowsAffected:1 LastInsertID:2} <nil>

@@ -838,13 +838,14 @@ into DIR. Deploy DIR with `npx wrangler deploy`. Package
 `github.com/Gaurav-Gosain/marmot/workers` has the API: `Serve` for net/http handlers, `Env`, `KV`, `D1`, `Listen`
 for WebSockets, and a database/sql driver in `workers/d1`.
 
-Worker variables whose names start with `MARMOT_` go into the program's environment before
-`main` runs. Set them under `vars` in `wrangler.jsonc`.
+Worker variables whose names start with `MARMOT_`, and `GOGC` and `GOMEMLIMIT`, go into the
+program's environment before `main` runs. Set them under `vars` in `wrangler.jsonc`.
 
 | Variable | Default | Effect |
 |---|---|---|
 | `MARMOT_STACKSIZE` | `256K` | Goroutine stack size. Set a larger value for a program that stops with a stack overflow. |
 | `MARMOT_MAX_BODY` | `1M` | Largest request body. A larger body gets status 413, and Go does not see it. |
+| `GOGC`, `GOMEMLIMIT` | as in Go | Garbage collector settings, as in Go. |
 
 After a fatal error, the isolate does not run Go again. Each later request gets status 500 with
 the error. Each WebSocket closes with code 1011.

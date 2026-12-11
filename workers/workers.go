@@ -23,8 +23,9 @@
 //
 // # Settings and limits
 //
-// Worker variables whose names start with MARMOT_ go into the program's
-// environment before main runs. Set them in wrangler.jsonc under vars.
+// Worker variables whose names start with MARMOT_, and GOGC and
+// GOMEMLIMIT, go into the program's environment before main runs. Set them
+// in wrangler.jsonc under vars.
 //
 //   - MARMOT_STACKSIZE is the goroutine stack size. The default for a
 //     Worker is 256K. A program that stops with "stack overflow" needs a

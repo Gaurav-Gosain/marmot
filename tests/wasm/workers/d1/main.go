@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"runtime/metrics"
 	"time"
 
 	"github.com/Gaurav-Gosain/marmot/workers"
@@ -26,6 +28,12 @@ func check(w http.ResponseWriter, r *http.Request) {
 	db := workers.D1("DB")
 	say := func(format string, a ...any) { fmt.Fprintf(w, format+"\n", a...) }
 	fail := func(what string, err error) { say("%s: %v", what, err) }
+
+	// The GOGC Worker var reaches the runtime; other vars do not reach
+	// the environment.
+	gogc := []metrics.Sample{{Name: "/gc/gogc:percent"}}
+	metrics.Read(gogc)
+	say("gogc: %d, OTHER set: %v", gogc[0].Value.Uint64(), os.Getenv("OTHER") != "")
 
 	_, err := db.Exec(ctx, "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, f REAL, b BLOB, at TEXT)")
 	say("create: %v", err)

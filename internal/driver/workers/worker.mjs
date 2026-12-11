@@ -62,14 +62,14 @@ const ESUCCESS = 0, EBADF = 8, ENOSYS = 52;
 
 // environ is the program's environment, NUL-terminated entries: the
 // defaults below, then each Worker var (a string binding) whose name starts
-// with MARMOT_, which wins over a default. The Go runtime reads it at
+// with MARMOT_ or is GOGC or GOMEMLIMIT, which wins over a default. The Go runtime reads it at
 // startup, in the global scope, where only the importable env has the
 // bindings. MARMOT_STACKSIZE: the runtime's default of 64 KiB overflowed in
 // the SSH handshake of real programs (x/crypto/ssh with Bubble Tea: the
 // deepest stack is between 64 and 96 KiB), and the stack check stops the
 // program then.
 const vars = new Map([["MARMOT_STACKSIZE", "256K"]]);
-for (const [k, v] of Object.entries(workerEnv || {})) if (k.startsWith("MARMOT_") && typeof v === "string") vars.set(k, v);
+for (const [k, v] of Object.entries(workerEnv || {})) if ((k.startsWith("MARMOT_") || k === "GOGC" || k === "GOMEMLIMIT") && typeof v === "string") vars.set(k, v);
 const environ = [...vars].map(([k, v]) => enc.encode(k + "=" + v + "\0"));
 
 // size parses a byte count with an optional k, M or G suffix (powers of
