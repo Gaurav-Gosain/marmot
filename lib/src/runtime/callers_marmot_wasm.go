@@ -2,7 +2,10 @@ package runtime
 
 import "unsafe"
 
+// rt_wasm_callers (pcln.c) writes the pcs into pc and keeps nothing.
+//
 //go:linkname rt_wasm_callers rt_wasm_callers
+//go:noescape
 func rt_wasm_callers(pc unsafe.Pointer, max int32) int32
 
 // callers on wasm: there are no frame records to walk. A host that reports

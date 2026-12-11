@@ -146,9 +146,10 @@ func rt_go(fn unsafe.Pointer, arg unsafe.Pointer)
 func rt_go_at(fn unsafe.Pointer, arg unsafe.Pointer, gopc uintptr)
 
 // rt_gcreator returns the running goroutine's go statement pc (0: unknown)
-// and stores the creating goroutine's id in parent.
+// and stores the creating goroutine's id in parent, which it keeps nothing of.
 //
 //go:linkname rt_gcreator rt_gcreator
+//go:noescape
 func rt_gcreator(parent *int64) uintptr
 
 //go:linkname rt_current rt_current
