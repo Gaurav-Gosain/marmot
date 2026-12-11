@@ -5,11 +5,13 @@
 // rt_gpu_region_end. A host access on a path that not every pass takes gets
 // rt_gpu_region_flush before it (coldtouch). A host access on every pass would
 // flush on every pass, so there is no region (hottouch). Without the switch
-// the output has no region calls.
+// the output has no region calls. The go for claim covers only an outermost
+// loop, so these inner loops need -loops-rtchecks (x and y may alias): each
+// gets a run time alias check and a serial path, which gets a flush.
 // REQUIRES: nvptx
-// RUN: env MARMOT_GPU_RESIDENT=1 MARMOT_GPU_REMARKS=1 %backend -O2 -gpu=sm_86 -emit=llvm -o %t.ll %s 2>&1 | %FileCheck %s --check-prefix=REMARK
+// RUN: env MARMOT_GPU_RESIDENT=1 MARMOT_GPU_REMARKS=1 %backend -O2 -gpu=sm_86 -loops-rtchecks -emit=llvm -o %t.ll %s 2>&1 | %FileCheck %s --check-prefix=REMARK
 // RUN: %FileCheck %s < %t.ll
-// RUN: %backend -O2 -gpu=sm_86 -emit=llvm -o %t.off.ll %s
+// RUN: %backend -O2 -gpu=sm_86 -loops-rtchecks -emit=llvm -o %t.off.ll %s
 // RUN: %not grep -q "rt_gpu_region" %t.off.ll
 // RUN: grep -q "rt_gpu_for(" %t.off.ll
 // REMARK-DAG: gpu: passes: residency region at loop depth 1, 1 offloaded loops

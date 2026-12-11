@@ -1,0 +1,60 @@
+// go for loops run pass after pass, for MARMOT_GPU_RESIDENT
+// (gpu-resident-run.mlir). A go for body is a function of its own; the
+// region pass inlines it into the pass loop. Values are small binary
+// fractions, so the sums are exact and the GPU must print what the CPU does.
+package main
+
+const n = 1 << 20
+
+func saxpy(a float32, x, y []float32) {
+	go for i := range len(x) {
+		y[i] = a*x[i] + y[i]
+	}
+}
+
+// viaCall runs a go for in a called function each pass.
+//
+//go:noinline
+func viaCall(x, y []float32) {
+	for r := 0; r < 20; r++ {
+		saxpy(0.5, x, y)
+	}
+}
+
+// inLoop has the go for in the pass loop itself.
+//
+//go:noinline
+func inLoop(x, y []float32) {
+	a := float32(0.5)
+	for r := 0; r < 20; r++ {
+		go for i := range len(x) {
+			y[i] = a*x[i] + y[i]
+		}
+	}
+}
+
+func fill(x, y []float32) {
+	for i := range x {
+		x[i] = float32(i%16) / 8
+		y[i] = float32(i % 4)
+	}
+}
+
+func sum(v []float32) float64 {
+	s := 0.0
+	for _, e := range v {
+		s += float64(e)
+	}
+	return s
+}
+
+func main() {
+	x := make([]float32, n)
+	y := make([]float32, n)
+	fill(x, y)
+	viaCall(x, y)
+	println("viaCall", int64(sum(y)*16), y[7])
+	fill(x, y)
+	inLoop(x, y)
+	println("inLoop", int64(sum(y)*16), y[7])
+}

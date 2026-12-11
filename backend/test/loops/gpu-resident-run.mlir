@@ -23,3 +23,12 @@
 // CHECK-DAG: gpu: region end: 20 calls on the GPU, 8388608 bytes in, 4194304 bytes back
 // CHECK-DAG: gpu: region end: 20 calls on the GPU, 16777216 bytes in, 8388608 bytes back
 // CHECK-DAG: gpu: region end: 20 calls on the GPU, 8388608 bytes in, 8388608 bytes back
+// go for (Inputs/gpu_resident_gofor, MARMOT_MGO=1): the go for body is inlined
+// into the pass loop, in both shapes, and each pass loop is a region.
+// RUN: cd %S/Inputs/gpu_resident_gofor && MARMOT_MGO=1 MARMOT_GPU_RESIDENT=1 %marmot build -nocache -release -gpu -gpu-remarks -o %t.gf . 2>&1 | %FileCheck %s --check-prefix=GOFOR
+// GOFOR-DAG: gpu: main.viaCall: residency region at loop depth 1, 1 offloaded loops
+// GOFOR-DAG: gpu: main.inLoop: residency region at loop depth 1, 1 offloaded loops
+// RUN: MARMOT_GPU=0 %t.gf > %t.gf.cpu 2>&1
+// RUN: MARMOT_GPU=1 MARMOT_GPU_WAIT=1 MARMOT_GPU_FORCE=1 MARMOT_GPUTRACE=1 %t.gf > %t.gf.trace 2>&1
+// RUN: grep -v '^gpu: ' %t.gf.trace > %t.gf.gpu; diff %t.gf.gpu %t.gf.cpu
+// RUN: if nvidia-smi -L > /dev/null 2>&1; then test "$(grep -c 'gpu: region end: 20 calls on the GPU, 8388608 bytes in, 4194304 bytes back' %t.gf.trace)" = 2; fi

@@ -11,6 +11,7 @@
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Dominators.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/IntrinsicsNVPTX.h"
@@ -21,6 +22,9 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Target/TargetOptions.h"
+#include "llvm/Transforms/InstCombine/InstCombine.h"
+#include "llvm/Transforms/Scalar/EarlyCSE.h"
+#include "llvm/Transforms/Scalar/SROA.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 #include "llvm/Transforms/Utils/LoopSimplify.h"
@@ -403,6 +407,65 @@ bool planRegion(Loop *r, const SmallVectorImpl<CallBase *> &gpuCalls, const Func
   return true;
 }
 
+// inlineGoForBodies: a go for body is a function of its own that is not
+// inlined (internal/codegen/gofor.go), so a loop that runs a go for
+// statement pass after pass calls it, and the offload call is in no loop of
+// the caller. With regions on, each go for body that holds an offload call
+// is inlined into the callers that call it from inside a loop; the body
+// stays for its other callers. SROA, EarlyCSE and InstCombine then turn the
+// closure context copies (stores before the call, loads in the body) back
+// into values, so they are not host memory accesses in the pass loop.
+void inlineGoForBodies(Module &m, const Function *marker) {
+  SmallVector<CallBase *, 8> sites;
+  for (Function &g : m) {
+    if (g.isDeclaration() || !g.hasFnAttribute("marmot-go-for") ||
+        llvm::none_of(instructions(g), [&](Instruction &i) { return isGpuFor(i, marker); }))
+      continue;
+    for (User *u : g.users())
+      if (auto *cb = dyn_cast<CallBase>(u); cb && cb->getCalledFunction() == &g && cb->getFunction() != &g)
+        sites.push_back(cb);
+  }
+  SetVector<Function *> changed;
+  DenseMap<Function *, std::unique_ptr<LoopInfo>> loops;
+  DenseMap<Function *, std::unique_ptr<DominatorTree>> doms;
+  SmallVector<CallBase *, 8> inLoop;
+  for (CallBase *cb : sites) {
+    Function *f = cb->getFunction();
+    if (!loops.count(f)) {
+      doms[f] = std::make_unique<DominatorTree>(*f);
+      loops[f] = std::make_unique<LoopInfo>(*doms[f]);
+    }
+    if (loops[f]->getLoopFor(cb->getParent()))
+      inLoop.push_back(cb);
+  }
+  loops.clear();
+  doms.clear();
+  for (CallBase *cb : inLoop) {
+    Function *f = cb->getFunction();
+    InlineFunctionInfo ifi;
+    if (InlineFunction(*cb, ifi).isSuccess())
+      changed.insert(f);
+  }
+  if (changed.empty())
+    return;
+  PassBuilder pb;
+  LoopAnalysisManager lam;
+  FunctionAnalysisManager fam;
+  CGSCCAnalysisManager cam;
+  ModuleAnalysisManager mam;
+  pb.registerModuleAnalyses(mam);
+  pb.registerCGSCCAnalyses(cam);
+  pb.registerFunctionAnalyses(fam);
+  pb.registerLoopAnalyses(lam);
+  pb.crossRegisterProxies(lam, fam, cam, mam);
+  FunctionPassManager fpm;
+  fpm.addPass(SROAPass(SROAOptions::ModifyCFG));
+  fpm.addPass(EarlyCSEPass(true));
+  fpm.addPass(InstCombinePass());
+  for (Function *f : changed)
+    fpm.run(*f, fam);
+}
+
 // formRegions picks the regions of f for its offload calls gpuCalls and
 // rewrites f: an rt_gpu_region in the frame, begin in the preheader, flushes,
 // end in every exit. regionOf maps each call in a region to its region
@@ -547,6 +610,8 @@ bool lowerGpuLoops(Module &m, const std::string &gpuArch, std::string &err) {
   DenseMap<Function *, std::pair<Constant *, std::pair<Constant *, uint64_t>>> compiled;
   DenseSet<Function *> failed;
 
+  if (!gpuArch.empty() && residentEnabled())
+    inlineGoForBodies(m, marker);
   SmallVector<CallBase *, 8> calls;
   for (Use &u : marker->uses())
     if (auto *cb = dyn_cast<CallBase>(u.getUser()); cb && cb->isCallee(&u))
