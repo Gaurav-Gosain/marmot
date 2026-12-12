@@ -20,6 +20,8 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 2
 MARMOT=${MARMOT_BIN:-build/bin/marmot}
 NODE=${NODE:-node}
+. tests/wasm/setup.sh
+need_marmot; need_node
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 if ! MARMOT_WASM_HOSTCALLERS=1 "$MARMOT" build -target wasip1/wasm -o "$work/dev.wasm" tests/run/std/runtime/callers_deep.go > "$work/build" 2>&1; then

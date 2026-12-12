@@ -15,9 +15,11 @@
 # MARMOT_BIN names the marmot binary (default build/bin/marmot). NODE names
 # node (default node on PATH).
 set -u
-cd "$(dirname "$0")/../../.."
+cd "$(dirname "$0")/../../.." || exit 2
 MARMOT=${MARMOT_BIN:-build/bin/marmot}
 NODE=${NODE:-node}
+. tests/wasm/setup.sh
+need_marmot; need_node; need_go
 modes=${*:-dev}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -47,14 +49,14 @@ check() {
 
 hosts="node nonblock browser"
 command -v wasmtime > /dev/null && hosts="$hosts wasmtime"
-if GOOS=wasip1 GOARCH=wasm go build -o "$work/gc.wasm" ./tests/wasm/pipe; then
+if GOOS=wasip1 GOARCH=wasm "$GO" build -o "$work/gc.wasm" ./tests/wasm/pipe; then
 	for h in $hosts; do check gc $h "$work/gc.wasm"; done
 else
 	echo "FAIL pipe: gc build"
 	fail=1
 fi
 for mode in $modes; do
-	case $mode in dev) flags= ;; O2) flags="-O 2" ;; release) flags=-release ;; *) echo "run.sh: unknown mode $mode"; exit 2 ;; esac
+	case $mode in dev) flags= ;; O2) flags="-O 2" ;; release) flags=-release ;; *) setup_fail "unknown mode $mode" ;; esac
 	# shellcheck disable=SC2086
 	if ! "$MARMOT" build -target wasip1/wasm $flags -o "$work/m-$mode.wasm" ./tests/wasm/pipe > "$work/m-$mode.build" 2>&1; then
 		echo "FAIL pipe $mode: marmot build"
