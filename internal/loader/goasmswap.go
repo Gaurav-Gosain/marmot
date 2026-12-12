@@ -5,6 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"maps"
 	"os"
@@ -183,7 +186,13 @@ func goasmPrepass(pcfg *packages.Config, patterns []string) error {
 			refuse(err.Error())
 			continue
 		}
-		if err := pk.Check(func(string) bool { return false }); err != nil {
+		// Before the type check: a package-level var of the Go files the
+		// swap keeps, which goasmGoVar accepts after it.
+		vars := map[string]bool{}
+		for _, g := range a.GoFiles {
+			declaredVars(filepath.Join(a.Dir, g), path, vars)
+		}
+		if err := pk.Check(func(name string) bool { return vars[name] }); err != nil {
 			refuse(err.Error())
 			continue
 		}
@@ -354,6 +363,28 @@ func mergeGraph(byID map[string]*packages.Package, pkgs []*packages.Package) {
 	for _, q := range added {
 		for k, d := range q.Imports {
 			q.Imports[k] = byID[d.ID]
+		}
+	}
+}
+
+// declaredVars adds the package-level variables of a Go file to vars, as
+// path.name. A file that does not parse adds none.
+func declaredVars(file, path string, vars map[string]bool) {
+	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+	if err != nil {
+		return
+	}
+	for _, d := range f.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok || g.Tok != token.VAR {
+			continue
+		}
+		for _, s := range g.Specs {
+			for _, n := range s.(*ast.ValueSpec).Names {
+				if n.Name != "_" {
+					vars[path+"."+n.Name] = true
+				}
+			}
 		}
 	}
 }

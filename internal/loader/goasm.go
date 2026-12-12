@@ -108,9 +108,10 @@ func goasmPlan(path string, tpkg *types.Package, tool goasm.Tool, sfiles []strin
 	if err != nil {
 		return &goasmUnit{err: err}
 	}
-	// Slice 1: no references to Go variables (the link would need them
-	// kept and named as gc names them).
-	if err := pk.Check(func(string) bool { return false }); err != nil {
+	// The assembly may refer to package-level variables of its package
+	// (xxhash's primes): marmot emits every package global with external
+	// linkage under gc's name, path.name.
+	if err := pk.Check(goasmGoVar(tpkg)); err != nil {
 		return &goasmUnit{err: err}
 	}
 	sizes := types.SizesFor("gc", tool.GOARCH)
@@ -293,4 +294,17 @@ func goasmTexts(all []*packages.Package) map[string][]byte {
 func goasmHas(p *packages.Package, tpkg *types.Package) bool {
 	u := goasmFor(p, tpkg)
 	return u != nil && u.err == nil
+}
+
+// goasmGoVar reports whether name (path.v) is a package-level variable of
+// tpkg.
+func goasmGoVar(tpkg *types.Package) func(string) bool {
+	return func(name string) bool {
+		v, ok := strings.CutPrefix(name, tpkg.Path()+".")
+		if !ok || strings.Contains(v, ".") {
+			return false
+		}
+		_, ok = tpkg.Scope().Lookup(v).(*types.Var)
+		return ok
+	}
 }
