@@ -680,7 +680,8 @@ Other purego versions are a build error naming the supported ones.
 By default, marmot does not build `.s` files. A package with a pure Go fallback builds from it
 (the `purego` and `noasm` build tags). A package without a fallback fails to link.
 
-Set `MARMOT_GOASM=1` to build the assembly of module packages:
+Set `MARMOT_GOASM=1` to build the assembly of module packages. This includes packages with a pure
+Go fallback: marmot builds them from their assembly files instead.
 
 ```sh
 MARMOT_GOASM=1 marmot build ./cmd/app
@@ -693,7 +694,7 @@ stack, as gc does.
 marmot takes the assembly of a package only when each function in it:
 
 - calls no Go code,
-- refers only to symbols of its own assembly,
+- refers only to symbols of its own assembly and to variables of its own package,
 - has a stack frame of at most 3584 bytes, arguments included.
 
 Otherwise the package builds as without the switch, and marmot prints the reason.
@@ -702,7 +703,6 @@ Limits:
 
 - Linux on x86-64 and arm64 only. On other targets the switch has no effect, and marmot prints a note.
 - Standard library packages keep the versions marmot ships.
-- Assembly that reads Go variables builds from its pure Go files.
 ## Bindings from C headers
 
 `marmot bind` reads a C header through clang and writes a Go file of bindings: plain cgo that
