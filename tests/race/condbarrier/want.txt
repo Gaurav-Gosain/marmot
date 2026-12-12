@@ -1,0 +1,3 @@
+8 blocks of 256 threads: true
+256 blocks of 64 threads: true
+64 blocks of 256 threads: true

@@ -342,10 +342,16 @@ RT_API void *__tsan_memset(void *dst, int c, uptr n) {
   RT_API int __tsan_atomic##bits##_compare_exchange_weak(volatile T *a, T *c, T v, int mo, int fmo) { \
     return __tsan_atomic##bits##_compare_exchange_strong(a, c, v, mo, fmo);      \
   }                                                                              \
+  /* LLVM's TSan pass lowers cmpxchg to this call and takes a result equal to \
+     c for success. The Go flavor reports only whether the swap happened, so  \
+     after a failed swap cur is a later load, which can equal c again (the    \
+     value changed and changed back): return a value that differs from c, or \
+     a failed swap counts as done (a spin lock entered while held). */        \
   RT_API T __tsan_atomic##bits##_compare_exchange_val(volatile T *a, T c, T v, int mo, int fmo) { \
     T cur = c;                                                                   \
-    __tsan_atomic##bits##_compare_exchange_strong(a, &cur, v, mo, fmo);          \
-    return cur;                                                                  \
+    if (__tsan_atomic##bits##_compare_exchange_strong(a, &cur, v, mo, fmo))      \
+      return c;                                                                  \
+    return cur != c ? cur : (T)~c;                                               \
   }
 
 GOATOMIC_LOAD(32, uint32_t) GOATOMIC_LOAD(64, uint64_t)
