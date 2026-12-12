@@ -111,10 +111,59 @@ func (p *Program) findGPUKernels(pkgs []*ssa.Package, files map[*types.Package][
 					})
 				}
 				p.gpuKernels[fn] = k
+				p.gpuDeviceClosure(fn)
 				return true
 			})
 		}
 	}
+}
+
+// gpuDeviceMax bounds the functions of other packages one kernel takes
+// along to the device: a kernel that calls into a large package stays on the
+// CPU (the backend names the call that has no body).
+const gpuDeviceMax = 256
+
+// gpuDeviceClosure records the functions of other packages that kernel k
+// calls, directly or through them: the module of k's package emits a
+// linkonce_odr copy of each (funcRef), so the backend has every body it
+// compiles for the device. Calls of gpu.Shared and Thread.Barrier stay out:
+// their markers replace them on the device.
+func (p *Program) gpuDeviceClosure(k *ssa.Function) {
+	seen := map[*ssa.Function]bool{k: true}
+	work := []*ssa.Function{k}
+	for len(work) > 0 && len(seen) <= gpuDeviceMax {
+		fn := work[len(work)-1]
+		work = work[:len(work)-1]
+		for _, b := range fn.Blocks {
+			for _, in := range b.Instrs {
+				c, ok := in.(ssa.CallInstruction)
+				if !ok {
+					continue
+				}
+				callee := c.Common().StaticCallee()
+				if callee == nil || seen[callee] || len(callee.Blocks) == 0 || isGPUMarkerFunc(callee) {
+					continue
+				}
+				seen[callee] = true
+				if owner := p.owner[callee]; owner != nil && owner != k.Pkg {
+					p.gpuDevice[callee] = k.Pkg
+				}
+				work = append(work, callee)
+			}
+		}
+	}
+}
+
+// isGPUMarkerFunc reports whether fn is gpu.Shared or Thread.Barrier.
+func isGPUMarkerFunc(fn *ssa.Function) bool {
+	o := fn
+	if fn.Origin() != nil {
+		o = fn.Origin()
+	}
+	if o.Pkg == nil || o.Pkg.Pkg.Path() != gpuPkgPath {
+		return false
+	}
+	return o.Name() == "Shared" && fn.Signature.Recv() == nil || o.Name() == "Barrier" && fn.Signature.Recv() != nil
 }
 
 // gpuImportNames returns the names file imports package gpu as: marmot gen

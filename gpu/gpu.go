@@ -51,11 +51,11 @@
 // CPU device. An index out of range or a division by zero in a kernel stops
 // the kernel, and Launch panics with the position in the .mgo file.
 //
-// A kernel that calls a function marmot cannot compile for the GPU runs on
-// the CPU device. The build prints a line that names the kernel and the
-// reason:
+// A kernel that marmot cannot compile for the GPU runs on the CPU device.
+// The build prints a line that names the kernel and the reason, for
+// example:
 //
-//	gpu: kernel sine (main.mgo:46) runs on the CPU: it calls math.Sin
+//	gpu: kernel scale (main.mgo:12) runs on the CPU: it calls main.helper
 //
 // Build with -gpu=strict (or -gpu=sm_86,strict), or set MARMOT_GPU_STRICT=1,
 // to make this line a build error. Set MARMOT_GPUTRACE=1 to see where each

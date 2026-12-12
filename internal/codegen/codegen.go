@@ -168,6 +168,7 @@ type Program struct {
 	pragmas      map[*ssa.Function]pragma
 	marmotDirs   map[*ssa.Function]*marmotDirective // //marmot:fastmath and //marmot:target (marmotdirective.go)
 	gpuKernels   map[*ssa.Function]*gpuKernel       // kernel funcs of a -gpu build (gpukernel.go)
+	gpuDevice    map[*ssa.Function]*ssa.Package     // functions of other packages that kernels of a package call (gpukernel.go)
 	loops        map[*token.File][]loopStmt         // loop statements of files with //marmot:unroll (unroll.go)
 	wasmImports  map[*ssa.Function]wasmImport       // //go:wasmimport, by function
 	// //go:wasmexport by function, the first function exporting each name,
@@ -276,6 +277,7 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 		pragmas:      map[*ssa.Function]pragma{},
 		marmotDirs:   map[*ssa.Function]*marmotDirective{},
 		gpuKernels:   map[*ssa.Function]*gpuKernel{},
+		gpuDevice:    map[*ssa.Function]*ssa.Package{},
 		wasmImports:  map[*ssa.Function]wasmImport{},
 
 		wasmExports:     map[*ssa.Function]wasmExportDirective{},

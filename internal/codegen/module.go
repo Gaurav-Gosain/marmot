@@ -393,6 +393,13 @@ func (m *moduleGen) funcRef(fn *ssa.Function) string {
 	if m.defined[sym] {
 		return sym
 	}
+	// A function of another package that a kernel of this package calls:
+	// a local copy, for the kernel's device code (gpukernel.go).
+	if pkg := m.p.gpuDevice[fn]; pkg != nil && pkg == m.pkg {
+		m.defined[sym] = true
+		m.queue = append(m.queue, fn)
+		return sym
+	}
 	if owner := m.p.owner[fn]; owner == nil && len(fn.Blocks) > 0 {
 		if m.homed(fn) {
 			m.declare(sym, fn)
