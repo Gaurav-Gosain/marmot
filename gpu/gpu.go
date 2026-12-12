@@ -109,8 +109,11 @@ func Shared[T any](t Thread, k int) *T {
 // Info is what marmot gen writes for a kernel: the WGSL and how the
 // parameters bind to it.
 type Info struct {
-	Name   string  // the kernel's name
-	WGSL   string  // the compute shader; "" when the kernel has none
+	Name string // the kernel's name
+	WGSL string // the compute shader; "" when the kernel has none
+	// MSL is the kernel in the Metal Shading Language, with the bindings of
+	// WGSL; marmot gen writes it only when Metal is true.
+	MSL    string
 	Params []Param // one for each parameter after the Thread
 	// Uniform is the binding of the uniform buffer that holds the
 	// parameters that are not slices, or -1. UniformSize is its size.
@@ -146,7 +149,7 @@ type backend interface {
 	launch(info *Info, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{}
 }
 
-// Name names the device: "cpu", or "webgpu".
+// Name names the device: "cpu", "webgpu" or "metal".
 func (d *Device) Name() string { return d.name }
 
 var cpuDevice = &Device{name: "cpu", be: cpuBackend{}}

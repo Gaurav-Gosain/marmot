@@ -45,6 +45,10 @@ type KernelResult struct {
 	Pos         []string  `json:",omitempty"`
 	Shared      bool      `json:",omitempty"`
 	Errors      ErrorList `json:",omitempty"`
+	// MSL is the kernel in the Metal Shading Language, with the bindings
+	// of WGSL (msl.go), for builds whose package gpu has Metal true
+	// (metalBuild).
+	MSL string `json:",omitempty"`
 }
 
 // KernelParam is how one parameter after the Thread binds: a storage
@@ -97,12 +101,14 @@ type (
 	kUnary      struct {
 		op  token.Token
 		x   kExpr
-		u32 bool // the operand is a u32 (unary minus)
+		u32 bool    // the operand is a u32 (unary minus)
+		t   kScalar // the type of the result
 	}
 	kBinary struct {
 		op   token.Token
 		x, y kExpr
-		bare bool // no parentheses (the condition of a range loop)
+		bare bool    // no parentheses (the condition of a range loop)
+		t    kScalar // the type of x, kNone when untyped
 	}
 	kDiv struct { // a checked integer x / y or x % y
 		rem   bool
@@ -164,6 +170,7 @@ type (
 		l  kExpr
 		op string
 		r  kExpr
+		t  kScalar // the type of l
 	}
 	kLet struct { // a constant of the block
 		name string
@@ -233,8 +240,9 @@ type kparam struct {
 	lenUsed bool // the kernel reads len of the slice
 }
 
-// emitKernel checks the kernel fn and returns its WGSL and bindings.
-func emitKernel(fset *token.FileSet, info *types.Info, fn *ast.FuncDecl) *KernelResult {
+// emitKernel checks the kernel fn and returns its WGSL and bindings, and
+// with msl its MSL.
+func emitKernel(fset *token.FileSet, info *types.Info, fn *ast.FuncDecl, msl bool) *KernelResult {
 	g := &kernelGen{fset: fset, info: info, fn: fn, params: map[types.Object]*kparam{}, names: map[types.Object]string{}, help: map[string]bool{}}
 	g.signature()
 	if len(g.errs) == 0 {
@@ -246,7 +254,11 @@ func emitKernel(fset *token.FileSet, info *types.Info, fn *ast.FuncDecl) *Kernel
 	if len(g.errs) > 0 {
 		return &KernelResult{Errors: g.errs}
 	}
-	return g.wgslModule()
+	r := g.wgslModule()
+	if msl && len(r.Errors) == 0 {
+		r.MSL = g.mslModule(r)
+	}
+	return r
 }
 
 func (g *kernelGen) barrierError(s ast.Stmt) {
@@ -450,7 +462,8 @@ func (g *kernelGen) stmt(out []kStmt, s ast.Stmt) []kStmt {
 			op = "-"
 		}
 		g.markWrite(s.X)
-		return append(out, kOpAssign{g.expr(s.X), op, g.one(g.info.Types[s.X].Type)})
+		t, _ := scalarType(g.info.Types[s.X].Type)
+		return append(out, kOpAssign{g.expr(s.X), op, g.one(g.info.Types[s.X].Type), t})
 	case *ast.IfStmt:
 		var init []kStmt
 		if s.Init != nil {
@@ -501,9 +514,9 @@ func (g *kernelGen) stmt(out []kStmt, s ast.Stmt) []kStmt {
 		zero := kConvert{wt, kLit{kNone, constant.MakeInt64(0)}}
 		one := kConvert{wt, kLit{kNone, constant.MakeInt64(1)}}
 		list := []kStmt{kLet{n, g.expr(s.X)}, kVarDecl{idx, wt, zero}}
-		loop := kLoop{cond: kBinary{op: token.LSS, x: kVar{idx}, y: kVar{n}, bare: true}}
+		loop := kLoop{cond: kBinary{op: token.LSS, x: kVar{idx}, y: kVar{n}, bare: true, t: wt.scalar}}
 		loop.body = g.block(s.Body.List)
-		loop.cont = []kStmt{kOpAssign{kVar{idx}, "+", one}}
+		loop.cont = []kStmt{kOpAssign{kVar{idx}, "+", one, wt.scalar}}
 		return append(out, kBlock{append(list, loop)})
 	case *ast.BranchStmt:
 		if s.Label != nil {
@@ -676,7 +689,8 @@ func (g *kernelGen) assign(out []kStmt, s *ast.AssignStmt) []kStmt {
 		return append(out, kAssign{l, g.binary(s, tokenOf(op), l, g.expr(s.Rhs[0]), t, g.info.Types[s.Rhs[0]].Type, s.Rhs[0])})
 	}
 	l := g.expr(s.Lhs[0])
-	return append(out, kOpAssign{l, op, g.expr(s.Rhs[0])})
+	ts, _ := scalarType(t)
+	return append(out, kOpAssign{l, op, g.expr(s.Rhs[0]), ts})
 }
 
 func tokenOf(op string) token.Token {
@@ -762,11 +776,12 @@ func (g *kernelGen) expr(e ast.Expr) kExpr {
 		switch e.Op {
 		case token.SUB:
 			s, _ := scalarType(g.info.Types[e].Type)
-			return kUnary{op: e.Op, x: x, u32: s == kU32}
+			return kUnary{op: e.Op, x: x, u32: s == kU32, t: s}
 		case token.ADD:
 			return x
 		case token.NOT, token.XOR:
-			return kUnary{op: e.Op, x: x}
+			s, _ := scalarType(g.info.Types[e].Type)
+			return kUnary{op: e.Op, x: x, t: s}
 		}
 		g.errorf(e, "a kernel cannot use the operator %s here", e.Op)
 		return nil
@@ -791,7 +806,7 @@ func (g *kernelGen) binary(n ast.Node, op token.Token, x, y kExpr, xt, yt types.
 	case token.QUO, token.REM:
 		if xs == kI32 || xs == kU32 {
 			if c := g.info.Types[ye].Value; c != nil && constant.Sign(c) != 0 {
-				return kBinary{op: op, x: x, y: y}
+				return kBinary{op: op, x: x, y: y, t: xs}
 			}
 			fn := "mgo_div_" + xs.wgsl()
 			if op == token.REM {
@@ -817,7 +832,7 @@ func (g *kernelGen) binary(n ast.Node, op token.Token, x, y kExpr, xt, yt types.
 		// or more.
 		return kShift{right: op == token.SHR, t: xs, x: x, n: y, k: -1, signed: ys == kI32}
 	}
-	return kBinary{op: op, x: x, y: y}
+	return kBinary{op: op, x: x, y: y, t: xs}
 }
 
 func (g *kernelGen) index(e *ast.IndexExpr) kExpr {

@@ -125,6 +125,7 @@ var Table = []Var{
 	{Name: "MARMOT_RACE_NOSTOP", Kind: Switch, Default: "on", Area: "runtime-c", Due: "2026-12-31", Note: "race mode does not stop at the first report; =0 stops"},
 	{Name: "MARMOT_GPU_COPY", Kind: Switch, Default: "staged", Area: "runtime-c", Due: "2026-12-18", Note: "=direct copies pageable memory directly"},
 	{Name: "MARMOT_GPU_RESIDENT", Kind: Switch, Default: "off", Area: "backend", Due: "2026-12-31", Note: "=1 keeps go for data on the GPU across the passes of a loop (residency regions); go for bodies load captured scalars once"},
+	{Name: "MARMOT_GPU_METAL", Kind: Switch, Default: "off", Area: "driver", Due: "2027-01-31", Note: "=1 on darwin: package gpu kernels run on the GPU with Metal (MSL from marmot gen)"},
 	{Name: "MARMOT_GPU_FMA", Kind: Switch, Default: "off", Area: "backend", Due: "2026-12-31", Note: "=1 lets -gpu kernels fuse a*b+c into fma (results may differ from the CPU in the last bits)"},
 	{Name: "MARMOT_VECFORM", Kind: Switch, Default: "off", Area: "backend", Due: "2026-12-31", Note: "=1 passes small float arrays as vectors between internal functions"},
 	{Name: "MARMOT_BOXSCALAR", Kind: Switch, Default: "off", Area: "backend", Due: "2026-12-18", Note: "=1 boxes scalars via staticuint64s/convT* in GoToLLVM"},

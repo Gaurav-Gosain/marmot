@@ -5,10 +5,8 @@ package gpu
 import (
 	"encoding/binary"
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
-	"unsafe"
 
 	"github.com/Gaurav-Gosain/marmot/web/wgpu"
 )
@@ -62,37 +60,6 @@ func (w *webBackend) pipeline(info *Info, b Dim) *wgpu.ComputePipeline {
 	}
 	w.pipes[k] = p
 	return p
-}
-
-// sliceBytes returns the bytes of a kernel argument that is a slice.
-func sliceBytes(a any) ([]byte, bool) {
-	switch s := a.(type) {
-	case []float32:
-		return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(s))), 4*len(s)), true
-	case []int32:
-		return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(s))), 4*len(s)), true
-	case []uint32:
-		return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(s))), 4*len(s)), true
-	}
-	return nil, false
-}
-
-// word returns the 4 bytes of a kernel argument that is a value.
-func word(a any) uint32 {
-	switch v := a.(type) {
-	case float32:
-		return math.Float32bits(v)
-	case int32:
-		return uint32(v)
-	case uint32:
-		return v
-	case bool:
-		if v {
-			return 1
-		}
-		return 0
-	}
-	panic(fmt.Sprintf("gpu: a kernel argument of type %T", a))
 }
 
 func (w *webBackend) launch(info *Info, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{} {

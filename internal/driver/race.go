@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"os"
 	"slices"
 
 	"golang.org/x/tools/go/ast/astutil"
@@ -79,6 +80,11 @@ func (b *build) loaderTags() []string {
 	// -target js/wasm: lib/src files only for the js target (jstarget.go).
 	if b.cfg.BuildMode == jsBuildMode {
 		tags = append(slices.Clip(tags), "marmot_js")
+	}
+	// MARMOT_GPU_METAL=1 on darwin: package gpu runs kernels with Metal
+	// (gpu/device_metal.go), and marmot gen writes their MSL.
+	if b.srcGOOS() == "darwin" && os.Getenv("MARMOT_GPU_METAL") == "1" {
+		tags = append(slices.Clip(tags), "marmot_metal")
 	}
 	return b.traceV2Tags(tags)
 }

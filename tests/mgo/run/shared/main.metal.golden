@@ -1,0 +1,156 @@
+// Kernel blockSum, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+struct MgoParams {
+	uint p_x_len;
+	uint p_sums_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(const device float* p_x [[buffer(0)]], device float* p_sums [[buffer(1)]], constant MgoParams& mgo_u [[buffer(2)]], device atomic_uint* mgo_err [[buffer(3)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	threadgroup array<float, 256> w_part;
+	{
+		const uint mgo_t = mgo_lid.x + mgo_wsize.x * (mgo_lid.y + mgo_wsize.y * mgo_lid.z);
+		const uint mgo_n = mgo_wsize.x * mgo_wsize.y * mgo_wsize.z;
+		for (uint i = mgo_t; i < sizeof(w_part); i += mgo_n) {
+			((threadgroup uchar*)&w_part)[i] = 0;
+		}
+		threadgroup_barrier(mem_flags::mem_threadgroup);
+	}
+	const auto t1 = mgo_gid.x;
+	const auto t2 = mgo_lid.x;
+	uint v3_i = t1;
+	uint v4_l = t2;
+	float v5_v = {};
+	if (v3_i < uint(mgo_u.p_x_len)) {
+		v5_v = p_x[mgo_bc(v3_i, mgo_u.p_x_len, 1u, mgo_err)];
+	}
+	w_part[mgo_bc(v4_l, 256u, 2u, mgo_err)] = v5_v;
+	threadgroup_barrier(mem_flags::mem_threadgroup | mem_flags::mem_device);
+	{
+		uint v6_s = 128u;
+		for (;;) {
+			if (!(v6_s > 0u)) { break; }
+			if (v4_l < v6_s) {
+				w_part[mgo_bc(v4_l, 256u, 3u, mgo_err)] += w_part[mgo_bc((v4_l + v6_s), 256u, 4u, mgo_err)];
+			}
+			threadgroup_barrier(mem_flags::mem_threadgroup | mem_flags::mem_device);
+			v6_s = (v6_s / 2u);
+		}
+	}
+	if (v4_l == 0u) {
+		p_sums[mgo_bc(mgo_wid.x, mgo_u.p_sums_len, 5u, mgo_err)] = w_part[0];
+	}
+}
+
+// Kernel matmul, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+struct MgoParams {
+	uint p_n;
+	uint p_a_len;
+	uint p_b_len;
+	uint p_c_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(const device float* p_a [[buffer(0)]], const device float* p_b [[buffer(1)]], device float* p_c [[buffer(2)]], constant MgoParams& mgo_u [[buffer(3)]], device atomic_uint* mgo_err [[buffer(4)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	threadgroup array<float, 256> w_ta;
+	threadgroup array<float, 256> w_tb;
+	{
+		const uint mgo_t = mgo_lid.x + mgo_wsize.x * (mgo_lid.y + mgo_wsize.y * mgo_lid.z);
+		const uint mgo_n = mgo_wsize.x * mgo_wsize.y * mgo_wsize.z;
+		for (uint i = mgo_t; i < sizeof(w_ta); i += mgo_n) {
+			((threadgroup uchar*)&w_ta)[i] = 0;
+		}
+		for (uint i = mgo_t; i < sizeof(w_tb); i += mgo_n) {
+			((threadgroup uchar*)&w_tb)[i] = 0;
+		}
+		threadgroup_barrier(mem_flags::mem_threadgroup);
+	}
+	uint v1_row = ((mgo_wid.y * 16u) + mgo_lid.y);
+	uint v2_col = ((mgo_wid.x * 16u) + mgo_lid.x);
+	const auto t3 = mgo_lid.x;
+	const auto t4 = mgo_lid.y;
+	uint v5_lx = t3;
+	uint v6_ly = t4;
+	float v7_sum = {};
+	{
+		uint v8_k0 = 0u;
+		for (;;) {
+			if (!(v8_k0 < mgo_u.p_n)) { break; }
+			w_ta[mgo_bc(((v6_ly * 16u) + v5_lx), 256u, 2u, mgo_err)] = p_a[mgo_bc((((v1_row * mgo_u.p_n) + v8_k0) + v5_lx), mgo_u.p_a_len, 1u, mgo_err)];
+			w_tb[mgo_bc(((v6_ly * 16u) + v5_lx), 256u, 4u, mgo_err)] = p_b[mgo_bc(((((v8_k0 + v6_ly)) * mgo_u.p_n) + v2_col), mgo_u.p_b_len, 3u, mgo_err)];
+			threadgroup_barrier(mem_flags::mem_threadgroup | mem_flags::mem_device);
+			{
+				const auto n9 = 16u;
+				uint v10_k = uint(0);
+				for (;;) {
+					if (!(v10_k < n9)) { break; }
+					v7_sum += (w_ta[mgo_bc(((v6_ly * 16u) + v10_k), 256u, 5u, mgo_err)] * w_tb[mgo_bc(((v10_k * 16u) + v5_lx), 256u, 6u, mgo_err)]);
+					v10_k += uint(1);
+				}
+			}
+			threadgroup_barrier(mem_flags::mem_threadgroup | mem_flags::mem_device);
+			v8_k0 += 16u;
+		}
+	}
+	p_c[mgo_bc(((v1_row * mgo_u.p_n) + v2_col), mgo_u.p_c_len, 7u, mgo_err)] = v7_sum;
+}
+
+// Kernel rounds, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+struct MgoParams {
+	uint p_cfg_len;
+	uint p_x_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(const device uint* p_cfg [[buffer(0)]], device float* p_x [[buffer(1)]], constant MgoParams& mgo_u [[buffer(2)]], device atomic_uint* mgo_err [[buffer(3)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	threadgroup array<float, 64> w_s;
+	{
+		const uint mgo_t = mgo_lid.x + mgo_wsize.x * (mgo_lid.y + mgo_wsize.y * mgo_lid.z);
+		const uint mgo_n = mgo_wsize.x * mgo_wsize.y * mgo_wsize.z;
+		for (uint i = mgo_t; i < sizeof(w_s); i += mgo_n) {
+			((threadgroup uchar*)&w_s)[i] = 0;
+		}
+		threadgroup_barrier(mem_flags::mem_threadgroup);
+	}
+	uint v1_steps = p_cfg[mgo_bc(0u, mgo_u.p_cfg_len, 1u, mgo_err)];
+	{
+		uint v2_k = 0u;
+		for (;;) {
+			if (!(v2_k < v1_steps)) { break; }
+			w_s[mgo_bc(mgo_lid.x, 64u, 3u, mgo_err)] = (p_x[mgo_bc(mgo_gid.x, mgo_u.p_x_len, 2u, mgo_err)] + 1.0f);
+			threadgroup_barrier(mem_flags::mem_threadgroup | mem_flags::mem_device);
+			p_x[mgo_bc(mgo_gid.x, mgo_u.p_x_len, 5u, mgo_err)] = w_s[mgo_bc((63u - mgo_lid.x), 64u, 4u, mgo_err)];
+			threadgroup_barrier(mem_flags::mem_threadgroup | mem_flags::mem_device);
+			v2_k += 1u;
+		}
+	}
+}

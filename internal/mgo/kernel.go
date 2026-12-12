@@ -235,7 +235,11 @@ func (l *lowered) kernelEdits(info map[Site]Result, typePass bool) ([]edit, Erro
 // infoLiteral is the Go text of a kernel's gpu.Info, on one line.
 func infoLiteral(name string, r *KernelResult) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "&%s.Info{Name: %q, WGSL: %s, Params: []%s.Param{", gpuName, name, strconv.Quote(r.WGSL), gpuName)
+	fmt.Fprintf(&b, "&%s.Info{Name: %q, WGSL: %s, ", gpuName, name, strconv.Quote(r.WGSL))
+	if r.MSL != "" {
+		fmt.Fprintf(&b, "MSL: %s, ", strconv.Quote(r.MSL))
+	}
+	fmt.Fprintf(&b, "Params: []%s.Param{", gpuName)
 	for i, p := range r.Params {
 		if i > 0 {
 			b.WriteString(", ")

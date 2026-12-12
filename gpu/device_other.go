@@ -1,4 +1,4 @@
-//go:build !(marmot_web && wasip1)
+//go:build !(marmot_web && wasip1) && !(marmot && darwin && marmot_metal)
 
 package gpu
 
