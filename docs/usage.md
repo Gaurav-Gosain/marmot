@@ -273,14 +273,13 @@ from its start with no change to it, run it with `MARMOT_TRACE=v2=PATH`:
 
 `marmot top` shows a running program from its trace: a strip of heap, goroutines, GC cycles and
 stop-the-world pauses per generation, goroutine lanes coloured by state and wait reason, and the
-sites that blocked the longest. Build it from `tools/marmot-top` (a module of its own):
+sites that blocked the longest.
 
-    cd tools/marmot-top && go build -o marmot-top .
-    marmot-top app.trace          # follow a trace that a program writes
-    marmot-top -- ./app ARGS      # run the program with the tracer on and follow it
+    marmot top app.trace          # follow a trace that a program writes
+    marmot top -- ./app ARGS      # run the program with the tracer on and follow it
 
 With `--`, the output of the program goes to `output.log` beside the trace. For a program that uses
-the terminal, such as a TUI, run it in one pane with `MARMOT_TRACE=v2=FILE` and `marmot-top FILE` in
+the terminal, such as a TUI, run it in one pane with `MARMOT_TRACE=v2=FILE` and `marmot top FILE` in
 another.
 
 | Key | Action |
@@ -294,10 +293,10 @@ another.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `-mem` | 64 | memory limit of marmot-top in MiB; it also sets how many lane segments it keeps |
+| `-mem` | 64 | memory limit of marmot top in MiB; it also sets how many lane segments it keeps |
 | `-frames` | 480 | generations to keep |
 | `-segs` | from `-mem` | lane segments to keep |
-| `-period` | 250 | generation length in ms for a program that marmot-top runs |
+| `-period` | 250 | generation length in ms for a program that marmot top runs |
 | `-once` | off | read a trace file to its end and stop following it |
 
 A trace grows by about 2.5 MB a minute for an interactive program at a 250 ms period.
