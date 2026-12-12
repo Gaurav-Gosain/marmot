@@ -1,6 +1,8 @@
 package top
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -129,6 +131,29 @@ func TestPlaceCols(t *testing.T) {
 				t.Fatalf("%d gens in %d cells: gen %d maps to a column of gens %d..%d", c.n, c.w, g, a, b)
 			}
 		}
+	}
+}
+
+// The readout shows the last complete generation by default, and labels
+// the generation in progress when the pointer is on it.
+func TestReadoutOpenGen(t *testing.T) {
+	m := newModel(load(t, 1000, 1<<20), "t")
+	m.Update(tickMsg{})
+	m.Update(tea.WindowSizeMsg{Width: 200, Height: 55})
+	if !m.snap.Open {
+		t.Fatal("the fixture snapshot has no generation in progress")
+	}
+	n := len(m.snap.Frames)
+	m.draw()
+	scr := string(m.cv.plain())
+	if want := "gen " + strconv.Itoa(n-1) + "  ·"; !strings.Contains(scr, want) || !strings.Contains(scr, "last complete generation") {
+		t.Errorf("default readout: want %q and \"last complete generation\"", want)
+	}
+	cm := m.lay.stripCols
+	m.hx, m.hy = cm.x(m.lastGen()), m.lay.strip.y
+	m.draw()
+	if scr = string(m.cv.plain()); !strings.Contains(scr, "gen "+strconv.Itoa(n)+" (open)") {
+		t.Errorf("pointer on gen %d: the readout does not say (open)", n)
 	}
 }
 

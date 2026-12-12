@@ -508,6 +508,7 @@ type Snapshot struct {
 	Events  int64
 	Dropped int64 // generations dropped from the ring
 	LaneGen int64 // the first generation with lanes and blocks
+	Open    bool  // the last frame is the generation in progress
 	Err     error
 	Ended   bool
 }
@@ -521,6 +522,7 @@ func (s *Store) Snapshot() Snapshot {
 		snap.Frames = append(snap.Frames, s.frameAt(i))
 	}
 	if s.started {
+		snap.Open = true
 		f := s.cur
 		f.Goroutines, f.Running = s.counts()
 		snap.Frames = append(snap.Frames, f)

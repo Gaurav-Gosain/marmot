@@ -150,23 +150,34 @@ func (m *model) strip(y int, win []Frame) int {
 	return yy - y + 1
 }
 
+// isOpen reports whether f is the generation in progress.
+func (m *model) isOpen(f *Frame) bool { return m.snap.Open && f.Gen == m.lastGen() }
+
 // readout draws, right-aligned at right from row y, the numbers of the
 // generation under the pointer, or of the last one in the window.
 func (m *model) readout(right, y int, win []Frame) {
 	c := &m.cv
 	f, what := &win[len(win)-1], "window end"
+	if m.isOpen(f) && len(win) > 1 {
+		// The generation in progress is partial: show the last complete one.
+		f, what = &win[len(win)-2], "last complete generation"
+	}
 	switch {
 	case m.lay.strip.has(m.hx, m.hy):
 		f, what = m.frame(m.lay.stripCols.gen(m.hx)), "under the pointer"
 	case m.lay.hist.has(m.hx, m.hy):
 		f, what = m.frame(m.lay.histCols.gen(m.hx)), "under the pointer"
 	}
-	wall := fmtDur(f.End.Sub(f.Start))
+	gen, end := "gen "+strconv.FormatInt(f.Gen+1, 10), f.End
+	if m.isOpen(f) {
+		gen, end = gen+" (open)", max(end, m.snap.Last)
+	}
+	wall := fmtDur(end.Sub(f.Start))
 	pair := func(y int, val, sub string) {
 		n := c.textR(right, y, sub, fg(cMuted))
 		c.textR(right-n, y, val, fg(cText).bold())
 	}
-	pair(y, "gen "+strconv.FormatInt(f.Gen+1, 10), "  ·  "+wall)
+	pair(y, gen, "  ·  "+wall)
 	if m.lay.wide {
 		pair(y+1, fmtBytes(f.Heap), " heap of "+fmtBytes(f.Goal))
 		pair(y+2, strconv.Itoa(int(f.Goroutines)), " goroutines  ·  "+strconv.Itoa(int(f.Running))+" running")
