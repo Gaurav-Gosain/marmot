@@ -991,7 +991,9 @@ bool lowerGpuKernels(Module &m, const std::string &gpuArch, bool strict, std::st
         at = (" (" + sys::path::filename(sp->getFilename()) + ":" + Twine(sp->getLine()) + ")").str();
       std::string line = ("gpu: kernel " + name + at + " runs on the CPU: " + reason).str();
       if (strict) {
-        err = line.substr(5) + ". Remove -gpu=strict and MARMOT_GPU_STRICT to build it with the CPU version";
+        err = ("gpu: kernel " + name + at + " cannot run on the GPU: " + reason +
+               ". To run it on the CPU, remove -gpu=strict and MARMOT_GPU_STRICT")
+                  .str();
         return false;
       }
       RemarkLine() << line << "\n";
