@@ -514,47 +514,88 @@ function d1Stmts(db, rec, o, count) {
 
 // d1Out builds the records d1.go reads.
 class d1Out {
-  parts = [];
-  u32(n) {
-    const b = new Uint8Array(4);
-    new DataView(b.buffer).setUint32(0, n, true);
-    this.parts.push(b);
+  // One growing buffer and one DataView for the whole record: a value
+  // costs no allocation of its own (the record of a 100-row page had
+  // about 900 small arrays and a BigInt per integer).
+  buf = new Uint8Array(1024);
+  dv = new DataView(this.buf.buffer);
+  n = 0;
+  room(k) {
+    if (this.n + k <= this.buf.length) return;
+    let c = this.buf.length * 2;
+    while (c < this.n + k) c *= 2;
+    const b = new Uint8Array(c);
+    b.set(this.buf.subarray(0, this.n));
+    this.buf = b;
+    this.dv = new DataView(b.buffer);
   }
-  tagged(tag, f) {
-    const b = new Uint8Array(9);
-    b[0] = tag;
-    const d = new DataView(b.buffer);
-    if (tag === 2 || tag === 5) d.setFloat64(1, f, true);
-    else d.setBigInt64(1, BigInt(f), true);
-    this.parts.push(b);
+  u8(v) {
+    this.room(1);
+    this.buf[this.n++] = v;
+  }
+  u32(v) {
+    this.room(4);
+    this.dv.setUint32(this.n, v, true);
+    this.n += 4;
+  }
+  // i64 writes an int64: a bigint, or a number that is a safe integer
+  // (as two 32-bit halves, without a BigInt).
+  i64(v) {
+    this.room(8);
+    if (typeof v === "bigint") this.dv.setBigInt64(this.n, v, true);
+    else {
+      const hi = Math.floor(v / 4294967296);
+      this.dv.setUint32(this.n, v - hi * 4294967296, true);
+      this.dv.setInt32(this.n + 4, hi, true);
+    }
+    this.n += 8;
+  }
+  f64(v) {
+    this.room(8);
+    this.dv.setFloat64(this.n, v, true);
+    this.n += 8;
+  }
+  // str appends tag (when given), the UTF-8 length and the UTF-8 of s.
+  str(tag, s) {
+    if (tag !== undefined) this.u8(tag);
+    this.room(4 + 3 * s.length);
+    const at = this.n;
+    const { written } = enc.encodeInto(s, this.buf.subarray(at + 4));
+    this.dv.setUint32(at, written, true);
+    this.n = at + 4 + written;
   }
   bytes(tag, b) {
-    if (tag !== undefined) this.parts.push(new Uint8Array([tag]));
+    this.u8(tag);
     this.u32(b.length);
-    this.parts.push(b);
+    this.room(b.length);
+    this.buf.set(b, this.n);
+    this.n += b.length;
   }
   value(x) {
-    if (x === null || x === undefined) this.parts.push(new Uint8Array([0]));
-    else if (typeof x === "bigint") Number.isSafeInteger(Number(x)) ? this.tagged(1, x) : this.tagged(5, Number(x));
-    else if (typeof x === "number") Number.isInteger(x) ? (Number.isSafeInteger(x) ? this.tagged(1, x) : this.tagged(5, x)) : this.tagged(2, x);
-    else if (typeof x === "string") this.bytes(3, enc.encode(x));
-    else if (typeof x === "boolean") this.tagged(1, x ? 1 : 0);
+    if (x === null || x === undefined) this.u8(0);
+    else if (typeof x === "bigint") {
+      const f = Number(x);
+      if (Number.isSafeInteger(f)) (this.u8(1), this.i64(x));
+      else (this.u8(5), this.f64(f));
+    } else if (typeof x === "number") {
+      if (!Number.isInteger(x)) (this.u8(2), this.f64(x));
+      else if (Number.isSafeInteger(x)) (this.u8(1), this.i64(x));
+      else (this.u8(5), this.f64(x));
+    } else if (typeof x === "string") this.str(3, x);
+    else if (typeof x === "boolean") (this.u8(1), this.i64(x ? 1 : 0));
     else if (Array.isArray(x)) this.bytes(4, Uint8Array.from(x));
     else if (x instanceof ArrayBuffer) this.bytes(4, new Uint8Array(x));
     else if (ArrayBuffer.isView(x)) this.bytes(4, new Uint8Array(x.buffer, x.byteOffset, x.byteLength));
-    else this.bytes(3, enc.encode(String(x)));
+    else this.str(3, String(x));
   }
   // result appends changes and the last row id: two int64s, no tags.
   result(r) {
     const m = (r && r.meta) || {};
-    const b = new Uint8Array(16);
-    const d = new DataView(b.buffer);
-    d.setBigInt64(0, BigInt(m.changes || 0), true);
-    d.setBigInt64(8, BigInt(m.last_row_id || 0), true);
-    this.parts.push(b);
+    this.i64(BigInt(m.changes || 0));
+    this.i64(BigInt(m.last_row_id || 0));
   }
   done() {
-    return value(concat(this.parts));
+    return value(this.buf.subarray(0, this.n));
   }
 }
 
@@ -567,7 +608,7 @@ async function d1Query(db, rec, mode) {
   }
   const [cols = [], ...rows] = await stmt.raw({ columnNames: true });
   o.u32(cols.length);
-  for (const c of cols) o.bytes(undefined, enc.encode(c));
+  for (const c of cols) o.str(undefined, c);
   o.u32(rows.length);
   for (const r of rows) for (const x of r) o.value(x);
   return o.done();
