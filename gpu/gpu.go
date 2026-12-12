@@ -273,8 +273,11 @@ func threadAt(g, b Dim, k, j int, bar *barrier) Thread {
 	}
 }
 
-// emuThreads is the most threads that emulate runs at the same time.
-const emuThreads = 1 << 14
+// emuThreads is the most threads that emulate runs at the same time. The
+// race detector allows 8128 goroutines alive at once (more ends the program
+// in gc and stalls it in marmot), so a wave leaves room for the program's
+// own goroutines.
+const emuThreads = 1 << 12
 
 // emulate runs every thread of a launch on a goroutine of its own, with a
 // barrier for each block, so that the race detector sees two threads that
