@@ -12,8 +12,13 @@ import (
 // Worker that instantiates app.wasm once per isolate and sends every
 // request to Go (package workers).
 //
+// The glue gets the output module (glue/output.mjs) in place of its
+// marmot:output line.
+//
 //go:embed workers/worker.mjs
-var workerMJS []byte
+var workerSrc string
+
+var workerMJS = withGlue(workerSrc)
 
 // workersCompatDate is the compatibility date of the wrangler.jsonc that
 // -target workers writes.

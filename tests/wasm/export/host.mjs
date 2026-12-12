@@ -9,6 +9,7 @@
 // (exe/main.go) whose main calls the import host.callback, which calls the
 // export twice. The output of a marmot build and of a gc build must match.
 import { readFile } from "node:fs/promises";
+import { wasiImports } from "../stdio.mjs";
 
 process.removeAllListeners("warning");
 const { WASI } = await import("node:wasi");
@@ -22,7 +23,7 @@ function newWasi() {
 }
 
 async function instantiate(wasi, callback) {
-  const imports = wasi.getImportObject();
+  const imports = wasiImports(wasi);
   imports.host = { callback: (x) => callback(x) };
   return WebAssembly.instantiate(mod, imports);
 }

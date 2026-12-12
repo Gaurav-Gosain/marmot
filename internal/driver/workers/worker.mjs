@@ -132,7 +132,9 @@ function pump(r) {
     if (c) c.ctx.waitUntil(p.catch(() => {}));
   }
 }
-const lines = ["", "", ""];
+import { outputLines } from "../glue/output.mjs"; // marmot:output
+// console.log takes whole lines.
+const output = outputLines((fd, line) => (fd === 1 ? console.log : console.error)(line));
 const nowNs = () => BigInt(Math.round(performance.now() * 1e6));
 const wasi = {
   args_sizes_get(pn, pb) {
@@ -173,14 +175,8 @@ const wasi = {
     let total = 0;
     for (let i = 0; i < n; i++) {
       const p = v.getUint32(iovs + 8 * i, true), len = v.getUint32(iovs + 8 * i + 4, true);
-      lines[fd] += str(p, len);
+      output(fd, u8().subarray(p, p + len));
       total += len;
-    }
-    // console.log takes whole lines.
-    let k;
-    while ((k = lines[fd].indexOf("\n")) >= 0) {
-      (fd === 1 ? console.log : console.error)(lines[fd].slice(0, k));
-      lines[fd] = lines[fd].slice(k + 1);
     }
     v.setUint32(pw, total, true);
     return ESUCCESS;

@@ -14,6 +14,7 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { Worker } from "node:worker_threads";
+import { drainWrites } from "../stdio.mjs";
 
 process.removeAllListeners("warning");
 const { WASI } = await import("node:wasi");
@@ -54,7 +55,7 @@ const eof = () => Atomics.load(h, 2) === 1;
 const wait = (ms) => Atomics.wait(h, 3, Atomics.load(h, 3), ms < 0 ? Infinity : ms);
 
 const wasi = new WASI({ version: "preview1", args: [basename(prog)], env: {}, returnOnExit: true });
-const base = wasi.getImportObject().wasi_snapshot_preview1;
+const base = drainWrites(wasi.getImportObject().wasi_snapshot_preview1);
 let mem = null;
 const view = () => new DataView(mem.buffer);
 const EAGAIN = 6, NONBLOCK = 4;

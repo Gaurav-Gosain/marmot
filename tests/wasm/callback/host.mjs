@@ -17,6 +17,7 @@
 // Prints one line per check and exits 0 when every check passes. Each
 // check runs in a child process of its own.
 import { readFile } from "node:fs/promises";
+import { wasiImports } from "../stdio.mjs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -36,7 +37,7 @@ const check = (name, ok, detail) => {
 async function start() {
   const p = { stderr: "", handles: new Map(), next: 1, most: 0 };
   const wasi = new WASI({ version: "preview1", args: ["prog"], env: {}, returnOnExit: true });
-  const imports = wasi.getImportObject();
+  const imports = wasiImports(wasi);
   const fdWrite = imports.wasi_snapshot_preview1.fd_write;
   imports.wasi_snapshot_preview1.fd_write = (fd, iovs, n, nw) => {
     if (fd === 2) {

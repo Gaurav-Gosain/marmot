@@ -12,8 +12,16 @@ modes=${*:-dev}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fail=0
-for ex in hello kv d1 todo; do
-	case $ex in d1) src=./tests/wasm/workers/d1 ;; *) src=./workers/examples/$ex ;; esac
+# The output module that the workers and web glue share.
+if "$NODE" --test internal/driver/glue/output.test.mjs > "$work/output.log" 2>&1; then
+	echo "ok   glue output.mjs"
+else
+	echo "FAIL glue output.mjs"
+	cat "$work/output.log"
+	fail=1
+fi
+for ex in hello kv d1 todo runes; do
+	case $ex in d1) src=./tests/wasm/workers/d1 ;; runes) src=./tests/wasm/workers/runes ;; *) src=./workers/examples/$ex ;; esac
 	for mode in $modes; do
 		case $mode in dev) flags= ;; O2) flags="-O 2" ;; release) flags=-release ;; *) echo "run.sh: unknown mode $mode"; exit 2 ;; esac
 		out=$work/$ex-$mode

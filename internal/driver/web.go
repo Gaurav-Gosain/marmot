@@ -14,8 +14,13 @@ import (
 // in a page, starts main, and holds the WebGPU objects of package
 // web/wgpu.
 //
+// It gets the output module (glue/output.mjs) in place of its
+// marmot:output line.
+//
 //go:embed web/app.mjs
-var webAppMJS []byte
+var webAppSrc string
+
+var webAppMJS = withGlue(webAppSrc)
 
 // The import modules that bindings generated from Web IDL use (package
 // webidl): web/NAME.mjs for import module NAME. -target web writes the

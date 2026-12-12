@@ -51,7 +51,12 @@ class Exit extends Error {
 }
 
 const ESUCCESS = 0, EBADF = 8, ENOSYS = 52;
-const lines = ["", "", ""];
+import { outputLines } from "../glue/output.mjs"; // marmot:output
+// The console takes whole lines.
+const output = outputLines((fd, line) => {
+  if (onOutput) onOutput(fd, line);
+  else (fd === 1 ? console.log : console.error)(line);
+});
 let onOutput = null; // run's output option
 let terminal = false; // run's terminal option
 const nowNs = () => BigInt(Math.round(performance.now() * 1e6));
@@ -86,16 +91,8 @@ const wasi = {
     let total = 0;
     for (let i = 0; i < n; i++) {
       const p = v.getUint32(iovs + 8 * i, true), len = v.getUint32(iovs + 8 * i + 4, true);
-      lines[fd] += str(p, len);
+      output(fd, u8().subarray(p, p + len));
       total += len;
-    }
-    // The console takes whole lines.
-    let k;
-    while ((k = lines[fd].indexOf("\n")) >= 0) {
-      const line = lines[fd].slice(0, k);
-      lines[fd] = lines[fd].slice(k + 1);
-      if (onOutput) onOutput(fd, line);
-      else (fd === 1 ? console.log : console.error)(line);
     }
     v.setUint32(pw, total, true);
     return ESUCCESS;

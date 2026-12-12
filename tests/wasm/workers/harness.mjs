@@ -3,7 +3,7 @@
 // timer, so concurrent requests interleave), variables, and a fetch that
 // answers for one upstream URL. Prints one line per check.
 //
-//   node tests/wasm/workers/harness.mjs DIR hello|kv|d1|todo
+//   node tests/wasm/workers/harness.mjs DIR hello|kv|d1|todo|runes
 //   HARNESS_URL=http://127.0.0.1:PORT node tests/wasm/workers/harness.mjs DIR EXAMPLE
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -175,7 +175,9 @@ if (which === "hello") {
     line("toggle no id " + (await form("/toggle", {})).status);
     line("debug off " + (await req("/debug/gc")).status);
   }
+} else if (which === "runes") {
+  await show("runes", "/");
 } else {
-  line("usage: harness.mjs DIR hello|kv|d1|todo");
+  line("usage: harness.mjs DIR hello|kv|d1|todo|runes");
   process.exit(2);
 }

@@ -9,6 +9,7 @@
 // run with its status; a trap prints the error and exits with status 2.
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
+import { drainWrites } from "../../../../tests/wasm/stdio.mjs";
 
 process.removeAllListeners("warning");
 const { WASI } = await import("node:wasi");
@@ -49,7 +50,7 @@ const marmot = {
 const mod = await WebAssembly.compile(await readFile(prog));
 const imports = {
   wasi_snapshot_preview1: {
-    ...wasi.wasiImport,
+    ...drainWrites(wasi.wasiImport),
     proc_exit(code) {
       throw new Exit(code);
     },

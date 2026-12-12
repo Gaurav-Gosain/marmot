@@ -10,9 +10,11 @@
 // browser WASI host instead (internal/play/static/run/wasi.js).
 // MARMOT_WASM_MAXMEM=MIB caps the module's linear memory at MIB MiB (a
 // maximum in its memory section), as a host with a memory limit does
-// (Cloudflare Workers: 128 MB): a grow past it fails.
+// (Cloudflare Workers: 128 MB): a grow past it fails. Output to a full
+// pipe waits for the reader (stdio.mjs).
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
+import { wasiImports, writeAll } from "./stdio.mjs";
 
 // Node warns that WASI is experimental; the program's stderr must be its own.
 process.removeAllListeners("warning");
@@ -46,14 +48,13 @@ let code;
 if (process.env.MARMOT_WASM_HOST === "browser") {
   // The browser's WASI host (the playground's internal/play/static/run/wasi.js) instead of
   // Node's: no files, stdin at EOF; what a program run on /play sees.
-  const { writeSync } = await import("node:fs");
   const { runWasi } = await import(new URL("../../internal/play/static/run/wasi.js", import.meta.url));
   try {
     code = await runWasi(await readFile(prog), {
       args: [basename(prog), ...args],
       env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("MARMOT_") || k.startsWith("GO"))),
-      onStdout: (t) => writeSync(1, t),
-      onStderr: (t) => writeSync(2, t),
+      onStdout: (t) => writeAll(1, t),
+      onStderr: (t) => writeAll(2, t),
     });
   } catch (e) {
     process.stderr.write(`wasm: ${e && e.stack ? e.stack : e}\n`);
@@ -110,7 +111,7 @@ try {
   let bytes = await readFile(prog);
   if (process.env.MARMOT_WASM_MAXMEM) bytes = capMemory(bytes, Number(process.env.MARMOT_WASM_MAXMEM));
   const module = await WebAssembly.compile(bytes);
-  const instance = await WebAssembly.instantiate(module, wasi.getImportObject());
+  const instance = await WebAssembly.instantiate(module, wasiImports(wasi));
   code = wasi.start(instance);
 } catch (e) {
   process.stderr.write(`wasm: ${e && e.stack ? e.stack : e}\n`);

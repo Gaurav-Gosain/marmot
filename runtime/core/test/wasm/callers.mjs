@@ -15,6 +15,7 @@
 // A module without these imports runs as with any WASI host.
 import { readFileSync } from 'node:fs';
 import { WASI } from 'node:wasi';
+import { drainWrites } from '../../../../tests/wasm/stdio.mjs';
 
 const file = process.argv[2];
 const mod = new WebAssembly.Module(readFileSync(file));
@@ -42,7 +43,7 @@ const marmot = {
   },
 };
 
-const imports = { wasi_snapshot_preview1: wasi.wasiImport };
+const imports = { wasi_snapshot_preview1: drainWrites(wasi.wasiImport) };
 if (WebAssembly.Module.imports(mod).some((i) => i.module === 'marmot')) imports.marmot = marmot;
 inst = new WebAssembly.Instance(mod, imports);
 process.exitCode = wasi.start(inst);
