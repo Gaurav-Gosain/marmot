@@ -847,6 +847,10 @@ program's environment before `main` runs. Set them under `vars` in `wrangler.jso
 | `MARMOT_MAX_BODY` | `1M` | Largest request body. A larger body gets status 413, and Go does not see it. |
 | `GOGC`, `GOMEMLIMIT` | as in Go | Garbage collector settings, as in Go. |
 
+The requests of one isolate share the Go program. A request can wait for another request, for example on a lock or a channel.
+While such a request has no KV, D1 or fetch call of its own, the Worker checks it at most every 50 ms.
+Each second of this wait uses about 1 ms of CPU time.
+
 After a fatal error, the isolate does not run Go again. Each later request gets status 500 with
 the error. Each WebSocket closes with code 1011.
 
