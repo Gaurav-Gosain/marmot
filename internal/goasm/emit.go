@@ -210,7 +210,7 @@ func (p *Package) EmitELF(w *bufio.Writer, adapters []Adapter) error {
 		if amd64 {
 			trampAMD64(w, a)
 		} else {
-			trampARM64(w, a)
+			trampARM64(w, a, q(fakeG), ":lo12:"+q(fakeG), q(bodyName(a.Name)))
 		}
 		fmt.Fprintf(w, "\t.size %s, .-%s\n", t, t)
 	}
@@ -281,7 +281,9 @@ var arm64Saved = [...]string{"x19, x20", "x21, x22", "x23, x24", "x25, x26", "x2
 // and the frame record, sets x28 (g) to the fake g, and passes the
 // arguments at 8(sp): 0(sp) is the slot the callee may store its caller's
 // LR in. The frame pointer lives in a slot above the arguments.
-func trampARM64(w *bufio.Writer, a Adapter) {
+// page and pageoff are the fake g operands of adrp and add, body the
+// callee, in the syntax of the object format.
+func trampARM64(w *bufio.Writer, a Adapter, page, pageoff, body string) {
 	S := (a.Frame + 16 + 15) &^ 15
 	w.WriteString("\tstp x29, x30, [sp, #-160]!\n\tmov x29, sp\n")
 	for i, r := range arm64Saved {
@@ -291,7 +293,7 @@ func trampARM64(w *bufio.Writer, a Adapter) {
 	for off := uint32(0); off < a.Frame; off += 8 {
 		fmt.Fprintf(w, "\tldr x9, [x0, #%d]\n\tstr x9, [sp, #%d]\n", off, off+8)
 	}
-	fmt.Fprintf(w, "\tadrp x28, %[1]s\n\tadd x28, x28, :lo12:%[1]s\n\tbl %[2]s\n", q(fakeG), q(bodyName(a.Name)))
+	fmt.Fprintf(w, "\tadrp x28, %s\n\tadd x28, x28, %s\n\tbl %s\n", page, pageoff, body)
 	fmt.Fprintf(w, "\tldr x0, [sp, #%d]\n", S-8)
 	for off := a.Results; off < a.Frame; off += 8 {
 		fmt.Fprintf(w, "\tldr x9, [sp, #%d]\n\tstr x9, [x0, #%d]\n", off+8, off)
