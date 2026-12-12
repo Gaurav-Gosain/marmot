@@ -65,12 +65,7 @@ func TestMgoPageSame(t *testing.T) {
 				t.Skip("a C import: /play has no cgo")
 			}
 			web := bytes.Contains(src, []byte("//go:build marmot_web"))
-			if web {
-				// The page's -target web build of a file with //go:build marmot_web
-				// reports no buildable Go source files, on main too: a separate bug.
-				t.Skip("the page does not build a //go:build marmot_web file yet")
-			}
-			if p := notOffered(t, root, src); p != "" {
+			if p := notOffered(t, root, src, web); p != "" {
 				t.Skipf("/play does not offer %s", p)
 			}
 			host := hostGen(t, bin, root, src)
@@ -93,7 +88,24 @@ func TestMgoPageSame(t *testing.T) {
 			}
 			cmd := exec.Command("node", append(args, "/play/main.mgo")...)
 			cmd.Env = []string{"HOME=/tmp", "PWD=/play", "TMPDIR=/tmp", "MARMOT_ROOT=/root", "MARMOT_MERGED_GOROOT=/goroot", "PATH=" + os.Getenv("PATH")}
-			out, _ := cmd.Output()
+			// The reply goes to a file, not a pipe: node's WASI host can find a pipe
+			// non-blocking, and a large reply was cut when the reader was slow.
+			reply := filepath.Join(t.TempDir(), "reply.json")
+			rf, err := os.Create(reply)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = rf, &stderr
+			runErr := cmd.Run()
+			rf.Close()
+			out, err := os.ReadFile(reply)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if runErr != nil {
+				t.Logf("node: %v\n%s", runErr, stderr.Bytes())
+			}
 			var res struct {
 				OK          bool
 				Stages      map[string]struct{ Text string }
@@ -117,14 +129,14 @@ func TestMgoPageSame(t *testing.T) {
 }
 
 // notOffered is the first host package that src imports and /play does not offer to a
-// program for the console, or "".
-func notOffered(t *testing.T, root string, src []byte) string {
+// program for the console (web: for a web page), or "".
+func notOffered(t *testing.T, root string, src []byte, web bool) string {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), "main.mgo", src, parser.ImportsOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, err := playfs.HostPackages(root, false)
+	host, err := playfs.HostPackages(root, web)
 	if err != nil {
 		t.Fatal(err)
 	}

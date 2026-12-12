@@ -391,6 +391,27 @@ func goFlags(tags []string, mod string) string {
 	return s
 }
 
+// goFlagsTags is the build tags of GOFLAGS value flags, as goFlags writes them. The listers
+// that do not run the go command (go/build in the browser, cgo's file match) read the tags
+// here, so that they read every form goFlags writes.
+func goFlagsTags(flags string) []string {
+	var tags []string
+	for f := range strings.FieldsSeq(flags) {
+		if strings.HasPrefix(f, "--") {
+			f = f[1:] // the go command takes -flag and --flag
+		}
+		if t, ok := strings.CutPrefix(f, "-tags="); ok {
+			tags = nil
+			for tag := range strings.SplitSeq(t, ",") {
+				if tag != "" {
+					tags = append(tags, tag)
+				}
+			}
+		}
+	}
+	return tags
+}
+
 // packageName is the package clause of file, read from the overlay when it
 // replaces or adds the file (go build -overlay can name files that exist
 // only there).

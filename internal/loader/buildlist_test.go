@@ -11,7 +11,8 @@ import (
 )
 
 // buildList must list what go list lists: the same packages, files and imports, for the
-// host and for wasip1/wasm.
+// host and for wasip1/wasm. GOFLAGS is the loader's own (goFlags), and main has a file for one
+// of its tags: a lister that misreads GOFLAGS drops that file.
 func TestBuildListMatchesGoList(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs go list")
@@ -23,11 +24,12 @@ func TestBuildListMatchesGoList(t *testing.T) {
 	dir := t.TempDir()
 	must(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module play\n\ngo 1.24\n"), 0o644))
 	must(t, os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nimport (\n\t\"fmt\"\n\t\"sync\"\n\t\"time\"\n\t\"play/sub\"\n)\n\nfunc main() { var wg sync.WaitGroup; wg.Wait(); fmt.Println(time.Second, sub.X) }\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(dir, "tagged.go"), []byte("//go:build marmot_web\n\npackage main\n\nvar tagged = 1\n"), 0o644))
 	must(t, os.MkdirAll(filepath.Join(dir, "sub"), 0o755))
 	must(t, os.WriteFile(filepath.Join(dir, "sub", "sub.go"), []byte("package sub\n\nimport \"strings\"\n\nvar X = strings.Repeat(\"a\", 2)\n"), 0o644))
 	for _, target := range [][2]string{{"wasip1", "wasm"}, {"linux", "amd64"}, {"darwin", "arm64"}} {
 		env := append(os.Environ(), "GOROOT="+goroot, "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED=0",
-			"GOFLAGS=-tags=marmot,purego,noasm,math_big_pure_go", "GOTOOLCHAIN=local", "GOWORK=off")
+			"GOFLAGS="+goFlags([]string{"marmot", "purego", "noasm", "math_big_pure_go", "marmot_web"}, ""), "GOTOOLCHAIN=local", "GOWORK=off")
 		cfg := &packages.Config{Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles |
 			packages.NeedImports | packages.NeedDeps, Dir: dir, Env: env}
 		want, err := packages.Load(cfg, ".", "runtime")
@@ -35,6 +37,9 @@ func TestBuildListMatchesGoList(t *testing.T) {
 		got, err := buildList(cfg, []string{".", "runtime"})
 		must(t, err)
 		w, g := flat(want), flat(got)
+		if m := g["play"]; m == nil || !slices.ContainsFunc(m.CompiledGoFiles, func(f string) bool { return filepath.Base(f) == "tagged.go" }) {
+			t.Errorf("%s: gobuild did not list tagged.go (//go:build marmot_web) in package main", target)
+		}
 		for path, wp := range w {
 			gp := g[path]
 			if gp == nil {
@@ -160,5 +165,19 @@ func TestDWARF5Off(t *testing.T) {
 	}
 	if !slices.Contains(toolTags(nil, "linux", "amd64", false), "goexperiment.dwarf5") {
 		t.Error("toolTags for linux has no goexperiment.dwarf5")
+	}
+}
+
+// goFlagsTags reads back the tags of every GOFLAGS that goFlags writes.
+func TestGoFlagsTags(t *testing.T) {
+	for _, tags := range [][]string{nil, {"marmot_web"}, {"marmot", "purego", "race"}} {
+		for _, mod := range []string{"", "mod", "readonly"} {
+			if got := goFlagsTags(goFlags(tags, mod)); !slices.Equal(got, tags) {
+				t.Errorf("goFlagsTags(%q) = %q, want %q", goFlags(tags, mod), got, tags)
+			}
+		}
+	}
+	if got := goFlagsTags("--tags=a,b -mod=mod"); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("--tags: %q", got)
 	}
 }

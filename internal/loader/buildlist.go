@@ -44,9 +44,7 @@ func buildList(light *packages.Config, patterns []string) ([]*packages.Package, 
 	ctx.CgoEnabled = false
 	ctx.ToolTags = toolTags(ctx.ToolTags, ctx.GOOS, ctx.GOARCH, dwarf5Off(runtime.Version(), env["GOEXPERIMENT"]))
 	ctx.Compiler = "gc"
-	if tags, ok := strings.CutPrefix(env["GOFLAGS"], "-tags="); ok {
-		ctx.BuildTags = strings.Split(tags, ",")
-	}
+	ctx.BuildTags = goFlagsTags(env["GOFLAGS"])
 	ctx.Dir = light.Dir
 	// The main module: its path and Go version from go.mod in Dir (or above), if any.
 	modDir, modPath, goVersion := findModule(light.Dir)

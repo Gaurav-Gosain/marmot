@@ -75,11 +75,7 @@ func cgoMatchContext(env []string) build.Context {
 		case "GOARCH":
 			ctxt.GOARCH = v
 		case "GOFLAGS":
-			for _, f := range strings.Fields(v) {
-				if t, ok := strings.CutPrefix(f, "-tags="); ok {
-					ctxt.BuildTags = strings.Split(t, ",")
-				}
-			}
+			ctxt.BuildTags = goFlagsTags(v)
 		}
 	}
 	return ctxt
