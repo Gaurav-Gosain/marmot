@@ -28,6 +28,7 @@ func (p *Program) verifyEnv() *ssacheck.Env {
 			StackBox:   optStackBox,
 			Fixpoint:   optEscFixpoint,
 			LocalStore: optLocalStore,
+			NoescArgs:  optEscNoescArgs,
 			Capture:    optEscCapture,
 			ByValue:    byValue,
 			Sizes:      p.opts.Sizes,

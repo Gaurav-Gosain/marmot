@@ -190,8 +190,8 @@ func (p *Program) escapesF(q *escQuery, v ssa.Value, seen map[ssa.Value]bool, no
 				// from that variable does (sort.Slice's lessSwap{less,
 				// swap}, passed on by value). noPhi callers track one
 				// value's identity: a load may merge stores, so not there.
-				if optLocalStore && !noPhi {
-					if a := localStoreRoot(x.Addr); a != nil {
+				if (optLocalStore || optEscNoescArgs) && !noPhi {
+					if a := p.localStoreRoot(x.Addr); a != nil {
 						if p.localLoadsEscape(q, a, seen, ret) {
 							return true
 						}
@@ -733,7 +733,13 @@ func uintOnly(v ssa.Value, depth int) bool {
 // into through field and array element addresses, when every use of that
 // variable's memory is a field or element address, a store into it or a
 // load from it (localOnlyUses); else nil.
-func localStoreRoot(addr ssa.Value) *ssa.Alloc {
+//
+// Under MARMOT_ESC_NOESCAPEARGS the address may also be an argument of a
+// body-less //go:noescape function (gc semantics: such a function leaks
+// neither its pointer arguments nor what they point to). The goasm adapter
+// passes its frame struct so. With that switch alone, without
+// MARMOT_ESC_LOCALSTORE, only variables with such a use qualify.
+func (p *Program) localStoreRoot(addr ssa.Value) *ssa.Alloc {
 	for {
 		switch a := addr.(type) {
 		case *ssa.FieldAddr:
@@ -744,8 +750,18 @@ func localStoreRoot(addr ssa.Value) *ssa.Alloc {
 			}
 			addr = a.X
 		case *ssa.Alloc:
-			if a.Heap || !localOnlyUses(a) {
+			ok, viaCall := p.localOnlyUses(a)
+			if !ok || (!optLocalStore && !viaCall) {
 				return nil
+			}
+			if a.Heap {
+				// Its address is taken (&f for the noescape call): only that
+				// form, and only when stackAllocs keeps the variable in the
+				// frame, so no heap object points into the frame.
+				if !viaCall || inLoop(a.Block()) || p.opts.Sizes.Sizeof(a.Type().(*types.Pointer).Elem()) > maxStackVar ||
+					p.escapes(a, map[ssa.Value]bool{}, false) {
+					return nil
+				}
 			}
 			return a
 		default:
@@ -757,31 +773,47 @@ func localStoreRoot(addr ssa.Value) *ssa.Alloc {
 // localOnlyUses reports whether every use of address v (and of the field
 // and element addresses derived from it) is such an address, a store into
 // it, a load from it or a debug reference.
-func localOnlyUses(v ssa.Value) bool {
+// viaCall reports a use as an argument of a body-less //go:noescape function
+// (MARMOT_ESC_NOESCAPEARGS only).
+func (p *Program) localOnlyUses(v ssa.Value) (ok, viaCall bool) {
 	refs := v.Referrers()
 	if refs == nil {
-		return false
+		return false, false
 	}
 	for _, r := range *refs {
 		switch x := r.(type) {
 		case *ssa.DebugRef:
 		case *ssa.FieldAddr, *ssa.IndexAddr:
-			if !localOnlyUses(x.(ssa.Value)) {
-				return false
+			ok, via := p.localOnlyUses(x.(ssa.Value))
+			if !ok {
+				return false, false
 			}
+			viaCall = viaCall || via
 		case *ssa.Store:
 			if x.Val == v {
-				return false // the address itself is stored
+				return false, false // the address itself is stored
 			}
 		case *ssa.UnOp:
 			if x.Op != token.MUL {
-				return false
+				return false, false
 			}
+		case *ssa.Call:
+			if !optEscNoescArgs || !p.noescapeBodyless(x.Common()) || x.Common().Value == v {
+				return false, false
+			}
+			viaCall = true
 		default:
-			return false
+			return false, false
 		}
 	}
-	return true
+	return true, viaCall
+}
+
+// noescapeBodyless reports whether c statically calls a function without a
+// body (assembly) marked //go:noescape.
+func (p *Program) noescapeBodyless(c *ssa.CallCommon) bool {
+	fn := c.StaticCallee()
+	return fn != nil && len(fn.Blocks) == 0 && p.pragmas[fn]&pragmaNoescape != 0
 }
 
 // localLoadsEscape reports whether a value loaded from local variable a, or

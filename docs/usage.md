@@ -708,6 +708,9 @@ Limits:
 - Standard library packages keep the versions marmot ships.
 - Assembly that includes `go_asm.h` is not supported yet.
 
+`MARMOT_GOASM=1` also sets `MARMOT_ESC_NOESCAPEARGS=1`. With it, a Go value passed to an assembly
+function marked `//go:noescape` can stay on the stack, as with gc.
+
 ## Bindings from C headers
 
 `marmot bind` reads a C header through clang and writes a Go file of bindings: plain cgo that

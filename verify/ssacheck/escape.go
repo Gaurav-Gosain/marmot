@@ -53,6 +53,11 @@ type Env struct {
 	// LocalStore: MARMOT_ESC_LOCALSTORE: a value stored into a frame variable that is only
 	// addressed, stored into and loaded is followed through the loads (frameVarLoads).
 	LocalStore bool
+	// NoescArgs: MARMOT_ESC_NOESCAPEARGS: frameVarLoads also takes a frame variable whose
+	// address goes to body-less //go:noescape functions (NoEscapePragma), which by gc's rule
+	// leak neither the address nor what it points to. Without LocalStore only such
+	// variables count.
+	NoescArgs bool
 	// Capture: MARMOT_ESC_CAPTURE: a value stored into a variable that closures capture is
 	// followed through the loads of that variable, the loads through the free variables that
 	// capture it, and the closures that capture it (capturedVarUses).
@@ -361,8 +366,12 @@ func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCyc
 		return "" // a load through t, or an operator
 	case *ssa.Store:
 		if x.Val == t {
-			if env.LocalStore {
-				if loads, ok := frameVarLoads(x.Addr); ok {
+			if env.LocalStore || env.NoescArgs {
+				var noesc func(*ssa.Function) bool
+				if env.NoescArgs {
+					noesc = env.NoEscapePragma
+				}
+				if loads, viaCall, ok := frameVarLoads(x.Addr, noesc, env.Sizes); ok && (env.LocalStore || viaCall) {
 					for _, l := range loads {
 						if env.Ext && noPtr(l.Type()) {
 							continue
@@ -732,34 +741,39 @@ func (c *esc) returnedClosure(fv, t ssa.Value) *ssa.Function {
 // element addresses, stores into it and loads from it. It returns every load from the
 // variable's memory, of any part: a value stored into one part is assumed to reach all of
 // them.
-func frameVarLoads(addr ssa.Value) ([]ssa.Value, bool) {
+//
+// With noesc, an argument of a static call to a body-less function noesc accepts is a use too;
+// viaCall reports one.
+func frameVarLoads(addr ssa.Value, noesc func(*ssa.Function) bool, sizes types.Sizes) (loads []ssa.Value, viaCall, ok bool) {
 	var root *ssa.Alloc
 	for root == nil {
 		switch a := addr.(type) {
 		case *ssa.Alloc:
-			if a.Heap {
-				return nil, false
+			// An address-taken variable (&f passed to the noescape call) only with noesc,
+			// outside loops and at most 64 KiB: codegen keeps such a variable in the frame,
+			// and its own check of the variable is the stack decision of the Alloc.
+			if a.Heap && (noesc == nil || onCycle(a.Block()) || sizes == nil || sizes.Sizeof(a.Type().(*types.Pointer).Elem()) > 64<<10) {
+				return nil, false, false
 			}
 			root = a
 		case *ssa.FieldAddr:
 			addr = a.X
 		case *ssa.IndexAddr:
 			if _, isPtr := a.X.Type().Underlying().(*types.Pointer); !isPtr {
-				return nil, false // an element of a slice's array
+				return nil, false, false // an element of a slice's array
 			}
 			addr = a.X
 		default:
-			return nil, false
+			return nil, false, false
 		}
 	}
-	var loads []ssa.Value
 	work := []ssa.Value{root}
 	for len(work) > 0 {
 		v := work[len(work)-1]
 		work = work[:len(work)-1]
 		refs := v.Referrers()
 		if refs == nil {
-			return nil, false
+			return nil, false, false
 		}
 		for _, r := range *refs {
 			switch x := r.(type) {
@@ -770,19 +784,28 @@ func frameVarLoads(addr ssa.Value) ([]ssa.Value, bool) {
 				work = append(work, x)
 			case *ssa.Store:
 				if x.Addr != v {
-					return nil, false // the address is the stored value
+					return nil, false, false // the address is the stored value
 				}
 			case *ssa.UnOp:
 				if x.Op != token.MUL {
-					return nil, false
+					return nil, false, false
 				}
 				loads = append(loads, x)
+			case *ssa.Call:
+				g := x.Call.StaticCallee()
+				if noesc == nil || g == nil || len(g.Blocks) != 0 || x.Call.Value == v || !noesc(g) {
+					return nil, false, false
+				}
+				viaCall = true
 			default:
-				return nil, false
+				return nil, false, false
 			}
 		}
 	}
-	return loads, true
+	if root.Heap && !viaCall {
+		return nil, false, false
+	}
+	return loads, viaCall, true
 }
 
 // capturedVarUses: addr is the address of a variable (an Alloc, captured or not) or of a field

@@ -621,3 +621,119 @@ func TestEscapeCheckerLocalStore(t *testing.T) {
 		}
 	}
 }
+
+// TestEscapeCheckerNoescArgs checks Env.NoescArgs (MARMOT_ESC_NOESCAPEARGS) against codegen's
+// rule: x may stay in caller's frame when the callee stores &x only into a frame struct whose
+// address goes to a body-less //go:noescape function (the goasm adapter), and not when the
+// struct's address is kept, the callee has no pragma, the pointer is loaded back and returned,
+// or the struct is in a loop.
+func TestEscapeCheckerNoescArgs(t *testing.T) {
+	src := escNoescArgsSrc + `
+func callAdapter() int     { x := 1; return adapter(&x) }
+func callAdapterKeep()     { x := 1; adapterKeep(&x) }
+func callPlain() int       { x := 1; return plainCall(&x) }
+func callLoadBack() *int   { x := 1; return loadBack(&x) }
+func callInLoop(n int) int { x := 1; return inLoop(&x, n) }
+`
+	pkg := buildSSA(t, src)
+	tramp := pkg.Func("tramp")
+	for _, c := range []struct {
+		fn      string
+		on, off bool // rejected with and without Env.NoescArgs
+	}{
+		{"callAdapter", false, true},
+		{"callAdapterKeep", true, true},
+		{"callPlain", true, true},
+		{"callLoadBack", true, true},
+		{"callInLoop", true, true},
+	} {
+		fn := pkg.Func(c.fn)
+		if fn == nil {
+			t.Fatalf("no function %s", c.fn)
+		}
+		for _, on := range []bool{true, false} {
+			stack := allocsOf(fn)
+			if len(stack) != 1 {
+				t.Fatalf("%s: %d allocations, want 1", c.fn, len(stack))
+			}
+			env := &Env{Summaries: true, XPkg: true, Ext: true, NoescArgs: on, Sizes: types.SizesFor("gc", "amd64"),
+				NoEscapePragma: func(fn *ssa.Function) bool { return fn == tramp }}
+			_, bad := Escape(fn, stack, env)
+			want := c.off
+			if on {
+				want = c.on
+			}
+			if got := len(bad) > 0; got != want {
+				t.Errorf("noescargs=%v: %s: rejected=%v, want %v: %v", on, c.fn, got, want, bad)
+			}
+		}
+	}
+}
+
+const escNoescArgsSrc = `package p
+
+type frame struct {
+	d *int
+	b []byte
+	r int
+}
+
+//go:noescape
+func tramp(f *frame)
+
+func plain(f *frame)
+
+var sink *frame
+
+// The goasm adapter: the arguments go into a frame struct whose address
+// goes only to the noescape trampoline.
+func adapter(d *int) int {
+	var f frame
+	f.d = d
+	tramp(&f)
+	return f.r
+}
+
+func adapterSlice(b []byte) int {
+	var f frame
+	f.b = b
+	tramp(&f)
+	return f.r
+}
+
+// The frame's address is kept.
+func adapterKeep(d *int) {
+	var f frame
+	f.d = d
+	tramp(&f)
+	sink = &f
+}
+
+// The callee has no //go:noescape.
+func plainCall(d *int) int {
+	var f frame
+	f.d = d
+	plain(&f)
+	return f.r
+}
+
+// The pointer is loaded back and returned.
+func loadBack(d *int) *int {
+	var f frame
+	f.d = d
+	tramp(&f)
+	return f.d
+}
+
+// A frame variable in a loop.
+func inLoop(d *int, n int) int {
+	s := 0
+	for i := 0; i < n; i++ {
+		var f frame
+		f.d = d
+		tramp(&f)
+		s += f.r
+	}
+	return s
+}
+`
