@@ -38,8 +38,10 @@ RT_API uintptr_t *rt_auxv(int64_t *n) {
 RT_API void rt_exit(int32_t code) {
   preempt_report();
 #if RT_RACE
-  // gc: a program that found races exits 66 (TSan's fini may exit itself).
-  if (race_fini() && code == 0) code = 66;
+  // As gc's os.Exit: TSan's fini only for code 0. The fini exits by itself,
+  // with 66 when it found races (GORACE exitcode) and 0 otherwise, so any
+  // other code (2 for an uncaught panic, os.Exit(3)) must not reach it.
+  if (code == 0 && race_fini()) code = 66;
 #endif
 #if RT_OS_DARWIN
   exit(code);

@@ -10,6 +10,9 @@
 # condbarrier runs blocks of goroutines through a sync.Cond barrier.
 # stwslots starts many more goroutines than TSan has slots while the
 # collector stops the world often.
+# exitcode, exitpanic and exitrace check the exit status (want.status): os.Exit(3)
+# exits 3, an uncaught panic 2, a found race 66. For them the output must
+# start with want.txt.
 #
 # The tree needs the race runtime (make -C runtime/core race). MARMOT_BIN
 # names the marmot binary (default build/bin/marmot).
@@ -29,13 +32,20 @@ for dir in tests/race/*/; do
 		fail=1
 		continue
 	fi
+	want_st=0
+	[ -f "$dir/want.status" ] && want_st=$(cat "$dir/want.status")
 	bad=0
 	i=0
 	while [ $i -lt "$runs" ]; do
 		i=$((i + 1))
 		timeout 300 "$work/$prog" > "$work/$prog.out" 2>&1
 		st=$?
-		if [ $st -ne 0 ] || ! cmp -s "$dir/want.txt" "$work/$prog.out"; then
+		if [ -f "$dir/want.status" ]; then
+			head -n "$(wc -l < "$dir/want.txt")" "$work/$prog.out" > "$work/$prog.head"
+		else
+			cp "$work/$prog.out" "$work/$prog.head"
+		fi
+		if [ $st -ne "$want_st" ] || ! cmp -s "$dir/want.txt" "$work/$prog.head"; then
 			[ $bad -eq 0 ] && { echo "--- $prog run $i: exit $st"; head -20 "$work/$prog.out"; }
 			bad=$((bad + 1))
 		fi
