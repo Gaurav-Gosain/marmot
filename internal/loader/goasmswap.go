@@ -39,6 +39,7 @@ var goasmSwapState struct {
 type asmListPkg struct {
 	ImportPath, Name, Dir string
 	GoFiles, SFiles       []string
+	Imports               []string
 	CgoFiles              []string
 	Standard              bool
 	Module                *struct{ Path string }
@@ -46,7 +47,7 @@ type asmListPkg struct {
 
 // goList runs go list -deps -e -json on patterns with GOFLAGS flags.
 func goList(pcfg *packages.Config, patterns []string, flags string) (map[string]*asmListPkg, error) {
-	args := []string{"list", "-e", "-deps", "-json=ImportPath,Name,Dir,GoFiles,SFiles,CgoFiles,Standard,Module"}
+	args := []string{"list", "-e", "-deps", "-json=ImportPath,Name,Dir,GoFiles,SFiles,Imports,CgoFiles,Standard,Module"}
 	args = append(args, pcfg.BuildFlags...)
 	if len(pcfg.Overlay) > 0 {
 		dir, err := os.MkdirTemp("", "goasm-overlay")
@@ -164,8 +165,29 @@ func goasmPrepass(pcfg *packages.Config, patterns []string) error {
 		if !supportedTool(tool) {
 			continue
 		}
+		refuse := func(why string) {
+			fmt.Fprintf(os.Stderr, "marmot: MARMOT_GOASM: %s: %s. marmot builds the package from its pure Go files.\n", path, why)
+		}
+		// The swap happens at parse time, after go list: a package the
+		// assembly-only files import must already be an import of the
+		// fallback files, or the type checker cannot resolve it.
+		var extra []string
+		for _, imp := range a.Imports {
+			if !slices.Contains(f.Imports, imp) {
+				extra = append(extra, imp)
+			}
+		}
+		if len(extra) > 0 {
+			refuse("its assembly files need imports that its pure Go files do not have (" + strings.Join(extra, ", ") + ")")
+			continue
+		}
 		pk, err := tool.Assemble(path, ss)
-		if err != nil || pk.Check(func(string) bool { return false }) != nil {
+		if err != nil {
+			refuse(err.Error())
+			continue
+		}
+		if err := pk.Check(func(string) bool { return false }); err != nil {
+			refuse(err.Error())
 			continue
 		}
 		inA := map[string]bool{}
@@ -212,6 +234,7 @@ func goasmPrepass(pcfg *packages.Config, patterns []string) error {
 		merged := []byte("package " + a.Name + "\n")
 		if len(srcs) > 0 {
 			if merged, err = mergeGoFiles(a.Name, abs, srcs); err != nil {
+				refuse(err.Error())
 				continue
 			}
 		}
