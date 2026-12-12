@@ -104,4 +104,5 @@ var programKeys = map[string][2]string{
 
 	// Kernel funcs of -gpu builds (gpukernel.go).
 	"gpuKernels": {"neutral: kernel funcs of the package's own source, marked only with -gpu (key base)", "neutral: kernel funcs of the package's own source, marked only with -gpu (key base)"},
+	"gpuDevice":  {"neutral: functions of package gpu that a kernel calls; gpu exposes generic code, so its source is in ModBase (genapi)", "neutral: functions of package gpu that a kernel calls, from its source (source key)"},
 }

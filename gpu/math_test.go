@@ -1,6 +1,9 @@
 package gpu
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"math"
 	"testing"
 )
@@ -52,6 +55,67 @@ func TestMathSinCos(t *testing.T) {
 			t.Errorf("Cos(%g) = %g, want %g", x, g, w)
 		}
 	}
+}
+
+// TestMathExact: the helpers that replace math's give its bits.
+func TestMathExact(t *testing.T) {
+	for _, x32 := range mathInputs() {
+		x := float64(x32)
+		if g, w := Floor(x32), float32(math.Floor(x)); !same32(g, w) {
+			t.Errorf("Floor(%g) = %g, want %g", x32, g, w)
+		}
+		if g, w := Ceil(x32), float32(math.Ceil(x)); !same32(g, w) {
+			t.Errorf("Ceil(%g) = %g, want %g", x32, g, w)
+		}
+		gi, gf := modf(x)
+		wi, wf := math.Modf(x)
+		if ulps(gi, wi) != 0 || ulps(gf, wf) != 0 {
+			t.Errorf("modf(%g) = %g, %g, want %g, %g", x, gi, gf, wi, wf)
+		}
+		fr, e := frexp(x)
+		wfr, we := math.Frexp(x)
+		if ulps(fr, wfr) != 0 || e != we {
+			t.Errorf("frexp(%g) = %g, %d, want %g, %d", x, fr, e, wfr, we)
+		}
+		for _, k := range []int{-1100, -1074, -60, -1, 0, 1, 60, 1000, 1100} {
+			if g, w := ldexp(x, k), math.Ldexp(x, k); ulps(g, w) != 0 {
+				t.Errorf("ldexp(%g, %d) = %g, want %g", x, k, g, w)
+			}
+		}
+		if isNaN(x) != math.IsNaN(x) || isInf(x, 0) != math.IsInf(x, 0) || isInf(x, 1) != math.IsInf(x, 1) ||
+			isInf(x, -1) != math.IsInf(x, -1) || signbit(x) != math.Signbit(x) {
+			t.Errorf("isNaN, isInf or signbit of %g differs from math", x)
+		}
+	}
+}
+
+// TestMathDeviceCalls: math.go calls only the functions of math and
+// math/bits that codegen turns into one instruction (internal/codegen
+// intrinsics.go: mathIntrinsics, mathBitCasts, bitsIntrinsic). The device
+// version of a kernel takes no function of another package along, so any
+// other call would keep a kernel that uses it on the CPU.
+func TestMathDeviceCalls(t *testing.T) {
+	ok := map[string]bool{
+		"math.Sqrt": true, "math.Abs": true, "math.Copysign": true,
+		"math.Float64bits": true, "math.Float64frombits": true,
+		"bits.Mul64": true, "bits.Add64": true, "bits.LeadingZeros64": true,
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), "math.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		c, isCall := n.(*ast.CallExpr)
+		if !isCall {
+			return true
+		}
+		if sel, isSel := c.Fun.(*ast.SelectorExpr); isSel {
+			if x, isID := sel.X.(*ast.Ident); isID && (x.Name == "math" || x.Name == "bits") && !ok[x.Name+"."+sel.Sel.Name] {
+				t.Errorf("math.go calls %s.%s, which has no body on the device", x.Name, sel.Sel.Name)
+			}
+		}
+		return true
+	})
 }
 
 // TestMathPortable: exp, log and tanh are within one float64 ulp of package

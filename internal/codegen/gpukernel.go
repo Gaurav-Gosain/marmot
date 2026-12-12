@@ -123,11 +123,17 @@ func (p *Program) findGPUKernels(pkgs []*ssa.Package, files map[*types.Package][
 // CPU (the backend names the call that has no body).
 const gpuDeviceMax = 256
 
-// gpuDeviceClosure records the functions of other packages that kernel k
-// calls, directly or through them: the module of k's package emits a
-// linkonce_odr copy of each (funcRef), so the backend has every body it
-// compiles for the device. Calls of gpu.Shared and Thread.Barrier stay out:
-// their markers replace them on the device.
+// gpuDeviceClosure records the functions of package gpu that kernel k
+// calls, directly or through functions of k's package or of gpu: the module
+// of k's package emits a linkonce_odr copy of each (funcRef), so the backend
+// has every body it compiles for the device. Package gpu exposes generic
+// code, so its source is in the module key of every package that imports it
+// (loader ModBase, genapi) and the copies stay right in cached modules. A
+// call into any other package stays a call: in a separate build that package
+// may come from export data, without bodies, and its source is not in the
+// key. The backend then keeps the kernel on the CPU and names the call.
+// Calls of gpu.Shared and Thread.Barrier stay out: their markers replace
+// them on the device.
 func (p *Program) gpuDeviceClosure(k *ssa.Function) {
 	seen := map[*ssa.Function]bool{k: true}
 	work := []*ssa.Function{k}
@@ -144,8 +150,12 @@ func (p *Program) gpuDeviceClosure(k *ssa.Function) {
 				if callee == nil || seen[callee] || len(callee.Blocks) == 0 || isGPUMarkerFunc(callee) {
 					continue
 				}
+				owner := p.owner[callee]
+				if owner != k.Pkg && (owner == nil || owner.Pkg.Path() != gpuPkgPath) {
+					continue
+				}
 				seen[callee] = true
-				if owner := p.owner[callee]; owner != nil && owner != k.Pkg {
+				if owner != k.Pkg {
 					p.gpuDevice[callee] = k.Pkg
 				}
 				work = append(work, callee)

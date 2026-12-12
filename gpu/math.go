@@ -6,16 +6,18 @@ import (
 )
 
 // Math functions on float32 that a kernel may call. Each has a WGSL built
-// in function of the same name. Sin, Cos, Exp, Log, Tanh and Pow compute in
-// float64 with Go's portable math code (the code math uses where it has no
-// assembly) and round to float32, so the CPU device and CUDA give the same
-// bits. WebGPU computes them with the GPU's own built in functions, some of
-// them with less precision.
+// in function of the same name. They compute in float64 with Go's portable
+// math code (the code math uses where it has no assembly) and round to
+// float32, so the CPU device and CUDA give the same bits. Sqrt, Abs, Floor,
+// Ceil, Sin and Cos give the bits of package math. Exp, Log, Tanh and Pow
+// can differ from package math in the last bit of the float64 value where
+// math uses assembly, as on amd64. WebGPU computes them with the GPU's own
+// built in functions, some of them with less precision.
 
 func Sqrt(x float32) float32  { return float32(math.Sqrt(float64(x))) }
 func Abs(x float32) float32   { return float32(math.Abs(float64(x))) }
-func Floor(x float32) float32 { return float32(math.Floor(float64(x))) }
-func Ceil(x float32) float32  { return float32(math.Ceil(float64(x))) }
+func Floor(x float32) float32 { return float32(floor(float64(x))) }
+func Ceil(x float32) float32  { return float32(-floor(-float64(x))) }
 func Sin(x float32) float32   { return float32(sin(float64(x))) }
 func Cos(x float32) float32   { return float32(cos(float64(x))) }
 func Exp(x float32) float32   { return float32(exp(float64(x))) }
@@ -26,10 +28,12 @@ func Pow(x, y float32) float32 {
 }
 
 // The functions below are Go's math/sin.go, trig_reduce.go, exp.go, log.go,
-// tanh.go and pow.go with the same operations in the same order. The
-// coefficient tables are constants here: a kernel on the GPU cannot read
-// package variables. Exp and Log are always the portable versions (math uses
-// assembly ports for them on amd64 and arm64).
+// tanh.go, pow.go, floor.go, modf.go, frexp.go and ldexp.go with the same
+// operations in the same order. The coefficient tables are constants here: a
+// kernel on the GPU cannot read package variables. The device version of a
+// kernel takes along the functions of package gpu it calls, but not those of
+// other packages, so this file calls of package math and math/bits only the
+// functions that codegen turns into one instruction (TestMathDeviceCalls).
 
 const (
 	fmask  = 0x7FF
@@ -63,8 +67,8 @@ func cos(x float64) float64 {
 		PI4C = 2.69515142907905952645e-15
 	)
 	switch {
-	case math.IsNaN(x) || math.IsInf(x, 0):
-		return math.NaN()
+	case isNaN(x) || isInf(x, 0):
+		return nan()
 	}
 	sign := false
 	x = math.Abs(x)
@@ -108,10 +112,10 @@ func sin(x float64) float64 {
 		PI4C = 2.69515142907905952645e-15
 	)
 	switch {
-	case x == 0 || math.IsNaN(x):
+	case x == 0 || isNaN(x):
 		return x
-	case math.IsInf(x, 0):
-		return math.NaN()
+	case isInf(x, 0):
+		return nan()
 	}
 	sign := false
 	if x < 0 {
@@ -241,10 +245,10 @@ func exp(x float64) float64 {
 		NearZero  = 1.0 / (1 << 28)
 	)
 	switch {
-	case math.IsNaN(x):
+	case isNaN(x):
 		return x
 	case x > Overflow:
-		return math.Inf(1)
+		return inf(1)
 	case x < Underflow:
 		return 0
 	case -NearZero < x && x < NearZero:
@@ -274,7 +278,7 @@ func expmulti(hi, lo float64, k int) float64 {
 	t := r * r
 	c := r - t*(P1+t*(P2+t*(P3+t*(P4+t*P5))))
 	y := 1 - ((lo - (r*c)/(2-c)) - hi)
-	return math.Ldexp(y, k)
+	return ldexp(y, k)
 }
 
 func log(x float64) float64 {
@@ -290,14 +294,14 @@ func log(x float64) float64 {
 		L7    = 1.479819860511658591e-01
 	)
 	switch {
-	case math.IsNaN(x) || math.IsInf(x, 1):
+	case isNaN(x) || isInf(x, 1):
 		return x
 	case x < 0:
-		return math.NaN()
+		return nan()
 	case x == 0:
-		return math.Inf(-1)
+		return inf(-1)
 	}
-	f1, ki := math.Frexp(x)
+	f1, ki := frexp(x)
 	if f1 < math.Sqrt2/2 {
 		f1 *= 2
 		ki--
@@ -351,7 +355,7 @@ func isOddInt(x float64) bool {
 	if math.Abs(x) >= (1 << 53) {
 		return false
 	}
-	xi, xf := math.Modf(x)
+	xi, xf := modf(x)
 	return xf == 0 && int64(xi)&1 == 1
 }
 
@@ -361,48 +365,48 @@ func pow(x, y float64) float64 {
 		return 1
 	case y == 1:
 		return x
-	case math.IsNaN(x) || math.IsNaN(y):
-		return math.NaN()
+	case isNaN(x) || isNaN(y):
+		return nan()
 	case x == 0:
 		switch {
 		case y < 0:
-			if math.Signbit(x) && isOddInt(y) {
-				return math.Inf(-1)
+			if signbit(x) && isOddInt(y) {
+				return inf(-1)
 			}
-			return math.Inf(1)
+			return inf(1)
 		case y > 0:
-			if math.Signbit(x) && isOddInt(y) {
+			if signbit(x) && isOddInt(y) {
 				return x
 			}
 			return 0
 		}
-	case math.IsInf(y, 0):
+	case isInf(y, 0):
 		switch {
 		case x == -1:
 			return 1
-		case (math.Abs(x) < 1) == math.IsInf(y, 1):
+		case (math.Abs(x) < 1) == isInf(y, 1):
 			return 0
 		default:
-			return math.Inf(1)
+			return inf(1)
 		}
-	case math.IsInf(x, 0):
-		if math.IsInf(x, -1) {
+	case isInf(x, 0):
+		if isInf(x, -1) {
 			return pow(1/x, -y)
 		}
 		switch {
 		case y < 0:
 			return 0
 		case y > 0:
-			return math.Inf(1)
+			return inf(1)
 		}
 	case y == 0.5:
 		return math.Sqrt(x)
 	case y == -0.5:
 		return 1 / math.Sqrt(x)
 	}
-	yi, yf := math.Modf(math.Abs(y))
+	yi, yf := modf(math.Abs(y))
 	if yf != 0 && x < 0 {
-		return math.NaN()
+		return nan()
 	}
 	if yi >= 1<<63 {
 		switch {
@@ -411,7 +415,7 @@ func pow(x, y float64) float64 {
 		case (math.Abs(x) < 1) == (y > 0):
 			return 0
 		default:
-			return math.Inf(1)
+			return inf(1)
 		}
 	}
 	a1 := 1.0
@@ -423,7 +427,7 @@ func pow(x, y float64) float64 {
 		}
 		a1 = exp(yf * log(x))
 	}
-	x1, xe := math.Frexp(x)
+	x1, xe := frexp(x)
 	for i := int64(yi); i != 0; i >>= 1 {
 		if xe < -1<<12 || 1<<12 < xe {
 			ae += xe
@@ -444,5 +448,113 @@ func pow(x, y float64) float64 {
 		a1 = 1 / a1
 		ae = -ae
 	}
-	return math.Ldexp(a1, ae)
+	return ldexp(a1, ae)
+}
+
+func isNaN(f float64) bool { return f != f }
+
+func isInf(f float64, sign int) bool {
+	return sign >= 0 && f > math.MaxFloat64 || sign <= 0 && f < -math.MaxFloat64
+}
+
+func inf(sign int) float64 {
+	if sign >= 0 {
+		return math.Float64frombits(0x7FF0000000000000)
+	}
+	return math.Float64frombits(0xFFF0000000000000)
+}
+
+func nan() float64 { return math.Float64frombits(0x7FF8000000000001) }
+
+func signbit(x float64) bool { return math.Float64bits(x)&(1<<63) != 0 }
+
+func floor(x float64) float64 {
+	if x == 0 || isNaN(x) || isInf(x, 0) {
+		return x
+	}
+	if x < 0 {
+		d, fract := modf(-x)
+		if fract != 0.0 {
+			d = d + 1
+		}
+		return -d
+	}
+	d, _ := modf(x)
+	return d
+}
+
+// modf is Go's portable modf: the integer part keeps the top 12+e bits.
+func modf(f float64) (integer float64, frac float64) {
+	if f < 1 {
+		switch {
+		case f < 0:
+			integer, frac = modf(-f)
+			return -integer, -frac
+		case f == 0:
+			return f, f
+		}
+		return 0, f
+	}
+	x := math.Float64bits(f)
+	e := uint(x>>fshift)&fmask - fbias
+	if e < 64-12 {
+		x &^= 1<<(64-12-e) - 1
+	}
+	integer = math.Float64frombits(x)
+	frac = f - integer
+	return
+}
+
+func normalize(x float64) (y float64, exp int) {
+	const SmallestNormal = 2.2250738585072014e-308 // 2**-1022
+	if math.Abs(x) < SmallestNormal {
+		return x * (1 << 52), -52
+	}
+	return x, 0
+}
+
+func frexp(f float64) (frac float64, exp int) {
+	switch {
+	case f == 0:
+		return f, 0
+	case isInf(f, 0) || isNaN(f):
+		return f, 0
+	}
+	f, exp = normalize(f)
+	x := math.Float64bits(f)
+	exp += int((x>>fshift)&fmask) - fbias + 1
+	x &^= fmask << fshift
+	x |= (-1 + fbias) << fshift
+	frac = math.Float64frombits(x)
+	return
+}
+
+func ldexp(frac float64, exp int) float64 {
+	switch {
+	case frac == 0:
+		return frac
+	case isInf(frac, 0) || isNaN(frac):
+		return frac
+	}
+	frac, e := normalize(frac)
+	exp += e
+	x := math.Float64bits(frac)
+	exp += int(x>>fshift)&fmask - fbias
+	if exp < -1075 {
+		return math.Copysign(0, frac)
+	}
+	if exp > 1023 {
+		if frac < 0 {
+			return inf(-1)
+		}
+		return inf(1)
+	}
+	var m float64 = 1
+	if exp < -1022 {
+		exp += 53
+		m = 1.0 / (1 << 53)
+	}
+	x &^= fmask << fshift
+	x |= uint64(exp+fbias) << fshift
+	return m * math.Float64frombits(x)
 }

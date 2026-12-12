@@ -54,12 +54,14 @@ kernel func mathk(t gpu.Thread, x, out []float32) {
 	i := t.Global.X
 	if i < uint32(len(x)) {
 		v := x[i]
-		out[6*i] = gpu.Sin(v)
-		out[6*i+1] = gpu.Cos(v)
-		out[6*i+2] = gpu.Exp(v)
-		out[6*i+3] = gpu.Log(gpu.Abs(v) + 1)
-		out[6*i+4] = gpu.Tanh(v)
-		out[6*i+5] = gpu.Pow(gpu.Abs(v), 1.5)
+		out[8*i] = gpu.Sin(v)
+		out[8*i+1] = gpu.Cos(v)
+		out[8*i+2] = gpu.Exp(v)
+		out[8*i+3] = gpu.Log(gpu.Abs(v) + 1)
+		out[8*i+4] = gpu.Tanh(v)
+		out[8*i+5] = gpu.Pow(gpu.Abs(v), 1.5)
+		out[8*i+6] = gpu.Floor(v)
+		out[8*i+7] = gpu.Ceil(v)
 	}
 }
 
@@ -113,7 +115,7 @@ func main() {
 		xs[i] = (float32(i) - n/2) * 0.37
 	}
 	xs[0], xs[1], xs[2], xs[3] = 1e9, -3e8, 1e30, -1e-30 // trig reduction, overflow, tiny
-	mg, mc := make([]float32, 6*n), make([]float32, 6*n)
+	mg, mc := make([]float32, 8*n), make([]float32, 8*n)
 	<-gpu.Launch(mathk, gpu.Grid{X: n / 256}, gpu.Block{X: 256}, xs, mg)
 	<-gpu.LaunchOn(gpu.CPU(), mathk, gpu.Grid{X: n / 256}, gpu.Block{X: 256}, xs, mc)
 	differ = 0
