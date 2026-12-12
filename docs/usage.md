@@ -73,7 +73,8 @@ Release builds never use tier 0.
 | `-cover` | Build with coverage counters, as `go build -cover` does (see [Coverage](#coverage)). |
 | `-allocs`, `-allocs-all` | Report the allocation sites of the main module (or of every package): heap or stack, and why (see [Allocation report](#allocation-report)). |
 | `-gc precise`, `-gc none` | Garbage collector. The default is `precise`. With `none`, the program never collects garbage. |
-| `-gpu`, `-gpu=sm_XX` | Run parallel loops on an NVIDIA GPU when the machine has one at run time. The default code is PTX for sm_75. `MARMOT_GPU=0` at run time keeps the loops on the CPU. |
+| `-gpu`, `-gpu=sm_XX` | Run parallel loops and kernel funcs on an NVIDIA GPU when the machine has one at run time. The default code is PTX for sm_75. `MARMOT_GPU=0` at run time keeps the code on the CPU. A kernel func that cannot run on the GPU runs on the CPU. The build then prints a line with the kernel and the reason. |
+| `-gpu=strict`, `-gpu=sm_XX,strict` | With `-gpu`: stop the build when a kernel func cannot run on the GPU. |
 | `-gpu-remarks` | With `-gpu`: print for each parallel loop if it became a GPU kernel, and the reason when it did not. The build does not use the object cache. |
 | `-dialect llvm`, `-dialect go` | MLIR dialect level. The default is `go` with `-release` and `llvm` otherwise, or the value of `MARMOT_DIALECT`. |
 | `-work` | Print the temporary work directory and keep it after the build. |
@@ -178,6 +179,7 @@ change the cap.
 | `MARMOT_ITABCACHE=1` | Opt-in. Each assertion to a non-empty interface (`x.(I)`, a type switch case `I`, a conversion between interface types) checks a cache of four itabs at its site before it calls the runtime. Each site adds 32 bytes of data and about 200 bytes of code. |
 | `MARMOT_GPU_RESIDENT=1` | Opt-in. With `-gpu`, the slices of `go for` loops in an outer loop stay on the GPU from one pass to the next. marmot copies the written bytes back when the outer loop ends, or before other code in the loop uses memory. `-gpu-remarks` shows each residency region, and the reason when a loop gets none. |
 | `MARMOT_GPU_METAL=1` | Opt-in. macOS: the kernels of package `gpu` run on the GPU with Metal. `marmot gen` writes each kernel in the Metal Shading Language, and the program compiles it when it first launches the kernel. Without a Metal device, or with `MARMOT_GPU=0`, the kernels run on the CPU. Fast math is off, so float results follow Go. |
+| `MARMOT_GPU_STRICT=1` | Same as `-gpu=strict`: a `-gpu` build stops when a kernel func cannot run on the GPU. |
 | `MARMOT_GPU_FMA=1` | Opt-in. With `-gpu`, `go for` loops on the GPU can fuse a multiply and an add into one instruction (FMA). Float results can then differ from the CPU in the last bits. |
 | `MARMOT_ESC_CAPTURE=1` | Opt-in. A value stored into a variable that closures capture escapes only if a load of the variable escapes or a capturing closure escapes. Closures that stay in the frame and only read the variable then keep the value on the stack. |
 | `MARMOT_DWARF=1` | Linux: keep DWARF line tables and the function symbols in the binary. gdb and lldb can then stop at file:line, and `perf report` shows function names and lines. The binary is larger. `MARMOT_DWARF=raw` does not compress the sections. Delve does not work with marmot binaries. |
