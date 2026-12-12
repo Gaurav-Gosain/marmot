@@ -16,6 +16,8 @@ a word X, then wrap (p + 1) satisfies it.
 `entry_guarded`: a nonnegative entry value that is signed less than some word on the edge satisfies it.
 `entry_narrow`: a nonnegative entry value of at most 62 bits satisfies it; `narrow63_wrong`: 63 bits
 do not, since their largest value is 2^63 - 1.
+`add_guarded`: x + 1 with x nonnegative and signed less than some word does not wrap and is
+nonnegative (the nonneg rule for an add outside a range loop counter).
 `old_rule_wrong`: the rule as written accepts any entry constant of at least -1 (and any
 nonnegative value). With p = 2^63 - 1 the counter wraps to -2^63: the signed test i < 3
 passes, and as an unsigned number i is 2^63, so the bounds check it dropped would fail.
@@ -58,6 +60,12 @@ theorem entry_narrow (a : Int) (w : Nat) (h0 : 0 ≤ a) (h1 : a < ((2 ^ w : Nat)
   unfold Inv M
   omega
 
+theorem add_guarded (x X : Int) (h0 : 0 ≤ x) (hg : x < X) (hX : X ≤ M) :
+    wrap (x + 1) = x + 1 ∧ 0 ≤ wrap (x + 1) := by
+  unfold M at hX
+  unfold wrap
+  omega
+
 /-- The largest value of 63 bits, 2^63 - 1 = M, is outside the invariant. -/
 theorem narrow63_wrong : (((2 ^ 63 : Nat) : Int) - 1 = M) ∧ ¬ Inv M := by
   have h63 : (2 : Nat) ^ 63 = 9223372036854775808 := rfl
@@ -82,4 +90,5 @@ end RangeLoop
 #print axioms RangeLoop.entry_guarded
 #print axioms RangeLoop.entry_narrow
 #print axioms RangeLoop.narrow63_wrong
+#print axioms RangeLoop.add_guarded
 #print axioms RangeLoop.old_rule_wrong

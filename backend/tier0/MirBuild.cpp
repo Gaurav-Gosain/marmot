@@ -772,11 +772,14 @@ bool Builder::decideByDominators() {
     if (x.width < 64) return true;
     if (x.def != ~0u) {
       // A range loop's index: i = p + 1 with p at least -1 (Go's range
-      // loops start the counter at -1 and add 1 at the top).
+      // loops start the counter at -1 and add 1 at the top). Or x + 1 with x
+      // nonnegative and signed less than something where the add is (a count
+      // that a loop test bounds, passed on through a merge): the add does not
+      // wrap (RangeLoop.lean add_guarded).
       const Inst &d = f.insts[x.def];
       uint64_t one;
-      return rangeLoopOn && !d.dead && d.op == Op::Add && d.w == 64 && isConst(d.b, one) && one == 1 &&
-             atLeastMinus1(d.a);
+      if (!rangeLoopOn || d.dead || d.op != Op::Add || d.w != 64 || !isConst(d.b, one) || one != 1) return false;
+      return atLeastMinus1(d.a) || (nonneg(d.a) && guardedBelow(d.a, blockOfInst(x.def)));
     }
     if (paramBlock.empty()) {
       paramBlock.assign(f.vals.size(), ~0u);
