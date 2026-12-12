@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/Gaurav-Gosain/marmot/workers"
@@ -24,6 +25,12 @@ func main() {
 	go serveSSH(l)
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "ssh over a WebSocket at /ssh")
+	})
+	// /deep?kb=N uses about N KiB of goroutine stack, in every build mode.
+	// mock.mjs checks the default stack size with it, and a stack overflow.
+	http.HandleFunc("/deep", func(w http.ResponseWriter, r *http.Request) {
+		kb, _ := strconv.Atoi(r.FormValue("kb"))
+		fmt.Fprintln(w, "deep", kb, deep(kb))
 	})
 	workers.Serve(nil)
 }
@@ -108,4 +115,20 @@ func handle(c net.Conn, cfg *ssh.ServerConfig) {
 			ch.Close()
 		}()
 	}
+}
+
+// deep recurses n times with a 1 KiB frame. Each level reads its array
+// at an index that the call below it returns, so the array stays in the
+// frame across the call.
+//
+//go:noinline
+func deep(n int) byte {
+	var buf [1024]byte
+	for i := range buf {
+		buf[i] = byte(n*31 + i*i)
+	}
+	if n <= 0 {
+		return buf[7]
+	}
+	return buf[deep(n-1)]
 }

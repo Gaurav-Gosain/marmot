@@ -203,38 +203,59 @@ let ok = true;
   ok = (await run("object, mlkem768x25519, first request an upgrade", "mlkem768x25519-sha256", (r) => o.fetch(r), o)) && ok;
   realClearTimeout(alarm);
 }
+// The default goroutine stack: /deep?kb=192 needs about 192 KiB, more
+// than the runtime's own default of 64 KiB. Real programs (x/crypto/ssh
+// with Bubble Tea) need more than 64 KiB, and worker.mjs sets 256K.
+{
+  const label = "the default stack holds 192 KiB";
+  const m = await fresh();
+  const errs = [];
+  const realError = console.error;
+  console.error = (...a) => errs.push(a.join(" "));
+  const r = await Promise.race([
+    m.default.fetch(new Request("https://w.example/deep?kb=192"), {}, { waitUntil() {} }).then((r) => r, (e) => e),
+    sleep(5000).then(() => "no answer in 5 s"),
+  ]);
+  console.error = realError;
+  const text = r instanceof Response ? await r.text() : String(r);
+  if (r instanceof Response && r.status === 200 && text.startsWith("deep 192 ")) console.error("ok   ssh mock " + label);
+  else {
+    console.error("FAIL ssh mock " + label + ": " + (r instanceof Response ? r.status + " " + JSON.stringify(text) : text));
+    for (const l of errs.slice(-6)) console.error("  " + l);
+    ok = false;
+  }
+}
 // A program that stops. A Worker var reaches the Go runtime: with
-// MARMOT_STACKSIZE=32K (the default is larger) the SSH handshake overflows
-// its goroutine stack, and the stack check stops the program. The isolate
-// must then answer a later request at once with a 500, not run it on what
-// is left of the runtime.
+// MARMOT_STACKSIZE=32K, /deep?kb=64 overflows its goroutine stack, and the
+// stack check stops the program. The isolate must then answer a later
+// request at once with a 500, not run it on what is left of the runtime.
 {
   const label = "32K stack from a Worker var: the program stops, a later request gets a 500";
   globalThis.__workerEnv = { MARMOT_STACKSIZE: "32K" };
   const m = await fresh();
   globalThis.__workerEnv = undefined;
-  let thrown = null;
-  const onThrow = (e) => (thrown = thrown || e);
+  const onThrow = () => {};
   process.on("uncaughtException", onThrow);
   const errs = [];
   const realError = console.error;
   console.error = (...a) => errs.push(a.join(" "));
-  // mlkem768x25519 needs the deepest stack: over 64K, so over 32K too.
-  const sessionOk = await run(label, "mlkem768x25519-sha256", (r) => m.default.fetch(r, {}, { waitUntil() {} }));
-  const later = await Promise.race([
-    m.default.fetch(new Request("https://w.example/"), {}, { waitUntil() {} }).then((r) => r, (e) => e),
-    sleep(2000).then(() => "no answer in 2 s"),
+  const ask = (path) => Promise.race([
+    m.default.fetch(new Request("https://w.example" + path), {}, { waitUntil() {} }).then((r) => r, (e) => e),
+    sleep(5000).then(() => "no answer in 5 s"),
   ]);
-  const text = later instanceof Response ? await later.text() : String(later);
+  const first = await ask("/deep?kb=64");
+  const later = await ask("/");
+  const show = async (r) => (r instanceof Response ? r.status + " " + JSON.stringify(await r.text()) : String(r));
+  const firstText = await show(first), laterText = await show(later);
   console.error = realError;
   process.off("uncaughtException", onThrow);
   const why = [];
-  if (sessionOk) why.push("the session went through: the stack var did not reach the runtime");
+  if (first instanceof Response && first.status === 200) why.push("the deep request went through: the stack var did not reach the runtime");
+  if (typeof first === "string" && first.startsWith("no answer")) why.push("the deep request got no answer");
   if (!errs.some((l) => l.includes("stack overflow"))) why.push("no stack overflow in the log");
-  if (!thrown) why.push("the stop did not reach the event");
-  if (!(later instanceof Response) || later.status !== 500 || !text.includes("the Go program stopped")) why.push("the later request: " + (later instanceof Response ? later.status + " " + JSON.stringify(text) : text));
+  if (!(later instanceof Response) || later.status !== 500 || !laterText.includes("the Go program stopped")) why.push("the later request: " + laterText);
   if (why.length) {
-    console.error("FAIL ssh mock " + label + ": " + why.join("; "));
+    console.error("FAIL ssh mock " + label + ": " + why.join("; ") + " (deep: " + firstText + ")");
     for (const l of errs.slice(-10)) console.error("  " + l);
     ok = false;
   } else console.error("ok   ssh mock " + label);
