@@ -63,6 +63,9 @@ type blkCols struct {
 	gid   []uint64
 }
 
+// blkAgg keys the block row of a site and a goroutine in a generation.
+type blkAgg struct{ key, gid uint64 }
+
 // A blockKey packs the string ids of a wait reason and a stack.
 func blockKey(reason, stack uint32) uint64 { return uint64(reason)<<32 | uint64(stack) }
 
@@ -82,9 +85,10 @@ type Frame struct {
 }
 
 // Store holds the last frames and the goroutine lanes of a trace. Ingest
-// adds events. It keeps at most maxFrames frames and maxSegs segments: the
-// oldest frames go first, and the segments that ended before the first kept
-// frame go with them. The viewer's memory stays bounded.
+// adds events. It keeps at most maxFrames frames and maxSegs segments. The
+// frames are small and go only past maxFrames; the lanes and the blocks
+// start at a later generation (laneGen) when the segments of all frames do
+// not fit. The viewer's memory stays bounded.
 type Store struct {
 	mu        sync.Mutex
 	maxFrames int
@@ -101,6 +105,8 @@ type Store struct {
 	blk       blkCols
 	stwAt     map[string]trace.Time
 	stackIDs  map[stackKey]uint32 // this generation's stack names
+	blkIdx    map[blkAgg]int32    // this generation's block rows
+	laneGen   int64               // the first generation with lanes and blocks
 	events    int64
 	last      trace.Time
 	err       error
@@ -121,6 +127,7 @@ func NewStore(maxFrames, maxSegs int) *Store {
 		laneOf:    map[trace.GoID]int32{},
 		stwAt:     map[string]trace.Time{},
 		stackIDs:  map[stackKey]uint32{},
+		blkIdx:    map[blkAgg]int32{},
 		strs:      strTab{ids: map[string]uint32{"": 0}, s: []string{""}},
 	}
 	s.frames = make([]Frame, s.maxFrames)
@@ -202,6 +209,7 @@ func (s *Store) newFrame(t trace.Time) {
 		s.push(s.cur)
 	}
 	clear(s.stackIDs) // stack IDs are per generation
+	clear(s.blkIdx)   // block rows are per generation
 	s.started = true
 	s.cur = Frame{Gen: s.gens, Start: t, End: t, Heap: s.cur.Heap, Goal: s.cur.Goal}
 	s.gens++
@@ -234,28 +242,35 @@ func (s *Store) counts() (alive, running int32) {
 	return
 }
 
-// trim keeps the segments that are open or ended in the kept frames, while
-// there are more than maxSegs drops frames, and at the last frame drops
-// every segment that ended. It drops the blocks of dropped frames and the
-// dead goroutines with no segment left.
+// trim keeps every frame of the ring (push drops the oldest past
+// maxFrames) and the lanes and blocks from generation laneGen on. While the
+// segments are over maxSegs it moves laneGen forward one generation at a
+// time; at the frame in progress only the open segments stay. Frames are
+// small, so the strip keeps its whole history when the lanes cannot.
 func (s *Store) trim() {
-	for s.seg.n() > s.maxSegs && s.n > 1 {
-		s.head = (s.head + 1) % len(s.frames)
-		s.n--
-	}
-	from := s.cur.Start
-	if s.n > 0 {
-		from = s.frameAt(0).Start
+	s.laneGen = max(s.laneGen, s.cur.Gen-int64(s.n))
+	s.compact(s.genStart(s.laneGen), s.laneGen)
+	for s.seg.n() > s.maxSegs && s.laneGen < s.cur.Gen {
+		s.laneGen++
+		s.compact(s.genStart(s.laneGen), s.laneGen)
 	}
 	if s.seg.n() > s.maxSegs {
-		from = s.cur.End + 1 // one generation over the cap: only open segments stay
+		s.compact(int64(s.cur.End)+1, s.laneGen) // over the cap in one generation: only open segments stay
 	}
-	s.compact(int64(from), s.cur.Gen-int64(s.n))
+}
+
+// genStart is the start time of generation g, kept or in progress.
+func (s *Store) genStart(g int64) int64 {
+	if i := g - (s.cur.Gen - int64(s.n)); i >= 0 && i < int64(s.n) {
+		return int64(s.frameAt(int(i)).Start)
+	}
+	return int64(s.cur.Start)
 }
 
 // compact drops the segments that ended before from and the blocks of
 // generations before gen, and the dead goroutines left with no segment.
 func (s *Store) compact(from, gen int64) {
+	clear(s.blkIdx) // the rows move
 	// Blocks.
 	k := 0
 	for i := range s.blk.gen {
@@ -378,11 +393,18 @@ func (s *Store) goTransition(t trace.Time, st trace.StateTransition) {
 	if at := s.lane.blockAt[l]; at != 0 && from == trace.GoWaiting {
 		s.lane.blockAt[l] = 0
 		if s.userGroup(s.lane.group[l]) {
-			s.blk.gen = append(s.blk.gen, s.cur.Gen)
-			s.blk.key = append(s.blk.key, s.lane.blockK[l])
-			s.blk.dur = append(s.blk.dur, int64(t)-at)
-			s.blk.group = append(s.blk.group, s.lane.group[l])
-			s.blk.gid = append(s.blk.gid, uint64(gid))
+			// One row per site and goroutine in a generation.
+			k := blkAgg{s.lane.blockK[l], uint64(gid)}
+			if j, ok := s.blkIdx[k]; ok {
+				s.blk.dur[j] += int64(t) - at
+			} else {
+				s.blkIdx[k] = int32(len(s.blk.gen))
+				s.blk.gen = append(s.blk.gen, s.cur.Gen)
+				s.blk.key = append(s.blk.key, s.lane.blockK[l])
+				s.blk.dur = append(s.blk.dur, int64(t)-at)
+				s.blk.group = append(s.blk.group, s.lane.group[l])
+				s.blk.gid = append(s.blk.gid, uint64(gid))
+			}
 		}
 	}
 	if to == trace.GoNotExist {
@@ -410,7 +432,8 @@ func (s *Store) goTransition(t trace.Time, st trace.StateTransition) {
 	s.seg.state = append(s.seg.state, uint8(to))
 	s.seg.reason = append(s.seg.reason, reason)
 	if s.seg.n() > 2*s.maxSegs {
-		s.compact(int64(t)+1, s.cur.Gen-int64(s.n)) // one generation over the cap
+		s.compact(int64(t)+1, s.laneGen) // over the cap in one generation
+		s.laneGen = s.cur.Gen
 	}
 }
 
@@ -484,6 +507,7 @@ type Snapshot struct {
 	Last    trace.Time
 	Events  int64
 	Dropped int64 // generations dropped from the ring
+	LaneGen int64 // the first generation with lanes and blocks
 	Err     error
 	Ended   bool
 }
@@ -492,7 +516,7 @@ type Snapshot struct {
 func (s *Store) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	snap := Snapshot{Strs: s.strs.s[:len(s.strs.s):len(s.strs.s)], Last: s.last, Events: s.events, Err: s.err, Ended: s.ended}
+	snap := Snapshot{Strs: s.strs.s[:len(s.strs.s):len(s.strs.s)], Last: s.last, Events: s.events, Err: s.err, Ended: s.ended, LaneGen: s.laneGen}
 	for i := range s.n {
 		snap.Frames = append(snap.Frames, s.frameAt(i))
 	}

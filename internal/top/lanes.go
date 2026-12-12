@@ -23,11 +23,20 @@ func (m *model) lanes(r rect, win []Frame) {
 	c.text(r.x+n+3, r.y, strconv.Itoa(m.nGroups)+" groups", fg(cFaint), nameW-n-3)
 	t0, t1 := win[0].Start, win[len(win)-1].End
 	sp := t1.Sub(t0)
+	// The lanes start at LaneGen: the columns before it have no lane data.
+	noLanes := 0
+	if lg := m.snap.LaneGen; lg > win[0].Gen && sp > 0 {
+		noLanes = min(int(int64(m.frame(lg).Start-t0)*int64(tw)/int64(sp)), tw)
+	}
 	for i := range 4 {
-		lx := tx + tw*i/4
-		c.text(lx, r.y, "+"+fmtDur(sp*time.Duration(i)/4), fg(cFaint), tw/4-2)
+		if lx := tx + tw*i/4; lx >= tx+noLanes {
+			c.text(lx, r.y, "+"+fmtDur(sp*time.Duration(i)/4), fg(cFaint), tw/4-2)
+		}
 	}
 	c.textR(tx+tw, r.y, fmtDur(sp), fg(cFaint))
+	if noLanes > 0 {
+		c.text(tx, r.y, "no lanes before gen "+strconv.FormatInt(m.snap.LaneGen+1, 10), fg(cAmber), noLanes)
+	}
 	lines := r.h - 1
 	if m.reveal {
 		if m.cursor < m.top {
@@ -89,6 +98,9 @@ func (m *model) lanes(r rect, win []Frame) {
 		for col := range tw {
 			k := m.dom(i, col, tw)
 			if k == catNone {
+				if col < noLanes {
+					c.set(tx+col, ry, '·', fg(cLine))
+				}
 				continue
 			}
 			g := '▆'

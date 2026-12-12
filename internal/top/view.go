@@ -10,25 +10,35 @@ type rect struct{ x, y, w, h int }
 
 func (r rect) has(x, y int) bool { return x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h }
 
-// colMap places generations in columns: generation g0+i at x0+i*pitch,
-// barW cells wide, for n generations.
+// colMap places generations in columns: column i holds generations
+// g0+i*per up to per of them (no later than last), at x0+i*pitch, barW
+// cells wide, for n columns.
 type colMap struct {
-	x0, pitch, barW, n int
-	g0                 int64
+	x0, pitch, barW, n, per int
+	g0, last                int64
 }
 
-// gen is the generation under column x, clamped to the ones shown.
+// span is the first and last generation of column i.
+func (cm colMap) span(i int) (int64, int64) {
+	g := cm.g0 + int64(i*cm.per)
+	return g, min(g+int64(cm.per)-1, cm.last)
+}
+
+// gen is the last generation of the column under x, clamped to the
+// columns shown.
 func (cm colMap) gen(x int) int64 {
 	i := 0
 	if x > cm.x0 {
 		i = (x - cm.x0) / max(cm.pitch, 1)
 	}
-	return cm.g0 + int64(min(i, max(cm.n-1, 0)))
+	_, g := cm.span(min(i, max(cm.n-1, 0)))
+	return g
 }
 
-// x is the first column of generation g, clamped to the ones shown.
+// x is the first cell of the column of generation g, clamped to the
+// columns shown.
 func (cm colMap) x(g int64) int {
-	i := min(max(g-cm.g0, 0), int64(max(cm.n-1, 0)))
+	i := min(max(g-cm.g0, 0)/int64(max(cm.per, 1)), int64(max(cm.n-1, 0)))
 	return cm.x0 + int(i)*cm.pitch
 }
 
@@ -153,8 +163,8 @@ func (m *model) header(win []Frame) {
 		m.lay.hist, m.lay.histCols = rect{hx, 1, hw, 4}, cm
 		m.bars3(cm, 1, 3, mHeap, cAccent, true, win)
 		peak := uint64(0)
-		for i := range cm.n {
-			peak = max(peak, m.frame(cm.g0+int64(i)).Heap)
+		for g := cm.g0; g <= cm.last; g++ {
+			peak = max(peak, m.frame(g).Heap)
 		}
 		// The labels span at least 40 cells, into the empty part of the
 		// histogram when the bars are few.
@@ -162,7 +172,7 @@ func (m *model) header(win []Frame) {
 		lx := max(hx, right-max(used, 40))
 		lw := right - lx
 		left := "gen " + strconv.FormatInt(cm.g0+1, 10)
-		end, endSt := "gen "+strconv.FormatInt(cm.g0+int64(cm.n), 10), fg(cFaint)
+		end, endSt := "gen "+strconv.FormatInt(cm.last+1, 10), fg(cFaint)
 		if m.follow && !m.snap.Ended {
 			end, endSt = "now", fg(cGreen)
 		}

@@ -83,6 +83,24 @@ func TestCaps(t *testing.T) {
 	}
 }
 
+// Over the segment cap the frames stay, and the lanes start later: the
+// strip keeps its history.
+func TestSegCapKeepsFrames(t *testing.T) {
+	whole := load(t, 1000, 1<<20).Snapshot()
+	s := load(t, 1000, 40).Snapshot()
+	if len(s.Frames) != len(whole.Frames) || s.Dropped != 0 {
+		t.Errorf("segment cap 40: %d frames (%d dropped), want all %d", len(s.Frames), s.Dropped, len(whole.Frames))
+	}
+	if s.LaneGen == 0 || s.LaneGen > s.Frames[len(s.Frames)-1].Gen {
+		t.Errorf("segment cap 40: lanes from gen %d of %d", s.LaneGen, len(s.Frames))
+	}
+	for _, g := range s.Blk.gen {
+		if g < s.LaneGen {
+			t.Fatalf("a block of gen %d is kept, lanes start at %d", g, s.LaneGen)
+		}
+	}
+}
+
 // A trace read while it is written gives the same generations as the
 // whole file.
 func TestTail(t *testing.T) {

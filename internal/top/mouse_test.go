@@ -105,6 +105,33 @@ func TestDrawSizes(t *testing.T) {
 	}
 }
 
+// Every kept generation has a column: one each when they fit, buckets
+// when they do not, and a column maps back to its own generations.
+func TestPlaceCols(t *testing.T) {
+	for _, c := range []struct{ n, w, wantCols, wantPer int }{{6, 140, 6, 1}, {45, 140, 45, 1}, {45, 20, 15, 3}, {480, 100, 96, 5}, {1, 10, 1, 1}} {
+		m := newModel(NewStore(1, 1), "t")
+		m.snap.Frames = make([]Frame, c.n)
+		for i := range m.snap.Frames {
+			m.snap.Frames[i].Gen = int64(i)
+		}
+		cm := m.placeCols(0, c.w, 8, true)
+		if cm.n != c.wantCols || cm.per != c.wantPer {
+			t.Errorf("%d gens in %d cells: %d columns of %d, want %d of %d", c.n, c.w, cm.n, cm.per, c.wantCols, c.wantPer)
+		}
+		if cm.n*cm.pitch > c.w {
+			t.Errorf("%d gens in %d cells: %d columns at pitch %d overflow", c.n, c.w, cm.n, cm.pitch)
+		}
+		if _, last := cm.span(cm.n - 1); last != int64(c.n-1) {
+			t.Errorf("%d gens in %d cells: the last column ends at gen %d", c.n, c.w, last)
+		}
+		for g := range int64(c.n) {
+			if a, b := cm.span((cm.x(g) - cm.x0) / cm.pitch); g < a || g > b {
+				t.Fatalf("%d gens in %d cells: gen %d maps to a column of gens %d..%d", c.n, c.w, g, a, b)
+			}
+		}
+	}
+}
+
 // Drawing a frame allocates a fixed small amount, not per cell or per
 // segment: a hover over a cached frame and a fresh snapshot both stay
 // under the bound.

@@ -39,48 +39,60 @@ var (
 	narrowSeries = [...]series{{mHeap, 1, "HEAP", cBlue}, {mGoroutines, 1, "GOROUTINES", cAccentHi}, {mGCs, 1, "GC", cAmber}}
 )
 
-// placeCols places the generations in w columns from x: as wide as eight
-// cells each when they are few, right-aligned, and when they do not all
-// fit, the newest ones that keep the window in view.
+// placeCols places every kept generation in w columns from x: as wide as
+// maxPitch cells each when they are few, one column each when they fit,
+// and buckets of several generations when they do not.
 func (m *model) placeCols(x, w, maxPitch int, left bool) colMap {
-	n := len(m.snap.Frames)
-	pitch := min(max(w/max(n, 1), 1), maxPitch)
-	k := min(n, w/pitch)
-	end := n - 1
-	if k < n {
-		cur := int(m.cur() - m.snap.Dropped)
-		end = min(max(cur+k/4, k-1), n-1)
-	}
-	x0 := x + w - k*pitch
+	n := max(len(m.snap.Frames), 1)
+	w = max(w, 1)
+	per := (n + w - 1) / w
+	cols := (n + per - 1) / per
+	pitch := min(max(w/cols, 1), maxPitch)
+	x0 := x + w - cols*pitch
 	if left {
 		x0 = x
 	}
-	return colMap{x0: x0, pitch: pitch, barW: max(pitch-1, 1), n: k, g0: m.snap.Dropped + int64(end-k+1)}
+	return colMap{x0: x0, pitch: pitch, barW: max(pitch-1, 1), n: cols, per: per, g0: m.snap.Dropped, last: m.lastGen()}
+}
+
+// colVal is metric k of column i of cm: the largest of its generations,
+// or for GC cycles their sum.
+func (m *model) colVal(cm colMap, i int, k metric) float64 {
+	g0, g1 := cm.span(i)
+	v := 0.0
+	for g := g0; g <= g1; g++ {
+		f := k.of(m.frame(g))
+		if k == mGCs {
+			v += f
+		} else {
+			v = max(v, f)
+		}
+	}
+	return v
 }
 
 var blocks = [9]rune{' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'}
 
-// bars3 draws metric k of the generations of cm as bars rows tall from
-// row y: bright in the window, over a tinted band, and dim outside it.
-// grad colours a bar by its height, as the histogram does.
+// bars3 draws metric k of the columns of cm as bars rows tall from row y:
+// bright in the window, over a tinted band, and dim outside it. grad
+// colours a bar by its height, as the histogram does.
 func (m *model) bars3(cm colMap, y, rows int, k metric, col rgb, grad bool, win []Frame) {
 	c := &m.cv
 	w0, w1 := win[0].Gen, win[len(win)-1].Gen
 	peak := 0.0
 	for i := range cm.n {
-		peak = max(peak, k.of(m.frame(cm.g0+int64(i))))
+		peak = max(peak, m.colVal(cm, i, k))
 	}
 	levels := rows * 8
 	if !grad {
 		levels -= 2 // a gap above the tallest bar parts the series
 	}
-	if xa, xb := cm.x(w0), cm.x(w1)+cm.barW; w1 >= cm.g0 {
-		c.tint(xa, y, xb-xa, rows, cBand)
-	}
+	xa, xb := cm.x(w0), cm.x(w1)+cm.barW
+	c.tint(xa, y, xb-xa, rows, cBand)
 	live := m.follow && !m.snap.Ended
 	for i := range cm.n {
-		g := cm.g0 + int64(i)
-		v := k.of(m.frame(g))
+		g0, g1 := cm.span(i)
+		v := m.colVal(cm, i, k)
 		h := 0
 		if v > 0 && peak > 0 {
 			h = max(1, int(v/peak*float64(levels)+0.5))
@@ -89,11 +101,11 @@ func (m *model) bars3(cm colMap, y, rows int, k metric, col rgb, grad bool, win 
 		if grad {
 			t := float64(h) / float64(levels)
 			bc = lerp(lerp(cAccentLo, cAccent, t*1.6), cPink, max(0, t-0.6)*2)
-			if live && g == m.lastGen() {
+			if live && g1 == m.lastGen() {
 				bc = cGreen
 			}
 		}
-		if g < w0 || g > w1 {
+		if g1 < w0 || g0 > w1 {
 			bc = dim(bc)
 		}
 		x := cm.x0 + i*cm.pitch
@@ -163,7 +175,7 @@ func (m *model) readout(right, y int, win []Frame) {
 		return
 	}
 	pair(y+1, fmtBytes(f.Heap), " of "+fmtBytes(f.Goal))
-	pair(y+2, strconv.Itoa(int(f.Goroutines)), " g  ·  "+strconv.Itoa(int(f.GCs))+" GC  ·  "+fmtDur(f.STWMax))
+	pair(y+2, strconv.Itoa(int(f.Goroutines)), " goroutines  ·  "+strconv.Itoa(int(f.GCs))+" GC")
 	c.textR(right, y+3, what, fg(cFaint))
 }
 
@@ -171,6 +183,10 @@ func (m *model) readout(right, y int, win []Frame) {
 // right the values of the generation under the pointer.
 func (m *model) axis(cm colMap, y int, win []Frame) {
 	c := &m.cv
+	if lg := m.snap.LaneGen; lg > cm.g0 {
+		// Lanes and blocks start here: older generations keep only their numbers.
+		c.set(cm.x(lg), y, '╵', fg(cMuted))
+	}
 	w0, w1 := win[0].Gen, win[len(win)-1].Gen
 	xa, xb := cm.x(w0), cm.x(w1)+cm.barW-1
 	ac := fg(cAccentHi)
