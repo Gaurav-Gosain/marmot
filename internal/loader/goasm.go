@@ -33,6 +33,10 @@ var goasmTool struct {
 	t goasm.Tool
 }
 
+type goasmToolT = goasm.Tool
+
+func goasmSupported(goos, goarch string) bool { return goasm.Supported(goos, goarch) }
+
 func setGoasmTarget(realRoot, goos, goarch string) {
 	goasmTool.Lock()
 	defer goasmTool.Unlock()
@@ -64,10 +68,12 @@ func goasmFor(p *packages.Package, tpkg *types.Package) *goasmUnit {
 	if !goasmOn() || p.Module == nil || tpkg == nil {
 		return nil
 	}
-	var sfiles []string
-	for _, f := range p.OtherFiles {
-		if strings.HasSuffix(f, ".s") {
-			sfiles = append(sfiles, f)
+	sfiles := goasmSwapSFiles(p.PkgPath) // slice 1b: the swapped files
+	if sfiles == nil {
+		for _, f := range p.OtherFiles {
+			if strings.HasSuffix(f, ".s") {
+				sfiles = append(sfiles, f)
+			}
 		}
 	}
 	if len(sfiles) == 0 || len(asmJumps(p)) > 0 {
@@ -192,7 +198,7 @@ func goasmEdits(p *packages.Package, f *ast.File, u *goasmUnit) ([]embedEditAt, 
 		}
 		if src == nil {
 			var err error
-			if src, err = os.ReadFile(p.Fset.File(f.Pos()).Name()); err != nil {
+			if src, err = readSource(p.Fset.File(f.Pos()).Name()); err != nil {
 				return nil, err
 			}
 		}

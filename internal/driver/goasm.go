@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // goasmObjects assembles the Go assembly the loader imported
@@ -32,6 +33,6 @@ func (b *build) goasmObjects(texts map[string][]byte) ([]string, error) {
 		}
 		objs = append(objs, obj)
 	}
-	b.logf("goasm: %d packages", len(objs))
+	b.logf("goasm: %d packages: %s", len(objs), strings.Join(slices.Sorted(maps.Keys(texts)), " "))
 	return objs, nil
 }

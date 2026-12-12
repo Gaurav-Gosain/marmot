@@ -679,7 +679,7 @@ func loadIncremental(cfg Config, pcfg *packages.Config, patterns []string, confS
 			confSig:  confSig,
 			fset:     token.NewFileSet(),
 			byID:     map[string]*types.Package{},
-			overlay:  copyOverlay(pcfg.Overlay),
+			overlay:  copyOverlay(pcfg.Overlay, goasmSwapFiles()),
 			sizes:    target.Sizes(cfg.GOARCH),
 			needSrc:  needSrc,
 			result:   map[*packages.Package]*IncrementalPackage{},
@@ -771,9 +771,12 @@ func loadIncremental(cfg Config, pcfg *packages.Config, patterns []string, confS
 	}
 }
 
-func copyOverlay(m map[string][]byte) map[string][]byte {
+// copyOverlay copies the maps into one; a later map wins.
+func copyOverlay(ms ...map[string][]byte) map[string][]byte {
 	out := map[string][]byte{}
-	maps.Copy(out, m)
+	for _, m := range ms {
+		maps.Copy(out, m)
+	}
 	return out
 }
 

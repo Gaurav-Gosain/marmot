@@ -196,6 +196,11 @@ func Load(cfg Config) (*Program, error) {
 	}
 	filePatterns := len(cfg.Patterns) > 0 && strings.HasSuffix(cfg.Patterns[0], ".go")
 	t0 := time.Now()
+	if goasmOn() {
+		if err := goasmPrepass(pcfg, patterns); err != nil {
+			fmt.Fprintf(os.Stderr, "marmot: MARMOT_GOASM: %v. marmot builds every package as without MARMOT_GOASM.\n", err)
+		}
+	}
 	var pkgs []*packages.Package
 	var incr map[*packages.Package]*IncrementalPackage
 	var cgoPkgs map[string]*cgo.Package
@@ -593,6 +598,7 @@ func confSig(cfg Config, goroot string, pcfg *packages.Config) string {
 	fmt.Fprintf(h, "%s %s %s %q %v\n", goroot, cfg.GOOS, cfg.GOARCH, cfg.Tags, cfg.Tests)
 	if goasmOn() {
 		h.Write([]byte("goasm\n")) // the declarations it gives bodies
+		goasmSwapSig(h)
 	}
 	if exe, err := os.Executable(); err == nil {
 		if st, err := os.Stat(exe); err == nil {
@@ -613,6 +619,15 @@ func confSig(cfg Config, goroot string, pcfg *packages.Config) string {
 
 // loadFull loads and type checks every package with go/packages.
 func loadFull(pcfg *packages.Config, patterns []string, filePatterns bool) ([]*packages.Package, error) {
+	if swap := goasmSwapFiles(); len(swap) > 0 {
+		// The assembly importer's file swap (goasmswap.go) goes to the parser.
+		pcfg.ParseFile = func(fset *token.FileSet, name string, src []byte) (*ast.File, error) {
+			if data, ok := swap[name]; ok {
+				src = data
+			}
+			return parser.ParseFile(fset, name, src, parser.AllErrors|parser.ParseComments|parser.SkipObjectResolution)
+		}
+	}
 	pkgs, err := packages.Load(pcfg, patterns...)
 	if err != nil {
 		return nil, err

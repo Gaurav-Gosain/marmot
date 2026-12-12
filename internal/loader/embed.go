@@ -89,7 +89,7 @@ func embedOverlays(pkgs []*packages.Package, inline bool) (map[string][]byte, []
 				continue
 			}
 			needFS = needFS || fs
-			src, err := os.ReadFile(name)
+			src, err := readSource(name)
 			if err != nil {
 				return nil, nil, err
 			}
