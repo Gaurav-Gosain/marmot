@@ -4,6 +4,7 @@ import "math"
 
 // NaN inputs are left out on purpose: the sign and payload of a NaN result are not defined by the
 // Go spec and differ between compilers and architectures (see docs/support-matrix.md, known differences).
+// A NaN result (Inf*0) prints as one fixed value for the same reason: see bits.
 //
 // Cases where gc on arm64 fuses (or must not fuse) multiply-add. The expected output is
 // whatever stock Go prints; marmot must match it bit for bit.
@@ -52,7 +53,15 @@ func accum(a, b []float64) (s float64) {
 	return
 }
 
-func bits(f float64) uint64 { return math.Float64bits(f) }
+// bits gives the bits of f, and one fixed value for any NaN. Go does not define the sign
+// of a NaN result: LLVM turns -(x*y) + z into z - x*y, which keeps the sign of the NaN
+// that x*y makes, where gc flips it. The test checks that the result is a NaN.
+func bits(f float64) uint64 {
+	if math.IsNaN(f) {
+		return 1<<64 - 1
+	}
+	return math.Float64bits(f)
+}
 
 func main() {
 	vals := [][3]float64{
