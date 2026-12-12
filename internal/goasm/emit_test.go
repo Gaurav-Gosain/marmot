@@ -67,6 +67,15 @@ const emitMain = "#include <stdio.h>\n#include <stdint.h>\n" +
 var emitAdapters = []Adapter{{"example.com/p.leaf", 16, 8}, {"example.com/p.checked", 16, 8}}
 
 func clangFor(t *testing.T) string {
+	// The clang of the LLVM marmot builds with: a clang first in PATH can
+	// be another LLVM (a Swift toolchain's clang 17 on the build host).
+	if d := os.Getenv("LLVM_BIN"); d != "" {
+		c := filepath.Join(d, "clang")
+		if _, err := os.Stat(c); err != nil {
+			t.Fatalf("LLVM_BIN has no clang: %v", err)
+		}
+		return c
+	}
 	c, err := exec.LookPath("clang")
 	if err != nil {
 		t.Skip("no clang in PATH")

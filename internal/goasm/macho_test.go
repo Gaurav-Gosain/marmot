@@ -60,7 +60,7 @@ func TestEmitMachO(t *testing.T) {
 		if !sy.def || sy.aux || sy.kind != kText {
 			continue
 		}
-		name := "_" + p.label(0, int32(id))
+		name := machoName(p.label(0, int32(id)))
 		ms, ok := at[name]
 		if !ok || ms.Sect == 0 {
 			var names []string
@@ -104,7 +104,7 @@ func TestEmitMachO(t *testing.T) {
 		}
 		for ri := sy.relocLo; ri < sy.relocHi; ri++ {
 			r := &o.relocs[ri]
-			sym := " _" + p.label(0, r.sym)
+			sym := " " + machoName(p.label(0, r.sym))
 			off := base + uint64(r.off)
 			var want []string
 			switch r.typ {
@@ -119,6 +119,19 @@ func TestEmitMachO(t *testing.T) {
 			}
 			for k, wr := range want {
 				g := strings.Join(rel[off+uint64(4*k)], ",")
+				if g == "" && r.typ == rCALLARM64 {
+					// A call to a symbol of the same section: the assembler
+					// resolves it, with no relocation. Its target must be
+					// that symbol.
+					w := binary.LittleEndian.Uint32(d[off:])
+					imm := int64(int32(w<<6) >> 6)
+					ts, ok := at[machoName(p.label(0, r.sym))]
+					if dst := int64(sec.Addr+off) + 4*imm; !ok || ts.Sect != ms.Sect || uint64(dst) != ts.Value {
+						t.Errorf("%s+%d: no relocation, and the branch goes to %#x, not to %s", name, r.off, dst, wr)
+					}
+					checked++
+					continue
+				}
 				if !strings.Contains(g, wr) {
 					t.Errorf("%s+%d: relocations %q, want %s", name, r.off+int32(4*k), g, wr)
 				}
@@ -129,6 +142,16 @@ func TestEmitMachO(t *testing.T) {
 	if checked < 3 {
 		t.Errorf("only %d relocations checked", checked)
 	}
+}
+
+// machoName is the name debug/macho reports for the Mach-O symbol of label:
+// "_" + label, without the "_" when label has a dot (debug/macho strips it
+// from such names, for Go's own symbols).
+func machoName(label string) string {
+	if strings.Contains(label, ".") {
+		return label
+	}
+	return "_" + label
 }
 
 // TestLdstText decodes the load and store forms a PCREL_LDSTn pairs with.
