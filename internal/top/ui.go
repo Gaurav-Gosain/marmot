@@ -109,6 +109,7 @@ type model struct {
 	follow bool
 	paused bool
 	width  int   // generations in the window
+	wset   bool  // the user set the width
 	end    int64 // absolute generation number of the last one in the window
 	cursor int   // selected row
 	top    int   // first row shown
@@ -192,8 +193,10 @@ func (m *model) key(k string) {
 		m.setEnd(m.cur() + 1)
 	case "shift+left", "H":
 		m.width++
+		m.wset = true
 	case "shift+right", "L":
 		m.width = max(1, m.width-1)
+		m.wset = true
 	case "f":
 		m.follow = true
 	case "space", " ":
@@ -240,6 +243,11 @@ func (m *model) window() []Frame {
 	}
 	b := int(min(max(m.cur()-m.snap.Dropped, 0), int64(n-1))) + 1
 	a := max(b-m.width, 0)
+	if m.follow && !m.wset {
+		// The default window starts no earlier than the lanes, so the first
+		// screen has no empty timeline. Moving left shows the older frames.
+		a = min(max(a, int(m.snap.LaneGen-m.snap.Dropped)), b-1)
+	}
 	return m.snap.Frames[a:b]
 }
 

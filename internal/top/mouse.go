@@ -76,6 +76,7 @@ func (m *model) dragTo(x int) {
 		return
 	}
 	m.width = int(max(g, a)-min(g, a)) + 1
+	m.wset = true
 	m.setEnd(max(g, a))
 }
 
@@ -88,6 +89,7 @@ func (m *model) wheel(x, y, d int, shift bool) {
 	case l.strip.has(x, y) || l.hist.has(x, y):
 		if shift {
 			m.width = max(1, m.width-d)
+			m.wset = true
 		} else {
 			m.setEnd(m.cur() + int64(d))
 		}

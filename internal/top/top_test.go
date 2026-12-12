@@ -101,6 +101,31 @@ func TestSegCapKeepsFrames(t *testing.T) {
 	}
 }
 
+// The default window starts at the first generation with lanes. Moving
+// left or setting the width shows the older frames.
+func TestWindowFromLaneGen(t *testing.T) {
+	st := load(t, 1000, 40)
+	m := newModel(st, "t")
+	m.Update(tickMsg{})
+	lg := m.snap.LaneGen
+	if lg <= m.snap.Dropped+1 {
+		t.Fatalf("lanes from gen %d: the cap does not move them", lg)
+	}
+	if w := m.window(); w[0].Gen < lg {
+		t.Errorf("default window starts at gen %d, lanes at %d", w[0].Gen, lg)
+	}
+	m.key("L")
+	if w := m.window(); w[0].Gen >= lg {
+		t.Errorf("after L the window is gens %d-%d, want it to reach before gen %d", w[0].Gen, w[len(w)-1].Gen, lg)
+	}
+	m2 := newModel(st, "t")
+	m2.Update(tickMsg{})
+	m2.key("left")
+	if w := m2.window(); w[0].Gen >= lg {
+		t.Errorf("after left the window is gens %d-%d, want it to reach before gen %d", w[0].Gen, w[len(w)-1].Gen, lg)
+	}
+}
+
 // A trace read while it is written gives the same generations as the
 // whole file.
 func TestTail(t *testing.T) {
