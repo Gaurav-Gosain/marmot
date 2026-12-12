@@ -119,7 +119,8 @@ func main() {
 		}
 		body, found := "", false
 		for _, fn := range strings.Split(string(dis), "\n\n") {
-			if strings.Contains(fn, "<main.spinWait>:") {
+			// Mach-O symbols carry a leading underscore.
+			if strings.Contains(fn, "<main.spinWait>:") || strings.Contains(fn, "<_main.spinWait>:") {
 				body, found = fn, true
 			}
 		}
