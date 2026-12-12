@@ -102,6 +102,7 @@ type symRow struct {
 	dataLo, dataHi   uint32 // bytes of Object.b
 	funcInfo         int32  // symbol id of the FuncInfo aux symbol, or -1
 	aux              bool   // an aux symbol of another (FuncInfo, pcdata, DWARF)
+	builtin          int16  // 1 + index in builtins for a predefined runtime symbol, else 0
 }
 
 // relocRow is one relocation of a defined symbol.
@@ -126,6 +127,7 @@ type Object struct {
 	// first symbol id of each definition block, to resolve references
 	selfBase, h64Base, hBase, nonpkgBase    int32
 	nSelf, nH64, nH, nNonpkgDef, nNonpkgRef int32
+	builtinIDs                              map[uint32]int32 // builtin index -> symbol id
 }
 
 var errShort = errors.New("goasm: object file truncated")
@@ -281,9 +283,25 @@ func (o *Object) ref(pkg, idx uint32) (int32, error) {
 		base, n = o.hBase, o.nH
 	case pkgIdxNone:
 		base, n = o.nonpkgBase, o.nNonpkgDef+o.nNonpkgRef
+	case pkgIdxBuiltin:
+		// A predefined runtime symbol (runtime.morestack in the prologue of
+		// a function with a stack check) gets a row of its own on first use.
+		if idx >= uint32(len(builtins)) {
+			return 0, errors.New("goasm: builtin symbol index out of range")
+		}
+		if id, ok := o.builtinIDs[idx]; ok {
+			return id, nil
+		}
+		if o.builtinIDs == nil {
+			o.builtinIDs = map[uint32]int32{}
+		}
+		id := int32(len(o.syms))
+		o.syms = append(o.syms, symRow{abi: uint16(builtins[idx].abi), builtin: int16(idx + 1), funcInfo: -1})
+		o.builtinIDs[idx] = id
+		return id, nil
 	default:
-		// Indexed references to other packages and builtins do not occur in
-		// assembler output.
+		// Indexed references to other packages do not occur in assembler
+		// output.
 		return 0, fmt.Errorf("goasm: unsupported symbol reference (package index %d)", pkg)
 	}
 	if int64(idx) >= int64(n) {
@@ -294,6 +312,9 @@ func (o *Object) ref(pkg, idx uint32) (int32, error) {
 
 // name is the name of symbol id.
 func (o *Object) name(id int32) string {
+	if b := o.syms[id].builtin; b > 0 {
+		return builtins[b-1].name
+	}
 	s := o.syms[id].name
 	return string(o.b[s.off : s.off+s.n])
 }

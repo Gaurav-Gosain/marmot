@@ -2,6 +2,7 @@ package goasm
 
 import (
 	"bytes"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -212,6 +213,9 @@ func TestRelocTypes(t *testing.T) {
 		}
 		for i, s := range g.Specs {
 			v := s.(*ast.ValueSpec)
+			if strings.HasPrefix(v.Names[0].Name, "R_WEAK") {
+				continue // a flag bit above the types (R_WEAK = -1 << 15) and its combinations
+			}
 			if i > 0 && len(v.Values) != 0 {
 				t.Fatalf("reloctype.go: %s has an explicit value; the iota check is stale", v.Names[0].Name)
 			}
@@ -224,6 +228,29 @@ func TestRelocTypes(t *testing.T) {
 	for n, name := range relocNames {
 		if pos[name] != int(n) {
 			t.Errorf("%s = %d here, %d in GOROOT", name, n, pos[name])
+		}
+	}
+}
+
+// TestBuiltins checks the builtin table against GOROOT's builtinlist.go.
+func TestBuiltins(t *testing.T) {
+	path := filepath.Join(goEnv(t, "GOROOT"), "src", "cmd", "internal", "goobj", "builtinlist.go")
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, l := range strings.Split(string(src), "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "{\"") {
+			want = append(want, l)
+		}
+	}
+	if len(want) != len(builtins) {
+		t.Fatalf("%d builtins here, %d in GOROOT", len(builtins), len(want))
+	}
+	for i, b := range builtins {
+		if got := fmt.Sprintf("{%q, %d},", b.name, b.abi); got != want[i] {
+			t.Errorf("builtin %d: %s here, %s in GOROOT", i, got, want[i])
 		}
 	}
 }
