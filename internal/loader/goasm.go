@@ -76,6 +76,9 @@ func goasmFor(p *packages.Package, tpkg *types.Package) *goasmUnit {
 	goasmTool.Lock()
 	tool := goasmTool.t
 	goasmTool.Unlock()
+	if !goasm.Supported(tool.GOOS, tool.GOARCH) {
+		return &goasmUnit{err: fmt.Errorf("%s/%s has no assembly importer (linux/amd64 and linux/arm64 only)", tool.GOOS, tool.GOARCH)}
+	}
 	h := sha256.New()
 	fmt.Fprintf(h, "%s %s %s %s\n", p.PkgPath, tool.Asm, tool.GOOS, tool.GOARCH)
 	for _, s := range sfiles {
@@ -255,8 +258,9 @@ func goasmEdits(p *packages.Package, f *ast.File, u *goasmUnit) ([]embedEditAt, 
 }
 
 // goasmTexts collects the assembler text of every package of all that
-// the importer takes, by package path, and logs why it refuses the others.
-func goasmTexts(all []*packages.Package, log func(string, ...any)) map[string][]byte {
+// the importer takes, by package path. It tells on stderr why it refuses
+// the others: MARMOT_GOASM=1 asked for them.
+func goasmTexts(all []*packages.Package) map[string][]byte {
 	if !goasmOn() {
 		return nil
 	}
@@ -266,9 +270,7 @@ func goasmTexts(all []*packages.Package, log func(string, ...any)) map[string][]
 		switch {
 		case u == nil:
 		case u.err != nil:
-			if log != nil {
-				log("%s: %v (pure Go files kept)", p.PkgPath, u.err)
-			}
+			fmt.Fprintf(os.Stderr, "marmot: MARMOT_GOASM: %s: %v. marmot builds the package as without MARMOT_GOASM.\n", p.PkgPath, strings.TrimPrefix(u.err.Error(), "goasm: "))
 		default:
 			out[p.PkgPath] = u.text
 		}

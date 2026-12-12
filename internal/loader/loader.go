@@ -340,7 +340,7 @@ func Load(cfg Config) (*Program, error) {
 		sizes = target.Sizes(cfg.GOARCH)
 	}
 	lp := &Program{SSA: prog, Packages: pkgs, All: all, SSAPkgs: m, GOROOT: goroot, RealGOROOT: realRoot, Sizes: sizes}
-	lp.GoAsm = goasmTexts(all, cfg.Log)
+	lp.GoAsm = goasmTexts(all)
 	if incr != nil {
 		// By path, from the packages the program compiles: a test build
 		// also loaded the plain package (p next to p [p.test]), and ranging

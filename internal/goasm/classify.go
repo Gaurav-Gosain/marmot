@@ -99,8 +99,8 @@ type verdict struct {
 	reloc    int32
 }
 
-// supported reports whether the importer has an emitter for the target.
-func supported(goos, goarch string) bool {
+// Supported reports whether the importer has an emitter for the target.
+func Supported(goos, goarch string) bool {
 	return goos == "linux" && (goarch == "amd64" || goarch == "arm64")
 }
 
@@ -110,7 +110,7 @@ func supported(goos, goarch string) bool {
 // rejecting row, or -1: one rejection keeps the whole package on its pure
 // Go files.
 func (p *Package) classify(goVar func(name string) bool) ([]verdict, int) {
-	if !supported(p.GOOS, p.GOARCH) {
+	if !Supported(p.GOOS, p.GOARCH) {
 		return []verdict{{obj: -1, sym: -1, why: reasonArch, reloc: -1}}, 0
 	}
 	n := 0
