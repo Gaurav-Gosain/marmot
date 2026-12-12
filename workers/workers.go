@@ -66,6 +66,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/Gaurav-Gosain/marmot/internal/hostcall"
 )
@@ -316,6 +317,16 @@ func (w *responseWriter) Flush() {}
 // serve runs the handler for request id.
 func serve(id int32) {
 	w := &responseWriter{id: id, h: http.Header{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancels.Lock()
+	cancels.m[id] = cancel
+	cancels.Unlock()
+	defer func() {
+		cancels.Lock()
+		delete(cancels.m, id)
+		cancels.Unlock()
+		cancel()
+	}()
 	defer func() {
 		if p := recover(); p != nil {
 			if !w.started {
@@ -343,7 +354,24 @@ func serve(id int32) {
 	if h == nil {
 		h = http.NotFoundHandler()
 	}
-	h.ServeHTTP(w, r)
+	h.ServeHTTP(w, r.WithContext(ctx))
+}
+
+// cancels holds the cancel function of each request in Go, by id: the host
+// cancels a request's context when its client goes away.
+var cancels = struct {
+	sync.Mutex
+	m map[int32]context.CancelFunc
+}{m: map[int32]context.CancelFunc{}}
+
+// cancelRequest cancels the context of request id, if it still runs.
+func cancelRequest(id int32) {
+	cancels.Lock()
+	c := cancels.m[id]
+	cancels.Unlock()
+	if c != nil {
+		c()
+	}
 }
 
 // hostBytes reads a byte string from the host: read(p, n) copies at most n

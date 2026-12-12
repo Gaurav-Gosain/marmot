@@ -58,6 +58,24 @@ func main() {
 		}
 		fmt.Fprintln(w, "release", r.FormValue("k"))
 	})
+	// /hang?k=K waits until its client goes away (its context ends), at
+	// most 20 s; /state?k=K tells which came first. edge.sh checks it on
+	// workers.dev.
+	http.HandleFunc("/hang", func(w http.ResponseWriter, r *http.Request) {
+		k := r.FormValue("k")
+		setState(k, "waiting")
+		select {
+		case <-r.Context().Done():
+			setState(k, "cancelled")
+		case <-time.After(20 * time.Second):
+			setState(k, "timed out")
+		}
+	})
+	http.HandleFunc("/state", func(w http.ResponseWriter, r *http.Request) {
+		gateMu.Lock()
+		defer gateMu.Unlock()
+		fmt.Fprintln(w, states[r.FormValue("k")])
+	})
 	http.HandleFunc("/deep", func(w http.ResponseWriter, r *http.Request) {
 		n, _ := strconv.Atoi(r.FormValue("n"))
 		fmt.Fprintln(w, "deep", n, deep(n))
@@ -68,7 +86,17 @@ func main() {
 var (
 	gateMu sync.Mutex
 	gates  = map[string]chan struct{}{}
+	states = map[string]string{}
 )
+
+// setState records the state of /hang?k=K and prints it: edge.sh reads
+// the line in wrangler tail.
+func setState(k, s string) {
+	gateMu.Lock()
+	states[k] = s
+	gateMu.Unlock()
+	fmt.Println("hang " + k + ": " + s)
+}
 
 // gate returns the channel named k.
 func gate(k string) chan struct{} {

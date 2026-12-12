@@ -104,6 +104,15 @@ func exportRequest(id int32) int64 {
 	return hostcall.RunIdle()
 }
 
+// marmot_workers_cancel: the client of request id went away. Its
+// context is cancelled; the handler sees ctx.Done.
+//
+//go:wasmexport marmot_workers_cancel
+func exportCancel(id int32) int64 {
+	cancelRequest(id)
+	return hostcall.RunIdle()
+}
+
 // await waits for the host call with handle h and returns its value
 // (internal/hostcall: the host calls marmot_host_complete when the promise
 // settles).

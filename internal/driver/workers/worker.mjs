@@ -346,6 +346,17 @@ function run(c, f) {
 
 // flush delivers r's queued response calls. It runs in r's context only.
 function flush(r) {
+  if (r.aborted) {
+    // The client went away: drop what Go writes, end at its end.
+    const end = r.ops.some((op) => op.end);
+    r.ops.length = 0;
+    if (end) {
+      if (r.writer) r.writer.close().catch(() => {});
+      else r.resolve(new Response(null, { status: 499 }));
+      finish(r);
+    }
+    return;
+  }
   if (stopped && !r.ended) {
     if (r.writer) r.writer.abort(stopped).catch(() => {});
     else r.resolve(new Response(stoppedText(), { status: 500 }));
@@ -382,10 +393,23 @@ function finish(r) {
 
 // arm starts r's poll when r waits with no promise of its own pending.
 function arm(r) {
-  if (r.ended || r.poll !== null || stopped) return;
+  if (r.ended || r.aborted || r.poll !== null || stopped) return;
   const c = contexts.get(r.id);
   if (c && c.pending > 0) return;
   poll(r);
+}
+
+// abort runs when r's client goes away (request.signal): Go's context for
+// r is cancelled, the poll stops, and what Go still writes for r is
+// dropped. A handler that waits on its context ends; one that does not
+// costs no CPU while it waits.
+function abort(r) {
+  if (r.ended || r.aborted || stopped) return;
+  r.aborted = true;
+  if (r.poll !== null) clearTimeout(r.poll);
+  r.poll = null;
+  r.ops.length = 0;
+  run(r.id, () => ex.marmot_workers_cancel(r.id));
 }
 
 // poll wakes r in its own context until its response has ended.
@@ -901,9 +925,12 @@ async function handle(request, bindings, ctx) {
   return new Promise((resolve, reject) => {
     const r = {
       id, record: concat(parts), body, method: request.method, resolve, reject, done,
-      writer: null, ops: [], ended: false, poll: null, wait: POLL_MIN_MS,
+      writer: null, ops: [], ended: false, aborted: false, poll: null, wait: POLL_MIN_MS,
     };
     requests.set(id, r);
+    // request.signal aborts when the client goes away (workerd with the
+    // enable_request_signal compatibility flag).
+    if (request.signal && ex.marmot_workers_cancel) request.signal.addEventListener("abort", () => abort(r), { once: true });
     try {
       if (!goStarted) {
         goStarted = true;

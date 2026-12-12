@@ -120,7 +120,7 @@ for mode in object plain; do
 }
 EOF
 	else
-		printf '{ "name": "ssh", "main": "dist/worker.mjs", "compatibility_date": "2026-11-01", "kv_namespaces": [{ "binding": "KV", "id": "local" }] }\n' > "$work/w/wrangler.jsonc"
+		printf '{ "name": "ssh", "main": "dist/worker.mjs", "compatibility_date": "2026-11-01", "compatibility_flags": ["enable_request_signal"], "kv_namespaces": [{ "binding": "KV", "id": "local" }] }\n' > "$work/w/wrangler.jsonc"
 	fi
 	if ! serve; then
 		fail=1
@@ -141,4 +141,7 @@ EOF
 		tail -30 "$work/wrangler.log"
 	fi
 done
+# A client that hangs up ends its handler's context only on workers.dev:
+# wrangler dev and a local workerd do not pass the disconnect on. edge.sh
+# checks it there.
 exit $fail

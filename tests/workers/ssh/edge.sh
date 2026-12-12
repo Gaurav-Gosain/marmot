@@ -1,0 +1,67 @@
+#!/bin/sh
+# edge.sh: deploy the server in this directory to workers.dev under a
+# temporary name, hang up on GET /hang after 2 s, and check in wrangler tail
+# that the Go handler saw its context end. wrangler dev and a local workerd
+# do not pass a client's disconnect on, so this check needs the edge. It
+# needs a wrangler login, sends at most 65 requests and deletes the Worker
+# at the end.
+#
+#   sh tests/workers/ssh/edge.sh DIST
+#
+# DIST holds app.wasm and worker.mjs of this directory, built with marmot
+# build -target workers -release. WRANGLER names wrangler (default wrangler
+# on PATH).
+set -u
+dist=$1
+WRANGLER=${WRANGLER:-wrangler}
+work=$(mktemp -d)
+name=marmot-hangup-$(date +%s)
+tp=
+cp "$dist/app.wasm" "$dist/worker.mjs" "$work/" || exit 1
+printf '{ "name": "%s", "main": "worker.mjs", "compatibility_date": "2025-09-01", "compatibility_flags": ["enable_request_signal"] }\n' "$name" > "$work/wrangler.jsonc"
+cleanup() {
+	[ -n "$tp" ] && kill "$tp" 2> /dev/null
+	(cd "$work" && "$WRANGLER" delete --name "$name" --force > /dev/null 2>&1)
+	rm -rf "$work"
+}
+trap cleanup EXIT
+url=$(cd "$work" && "$WRANGLER" deploy 2>&1 | grep -o 'https://[^ ]*workers\.dev' | head -1)
+if [ -z "$url" ]; then
+	echo "FAIL edge: wrangler deploy gave no workers.dev URL"
+	exit 1
+fi
+up=0
+for i in $(seq 1 30); do
+	[ "$(curl -s -o /dev/null -w '%{http_code}' "$url/state?k=x")" = 200 ] && up=1 && break
+	sleep 2
+done
+if [ $up = 0 ]; then
+	echo "FAIL edge: $url does not answer"
+	exit 1
+fi
+(cd "$work" && exec "$WRANGLER" tail "$name" --format json > "$work/tail.json" 2>&1) &
+tp=$!
+# Wait until tail shows a request: before that, tail drops events.
+seen=0
+for i in $(seq 1 30); do
+	curl -s -o /dev/null "$url/state?k=ping$i"
+	sleep 2
+	grep -q 'k=ping' "$work/tail.json" && seen=1 && break
+done
+if [ $seen = 0 ]; then
+	echo "FAIL edge: wrangler tail shows no request"
+	exit 1
+fi
+# The handler's lines come with the end of its request: at once when its
+# context ends, after 20 s when it does not.
+curl -s --max-time 2 "$url/hang?k=h" > /dev/null
+for i in $(seq 1 30); do
+	grep -q 'hang h: [ct]' "$work/tail.json" && break
+	sleep 1
+done
+if grep -q 'hang h: cancelled' "$work/tail.json"; then
+	echo "ok   edge: client hangs up: the handler's context ends"
+	exit 0
+fi
+echo "FAIL edge: client hangs up: the handler's context ends: $(grep -o 'hang h: [a-z ]*' "$work/tail.json" | tr '\n' ' ')"
+exit 1
