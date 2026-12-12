@@ -121,6 +121,8 @@ bool ptxIntrinsic(CallBase *cb) {
   case Intrinsic::cttz:
   case Intrinsic::bswap:
   case Intrinsic::bitreverse:
+  case Intrinsic::fptosi_sat: // Go's float to int conversion; LLVM expands it for NVPTX
+  case Intrinsic::fptoui_sat:
   case Intrinsic::fshl:
   case Intrinsic::fshr:
   case Intrinsic::sadd_with_overflow:
