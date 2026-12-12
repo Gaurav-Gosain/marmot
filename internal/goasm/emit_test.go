@@ -218,15 +218,16 @@ func TestEmitELF(t *testing.T) {
 	}
 }
 
-// TestEmitRun links the amd64 emission with a C main and runs it: the
-// trampolines, the fake g under the stack check, an asm to asm call, a Go
-// variable and a static.
+// TestEmitRun links the emission for the host with a C main and runs it:
+// the trampolines, the fake g under the stack check (TLS slot on amd64,
+// x28 on arm64), an asm to asm call, a Go variable and a static.
 func TestEmitRun(t *testing.T) {
-	if runtime.GOARCH != "amd64" || runtime.GOOS != "linux" {
-		t.Skip("runs on linux/amd64")
+	src := map[string]string{"amd64": emitAMD64, "arm64": emitARM64}[runtime.GOARCH]
+	if runtime.GOOS != "linux" || src == "" {
+		t.Skip("runs on linux/amd64 and linux/arm64")
 	}
 	clang := clangFor(t)
-	_, text := emitPackage(t, "amd64", emitAMD64)
+	_, text := emitPackage(t, runtime.GOARCH, src)
 	dir := t.TempDir()
 	s, c, exe := filepath.Join(dir, "p.s"), filepath.Join(dir, "main.c"), filepath.Join(dir, "x")
 	if err := os.WriteFile(s, []byte(text), 0o644); err != nil {
