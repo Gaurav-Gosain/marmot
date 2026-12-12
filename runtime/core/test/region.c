@@ -83,9 +83,19 @@ void marmot_main(void) {
     rt_region_reset(rr);
   }
   rt_region_free(rr);
-  // handoff: main and ponger alternate.
+  // handoff: main and ponger alternate. Wait until ponger is parked: it
+  // sets peer under mu and releases mu only once parked (unlock_mu), so
+  // peer seen under mu means ponger waits for the handoff. A fixed sleep
+  // failed on a loaded host, where ponger had not run after 1 ms.
   rt_go(ponger, 0);
-  rt_sleep(1000000);
+  for (int tries = 0;; tries++) {
+    rt_lock(&mu);
+    rt_g *p = peer;
+    rt_unlock(&mu);
+    if (p) break;
+    CHECK(tries < 100000);  // 10 s
+    rt_sleep(100000);
+  }
   for (int i = 0; i < 100000; i++) {
     rt_lock(&mu);
     rt_g *p = peer;
