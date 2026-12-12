@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 
+	"github.com/Gaurav-Gosain/marmot/internal/diag"
 	"github.com/Gaurav-Gosain/marmot/internal/top"
 )
 
@@ -37,13 +37,19 @@ func cmdTop(args []string) int {
 		return usageError("top", err)
 	}
 	rest := fs.Args()
-	// flag stops at "--" and drops it: PROGRAM follows it.
-	run := len(rest) > 0 && slices.Equal(args[len(args)-len(rest)-1:len(args)-len(rest)], []string{"--"})
+	// flag stops at "--" and drops it: PROGRAM follows it. With no flags
+	// and no "--", rest is all of args.
+	i := len(args) - len(rest)
+	run := len(rest) > 0 && i > 0 && args[i-1] == "--"
 	rep := (outputFlags{}).reporter("top")
 	if len(rest) == 0 || !run && len(rest) > 1 {
 		return argError(rep, "top", topUsage, rest, "TRACE")
 	}
-	dir, err := top.Main(top.Config{Period: *tf.period, Frames: *tf.frames, Segs: *tf.segs, Mem: *tf.mem, Once: *tf.once, Run: run, Args: rest})
+	cfg := top.Config{Period: *tf.period, Frames: *tf.frames, Segs: *tf.segs, Mem: *tf.mem, Once: *tf.once, Run: run, Args: rest}
+	if !diag.IsTerminal(os.Stdout) {
+		cfg.Plain = os.Stdout // one frame as text, for pipes and agents
+	}
+	dir, err := top.Main(cfg)
 	if dir != "" {
 		fmt.Printf("marmot top: the trace and the output of %s are in %s\n", rest[0], dir)
 	}

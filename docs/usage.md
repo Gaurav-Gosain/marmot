@@ -278,7 +278,8 @@ sites that blocked the longest.
     marmot top app.trace          # follow a trace that a program writes
     marmot top -- ./app ARGS      # run the program with the tracer on and follow it
 
-With `--`, the output of the program goes to `output.log` beside the trace. For a program that uses
+When the output is not a terminal, `marmot top` reads the trace to its end and prints one frame as
+text. With `--`, the output of the program goes to `output.log` beside the trace. For a program that uses
 the terminal, such as a TUI, run it in one pane with `MARMOT_TRACE=v2=FILE` and `marmot top FILE` in
 another.
 

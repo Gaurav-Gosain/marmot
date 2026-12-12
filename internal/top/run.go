@@ -6,7 +6,10 @@
 package top
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +20,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Config is what marmot top runs.
@@ -30,6 +34,10 @@ type Config struct {
 	// arguments. Otherwise Args[0] is a trace file.
 	Run  bool
 	Args []string
+	// Plain, when set, gets one frame as text instead of the live view: the
+	// whole trace of a file (as with Once), or of the program run to its
+	// end. For output that is not a terminal.
+	Plain io.Writer
 }
 
 // Main runs the viewer until the user quits. For a program that it runs,
@@ -69,9 +77,13 @@ func Main(cfg Config) (dir string, err error) {
 		go func() { cmd.Wait(); out.Close(); exited.Store(true) }()
 	} else {
 		path, title = cfg.Args[0], filepath.Base(cfg.Args[0])
-		if cfg.Once {
+		if cfg.Once || cfg.Plain != nil {
 			exited.Store(true)
 		}
+	}
+	if cfg.Plain != nil {
+		follow(path, st, exited.Load)
+		return dir, plain(cfg.Plain, st, title, cfg.Args[0])
 	}
 	go follow(path, st, exited.Load)
 	_, err = tea.NewProgram(newModel(st, title)).Run()
@@ -85,4 +97,19 @@ func Main(cfg Config) (dir string, err error) {
 		}
 	}
 	return dir, err
+}
+
+// plain writes the last frame of st as text: the window of the last
+// generations, with no colour.
+func plain(w io.Writer, st *Store, title, prog string) error {
+	m := newModel(st, title)
+	m.Update(tickMsg{})
+	if err := m.snap.Err; err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%s wrote no trace: build it with MARMOT_TRACE_V2=1", prog)
+		}
+		return err
+	}
+	_, err := fmt.Fprintln(w, ansi.Strip(m.render()))
+	return err
 }

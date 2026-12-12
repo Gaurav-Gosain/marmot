@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -50,6 +51,41 @@ func TestTopCommand(t *testing.T) {
 	}
 	if !strings.Contains(b.String(), "TRACE") {
 		t.Errorf("marmot top with no TRACE does not name it:\n%s", b.String())
+	}
+}
+
+// The main forms run: marmot top TRACE with and without flags, and
+// marmot top -- PROGRAM. A test only checking --help and usage errors
+// missed a panic in "marmot top FILE" (args[-1:]). The output of a test is
+// not a terminal, so each prints one frame as text.
+func TestTopRuns(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir()) // marmot top -- PROGRAM keeps its trace there
+	fixture := filepath.Join("..", "..", "internal", "top", "testdata", "fixture.trace")
+	for _, args := range [][]string{
+		{"top", fixture},
+		{"top", "-once", fixture},
+		{"top", "-frames", "8", fixture},
+	} {
+		var code int
+		out := stdout(t, func() { code = run(args) })
+		if code != 0 {
+			t.Errorf("marmot %s: exit %d", strings.Join(args, " "), code)
+		}
+		for _, want := range []string{"marmot top", "gen", "goroutines", "blocked longest"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("marmot %s does not show %q:\n%s", strings.Join(args, " "), want, out)
+			}
+		}
+	}
+	// A program without the tracer writes no trace: a clear error.
+	tr, err := exec.LookPath("true")
+	if err != nil {
+		t.Skip("no true command")
+	}
+	var code int
+	stdout(t, func() { code = run([]string{"top", "--", tr}) })
+	if code != 1 {
+		t.Errorf("marmot top -- true: exit %d, want 1", code)
 	}
 }
 
