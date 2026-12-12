@@ -1461,6 +1461,22 @@ std::vector<std::string> splitModule(Module &m, unsigned k, StringRef fallback, 
 // functions it leaves into OUT.1.o (both listed in OUT.parts). No escape
 // rounds, summaries, bitcode or splitting: at -O0 none of them changes the
 // code.
+// hasGpuKernel: a kernel func of a -gpu build (internal/codegen/gpukernel.go)
+// is in m. lowerGpuKernels works on LLVM IR, so tier0 leaves such a module to
+// LLVM -O0.
+static bool hasGpuKernel(mlir::ModuleOp m) {
+  bool found = false;
+  m.walk([&](mlir::LLVM::LLVMFuncOp f) {
+    if (mlir::ArrayAttr pass = f.getPassthroughAttr())
+      for (mlir::Attribute a : pass)
+        if (auto kv = mlir::dyn_cast<mlir::ArrayAttr>(a); kv && !kv.empty())
+          if (auto s = mlir::dyn_cast<mlir::StringAttr>(kv[0]); s && s.getValue() == "marmot-gpu-kernel")
+            found = true;
+    return found ? mlir::WalkResult::interrupt() : mlir::WalkResult::advance();
+  });
+  return found;
+}
+
 bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOptions &opts,
                   unsigned threads, const std::string &cacheDir, PhaseTimes &total,
                   WpoStats &stats, raw_ostream &errs) {
@@ -1652,15 +1668,15 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
     std::string frag;
     std::vector<std::string> fallback, reasons;
     tier0::Stats st;
-    // tier0's targets: arm64 Mach-O and x86-64 ELF. Any other target gets
-    // the whole module from LLVM -O0 in OUT.
+    // tier0's targets: arm64 Mach-O and x86-64 ELF. Any other target, and a
+    // module with a kernel func, gets the whole module from LLVM -O0 in OUT.
     const Triple &tt = tm->getTargetTriple();
     std::optional<tier0::Target> target;
     if (tt.isAArch64() && tt.isOSBinFormatMachO())
       target = tier0::Target::Arm64MachO;
     else if (tt.getArch() == Triple::x86_64 && tt.isOSBinFormatELF())
       target = tier0::Target::X64Elf;
-    if (!target) {
+    if (!target || (!opts.gpuArch.empty() && hasGpuKernel(module))) {
       LLVMContext ctx;
       auto lm = translateLowered(*pm, j.in, *tm, ctx, t, es);
       if (!lm || !optimizeAndEmit(*lm, *tm, j.in, out0, opts, t, es))
