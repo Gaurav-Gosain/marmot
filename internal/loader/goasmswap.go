@@ -33,6 +33,7 @@ var goasmSwapState struct {
 	sync.Mutex
 	files  map[string][]byte   // listed file -> its content for the parser
 	sfiles map[string][]string // package path -> its .s files
+	extra  map[string][]string // package path -> imports only its assembly-side files have
 }
 
 // asmListPkg is the part of go list -json the pre-pass reads.
@@ -126,7 +127,7 @@ func asmFlags(env []string) (today, asm string) {
 // after the load (goasmTexts).
 func goasmPrepass(pcfg *packages.Config, patterns []string) error {
 	goasmSwapState.Lock()
-	goasmSwapState.files, goasmSwapState.sfiles = nil, nil
+	goasmSwapState.files, goasmSwapState.sfiles, goasmSwapState.extra = nil, nil, nil
 	goasmSwapState.Unlock()
 	today, asm := asmFlags(pcfg.Env)
 	if today == asm {
@@ -152,7 +153,7 @@ func goasmPrepass(pcfg *packages.Config, patterns []string) error {
 	goasmTool.Lock()
 	tool := goasmTool.t
 	goasmTool.Unlock()
-	files, sfiles := map[string][]byte{}, map[string][]string{}
+	files, sfiles, extras := map[string][]byte{}, map[string][]string{}, map[string][]string{}
 	for _, path := range slices.Sorted(slices.Values(cands)) {
 		a, f := withAsm[path], withFallback[path]
 		if f == nil || len(f.GoFiles) == 0 || slices.Equal(a.GoFiles, f.GoFiles) {
@@ -168,18 +169,14 @@ func goasmPrepass(pcfg *packages.Config, patterns []string) error {
 		refuse := func(why string) {
 			fmt.Fprintf(os.Stderr, "marmot: MARMOT_GOASM: %s: %s. marmot builds the package from its pure Go files.\n", path, why)
 		}
-		// The swap happens at parse time, after go list: a package the
-		// assembly-only files import must already be an import of the
-		// fallback files, or the type checker cannot resolve it.
+		// The swap happens at parse time, after go list: the imports only
+		// the assembly-side files have get their packages and edges from
+		// goasmAddImports.
 		var extra []string
 		for _, imp := range a.Imports {
 			if !slices.Contains(f.Imports, imp) {
 				extra = append(extra, imp)
 			}
-		}
-		if len(extra) > 0 {
-			refuse("its assembly files need imports that its pure Go files do not have (" + strings.Join(extra, ", ") + ")")
-			continue
 		}
 		pk, err := tool.Assemble(path, ss)
 		if err != nil {
@@ -245,9 +242,12 @@ func goasmPrepass(pcfg *packages.Config, patterns []string) error {
 			}
 		}
 		sfiles[path] = ss
+		if len(extra) > 0 {
+			extras[path] = extra
+		}
 	}
 	goasmSwapState.Lock()
-	goasmSwapState.files, goasmSwapState.sfiles = files, sfiles
+	goasmSwapState.files, goasmSwapState.sfiles, goasmSwapState.extra = files, sfiles, extras
 	goasmSwapState.Unlock()
 	return nil
 }
@@ -283,4 +283,77 @@ func readSource(name string) ([]byte, error) {
 		return b, nil
 	}
 	return os.ReadFile(name)
+}
+
+// goasmAddImports gives the swapped packages of the graph under roots the
+// imports only their assembly-side files have. go list did not see those
+// files: it lists the missing packages here, without test variants, merges
+// them into the graph by ID and adds the import edges, before any type
+// check. The packages are reachable only through the swapped packages, so
+// they are never roots: marmot test builds no test main for them.
+func goasmAddImports(light *packages.Config, roots []*packages.Package) error {
+	goasmSwapState.Lock()
+	extra := goasmSwapState.extra
+	goasmSwapState.Unlock()
+	if len(extra) == 0 {
+		return nil
+	}
+	byID := map[string]*packages.Package{}
+	var swapped []*packages.Package
+	packages.Visit(roots, nil, func(p *packages.Package) {
+		byID[p.ID] = p
+		if extra[p.PkgPath] != nil {
+			swapped = append(swapped, p) // the package and its test variant
+		}
+	})
+	var missing []string
+	for _, p := range swapped {
+		for _, imp := range extra[p.PkgPath] {
+			if byID[imp] == nil && !slices.Contains(missing, imp) {
+				missing = append(missing, imp)
+			}
+		}
+	}
+	if len(missing) > 0 {
+		l := *light
+		l.Tests = false
+		pkgs, err := packages.Load(&l, missing...)
+		if err != nil {
+			return fmt.Errorf("MARMOT_GOASM: go list %s: %v", strings.Join(missing, " "), err)
+		}
+		mergeGraph(byID, pkgs)
+	}
+	for _, p := range swapped {
+		for _, imp := range extra[p.PkgPath] {
+			q := byID[imp]
+			if q == nil {
+				return fmt.Errorf("MARMOT_GOASM: %s: import %q not listed", p.ID, imp)
+			}
+			if p.Imports == nil {
+				p.Imports = map[string]*packages.Package{}
+			}
+			if p.Imports[imp] == nil {
+				p.Imports[imp] = q
+			}
+		}
+	}
+	return nil
+}
+
+// mergeGraph adds the packages of a second go list to byID: a package
+// whose ID is there already is replaced by that one, in the imports of the
+// new packages too.
+func mergeGraph(byID map[string]*packages.Package, pkgs []*packages.Package) {
+	var added []*packages.Package
+	packages.Visit(pkgs, nil, func(q *packages.Package) {
+		if byID[q.ID] == nil {
+			byID[q.ID] = q
+			added = append(added, q)
+		}
+	})
+	for _, q := range added {
+		for k, d := range q.Imports {
+			q.Imports[k] = byID[d.ID]
+		}
+	}
 }

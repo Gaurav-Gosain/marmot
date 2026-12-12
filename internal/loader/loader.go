@@ -210,7 +210,9 @@ func Load(cfg Config) (*Program, error) {
 			return nil, err
 		}
 		pkgs, incr, cgoPkgs = roots, res, cg
-	} else if cfg.GOARCH == "wasm" {
+	} else if cfg.GOARCH == "wasm" || len(goasmSwapFiles()) > 0 {
+		// (Also a load with the assembly file swap: goasmAddImports adds
+		// import edges between go list and the type check.)
 		// go/packages type-checks with gc's wasm sizes (8-byte pointers):
 		// load every package from source with marmot's (target.Sizes), so
 		// unsafe.Sizeof and the layout agree with the 4-byte pointers.
