@@ -56,6 +56,7 @@ enum class Op : uint8_t {
   SExt,      // a, of width aux, sign extended to the result width
   Trunc,     // a, to the result width
   FAdd, FSub, FMul, FDiv, FMin, FMax, FMinNum, FMaxNum, FNeg,
+  FSqrt,     // the square root of a, correctly rounded (llvm.sqrt)
   FMA,       // a * b + c, fused
   FMulAdd,   // a * b + c, fused where the target fuses (llvm.fmuladd)
   FCmp,      // aux: LL::FCmpPredicate

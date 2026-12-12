@@ -1130,6 +1130,13 @@ void Emitter::emit(uint32_t i) {
     finF(in.dst, d);
     return;
   }
+  case Op::FSqrt: {
+    unsigned x = fr(in.a, F0);
+    unsigned d = al.loc[in.dst].k == Loc::Reg ? al.loc[in.dst].reg : F0;
+    a.sqrtsd(d, x, dbl(in.dst));
+    finF(in.dst, d);
+    return;
+  }
   case Op::FMA: {
     // No FMA instruction at x86-64-v2: the C library's fma.
     std::vector<Move> moves{{Place::reg_(0, true), place(in.a)},

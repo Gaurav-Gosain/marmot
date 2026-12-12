@@ -1614,7 +1614,22 @@ void Builder::intrinsic(LL::CallIntrinsicOp c) {
   Type rt = res.getType();
   if (isWide(rt)) unsupported("intrinsic " + name.str());
   auto un = [&](Op k) { set(res, unary(k, val(args[0]), Cls::Int, intWidth(rt), intWidth(rt))); };
-  if (name.starts_with("llvm.ctlz.")) {
+  if (name == "llvm.sqrt.f64" || name == "llvm.sqrt.f32") {
+    Cls fc = rt.isF64() ? Cls::F64 : Cls::F32;
+    unsigned w = rt.isF64() ? 64 : 32;
+    set(res, unary(Op::FSqrt, val(args[0]), fc, w));
+  } else if (name == "llvm.fabs.f64" || name == "llvm.fabs.f32" || name == "llvm.copysign.f64" ||
+             name == "llvm.copysign.f32") {
+    // Integer operations on the bits: |x| clears the sign bit, copysign(x, y)
+    // takes the other bits of x and the sign bit of y.
+    Cls fc = rt.isF64() ? Cls::F64 : Cls::F32;
+    unsigned w = rt.isF64() ? 64 : 32;
+    uint64_t sign = uint64_t(1) << (w - 1);
+    VId r = bin(Op::And, w, unary(Op::Bits, val(args[0]), Cls::Int, w), konst(sign - 1, w));
+    if (name.starts_with("llvm.copysign."))
+      r = bin(Op::Or, w, r, bin(Op::And, w, unary(Op::Bits, val(args[1]), Cls::Int, w), konst(sign, w)));
+    set(res, unary(Op::Bits, r, fc, w));
+  } else if (name.starts_with("llvm.ctlz.")) {
     un(Op::Ctlz);
   } else if (name.starts_with("llvm.cttz.")) {
     un(Op::Cttz);
@@ -1860,7 +1875,7 @@ static const char *opName(Op o) {
   static const char *names[] = {
       "const", "addr", "frame", "copy", "add", "sub", "mul", "udiv", "sdiv", "urem", "srem", "and", "or", "xor",
       "shl", "lshr", "ashr", "umulh", "icmp", "select", "sext", "trunc", "fadd", "fsub", "fmul", "fdiv", "fmin",
-      "fmax", "fminnum", "fmaxnum", "fneg", "fma", "fmuladd", "fcmp", "sitofp", "uitofp", "fptosi", "fptoui",
+      "fmax", "fminnum", "fmaxnum", "fneg", "fsqrt", "fma", "fmuladd", "fcmp", "sitofp", "uitofp", "fptosi", "fptoui",
       "fptosi.sat", "fptoui.sat", "fpext", "fptrunc", "bits", "ctlz", "cttz", "ctpop", "bswap", "bitrev", "fshl",
       "fshr", "frameaddr", "load", "store", "zero", "copy8", "memcall", "call", "atomicrmw", "cmpxchg", "fence",
       "br", "condbr", "switch", "ret", "unreachable"};

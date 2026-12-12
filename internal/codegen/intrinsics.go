@@ -69,6 +69,9 @@ func (f *funcGen) intrinsic(fn *ssa.Function, args []string) (res string, ok boo
 	if r, ok := f.mathBitCast(fn, args); ok {
 		return r, true
 	}
+	if r, ok := f.mathIntrinsic(fn, args); ok {
+		return r, true
+	}
 	if pkg := originPkg(fn); pkg != nil && pkg.Pkg.Path() == "sync/atomic" && !f.m.p.opts.Release {
 		if op, ok := f.m.p.syncAtomicOp(fn); ok {
 			return f.atomicIntrinsic(op, args)
@@ -593,4 +596,36 @@ func (f *funcGen) mathBitCast(fn *ssa.Function, args []string) (string, bool) {
 		return "", false
 	}
 	return f.op("llvm.bitcast %s : %s to %s", args[0], t[0], t[1]), true
+}
+
+// mathIntrinsics are the functions of package math that become one
+// instruction on every target (amd64 sqrtsd, andpd and orpd; arm64 fsqrt,
+// fabs and bsl; wasm f64.sqrt, f64.abs and f64.copysign), as the LLVM
+// intrinsic of the same meaning. gc expands the same calls (its ssagen
+// intrinsics; sqrt is the body of Sqrt). Before, math.Sqrt ran Go's
+// bit-by-bit software loop: 60 to 120 times slower than gc on numgo's
+// ufunc.Sqrt. The Go bodies stay for function values. gcIntrinsicClass
+// lists the math functions gc expands that are not here, and why.
+var mathIntrinsics = map[string]string{
+	"Sqrt":     "llvm.sqrt.f64",
+	"sqrt":     "llvm.sqrt.f64",
+	"Abs":      "llvm.fabs.f64",
+	"Copysign": "llvm.copysign.f64",
+}
+
+// mathIntrinsic expands a call of a mathIntrinsics function into its LLVM
+// intrinsic, in every build mode (tier 0 compiles the three).
+func (f *funcGen) mathIntrinsic(fn *ssa.Function, args []string) (string, bool) {
+	if fn.Pkg == nil || fn.Pkg.Pkg.Path() != "math" || fn.Signature.Recv() != nil {
+		return "", false
+	}
+	intr, ok := mathIntrinsics[fn.Name()]
+	if !ok || len(args) != fn.Signature.Params().Len() {
+		return "", false
+	}
+	ts := make([]string, len(args))
+	for i := range ts {
+		ts[i] = "f64"
+	}
+	return f.op("llvm.call_intrinsic %q(%s) : (%s) -> f64", intr, strings.Join(args, ", "), strings.Join(ts, ", ")), true
 }

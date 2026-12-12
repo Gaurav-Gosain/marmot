@@ -47,6 +47,24 @@ module {
   llvm.func @fmini(%a: f32, %b: f32) -> f32 {
     %r = llvm.intr.minimum(%a, %b) : (f32, f32) -> f32
     llvm.return %r : f32 }
+  llvm.func @sqrt64(%a: f64) -> f64 {
+    %r = llvm.call_intrinsic "llvm.sqrt.f64"(%a) : (f64) -> f64
+    llvm.return %r : f64 }
+  llvm.func @sqrt32(%a: f32) -> f32 {
+    %r = llvm.call_intrinsic "llvm.sqrt.f32"(%a) : (f32) -> f32
+    llvm.return %r : f32 }
+  llvm.func @fabs64(%a: f64) -> f64 {
+    %r = llvm.call_intrinsic "llvm.fabs.f64"(%a) : (f64) -> f64
+    llvm.return %r : f64 }
+  llvm.func @fabs32(%a: f32) -> f32 {
+    %r = llvm.call_intrinsic "llvm.fabs.f32"(%a) : (f32) -> f32
+    llvm.return %r : f32 }
+  llvm.func @csign64(%a: f64, %b: f64) -> f64 {
+    %r = llvm.call_intrinsic "llvm.copysign.f64"(%a, %b) : (f64, f64) -> f64
+    llvm.return %r : f64 }
+  llvm.func @csign32(%a: f32, %b: f32) -> f32 {
+    %r = llvm.call_intrinsic "llvm.copysign.f32"(%a, %b) : (f32, f32) -> f32
+    llvm.return %r : f32 }
   llvm.func @fmaxn(%a: f64, %b: f64) -> f64 {
     %r = llvm.intr.maxnum(%a, %b) : (f64, f64) -> f64
     llvm.return %r : f64 }

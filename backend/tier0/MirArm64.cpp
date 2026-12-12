@@ -966,6 +966,12 @@ void Emitter::emit(uint32_t i) {
     finF(in.dst, d);
     return;
   }
+  case Op::FSqrt: {
+    unsigned a = fr(in.a, F0), d = dstF(in.dst, F0);
+    e(fsqrt(d, a, dbl(in.dst)));
+    finF(in.dst, d);
+    return;
+  }
   case Op::FMA:
   case Op::FMulAdd: {
     unsigned a = fr(in.a, F0), b = fr(in.b, F1), c = fr(in.c, F2), d = dstF(in.dst, F0);
