@@ -264,6 +264,7 @@ public:
   void fld(unsigned base, int32_t disp, bool dbl) { rm(false, {uint8_t(dbl ? 0xDD : 0xD9)}, 0, base, disp); }
   void fstp(unsigned base, int32_t disp, bool dbl) { rm(false, {uint8_t(dbl ? 0xDD : 0xD9)}, 3, base, disp); }
   void mfence() { u8(0x0F); u8(0xAE); u8(0xF0); }
+  void pause() { u8(0xF3); u8(0x90); }
 
   // --- atomics: lock prefixed, [base + disp] ---
   // Every caller passes the displacement: a form that took [base + 0] only

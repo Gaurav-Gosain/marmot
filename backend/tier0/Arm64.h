@@ -180,6 +180,7 @@ inline uint32_t brk(uint32_t imm16) { return 0xD4200000u | ((imm16 & 0xFFFF) << 
 // ADRP rd, page (immediate set by a relocation); ADD/LDR use PAGEOFF12.
 inline uint32_t adrp(unsigned rd) { return 0x90000000u | rd; }
 inline uint32_t nop() { return 0xD503201Fu; }
+inline uint32_t yield() { return 0xD503203Fu; }
 
 // Bitfield moves: UBFM/SBFM with immr 0 keep bits [0, width) zero or sign
 // extended (UXT/SXT and the width normalization of iN values).

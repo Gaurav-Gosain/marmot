@@ -77,6 +77,7 @@ enum class Op : uint8_t {
   AtomicRMW, // aux: LL::AtomicBinOp; [a] op= b, result the old value
   CmpXchg,   // [a]: compare b, swap c; result the old value, dst2 the success bit
   Fence,
+  Pause,     // spin-wait hint: PAUSE on x86-64, YIELD on arm64 (llvm.x86.sse2.pause, llvm.aarch64.hint 1)
   // Terminators.
   Br,        // extra: edge
   CondBr,    // a: condition; extra: true edge, extra + 1: false edge

@@ -532,6 +532,21 @@ base := uintptr(unsafe.Pointer(unsafe.SliceData(b)))
 cpu.Prefetch(base+uintptr(i+64)*4, cpu.Read, 3)
 ```
 
+### Pause
+
+`cpu.Pause()` tells the processor that the goroutine is in a spin-wait
+loop, such as a loop that polls an atomic flag. On amd64, marmot compiles
+the call to one PAUSE instruction, and on arm64 to one YIELD instruction.
+These are the instructions that gc's runtime uses in its own spin loops.
+With gc, and on other architectures, the call does nothing. `cpu.Pause` does
+not yield the goroutine to the scheduler.
+
+```go
+for flag.Load() == 0 {
+	cpu.Pause()
+}
+```
+
 ### Byte dot products
 
 `cpu.DotI8(a, b)` and `cpu.DotU8I8(a, b)` multiply 32 bytes of `a` by 32

@@ -1558,6 +1558,7 @@ void Emitter::emit(uint32_t i) {
     return;
   }
   case Op::Fence: a.mfence(); return;
+  case Op::Pause: a.pause(); return;
   case Op::Unreachable: a.ud2(); return;
   case Op::Ret: ret(in); return;
   case Op::Br: {

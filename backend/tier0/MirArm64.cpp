@@ -1295,6 +1295,7 @@ void Emitter::emit(uint32_t i) {
     return;
   }
   case Op::Fence: e(dmbIsh()); return;
+  case Op::Pause: e(yield()); return;
   case Op::Unreachable: e(brk(1)); return;
   case Op::Ret: ret(in); return;
   case Op::Br: {

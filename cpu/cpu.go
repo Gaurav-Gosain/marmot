@@ -29,3 +29,15 @@ const (
 // On amd64 and arm64, marmot emits one prefetch instruction. On other
 // architectures, and with gc, the call does nothing.
 func Prefetch(addr uintptr, rw, locality int) {}
+
+// Pause tells the processor that the goroutine is in a spin-wait loop,
+// such as a loop that polls an atomic flag until another goroutine sets
+// it. The processor can then save power, give the other hardware thread of
+// the core more resources, and leave the loop sooner when the flag
+// changes. Pause does not yield the goroutine to the scheduler.
+//
+// On amd64, marmot emits one PAUSE instruction, and on arm64 one YIELD
+// instruction: the instructions that gc's runtime uses in its own spin
+// loops (procyield). On other architectures, and with gc, the call does
+// nothing.
+func Pause() {}

@@ -51,6 +51,9 @@ func (f *funcGen) intrinsic(fn *ssa.Function, args []string) (res string, ok boo
 		switch fn.Name() {
 		case "Prefetch":
 			return f.prefetch(args), true
+		case "Pause":
+			f.pause()
+			return "", true
 		case "DotU8I8", "DotI8":
 			return f.cpuDot(fn.Name(), args, fn.Signature.Results().At(0).Type()), true
 		case "DotU8I8Acc", "DotI8Acc":
@@ -114,6 +117,18 @@ func (f *funcGen) prefetch(args []string) string {
 	p := f.op("llvm.inttoptr %s : i64 to !llvm.ptr", args[0])
 	f.emit("\"llvm.intr.prefetch\"(%s) <{cache = 1 : i32, hint = %d : i32, rw = %d : i32}> : (!llvm.ptr) -> ()", p, loc, rw)
 	return ""
+}
+
+// pause expands cpu.Pause to the spin-wait hint of gc's procyield: PAUSE on
+// amd64, YIELD (hint 1) on arm64, and nothing on other targets.
+func (f *funcGen) pause() {
+	switch f.m.p.opts.GOARCH {
+	case "amd64":
+		f.emit("llvm.call_intrinsic \"llvm.x86.sse2.pause\"() : () -> ()")
+	case "arm64":
+		one := f.op("llvm.mlir.constant(1 : i32) : i32")
+		f.emit("llvm.call_intrinsic \"llvm.aarch64.hint\"(%s) : (i32) -> ()", one)
+	}
 }
 
 // cpuDot expands cpu.DotU8I8 and cpu.DotI8 (cpu/dot.go) to vector IR that
