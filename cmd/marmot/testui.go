@@ -17,15 +17,7 @@ import (
 // its source line and the test's log, then the tests as a tree with status
 // and time, then a summary line.
 func runTestHuman(rep *diag.Reporter, cmd *exec.Cmd, pkg string, start time.Time, schedule string) int {
-	verbose := false
-	for _, a := range cmd.Args[1:] {
-		if a == "-test.v" || strings.HasPrefix(a, "-test.v=") {
-			verbose = true
-		}
-	}
-	if !verbose {
-		cmd.Args = append(cmd.Args, "-test.v")
-	}
+	cmd.Args = framedTestArgs(cmd.Args)
 	cmd.Env = append(os.Environ(), "MARMOT_OUTPUT=plain")
 	if schedule != "" {
 		cmd.Env = append(cmd.Env, "MARMOT_EXPLORE="+schedule)

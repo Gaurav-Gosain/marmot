@@ -275,19 +275,26 @@ func cmdFix(args []string) int {
 	return 0
 }
 
+// framedTestArgs returns the arguments of a test binary with
+// -test.v=test2json in place of any -test.v: the testing package then
+// starts each framing line with ^V, so diag.ParseTestOutput tells test
+// output from test results whatever the output looks like (as go test
+// -json does).
+func framedTestArgs(args []string) []string {
+	out := args[:1:1]
+	for _, a := range args[1:] {
+		if a != "-test.v" && !strings.HasPrefix(a, "-test.v=") {
+			out = append(out, a)
+		}
+	}
+	return append(out, "-test.v=test2json")
+}
+
 // runTestJSON runs a test binary in JSON mode: -test.v output is parsed
 // into one {"kind":"test"} line per test, failures become diagnostics with
 // source context, and a result line ends the run.
 func runTestJSON(rep *diag.Reporter, cmd *exec.Cmd, pkg string, start time.Time, schedule string) int {
-	verbose := false
-	for _, a := range cmd.Args[1:] {
-		if a == "-test.v" || strings.HasPrefix(a, "-test.v=") {
-			verbose = true
-		}
-	}
-	if !verbose {
-		cmd.Args = append(cmd.Args, "-test.v")
-	}
+	cmd.Args = framedTestArgs(cmd.Args)
 	// The parser reads the plain panic text of the test binary.
 	cmd.Env = append(os.Environ(), "MARMOT_OUTPUT=plain")
 	if schedule != "" {

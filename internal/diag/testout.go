@@ -31,10 +31,48 @@ var (
 	reLogLoc = lazy(`^\s+([\w./\-]+\.go):(\d+): (.*)$`)
 )
 
-// ParseTestOutput reads the -test.v output of a test binary. Every line is
-// also passed to echo when it is not nil. Results are in completion order.
-// A panic ends the run: the running test is marked failed with the panic
-// message.
+// Markers of -test.v=test2json output (as in cmd/internal/test2json): the
+// testing package starts each framing line with ^V and puts error text
+// between ^O and ^N; ^[ (ESC) makes the next byte plain text.
+const (
+	markFraming  = 'V' &^ '@'
+	markErrBegin = 'O' &^ '@'
+	markErrEnd   = 'N' &^ '@'
+	markEscape   = '[' &^ '@'
+)
+
+// splitTestOutput splits test output into lines, and also before a ^V or
+// ^O that is not at the start: output that does not end with a newline
+// puts the next frame mid-line.
+func splitTestOutput(data []byte, atEOF bool) (int, []byte, error) {
+	esc := false
+	for i, c := range data {
+		switch {
+		case c == '\n':
+			return i + 1, data[:i], nil
+		case esc:
+			esc = false
+		case c == markEscape:
+			esc = true
+		case (c == markFraming || c == markErrBegin) && i > 0:
+			return i, data[:i], nil
+		}
+	}
+	if atEOF && len(data) > 0 {
+		return len(data), data, nil
+	}
+	return 0, nil, nil
+}
+
+// ParseTestOutput reads the output of a test binary run with -test.v or
+// -test.v=test2json. Every line is also passed to echo when it is not nil.
+// Results are in completion order. A panic ends the run: the running test
+// is marked failed with the panic message.
+//
+// The first ^V switches to framed output (-test.v=test2json): from then
+// on only ^V lines start, end or name tests, and every other line is the
+// output of the running test, whatever its text. Without framing, lines
+// that look like framing are framing (-test.v).
 func ParseTestOutput(r io.Reader, pkg, dir string, echo func(string)) []TestResult {
 	var out []TestResult
 	byName := map[string]*TestResult{}
@@ -51,10 +89,18 @@ func ParseTestOutput(r io.Reader, pkg, dir string, echo func(string)) []TestResu
 	}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	sc.Split(splitTestOutput)
 	panicking := false
 	var panicLines []string
+	framedMode := false
 	for sc.Scan() {
-		l := sc.Text()
+		l := strings.TrimSuffix(sc.Text(), "\r")
+		framed := strings.HasPrefix(l, string(rune(markFraming)))
+		if framed {
+			framedMode = true
+			l = l[1:]
+		}
+		l = strings.NewReplacer(string(rune(markErrBegin)), "", string(rune(markErrEnd)), "").Replace(l)
 		if echo != nil {
 			echo(l)
 		}
@@ -62,17 +108,22 @@ func ParseTestOutput(r io.Reader, pkg, dir string, echo func(string)) []TestResu
 			panicLines = append(panicLines, l)
 			continue
 		}
-		if m := reRun.FindStringSubmatch(l); m != nil {
+		frame := framed || !framedMode
+		if m := reRun.FindStringSubmatch(l); m != nil && frame {
 			cur = m[2]
 			get(cur)
 			continue
 		}
-		if m := reDone.FindStringSubmatch(l); m != nil {
+		if m := reDone.FindStringSubmatch(l); m != nil && frame {
 			t := get(m[2])
 			t.Status = strings.ToLower(m[1])
 			sec, _ := strconv.ParseFloat(m[3], 64)
 			t.DurationMs = int64(sec * 1000)
 			cur = m[2]
+			continue
+		}
+		if framed {
+			// Other framing: === NAME with no test, the final PASS or FAIL.
 			continue
 		}
 		if strings.HasPrefix(l, "panic: ") && cur != "" {
