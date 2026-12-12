@@ -650,6 +650,19 @@ func loadIncremental(cfg Config, pcfg *packages.Config, patterns []string, confS
 	if err := goasmAddImports(light, roots); err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
+	if mc := cfg.modCache; len(mc.files) > 0 {
+		// The imports of the overlay beneath GOMODCACHE, listed without
+		// tests (their test mains are not the build's).
+		il := *light
+		il.Tests = false
+		imported, _, err := loadList(&il, mc.imports, cfg.CacheDir)
+		if err != nil {
+			return nil, nil, nil, nil, nil, err
+		}
+		if err := addModCacheFiles(roots, imported, mc, cfg.Overlay); err != nil {
+			return nil, nil, nil, nil, nil, err
+		}
+	}
 	if cfg.Log != nil {
 		cfg.Log("go list: %v", time.Since(tl).Round(time.Millisecond))
 	}
@@ -686,7 +699,7 @@ func loadIncremental(cfg Config, pcfg *packages.Config, patterns []string, confS
 			confSig:  confSig,
 			fset:     token.NewFileSet(),
 			byID:     map[string]*types.Package{},
-			overlay:  copyOverlay(pcfg.Overlay, goasmSwapFiles()),
+			overlay:  copyOverlay(pcfg.Overlay, cfg.Overlay, goasmSwapFiles()),
 			sizes:    target.Sizes(cfg.GOARCH),
 			needSrc:  needSrc,
 			result:   map[*packages.Package]*IncrementalPackage{},

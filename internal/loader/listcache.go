@@ -328,7 +328,7 @@ func lightConfig(pcfg *packages.Config) *packages.Config {
 // loads (cfg.CacheDir): it runs go list only when that cache is missing or
 // out of date, and then fills it for the load that follows.
 func CachedInputFiles(cfg Config) (files []string, goroot string, ok bool) {
-	pcfg, patterns, goroot, _, err := setup(cfg)
+	pcfg, patterns, goroot, _, _, err := setup(cfg)
 	if err != nil {
 		return nil, "", false
 	}

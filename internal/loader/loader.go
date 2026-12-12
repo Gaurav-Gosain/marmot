@@ -54,6 +54,8 @@ type Config struct {
 	// ModFlag is go build's -mod (readonly, mod or vendor), "" for the go
 	// command's default. It goes to go list in GOFLAGS.
 	ModFlag string
+
+	modCache modCacheFiles // setup's part of Overlay beneath GOMODCACHE
 	// HostPackages: the program may import marmot's host packages (web,
 	// workers); a module that does not require marmot gets them from Root
 	// (hostmod.go).
@@ -111,7 +113,7 @@ type Program struct {
 }
 
 // setup returns the go/packages configuration and patterns of a load.
-func setup(cfg Config) (pcfg *packages.Config, patterns []string, goroot, realRoot string, err error) {
+func setup(cfg Config) (pcfg *packages.Config, patterns []string, goroot, realRoot string, mc modCacheFiles, err error) {
 	if g := os.Getenv("MARMOT_MERGED_GOROOT"); g != "" {
 		// A GOROOT with marmot's lib/src already merged in (the browser playground ships
 		// one): no go command, no merge.
@@ -119,7 +121,7 @@ func setup(cfg Config) (pcfg *packages.Config, patterns []string, goroot, realRo
 	} else {
 		realRoot, err = goEnv("GOROOT")
 		if err != nil {
-			return nil, nil, "", "", err
+			return nil, nil, "", "", mc, err
 		}
 		libSrc := filepath.Join(cfg.Root, "lib", "src")
 		if v := os.Getenv("MARMOT_LIBSRC"); v != "" {
@@ -127,7 +129,7 @@ func setup(cfg Config) (pcfg *packages.Config, patterns []string, goroot, realRo
 		}
 		goroot, err = MergedGOROOTFor(realRoot, libSrc, filepath.Join(cfg.Root, "build"), cfg.GOOS)
 		if err != nil {
-			return nil, nil, "", "", fmt.Errorf("merged GOROOT: %v", err)
+			return nil, nil, "", "", mc, fmt.Errorf("merged GOROOT: %v", err)
 		}
 	}
 	// purego selects the pure Go fallbacks of packages with assembly.
@@ -168,7 +170,7 @@ func setup(cfg Config) (pcfg *packages.Config, patterns []string, goroot, realRo
 		first := patterns[0]
 		name, err := packageName(first, cfg.Overlay)
 		if err != nil {
-			return nil, nil, "", "", err
+			return nil, nil, "", "", mc, err
 		}
 		extra := filepath.Join(filepath.Dir(first), "zz_marmot_runtime.go")
 		pcfg.Overlay = map[string][]byte{extra: []byte("package " + name + "\n\nimport _ \"runtime\"\n")}
@@ -185,15 +187,23 @@ func setup(cfg Config) (pcfg *packages.Config, patterns []string, goroot, realRo
 	if goasmOn() {
 		setGoasmTarget(realRoot, cfg.GOOS, cfg.GOARCH)
 	}
-	return pcfg, patterns, goroot, realRoot, nil
+	if len(pcfg.Overlay) > 0 && !noGoCommand() {
+		if dir, err := goEnv("GOMODCACHE"); err == nil {
+			if pcfg.Overlay, mc, err = splitOverlay(pcfg.Overlay, dir); err != nil {
+				return nil, nil, "", "", mc, err
+			}
+		}
+	}
+	return pcfg, patterns, goroot, realRoot, mc, nil
 }
 
 // Load loads the packages and builds SSA for all of them.
 func Load(cfg Config) (*Program, error) {
-	pcfg, patterns, goroot, realRoot, err := setup(cfg)
+	pcfg, patterns, goroot, realRoot, mc, err := setup(cfg)
 	if err != nil {
 		return nil, err
 	}
+	cfg.modCache = mc
 	filePatterns := len(cfg.Patterns) > 0 && strings.HasSuffix(cfg.Patterns[0], ".go")
 	t0 := time.Now()
 	if goasmOn() {
@@ -210,12 +220,16 @@ func Load(cfg Config) (*Program, error) {
 			return nil, err
 		}
 		pkgs, incr, cgoPkgs = roots, res, cg
-	} else if cfg.GOARCH == "wasm" || len(goasmSwapFiles()) > 0 {
+	} else if cfg.GOARCH == "wasm" || len(goasmSwapFiles()) > 0 || len(mc.files) > 0 {
 		// (Also a load with the assembly file swap: goasmAddImports adds
-		// import edges between go list and the type check.)
+		// import edges between go list and the type check. And a load
+		// with overlay files beneath GOMODCACHE, which the go command
+		// refuses: addModCacheFiles adds them.)
 		// go/packages type-checks with gc's wasm sizes (8-byte pointers):
 		// load every package from source with marmot's (target.Sizes), so
 		// unsafe.Sizeof and the layout agree with the 4-byte pointers.
+		// Only the incremental loader applies an overlay beneath
+		// GOMODCACHE (modCacheFiles): load every package from source too.
 		cfg.Incremental = true
 		roots, _, _, _, cg, err := loadIncremental(cfg, pcfg, patterns, confSig(cfg, goroot, pcfg),
 			func(*packages.Package, string) bool { return true })
@@ -607,13 +621,16 @@ func confSig(cfg Config, goroot string, pcfg *packages.Config) string {
 			fmt.Fprintf(h, "%s %d %d\n", exe, st.Size(), st.ModTime().UnixNano())
 		}
 	}
+	// cfg.Overlay too: setup keeps files beneath GOMODCACHE out of
+	// pcfg.Overlay (splitOverlay).
+	over := copyOverlay(pcfg.Overlay, cfg.Overlay)
 	var names []string
-	for n := range pcfg.Overlay {
+	for n := range over {
 		names = append(names, n)
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		s := sha256.Sum256(pcfg.Overlay[n])
+		s := sha256.Sum256(over[n])
 		fmt.Fprintf(h, "%s %x\n", n, s[:8])
 	}
 	return hex.EncodeToString(h.Sum(nil))
