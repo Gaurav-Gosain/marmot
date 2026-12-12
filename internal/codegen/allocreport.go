@@ -21,9 +21,15 @@ import (
 // convert (string and byte or rune slice conversions); where is stack,
 // heap, region or static. reason says why a heap allocation could not stay
 // in the frame (the first escaping use found, or the size). final is false
-// when the go dialect is emitted, since the back end may still move the
-// object. The report is a side output: it changes nothing in the code, and
+// when the go dialect is emitted and the kind is one the back end may still
+// move to the stack (backendMoves). The report is a side output: it changes nothing in the code, and
 // the cost when no report is asked for is one nil check per site.
+
+// backendMoves holds the kinds whose go dialect op the back end's escape
+// analysis may still put on the stack (backend/lib/Dialect/Go/Escape.cpp,
+// stackSize: go.new, go.box, go.make_closure, go.make_slice). Conversions,
+// maps and channels are final in every dialect.
+var backendMoves = map[string]bool{"new": true, "composite": true, "var": true, "varargs": true, "closure": true, "box": true, "make-slice": true}
 
 type allocRecord struct {
 	Fn     string `json:"fn"`
@@ -40,6 +46,14 @@ type allocRecord struct {
 // reportAlloc records one allocation decision. t is the allocated type
 // (nil when the size is dynamic).
 func (f *funcGen) reportAlloc(v ssa.Value, kind string, t types.Type, where string) {
+	f.reportAllocWhy(v, kind, t, where, "")
+}
+
+// reportAllocWhy is reportAlloc with the reason of a heap decision that
+// escape analysis did not make (a switch that is off, a size): the decision
+// gives its own reason, so the report cannot disagree with it. With why
+// empty, the reason is the size or the first escaping use.
+func (f *funcGen) reportAllocWhy(v ssa.Value, kind string, t types.Type, where, why string) {
 	w := f.m.p.opts.AllocReport
 	if w == nil {
 		return
@@ -53,7 +67,7 @@ func (f *funcGen) reportAlloc(v ssa.Value, kind string, t types.Type, where stri
 	if !pos.IsValid() {
 		pos = nearPos(v)
 	}
-	rec := allocRecord{Fn: f.fn.String(), Kind: kind, Where: where, Final: !f.goOps()}
+	rec := allocRecord{Fn: f.fn.String(), Kind: kind, Where: where, Final: !f.goOps() || !backendMoves[kind]}
 	if pos.IsValid() {
 		p := f.fn.Prog.Fset.Position(pos)
 		rec.Pos = fmt.Sprintf("%s:%d:%d", p.Filename, p.Line, p.Column)
@@ -71,6 +85,8 @@ func (f *funcGen) reportAlloc(v ssa.Value, kind string, t types.Type, where stri
 	}
 	if where == "heap" {
 		switch {
+		case why != "":
+			rec.Reason = why
 		case t != nil && rec.Bytes > maxStackVar && (kind == "new" || kind == "composite" || kind == "var"):
 			rec.Reason = fmt.Sprintf("too large for the frame (%d bytes, the limit is %d)", rec.Bytes, maxStackVar)
 		default:

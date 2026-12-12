@@ -19,24 +19,46 @@ import (
 
 const tmpBufSize = 32
 
-func (f *funcGen) stackConvert(v *ssa.Convert) bool {
-	if !optStackConv || f.region != "" || len(f.reuseAppend) > 0 {
-		return false
+// frameBufOff says why no frame buffer is used in this function at all, for
+// the allocation report ("" when frame buffers are possible).
+func (f *funcGen) frameBufOff() string {
+	switch {
+	case !optStackConv:
+		return "frame buffers for conversions and small makes are off (MARMOT_STACKCONV)"
+	case f.region != "":
+		return "the function allocates in its caller's region, which uses no frame buffers"
+	case len(f.reuseAppend) > 0:
+		// In-place reuse frees an old backing array on growth; it must
+		// never see a frame buffer.
+		return "the function frees old append arrays (MARMOT_REUSE), which rules out frame buffers"
+	}
+	return ""
+}
+
+// stackConvert puts the result of v in a frame buffer when it can. When it
+// cannot, why says so for the allocation report, or is "" when the reason is
+// escape (the report finds that one).
+func (f *funcGen) stackConvert(v *ssa.Convert) (bool, string) {
+	if why := f.frameBufOff(); why != "" {
+		return false, why
 	}
 	toBytes := false
 	if bs, ok := v.Type().Underlying().(*types.Slice); ok && isString(v.X.Type()) && !isRuneElem(bs.Elem()) {
 		toBytes = true
 	} else if bs, ok := v.X.Type().Underlying().(*types.Slice); !ok || !isString(v.Type()) || isRuneElem(bs.Elem()) {
-		return false
+		return false, ""
 	}
 	if f.m.p.escapes(v, map[ssa.Value]bool{}, inLoop(v.Block())) {
-		return false
+		return false, ""
 	}
 	if toBytes {
 		if c, ok := v.X.(*ssa.Const); ok && c.Value != nil && c.Value.Kind() == constant.String {
 			s := constant.StringVal(c.Value)
-			if len(s) == 0 || len(s) > maxStackVar {
-				return false
+			if len(s) == 0 {
+				return false, "an empty string: the runtime returns no new memory"
+			}
+			if len(s) > maxStackVar {
+				return false, fmt.Sprintf("too large for the frame (%d bytes, the limit is %d)", len(s), maxStackVar)
 			}
 			buf := f.alloca(fmt.Sprintf("!llvm.array<%d x i8>", len(s)), 1)
 			x := f.value(v.X)
@@ -44,7 +66,7 @@ func (f *funcGen) stackConvert(v *ssa.Convert) bool {
 			n := f.constInt(int64(len(s)), mlir.I64)
 			f.vals[v] = f.build(tSlice, buf, n, n)
 			f.frameBufs = append(f.frameBufs, v)
-			return true
+			return true, ""
 		}
 	}
 	x := f.value(v.X)
@@ -77,22 +99,27 @@ func (f *funcGen) stackConvert(v *ssa.Convert) bool {
 		f.vals[v] = f.makeString(p, n)
 	}
 	f.frameBufs = append(f.frameBufs, v)
-	return true
+	return true, ""
 }
 
 // stackMakeSlice gives make([]T, n, m) whose slice does not escape a
 // zeroed 32 byte frame buffer when cap*sizeof(T) fits (gc 1.25); bad or
 // larger sizes go to runtime.makeslice, which also panics as required.
-func (f *funcGen) stackMakeSlice(v *ssa.MakeSlice, l, c string) bool {
-	// In-place reuse frees an old backing array on growth; it must never
-	// see a frame buffer.
-	if !optStackConv || f.region != "" || len(f.reuseAppend) > 0 {
-		return false
+// why is as for stackConvert.
+func (f *funcGen) stackMakeSlice(v *ssa.MakeSlice, l, c string) (bool, string) {
+	if why := f.frameBufOff(); why != "" {
+		return false, why
 	}
 	st := v.Type().Underlying().(*types.Slice)
 	es := f.m.p.opts.Sizes.Sizeof(st.Elem())
-	if es == 0 || es > tmpBufSize || f.m.p.escapes(v, map[ssa.Value]bool{}, inLoop(v.Block())) {
-		return false
+	if es == 0 {
+		return false, "zero-size elements: the runtime returns no new memory"
+	}
+	if es > tmpBufSize {
+		return false, fmt.Sprintf("elements of %d bytes, larger than the %d byte frame buffer", es, tmpBufSize)
+	}
+	if f.m.p.escapes(v, map[ssa.Value]bool{}, inLoop(v.Block())) {
+		return false, ""
 	}
 	maxCap := int64(tmpBufSize) / es
 	align := max(f.m.p.opts.Sizes.Alignof(st.Elem()), 8)
@@ -112,5 +139,5 @@ func (f *funcGen) stackMakeSlice(v *ssa.MakeSlice, l, c string) bool {
 	f.b.WriteString("  " + join + "(" + p + ": " + tP + "):\n")
 	f.vals[v] = f.build(tSlice, p, l, c)
 	f.frameBufs = append(f.frameBufs, v)
-	return true
+	return true, ""
 }

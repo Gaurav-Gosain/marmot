@@ -243,11 +243,12 @@ func (f *funcGen) makeSlice(v *ssa.MakeSlice) {
 	l := f.toInt64(f.value(v.Len), v.Len.Type())
 	c := f.toInt64(f.value(v.Cap), v.Cap.Type())
 	// makeslice checks len and cap (negative, len > cap, too large).
-	if f.stackMakeSlice(v, l, c) {
+	ok, why := f.stackMakeSlice(v, l, c)
+	if ok {
 		f.reportAlloc(v, "make-slice", nil, "stack")
 		return
 	}
-	f.reportAlloc(v, "make-slice", nil, "heap")
+	f.reportAllocWhy(v, "make-slice", nil, "heap", why)
 	if f.goOps() {
 		f.vals[v] = f.op("go.make_slice %s, %s(%s, %s) : i64", mlir.Symbol(f.m.typeDescSym(st.Elem())), f.tm.memType(st.Elem()), l, c)
 		return

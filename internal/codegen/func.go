@@ -892,12 +892,13 @@ func (f *funcGen) instr(instr ssa.Instruction) {
 			f.vals[v] = f.makeString(f.extractRaw(x, tSlice, 0), f.extractRaw(x, tSlice, 1)) // no copy
 			break
 		}
-		if f.stackConvert(v) {
+		ok, why := f.stackConvert(v)
+		if ok {
 			f.reportAlloc(v, "convert", convType(v), "stack")
 			break
 		}
 		if isString(v.X.Type()) != isString(v.Type()) && (isString(v.X.Type()) || isString(v.Type())) {
-			f.reportAlloc(v, "convert", convType(v), "heap")
+			f.reportAllocWhy(v, "convert", convType(v), "heap", why)
 		}
 		f.vals[v] = f.convert(f.value(v.X), v.X.Type(), v.Type())
 	case *ssa.ChangeType:
