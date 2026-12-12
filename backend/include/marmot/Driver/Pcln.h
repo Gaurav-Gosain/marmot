@@ -124,6 +124,16 @@ std::map<std::string, std::string>
 writeDwarf(const Table &t, uint32_t quantum, bool subprograms,
            const std::function<std::string(const std::string &)> &rename);
 
+// gcName turns a function symbol into the name gc gives the function
+// (closures main.f.func1, method values -fm, init.N, wrappers without their
+// suffix); other names, the C runtime's among them, are unchanged.
+std::string gcName(const std::string &sym);
+
+// mainAsMain names the main package (import path mainPkg) main in name,
+// wherever a package path starts, as gc names it. An empty mainPkg or
+// "main" leaves name unchanged.
+std::string mainAsMain(const std::string &name, const std::string &mainPkg);
+
 // Image base: Mach-O __TEXT vmaddr; ELF lowest loadable address.
 uint64_t imageBase(const llvm::object::ObjectFile &obj);
 

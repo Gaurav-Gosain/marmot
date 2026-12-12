@@ -1099,6 +1099,11 @@ func (b *build) backendArgs(emitKind, batch string) []string {
 		if b.wasmSIMD() {
 			args = append(args, wasmfile.SIMDBackendArg)
 		}
+		// The frame chain names functions as gc does: the main package
+		// is main (as marmot-pcln -main-pkg names it on other targets).
+		if wasmFrames() && b.mainPkg != "" {
+			args = append(args, "-wasm-frames-main="+b.mainPkg)
+		}
 	}
 	if cpu := b.amd64CPU(); cpu != "" && !strings.Contains(os.Getenv("MARMOT_BACKEND_FLAGS"), "-mcpu") {
 		args = append(args, "-mcpu="+cpu)

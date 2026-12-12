@@ -10,7 +10,8 @@
 # goroutine switch (a channel, a sync.Mutex, time.Sleep), and that the
 # frames of the main goroutine end in runtime.main and runtime.goexit. twoblock checks
 # the line of each of two blocked goroutines, in its stack and in the block
-# profile.
+# profile. names checks the names of closures, method values and the main
+# package (main.f.func1, main.T.Val), as gc gives them.
 #
 # MARMOT_BIN names the marmot binary (default build/bin/marmot). NODE names
 # node (default node on PATH).
@@ -22,7 +23,7 @@ modes=${*:-dev}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fail=0
-for prog in switch twoblock; do
+for prog in switch twoblock names; do
 	if ! GOOS=wasip1 GOARCH=wasm go build -o "$work/gc-$prog.wasm" ./tests/wasm/frames/$prog; then
 		echo "FAIL $prog: gc build"
 		fail=1
