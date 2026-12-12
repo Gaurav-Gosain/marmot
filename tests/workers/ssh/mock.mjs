@@ -203,9 +203,8 @@ let ok = true;
   ok = (await run("object, mlkem768x25519, first request an upgrade", "mlkem768x25519-sha256", (r) => o.fetch(r), o)) && ok;
   realClearTimeout(alarm);
 }
-// The default goroutine stack: /deep?kb=96 needs more than 96 KiB (each
-// level has a 1 KiB array plus its frame), more than the runtime's own
-// default of 64 KiB. Real programs (x/crypto/ssh
+// The default goroutine stack: /deep?kb=96 uses 96 KiB (measured, in any
+// build mode), more than the runtime's own default of 64 KiB. Real programs (x/crypto/ssh
 // with Bubble Tea) need more than 64 KiB, and worker.mjs sets 256K.
 {
   const label = "the default stack holds 96 KiB";
