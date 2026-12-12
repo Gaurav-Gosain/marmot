@@ -111,6 +111,12 @@ async function run(label, kex, fetch, obj) {
     c.proc.kill();
   }, 1000);
   c.proc = spawn(client, [n, kex], { stdio: ["pipe", "pipe", "pipe"] });
+  // A send after the client has closed its side fails with EPIPE. workerd
+  // drops a send on a closed WebSocket, so the mock drops it too; the
+  // case's checks judge the session.
+  c.proc.stdin.on("error", (e) => {
+    if (e.code !== "EPIPE") throw e;
+  });
   let err = "";
   c.proc.stderr.on("data", (d) => {
     err += d;
