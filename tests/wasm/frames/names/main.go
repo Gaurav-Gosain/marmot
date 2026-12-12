@@ -74,4 +74,5 @@ func main() {
 		here("go closure")
 	}()
 	wg.Wait()
+	fmt.Println("FuncForPC(0) is nil:", runtime.FuncForPC(0) == nil)
 }
