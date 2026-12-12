@@ -314,10 +314,13 @@ function stop(e) {
 //   - Response calls from Go only queue on the request (r.ops). The
 //     queue is delivered in the request's own context: at once when Go
 //     runs in it, else at the request's next poll.
-//   - A request that waits keeps a poll timer in its own context. The
-//     poll delivers the queue and keeps the request live. It backs off
-//     from POLL_MIN_MS to POLL_MAX_MS while nothing arrives: a wake costs
-//     CPU time, which Workers bills.
+//   - A request that waits with no promise of its own pending keeps a
+//     poll timer in its own context. The poll delivers the queue and keeps
+//     the request live. It backs off from POLL_MIN_MS to POLL_MAX_MS while
+//     nothing arrives: a wake costs CPU time, which Workers bills. While
+//     the request's own promise (a D1 query) is pending, it needs no poll:
+//     workerd does not cancel it, and the promise's answer delivers the
+//     queue.
 //   - A promise that Go starts (KV, D1, fetch) keeps the context that
 //     made it alive until it settles (waitUntil), or its continuation,
 //     the answer to Go, is lost when that request ends first.
@@ -377,6 +380,14 @@ function finish(r) {
   r.done();
 }
 
+// arm starts r's poll when r waits with no promise of its own pending.
+function arm(r) {
+  if (r.ended || r.poll !== null || stopped) return;
+  const c = contexts.get(r.id);
+  if (c && c.pending > 0) return;
+  poll(r);
+}
+
 // poll wakes r in its own context until its response has ended.
 function poll(r) {
   r.poll = setTimeout(() => {
@@ -389,9 +400,8 @@ function poll(r) {
       run(r.id, () => ex.marmot_host_tick());
     }
     flush(r);
-    if (r.ended) return;
     r.wait = Math.min(r.wait * 2, POLL_MAX_MS);
-    poll(r);
+    arm(r);
   }, r.wait);
 }
 
@@ -439,17 +449,23 @@ function after(ns) {
 function track(p) {
   const h = nextHandle++;
   const owner = current;
+  const c = contexts.get(owner);
+  if (c) c.pending++;
   const settled = p
     .then(
       (r) => results.set(h, r),
       (e) => results.set(h, { status: 2, bytes: enc.encode(String(e && e.message ? e.message : e)) }),
     )
-    .then(() => stopped || run(owner, () => ex.marmot_host_complete(h)));
-  const c = contexts.get(owner);
-  if (c) {
-    c.pending++;
-    c.ctx.waitUntil(settled.catch(() => {}).then(() => --c.pending === 0 && c.ended && contexts.delete(owner)));
-  }
+    .then(() => {
+      if (c) c.pending--;
+      if (!stopped) run(owner, () => ex.marmot_host_complete(h));
+    })
+    .finally(() => {
+      if (c && c.pending === 0 && c.ended) contexts.delete(owner);
+      const r = requests.get(owner);
+      if (r) arm(r);
+    });
+  if (c) c.ctx.waitUntil(settled.catch(() => {}));
   return h;
 }
 
@@ -836,7 +852,10 @@ async function handle(request, bindings, ctx) {
     ctx.waitUntil(finished);
     const c = { ctx, pending: 0, ended: false };
     contexts.set(id, c);
-    finished.then(() => (c.ended = true) && c.pending === 0 && contexts.delete(id));
+    finished.then(() => {
+      c.ended = true;
+      if (c.pending === 0) contexts.delete(id);
+    });
   }
   return new Promise((resolve, reject) => {
     const r = {
@@ -858,7 +877,7 @@ async function handle(request, bindings, ctx) {
       }
       return;
     }
-    if (!r.ended) poll(r);
+    arm(r);
   });
 }
 
