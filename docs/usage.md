@@ -870,6 +870,11 @@ The requests of one isolate share the Go program. A request can wait for another
 While such a request has no KV, D1 or fetch call of its own, the Worker checks it at most every 50 ms.
 Each second of this wait uses about 1 ms of CPU time.
 
+When a client goes away, the request's context in Go ends. This needs the compatibility flag `enable_request_signal`.
+`marmot build` writes it into a new `wrangler.jsonc`. For an older project, add `"compatibility_flags": ["enable_request_signal"]` to `wrangler.jsonc`.
+Without the flag, the handler of a client that went away runs until it ends.
+`wrangler dev` and a local `workerd` do not pass a client's disconnect on to the Worker. Test this behavior on workers.dev.
+
 After a fatal error, the isolate does not run Go again. Each later request gets status 500 with
 the error. Each WebSocket closes with code 1011.
 

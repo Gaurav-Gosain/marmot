@@ -54,8 +54,8 @@ func buildWorkers(cfg Config) (string, error) {
 
 // writeWranglerConfig writes wrangler.jsonc in the parent directory of dir
 // unless a wrangler configuration is there: the Worker's name (the package
-// directory's name), main (worker.mjs in dir, relative to the file) and a
-// compatibility date.
+// directory's name), main (worker.mjs in dir, relative to the file), a
+// compatibility date and the compatibility flags worker.mjs uses.
 func writeWranglerConfig(dir, pkgDir string) error {
 	at := filepath.Dir(filepath.Clean(dir))
 	for _, n := range []string{"wrangler.jsonc", "wrangler.json", "wrangler.toml"} {
@@ -73,7 +73,9 @@ func writeWranglerConfig(dir, pkgDir string) error {
 	}
 	name = workerName(name)
 	main := filepath.Base(filepath.Clean(dir)) + "/worker.mjs"
-	text := fmt.Sprintf("// Written by marmot build -target workers. marmot does not change it again.\n{\n  \"name\": %q,\n  \"main\": %q,\n  \"compatibility_date\": %q\n}\n", name, main, workersCompatDate)
+	// enable_request_signal: request.signal aborts when the client goes
+	// away, and worker.mjs then cancels the request's context in Go.
+	text := fmt.Sprintf("// Written by marmot build -target workers. marmot does not change it again.\n{\n  \"name\": %q,\n  \"main\": %q,\n  \"compatibility_date\": %q,\n  \"compatibility_flags\": [\"enable_request_signal\"]\n}\n", name, main, workersCompatDate)
 	return os.WriteFile(filepath.Join(at, "wrangler.jsonc"), []byte(text), 0o644)
 }
 

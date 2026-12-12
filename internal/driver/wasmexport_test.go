@@ -86,10 +86,13 @@ func TestWranglerConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"name": "my-app"`, `"main": "dist/worker.mjs"`} {
-		if !strings.Contains(string(b), want) {
-			t.Errorf("wrangler.jsonc lacks %s:\n%s", want, b)
-		}
+	want := "// Written by marmot build -target workers. marmot does not change it again.\n{\n" +
+		"  \"name\": \"my-app\",\n" +
+		"  \"main\": \"dist/worker.mjs\",\n" +
+		"  \"compatibility_date\": \"" + workersCompatDate + "\",\n" +
+		"  \"compatibility_flags\": [\"enable_request_signal\"]\n}\n"
+	if string(b) != want {
+		t.Errorf("wrangler.jsonc:\n%s\nwant:\n%s", b, want)
 	}
 	os.WriteFile(filepath.Join(root, "out", "wrangler.jsonc"), []byte("{}"), 0o644)
 	if err := writeWranglerConfig(dist, "x"); err != nil {

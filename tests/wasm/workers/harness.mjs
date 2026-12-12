@@ -4,6 +4,7 @@
 // answers for one upstream URL. Prints one line per check.
 //
 //   node tests/wasm/workers/harness.mjs DIR hello|kv|d1|todo
+//   HARNESS_URL=http://127.0.0.1:PORT node tests/wasm/workers/harness.mjs DIR EXAMPLE
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -52,7 +53,13 @@ globalThis.fetch = async (url, init) => {
 };
 const waits = [];
 const ctx = { waitUntil: (p) => waits.push(p), passThroughOnException() {} };
-const req = (path, init) => worker.fetch(new Request("https://w.example" + path, init), env, ctx);
+// HARNESS_URL sends the same requests to a running Worker (wrangler dev)
+// instead of the one in this process. Lines that count mock operations or
+// show the program's log then differ.
+const base = process.env.HARNESS_URL;
+const req = base
+  ? (path, init) => fetch(base + path, { redirect: "manual", ...init })
+  : (path, init) => worker.fetch(new Request("https://w.example" + path, init), env, ctx);
 
 async function show(name, path, init) {
   const r = await req(path, init);
