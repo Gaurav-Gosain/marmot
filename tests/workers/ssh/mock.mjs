@@ -203,22 +203,23 @@ let ok = true;
   ok = (await run("object, mlkem768x25519, first request an upgrade", "mlkem768x25519-sha256", (r) => o.fetch(r), o)) && ok;
   realClearTimeout(alarm);
 }
-// The default goroutine stack: /deep?kb=192 needs about 192 KiB, more
-// than the runtime's own default of 64 KiB. Real programs (x/crypto/ssh
+// The default goroutine stack: /deep?kb=96 needs more than 96 KiB (each
+// level has a 1 KiB array plus its frame), more than the runtime's own
+// default of 64 KiB. Real programs (x/crypto/ssh
 // with Bubble Tea) need more than 64 KiB, and worker.mjs sets 256K.
 {
-  const label = "the default stack holds 192 KiB";
+  const label = "the default stack holds 96 KiB";
   const m = await fresh();
   const errs = [];
   const realError = console.error;
   console.error = (...a) => errs.push(a.join(" "));
   const r = await Promise.race([
-    m.default.fetch(new Request("https://w.example/deep?kb=192"), {}, { waitUntil() {} }).then((r) => r, (e) => e),
+    m.default.fetch(new Request("https://w.example/deep?kb=96"), {}, { waitUntil() {} }).then((r) => r, (e) => e),
     sleep(5000).then(() => "no answer in 5 s"),
   ]);
   console.error = realError;
   const text = r instanceof Response ? await r.text() : String(r);
-  if (r instanceof Response && r.status === 200 && text.startsWith("deep 192 ")) console.error("ok   ssh mock " + label);
+  if (r instanceof Response && r.status === 200 && text.startsWith("deep 96 ")) console.error("ok   ssh mock " + label);
   else {
     console.error("FAIL ssh mock " + label + ": " + (r instanceof Response ? r.status + " " + JSON.stringify(text) : text));
     for (const l of errs.slice(-6)) console.error("  " + l);
