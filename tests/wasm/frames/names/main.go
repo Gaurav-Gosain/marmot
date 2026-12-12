@@ -34,6 +34,18 @@ func walk() {
 	fmt.Println("stack:", strings.Join(names, " < "))
 }
 
+// who returns the name FuncForPC gives the pc of its caller's call.
+//
+//go:noinline
+func who() string {
+	pc, _, _, _ := runtime.Caller(1)
+	return runtime.FuncForPC(pc).Name()
+}
+
+// show is inlined: its call of fmt.Println is the next call site after
+// a call of who.
+func show(s string) { fmt.Println("caller of who:", s) }
+
 type T struct{ n int }
 
 func (t T) Val() { here("method value") }
@@ -75,4 +87,6 @@ func main() {
 	}()
 	wg.Wait()
 	fmt.Println("FuncForPC(0) is nil:", runtime.FuncForPC(0) == nil)
+	w := who()
+	show(w)
 }

@@ -6,13 +6,13 @@
 // runtime finds frames and names on any wasm host, with no host import:
 //
 //   rt_wasm_host_callers(buf, max): the sites on the frame stack, innermost
-//     first, as offsets from the start of the "marmot_sites" section plus
-//     PC_BIAS: the block plus the site index (pcln.c adds 1; lookups use
-//     pc-1).
+//     first: PC_QUANTUM times the offset in the "marmot_sites" section of
+//     the block plus the site index, plus PC_BIAS (pcln.c adds 1; lookups
+//     use pc-1).
 //   rt_wasm_host_pcln(ptr, cap): a pc table (MPCW: "MPCW", the code start 0,
 //     then a version 3 MRMTPCLN table, with the inline trees) whose "code"
-//     is that section: each function covers its site block, one quantum (1)
-//     per site.
+//     is that section: each function covers its site block, one quantum
+//     (PC_QUANTUM) per site.
 //     Built from the blocks on the first call.
 //
 // The frame stack is a list of segments of FRAMES_SEG bytes, aligned to
@@ -146,6 +146,12 @@ static uint32_t get_uvarint(const uint8_t **pp, const uint8_t *end) {
 // bodies start past its header on a host table: no function covers pc 0, so
 // findfunc(0) and FuncForPC(0) find nothing, as on other targets.
 #define PC_BIAS 1
+// A site covers two pcs: the return pc that Callers and Caller give (one past
+// the site's first pc) is in the site too, as a return address is in the
+// call's inline range on other targets. FuncForPC(pc) and the inline tree
+// read pc itself; with one pc per site they read the next site (an inlined
+// getg or fmt.Println in place of the caller).
+#define PC_QUANTUM 2
 
 // A walk that reaches the bottom of the frame stack ends with the pc of
 // gstart, the C base of every goroutine (one past the last block: the
@@ -173,9 +179,9 @@ int32_t rt_wasm_host_callers(uint32_t *buf, int32_t max) {
     uint32_t nsites = get_uvarint(&p, (const uint8_t *)end) >> 1;
     if (nsites == 0) continue;
     if (si >= nsites) si = 0;  // fn mode, or no call yet
-    buf[n++] = (uint32_t)(blk + si - base) + PC_BIAS;
+    buf[n++] = PC_QUANTUM * (uint32_t)(blk + si - base) + PC_BIAS;
   }
-  if (!cur && n < max) buf[n++] = (uint32_t)(end - base) + PC_BIAS;
+  if (!cur && n < max) buf[n++] = PC_QUANTUM * (uint32_t)(end - base) + PC_BIAS;
   return n;
 }
 
@@ -402,7 +408,7 @@ static void inline_tree(wbuf *w, const block *b, uint32_t *nameRec) {
 static const char gstart_name[] = "gstart", no_prefix[] = "";
 
 // The table in w (a version 3 MRMTPCLN table behind the MPCW header): the
-// "code" is the section, each function covers its block, one quantum (1)
+// "code" is the section, each function covers its block, one quantum
 // per site, and gstart follows them.
 static void encode(wbuf *w) {
   const uint8_t *start = __start_marmot_sites;
@@ -464,8 +470,8 @@ static void encode(wbuf *w) {
   put32(w, files.n);
   put32(w, 1);  // one directory prefix: ""
   put32(w, pkgs.n);
-  put32(w, 1);  // quantum: a site
-  put32(w, (uint32_t)(__stop_marmot_sites - start) + PC_BIAS + 1);  // gstart's quantum too
+  put32(w, PC_QUANTUM);  // quantum: a site
+  put32(w, PC_QUANTUM * ((uint32_t)(__stop_marmot_sites - start) + 1) + PC_BIAS);  // gstart's quantum too
   put32(w, funcOff);
   put32(w, fileOff);
   put32(w, dirOff);
@@ -478,7 +484,7 @@ static void encode(wbuf *w) {
   // Functions: start, name record, line program offset.
   uint32_t s = nameStr, lo = 0;
   FOR_BLOCKS(b) {
-    put32(w, (uint32_t)(b.at - start) + PC_BIAS);
+    put32(w, PC_QUANTUM * (uint32_t)(b.at - start) + PC_BIAS);
     put32(w, s);
     put32(w, lo);
     cnt.n = 0;
@@ -488,7 +494,7 @@ static void encode(wbuf *w) {
     line_program(&cnt, &b);
     lo += cnt.n;
   }
-  put32(w, (uint32_t)(__stop_marmot_sites - start) + PC_BIAS);
+  put32(w, PC_QUANTUM * (uint32_t)(__stop_marmot_sites - start) + PC_BIAS);
   put32(w, gstartStr);
   put32(w, gstartLines);
   for (uint32_t i = 0, fs = fileStr; i < files.n; i++) {
