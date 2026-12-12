@@ -12,7 +12,8 @@ import (
 
 var (
 	framesDir = flag.String("frames", "", "write the ANSI frames at 200x55 and 100x30 to this directory")
-	tracePath = flag.String("trace", "", "frames and benchmarks of this trace instead of the fixture, under marmot top's default -mem 64")
+	// Not "trace": go test owns -trace and writes its execution trace to the file.
+	tracePath = flag.String("top.trace", "", "frames and benchmarks of this trace instead of the fixture, under marmot top's default -mem 64")
 )
 
 // sizes are the screens the frames and the benchmarks use: the wide
@@ -21,8 +22,8 @@ var sizes = [][2]int{{200, 55}, {100, 30}}
 
 var loaded *Store
 
-// frameStore is the store of the fixture, or of -trace with the caps and
-// the memory limit marmot top uses by default. A -trace store is loaded
+// frameStore is the store of the fixture, or of -top.trace with the caps and
+// the memory limit marmot top uses by default. A -top.trace store is loaded
 // once.
 func frameStore() *Store {
 	if *tracePath == "" {
