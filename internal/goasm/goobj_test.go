@@ -127,7 +127,8 @@ func TestReadObject(t *testing.T) {
 			if a, l, ok := o.frame(leaf); !ok || a != 24 || l != 0 {
 				t.Errorf("leaf frame %d %d %v", a, l, ok)
 			}
-			if a, l, ok := o.frame(big); !ok || a != 8 || l != 100000 {
+			// On amd64 the assembler adds the frame pointer slot to the locals.
+			if a, l, ok := o.frame(big); !ok || a != 8 || (l != 100000 && !(c.arch == "amd64" && l == 100008)) {
 				t.Errorf("big frame %d %d %v", a, l, ok)
 			}
 			if got := relocTargets(o, leaf)["example.com/p.tab"]; got != c.tab {

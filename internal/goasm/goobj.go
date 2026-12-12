@@ -228,8 +228,9 @@ func (o *Object) read() error {
 		if lo > hi || hi > nReloc || dlo > dhi || uint64(blk[blkData])+uint64(dhi) > uint64(blk[blkData+1]) || alo > ahi || uint64(ahi)*auxSize > uint64(blk[blkAux+1]-blk[blkAux]) {
 			return errors.New("goasm: bad symbol index")
 		}
-		s := &o.syms[i]
-		s.relocLo = uint32(len(o.relocs))
+		// o.ref appends a row for each new builtin it meets, which can move
+		// o.syms: write symbol i by index after the references.
+		relocLo := uint32(len(o.relocs))
 		for j := lo; j < hi; j++ {
 			p := blk[blkReloc] + j*relocSize
 			rb := b[p : p+relocSize]
@@ -245,8 +246,8 @@ func (o *Object) read() error {
 				sym: sym,
 			})
 		}
-		s.relocHi = uint32(len(o.relocs))
-		s.dataLo, s.dataHi = blk[blkData]+dlo, blk[blkData]+dhi
+		o.syms[i].relocLo, o.syms[i].relocHi = relocLo, uint32(len(o.relocs))
+		o.syms[i].dataLo, o.syms[i].dataHi = blk[blkData]+dlo, blk[blkData]+dhi
 		for j := alo; j < ahi; j++ {
 			p := blk[blkAux] + j*auxSize
 			a, err := o.ref(binary.LittleEndian.Uint32(b[p+1:]), binary.LittleEndian.Uint32(b[p+5:]))
