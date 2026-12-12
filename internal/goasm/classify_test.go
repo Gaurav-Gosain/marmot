@@ -44,7 +44,11 @@ func TestClassify(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				rows, first := classify(o, "example.com/p", global)
+				p, err := newPackage("example.com/p", []*Object{o})
+				if err != nil {
+					t.Fatal(err)
+				}
+				rows, first := p.classify(global)
 				want := classifyWant[name]
 				var got reason = 255
 				for _, r := range rows {
@@ -70,7 +74,11 @@ func TestClassifyTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	o.goos = "windows"
-	if rows, first := classify(o, "example.com/p", func(string) bool { return false }); first != 0 || rows[0].why != reasonArch {
+	p, err := newPackage("example.com/p", []*Object{o})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, first := p.classify(func(string) bool { return false }); first != 0 || rows[0].why != reasonArch {
 		t.Errorf("windows/amd64: %v %d", rows, first)
 	}
 }
