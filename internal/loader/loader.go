@@ -198,7 +198,7 @@ func Load(cfg Config) (*Program, error) {
 	t0 := time.Now()
 	if goasmOn() {
 		if err := goasmPrepass(pcfg, patterns); err != nil {
-			fmt.Fprintf(os.Stderr, "marmot: MARMOT_GOASM: %v. marmot builds every package as without MARMOT_GOASM.\n", err)
+			fmt.Fprintf(os.Stderr, "marmot: MARMOT_GOASM: %v. marmot keeps the pure Go files of every package.\n", err)
 		}
 	}
 	var pkgs []*packages.Package

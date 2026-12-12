@@ -80,7 +80,7 @@ func goList(pcfg *packages.Config, patterns []string, flags string) (map[string]
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("go list: %v: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("go %s (GOFLAGS=%s): %v: %s", strings.Join(args, " "), flags, err, strings.TrimSpace(stderr.String()))
 	}
 	pkgs := map[string]*asmListPkg{}
 	dec := json.NewDecoder(bytes.NewReader(out))
