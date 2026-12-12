@@ -7,7 +7,8 @@
 # The second form reads the tar from stdin, for a machine without xz.
 # Unpacks the tarball into a new temporary directory and, with the marmot in it, runs
 # version and doctor, then builds and runs three programs: hello world, a net/http server
-# and client on the loopback, and a module with two packages. Then it builds hello world
+# and client on the loopback, and a module with two packages. It also builds and runs a
+# program with the execution tracer (MARMOT_TRACE_V2=1). Then it builds hello world
 # for wasip1/wasm and runs it under Node when there is one, and builds a page with
 # -target web. Every file it writes is in that directory, except that SMOKE_OUT, when set,
 # gets a copy of hello.wasm (for a run outside a container without Node). Exits 0 when
@@ -62,6 +63,38 @@ func main() { fmt.Println("hello, marmot") }
 EOF
 got=$(cd "$work/hello" && marmot run main.go 2>&1) || true
 check hello "hello, marmot" "$got"
+
+# The execution tracer: a program built with MARMOT_TRACE_V2=1 writes a trace that marmot
+# top reads. It runs for several 50 ms generations, so the trace has ended ones.
+mkdir -p "$work/traced"
+cat >"$work/traced/main.go" <<'EOF'
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func main() {
+	c := make(chan int)
+	go func() {
+		for i := range 30 {
+			c <- i
+			time.Sleep(10 * time.Millisecond)
+		}
+		close(c)
+	}()
+	n := 0
+	for range c {
+		n++
+	}
+	fmt.Println("traced", n)
+}
+EOF
+got=$(cd "$work/traced" && MARMOT_TRACE_V2=1 marmot build -o traced main.go 2>&1 &&
+	MARMOT_TRACE=v2="$work/traced.trace" MARMOT_TRACE_PERIOD=50 ./traced 2>&1 && head -c 13 "$work/traced.trace") || true
+check "trace build" "traced 30
+go 1.26 trace" "$got"
 
 # net/http: a server on the loopback and a client that calls it.
 mkdir -p "$work/web"

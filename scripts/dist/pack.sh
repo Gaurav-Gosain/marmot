@@ -45,6 +45,9 @@ done
 cp build/lib/librtcore.a build/lib/rtcore.bc "$d/build/lib/"
 # The source stamps, which marmot doctor checks.
 for f in build/lib/*.src; do if [ -f "$f" ]; then cp "$f" "$d/build/lib/"; fi; done
+# The trace runtime: MARMOT_TRACE_V2=1 builds link it (marmot top reads their traces).
+[ -f build/lib/tracev2/librtcore.a ] || { echo "pack.sh: no build/lib/tracev2 runtime" >&2; exit 1; }
+cp -R build/lib/tracev2 "$d/build/lib/"
 # The wasip1/wasm runtime: -target wasip1/wasm, web and workers link it.
 [ -f build/lib/wasip1-wasm/librtcore.a ] || { echo "pack.sh: no build/lib/wasip1-wasm runtime" >&2; exit 1; }
 cp -R build/lib/wasip1-wasm "$d/build/lib/"

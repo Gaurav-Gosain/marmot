@@ -31,8 +31,11 @@ RT_LLVM = $(shell ./scripts/llvm-release.sh)
 else ifneq ($(LLVM_PREFIX),)
 RT_LLVM = $(LLVM_PREFIX)
 endif
+# The default runtime core and the trace build of it (build/lib/tracev2, for
+# MARMOT_TRACE_V2=1 builds and marmot top).
 rtcore:
 	$(MAKE) -C runtime/core $(if $(RT_LLVM),LLVM=$(RT_LLVM))
+	$(MAKE) -C runtime/core $(if $(RT_LLVM),LLVM=$(RT_LLVM)) tracev2
 
 # Slow tests (several minutes each) run only with MARMOT_TEST_SLOW=1: make test MARMOT_TEST_SLOW=1.
 test: all

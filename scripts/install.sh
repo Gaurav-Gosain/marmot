@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 PREFIX=${PREFIX:-$HOME/.marmot}
 BINDIR=${BINDIR:-$HOME/.local/bin}
 
-for f in build/bin/marmot build/bin/marmot-backend build/lib lib/src; do
+for f in build/bin/marmot build/bin/marmot-backend build/lib build/lib/tracev2/librtcore.a lib/src; do
 	[ -e "$f" ] || { echo "install: $f missing, run make first" >&2; exit 1; }
 done
 
