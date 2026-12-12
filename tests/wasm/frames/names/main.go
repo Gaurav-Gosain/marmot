@@ -9,6 +9,7 @@ package main
 import (
 	"fmt"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 )
@@ -89,4 +90,7 @@ func main() {
 	fmt.Println("FuncForPC(0) is nil:", runtime.FuncForPC(0) == nil)
 	w := who()
 	show(w)
+	// A -release build of runtime/debug.SetGCPercent once stopped the
+	// backend: a split group without a frame kept the frame globals.
+	fmt.Println("GC percent:", debug.SetGCPercent(debug.SetGCPercent(100)))
 }

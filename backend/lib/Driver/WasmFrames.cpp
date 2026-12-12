@@ -392,5 +392,13 @@ bool marmotWasmFrames(llvm::Module &m) {
       rb.CreateStore(t, top);
     }
   }
+  // A module with no frame (a -release split group of data, or of
+  // functions without calls) keeps no declaration of the two wasm globals.
+  // The WebAssembly asm printer types a wasm global from the subtarget of
+  // the functions it compiled; with none, it stops with "Aggregate globals
+  // not yet implemented" (runtime/debug.SetGCPercent at -release).
+  for (llvm::GlobalVariable *g : {top, site})
+    if (g->isDeclaration() && g->use_empty())
+      g->eraseFromParent();
   return true;
 }
