@@ -40,6 +40,22 @@ for mode in $modes; do
 			fail=1
 		fi
 	done
+	# The smallest stack the runtime takes (16 KiB, MARMOT_STACKSIZE) under the node host and the
+	# /play page's WASI host: the report still comes out whole.
+	for host in node browser; do
+		for c in main goroutine bigframe; do
+			o=$work/$mode-$c-16k-$host.out
+			MARMOT_WASM_HOST=$host MARMOT_STACKSIZE=16k MARMOT_MAINSTACKSIZE=16k "$NODE" tests/wasm/run.mjs "$w" $c > "$o" 2>&1
+			st=$?
+			if [ $st = 2 ] && grep -q '^runtime: goroutine stack exceeds 16384-byte limit$' "$o" && grep -q '^fatal error: stack overflow$' "$o"; then
+				echo "ok   $mode $c 16k $host"
+			else
+				echo "FAIL $mode $c 16k $host: exit $st, want 2 and the stack overflow report"
+				head -20 "$o"
+				fail=1
+			fi
+		done
+	done
 	o=$work/$mode-ok.out
 	MARMOT_STACKSIZE=64k MARMOT_MAINSTACKSIZE=64k "$NODE" tests/wasm/run.mjs "$w" ok > "$o" 2>&1
 	st=$?
