@@ -203,22 +203,22 @@ let ok = true;
   ok = (await run("object, mlkem768x25519, first request an upgrade", "mlkem768x25519-sha256", (r) => o.fetch(r), o)) && ok;
   realClearTimeout(alarm);
 }
-// The default goroutine stack: /deep?kb=96 uses 96 KiB (measured, in any
-// build mode), more than the runtime's own default of 64 KiB. Real programs (x/crypto/ssh
+// The default goroutine stack: /deep?n=32 needs more than 64 KiB (the
+// runtime's own default) in dev and in -release. Real programs (x/crypto/ssh
 // with Bubble Tea) need more than 64 KiB, and worker.mjs sets 256K.
 {
-  const label = "the default stack holds 96 KiB";
+  const label = "the default stack holds 32 levels of /deep";
   const m = await fresh();
   const errs = [];
   const realError = console.error;
   console.error = (...a) => errs.push(a.join(" "));
   const r = await Promise.race([
-    m.default.fetch(new Request("https://w.example/deep?kb=96"), {}, { waitUntil() {} }).then((r) => r, (e) => e),
+    m.default.fetch(new Request("https://w.example/deep?n=32"), {}, { waitUntil() {} }).then((r) => r, (e) => e),
     sleep(5000).then(() => "no answer in 5 s"),
   ]);
   console.error = realError;
   const text = r instanceof Response ? await r.text() : String(r);
-  if (r instanceof Response && r.status === 200 && text.startsWith("deep 96 ")) console.error("ok   ssh mock " + label);
+  if (r instanceof Response && r.status === 200 && text.startsWith("deep 32 ")) console.error("ok   ssh mock " + label);
   else {
     console.error("FAIL ssh mock " + label + ": " + (r instanceof Response ? r.status + " " + JSON.stringify(text) : text));
     for (const l of errs.slice(-6)) console.error("  " + l);
@@ -226,7 +226,7 @@ let ok = true;
   }
 }
 // A program that stops. A Worker var reaches the Go runtime: with
-// MARMOT_STACKSIZE=32K, /deep?kb=64 overflows its goroutine stack, and the
+// MARMOT_STACKSIZE=32K, /deep?n=32 overflows its goroutine stack, and the
 // stack check stops the program. The isolate must then answer a later
 // request at once with a 500, not run it on what is left of the runtime.
 {
@@ -243,7 +243,7 @@ let ok = true;
     m.default.fetch(new Request("https://w.example" + path), {}, { waitUntil() {} }).then((r) => r, (e) => e),
     sleep(5000).then(() => "no answer in 5 s"),
   ]);
-  const first = await ask("/deep?kb=64");
+  const first = await ask("/deep?n=32");
   const later = await ask("/");
   const show = async (r) => (r instanceof Response ? r.status + " " + JSON.stringify(await r.text()) : String(r));
   const firstText = await show(first), laterText = await show(later);

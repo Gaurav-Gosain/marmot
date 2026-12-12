@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"strconv"
 	"time"
-	"unsafe"
 
 	"github.com/Gaurav-Gosain/marmot/workers"
 	"golang.org/x/crypto/ssh"
@@ -27,15 +26,13 @@ func main() {
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "ssh over a WebSocket at /ssh")
 	})
-	// /deep?kb=N recurses until it has used N KiB of goroutine stack,
-	// measured, so the same N holds in every build mode. It reports the
-	// depth it reached. mock.mjs checks the default stack size with it,
-	// and a stack overflow.
+	// /deep?n=N recurses N levels, each with a 1 KiB array in its frame.
+	// A level takes about 2.7 KiB or more of wasm stack in dev and in
+	// -release, so 32 levels need more than 64 KiB and fit in 256 KiB.
+	// mock.mjs checks the default stack size with it, and a stack overflow.
 	http.HandleFunc("/deep", func(w http.ResponseWriter, r *http.Request) {
-		kb, _ := strconv.Atoi(r.FormValue("kb"))
-		depth := 0
-		deep(0, uintptr(kb)<<10, &depth)
-		fmt.Fprintln(w, "deep", kb, "depth", depth)
+		n, _ := strconv.Atoi(r.FormValue("n"))
+		fmt.Fprintln(w, "deep", n, deep(n))
 	})
 	workers.Serve(nil)
 }
@@ -122,24 +119,18 @@ func handle(c net.Conn, cfg *ssh.ServerConfig) {
 	}
 }
 
-// deep recurses until the stack below top has grown by want bytes. Each
-// level keeps a 1 KiB array in its frame across the call below it (it
-// reads the array at an index that call returns). top is 0 at the first
-// level. *depth counts the levels.
+// deep recurses n levels. Each level reads its array at an index that the
+// call below it returns, so the array stays in the frame across the call.
+// (Its address is not taken: an address-taken array moves to the heap.)
 //
 //go:noinline
-func deep(top, want uintptr, depth *int) byte {
+func deep(n int) byte {
 	var buf [1024]byte
 	for i := range buf {
-		buf[i] = byte(i * i)
+		buf[i] = byte(n*31 + i*i)
 	}
-	*depth++
-	here := uintptr(unsafe.Pointer(&buf[0]))
-	if top == 0 {
-		top = here
-	}
-	if top-here >= want {
+	if n <= 0 {
 		return buf[7]
 	}
-	return buf[deep(top, want, depth)]
+	return buf[deep(n-1)]
 }
