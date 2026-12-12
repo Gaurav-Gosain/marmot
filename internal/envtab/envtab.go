@@ -101,6 +101,7 @@ var Table = []Var{
 	{Name: "MARMOT_BUILDINFO", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "stamps build info; =0 links without it"},
 	{Name: "MARMOT_GCVARS", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "gcvars link records for noptr data; =0 off"},
 	{Name: "MARMOT_INITSECT", Kind: Switch, Default: "on (off for ios)", Area: "driver", Due: "2026-12-18", Note: "package init code in its own text section"},
+	{Name: "MARMOT_GOASM", Kind: Switch, Default: "off", Area: "loader", Due: "2027-01-15", Note: "=1 assembles and links Go assembly (.s) of module packages the importer takes (internal/goasm)"},
 	{Name: "MARMOT_NOPIE", Kind: Switch, Default: "on (-no-pie)", Area: "driver", Due: "2026-12-18", Note: "=0 links exe build mode without -no-pie"},
 	{Name: "MARMOT_NOPTR", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "pointer-free package variables in noptr sections; =0 off"},
 	{Name: "MARMOT_PART_ORDER", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "links parts in package and part order; =0 module order"},

@@ -694,6 +694,11 @@ func (b *build) run1() (string, error) {
 	}
 	b.dylibs = cg.DynamicLibraries()
 	objs = append(objs, b.cgoObjs...)
+	gobjs, err := b.goasmObjects(lp.GoAsm)
+	if err != nil {
+		return "", err
+	}
+	objs = append(objs, gobjs...)
 	if n, err := layoutPad(); err != nil {
 		return "", err
 	} else if pad, err := b.layoutPadObject(n); err != nil {

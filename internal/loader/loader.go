@@ -105,6 +105,9 @@ type Program struct {
 	Sizes       types.Sizes
 	// Cgo holds the C side of the cgo packages, by package path.
 	Cgo map[string]*cgo.Package
+	// GoAsm holds the assembler text of the Go assembly the importer takes
+	// (MARMOT_GOASM=1), by package path: the driver assembles and links it.
+	GoAsm map[string][]byte
 }
 
 // setup returns the go/packages configuration and patterns of a load.
@@ -178,6 +181,9 @@ func setup(cfg Config) (pcfg *packages.Config, patterns []string, goroot, realRo
 			pcfg.Overlay = map[string][]byte{}
 		}
 		pcfg.Overlay[k] = v
+	}
+	if goasmOn() {
+		setGoasmTarget(realRoot, cfg.GOOS, cfg.GOARCH)
 	}
 	return pcfg, patterns, goroot, realRoot, nil
 }
@@ -334,6 +340,7 @@ func Load(cfg Config) (*Program, error) {
 		sizes = target.Sizes(cfg.GOARCH)
 	}
 	lp := &Program{SSA: prog, Packages: pkgs, All: all, SSAPkgs: m, GOROOT: goroot, RealGOROOT: realRoot, Sizes: sizes}
+	lp.GoAsm = goasmTexts(all, cfg.Log)
 	if incr != nil {
 		// By path, from the packages the program compiles: a test build
 		// also loaded the plain package (p next to p [p.test]), and ranging
@@ -584,6 +591,9 @@ func GoCache(root string) string {
 func confSig(cfg Config, goroot string, pcfg *packages.Config) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "%s %s %s %q %v\n", goroot, cfg.GOOS, cfg.GOARCH, cfg.Tags, cfg.Tests)
+	if goasmOn() {
+		h.Write([]byte("goasm\n")) // the declarations it gives bodies
+	}
 	if exe, err := os.Executable(); err == nil {
 		if st, err := os.Stat(exe); err == nil {
 			fmt.Fprintf(h, "%s %d %d\n", exe, st.Size(), st.ModTime().UnixNano())

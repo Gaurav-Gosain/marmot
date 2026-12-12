@@ -3,6 +3,7 @@ package goasm
 import (
 	"bufio"
 	"fmt"
+	"hash/fnv"
 	"strings"
 )
 
@@ -23,10 +24,25 @@ const (
 	fakeGSize = 512
 )
 
-// bodyName is the assembly body of Go function name; trampName is the
-// C ABI trampoline that calls it on an ABI0 frame.
-func bodyName(name string) string  { return name + "$goasm" }
-func trampName(name string) string { return name + "$abi0" }
+// bodyName is the assembly body of Go function name.
+func bodyName(name string) string { return name + "$goasm" }
+
+// TrampName is the C symbol of the trampoline of Go function name: a C
+// identifier, so the Go side declares it as it declares runtime functions.
+func TrampName(name string) string {
+	h := fnv.New32a()
+	h.Write([]byte(name))
+	b := []byte("marmot_goasm_")
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' {
+			b = append(b, c)
+		} else {
+			b = append(b, '_')
+		}
+	}
+	return fmt.Sprintf("%s_%08x", b, h.Sum32())
+}
 
 // q quotes a symbol name for the assembler.
 func q(name string) string { return "\"" + name + "\"" }
@@ -189,7 +205,7 @@ func (p *Package) EmitELF(w *bufio.Writer, adapters []Adapter) error {
 		if a.Frame%8 != 0 || a.Results > a.Frame || a.Frame > maxFrame {
 			return fmt.Errorf("goasm: %s: frame %d results %d", a.Name, a.Frame, a.Results)
 		}
-		t := q(trampName(a.Name))
+		t := q(TrampName(a.Name))
 		fmt.Fprintf(w, "\t.text\n\t.p2align 4\n\t.globl %s\n\t.hidden %s\n\t.type %s,@function\n%s:\n", t, t, t, t)
 		if amd64 {
 			trampAMD64(w, a)

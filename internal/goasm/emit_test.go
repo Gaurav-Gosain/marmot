@@ -56,8 +56,8 @@ const emitARM64 = "#include \"textflag.h\"\n" +
 
 const emitMain = "#include <stdio.h>\n#include <stdint.h>\n" +
 	"uint64_t glob __asm__(\"example.com/p.glob\") = 5;\n" +
-	"extern void leaf(void *) __asm__(\"example.com/p.leaf$abi0\");\n" +
-	"extern void checked(void *) __asm__(\"example.com/p.checked$abi0\");\n" +
+	"extern void leaf(void *) __asm__(\"LEAFT\");\n" +
+	"extern void checked(void *) __asm__(\"CHECKT\");\n" +
 	"int main(void) {\n" +
 	"\tuint64_t f[2] = {10, 0}, g[2] = {20, 0};\n" +
 	"\tleaf(f);\n\tchecked(g);\n" +
@@ -67,12 +67,9 @@ const emitMain = "#include <stdio.h>\n#include <stdint.h>\n" +
 var emitAdapters = []Adapter{{"example.com/p.leaf", 16, 8}, {"example.com/p.checked", 16, 8}}
 
 func clangFor(t *testing.T) string {
-	c := os.Getenv("MARMOT_TEST_CLANG")
-	if c == "" {
-		var err error
-		if c, err = exec.LookPath("clang"); err != nil {
-			t.Skip("no clang (set MARMOT_TEST_CLANG)")
-		}
+	c, err := exec.LookPath("clang")
+	if err != nil {
+		t.Skip("no clang in PATH")
 	}
 	return c
 }
@@ -235,7 +232,8 @@ func TestEmitRun(t *testing.T) {
 	if err := os.WriteFile(s, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(c, []byte(emitMain), 0o644); err != nil {
+	main := strings.NewReplacer("LEAFT", TrampName("example.com/p.leaf"), "CHECKT", TrampName("example.com/p.checked")).Replace(emitMain)
+	if err := os.WriteFile(c, []byte(main), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, pie := range []string{"-no-pie", "-pie"} {
