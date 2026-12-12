@@ -11,7 +11,8 @@
 // In a .mgo file, the arithmetic operators work element by element on
 // these types, a scalar applies to every element, the selectors x, y, z
 // and w (or r, g, b and a) name elements, and * between matrices is the
-// matrix product:
+// matrix product. A swizzle of several elements has the type of its
+// length: p.xyz on a Vec4 is a Vec3, so the methods apply to it:
 //
 //	p := proj * view * model * vec.Vec4{x, y, z, 1}
 //	c := (a + b) * 0.5
@@ -22,7 +23,7 @@
 //
 //	p := proj.Mul(view).Mul(model).MulVec(vec.Vec4{x, y, z, 1})
 //	c := vec.Vec4{(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, ...}
-//	n := [3]float32{p[0], p[1], p[2]}
+//	n := vec.Vec3{p[0], p[1], p[2]}
 //	v[2], v[1], v[0] = w[0], w[1], w[2]
 //
 // In Go, call the methods: Add, Sub, Scale, Mul, MulVec.

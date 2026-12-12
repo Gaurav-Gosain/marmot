@@ -1,0 +1,11 @@
+base + lit*d + edge*r   [1.6 2.45 3.3]
+base + (lit*d + edge*r) [1.6 2.45 3.3]
+lit*d + edge*r + base   [1.6 2.45 3.3]
+(base + lit)*d - edge/r [-15.45 -18.9 -22.35]
+in a struct literal     [0.85 1.5125 2.175] [1 2 3 1]
+as an argument          [1.6 2.45 3.3]
+in a return             [0.85 1.5125 2.175]
+operand typed late      [16.6 21.2 25.8]
+swizzle type           vec.Vec3 vec.Vec2 14
+swizzle in a sum        [2 3.25 4.5] [-3 6 -3]
+swizzle via a pointer  vec.Vec2

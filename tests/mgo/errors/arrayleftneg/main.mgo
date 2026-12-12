@@ -1,0 +1,21 @@
+// A chain of unary minus: each declaration gets its type one round after
+// the one before, and the lowering runs 8 rounds. gen reports the first
+// minus that is not lowered.
+package main
+
+import "fmt"
+
+func main() {
+	a0 := [3]float32{1, 2, 3}
+	a1 := -a0
+	a2 := -a1
+	a3 := -a2
+	a4 := -a3
+	a5 := -a4
+	a6 := -a5
+	a7 := -a6
+	a8 := -a7
+	a9 := -a8
+	a10 := -a9
+	fmt.Println(a10)
+}

@@ -54,7 +54,7 @@ func main() {
 	pt := vec.Vec4{1, 1, 1, 1}
 	fmt.Println("m*s*pt", m.Mul(s).MulVec(pt)/*line main.mgo:52:30*/)
 	fmt.Println("s*m*pt", s.Mul(m).MulVec(pt)/*line main.mgo:53:30*/)
-	fmt.Println("mat*vec swizzle", func() [3]float32 { _mgoA0 := m.MulVec(pt); return [3]float32{_mgoA0[0], _mgoA0[1], _mgoA0[2]} }()/*line main.mgo:54:45*/)
+	fmt.Println("mat*vec swizzle", func() vec.Vec3 { _mgoA0 := m.MulVec(pt); return vec.Vec3{_mgoA0[0], _mgoA0[1], _mgoA0[2]} }()/*line main.mgo:54:45*/)
 	id := vec.Mat4Identity()
 	if id.Mul(id)/*line main.mgo:56:10*/ == id {
 		fmt.Println("id*id == id")
@@ -66,5 +66,5 @@ func main() {
 	fmt.Println("acc", acc[0][0]/*line main.mgo:63:29*/, acc[3][3]/*line main.mgo:63:39*/)
 
 	// Columns are arrays too: m[3].xyz is the translation.
-	fmt.Println("translation", [3]float32{m[3][0], m[3][1], m[3][2]}/*line main.mgo:66:37*/)
+	fmt.Println("translation", (vec.Vec3{m[3][0], m[3][1], m[3][2]})/*line main.mgo:66:37*/)
 }

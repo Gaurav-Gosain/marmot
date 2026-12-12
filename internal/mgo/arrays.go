@@ -38,6 +38,7 @@ const (
 	CodeArrayOrder  = "M0417" // < <= > >= on arrays
 	CodeArrayAssign = "M0418" // op= or a swizzle write the lowering cannot take
 	CodeArrayType   = "M0419" // a result type the file cannot name
+	CodeArrayLeft   = "M0424" // an array operator that no round could lower
 )
 
 // vecPath is the import path of package vec, whose matrix types take * as
@@ -153,6 +154,7 @@ func Answer(files []File, sites []Site, check Checker) (map[Site]Result, error) 
 	extra := map[string][]Edit{}
 	var typed []Typed
 	var outs []Output
+	outOfRounds := false
 	for round := 0; ; round++ {
 		var err error
 		outs = typePassWith(files, extra)
@@ -160,6 +162,7 @@ func Answer(files []File, sites []Site, check Checker) (map[Site]Result, error) 
 			return nil, err
 		}
 		if len(arrays) == 0 || round == maxRounds {
+			outOfRounds = round == maxRounds
 			break
 		}
 		grew := false
@@ -202,6 +205,12 @@ func Answer(files []File, sites []Site, check Checker) (map[Site]Result, error) 
 			continue
 		}
 		_, errs := lowerArrays(t)
+		if len(errs) == 0 {
+			// The output must type check: an array operator still in it
+			// is Go that does not compile, so gen fails here, not the
+			// build after it.
+			errs = leftoverArrays(t, outOfRounds)
+		}
 		eds := extra[t.Mgo]
 		sort.Slice(eds, func(i, j int) bool { return eds[i].Start < eds[j].Start })
 		res[s] = Result{Arrays: true, Edits: eds, Errs: errs}
@@ -301,9 +310,7 @@ const (
 // lowerArrays returns the edits (in .mgo offsets) of the array sites of a
 // checked output that go/types can type, and the array errors of the file.
 func lowerArrays(t Typed) ([]Edit, ErrorList) {
-	a := &arrayPass{t: t, tf: t.Fset.File(t.File.Pos()), names: map[string]string{},
-		kinds: map[ast.Node]siteKind{}, inf: map[ast.Expr]types.Type{}, seen: map[token.Pos]bool{},
-		opAssign: map[*ast.AssignStmt]*ast.BinaryExpr{}, swizValue: map[*ast.AssignStmt]ast.Expr{}, written: map[ast.Node]bool{}}
+	a := newArrayPass(t)
 	if a.tf == nil {
 		return nil, nil
 	}
@@ -319,11 +326,21 @@ func lowerArrays(t Typed) ([]Edit, ErrorList) {
 		return true
 	})
 	var eds []Edit
+	// stack holds the nodes above n. A site under an operator expression
+	// that has no type yet waits for a later round (pending): lowered now,
+	// its edit would split the expression, and the outer site that the
+	// next round finds would touch the edit and never lower.
+	var stack []ast.Node
 	ast.Inspect(t.File, func(n ast.Node) bool {
+		if n == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
 		if a.written[n] {
 			return false
 		}
-		if n == nil || a.kinds[n] == notSite {
+		if a.kinds[n] == notSite || a.pending(stack) {
+			stack = append(stack, n)
 			return true
 		}
 		start, end := a.off(n.Pos()), a.off(n.End())
@@ -348,6 +365,198 @@ func lowerArrays(t Typed) ([]Edit, ErrorList) {
 		return a.errs[i].Col < a.errs[j].Col
 	})
 	return eds, a.errs
+}
+
+// pending reports whether the operator expressions right above a node
+// (stack, innermost last) include one with no type yet: an operand of it
+// gets its type in a later round, when the expression lowers whole.
+func (a *arrayPass) pending(stack []ast.Node) bool {
+	for i := len(stack) - 1; i >= 0; i-- {
+		e, ok := stack[i].(ast.Expr)
+		if !ok || !operatorExpr(e) {
+			return false
+		}
+		if _, ok := a.known(e); !ok && a.typ(e) == nil {
+			// An undefined name is the user's error: no round types it,
+			// and the sites under it lower now, as before.
+			return !a.unresolved(e)
+		}
+	}
+	return false
+}
+
+// operatorExpr reports whether e is an expression that the array lowering
+// can take as a whole with its operands: an element-wise operator, a
+// parenthesis or a swizzle.
+func operatorExpr(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return true
+	case *ast.UnaryExpr:
+		return x.Op == token.SUB || x.Op == token.ADD || x.Op == token.XOR
+	case *ast.BinaryExpr:
+		switch x.Op {
+		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.SHL, token.SHR:
+			return true
+		}
+	case *ast.SelectorExpr:
+		return swizzleIndices(x.Sel.Name, 4) != nil
+	}
+	return false
+}
+
+func newArrayPass(t Typed) *arrayPass {
+	return &arrayPass{t: t, tf: t.Fset.File(t.File.Pos()), names: map[string]string{},
+		kinds: map[ast.Node]siteKind{}, inf: map[ast.Expr]types.Type{}, seen: map[token.Pos]bool{},
+		opAssign: map[*ast.AssignStmt]*ast.BinaryExpr{}, swizValue: map[*ast.AssignStmt]ast.Expr{}, written: map[ast.Node]bool{}}
+}
+
+// leftoverArrays returns an error for each array site left in the final
+// output of the lowering, which is then Go that does not compile. It runs
+// the classification of lowerArrays on that output, so it covers every
+// kind of site: a site the lowering could type but did not lower, and an
+// operator or op= with an operand of array type whose other operand has
+// no type after the last round (a chain of declarations longer than the
+// rounds allow). An operand with an undefined name is the user's error:
+// the build reports it.
+//
+// outOfRounds tells that the lowering stopped at its last round: a site
+// left then waited for a round that did not run. Otherwise the lowering
+// found no more edits, and a site left is a bug of the lowering.
+func leftoverArrays(t Typed, outOfRounds bool) ErrorList {
+	a := newArrayPass(t)
+	if a.tf == nil {
+		return nil
+	}
+	a.importNames()
+	ast.Inspect(t.File, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case ast.Expr:
+			a.typ(x)
+		case *ast.AssignStmt:
+			a.assign(x)
+		}
+		return true
+	})
+	isArray := func(e ast.Expr) bool {
+		tv, ok := a.known(e)
+		return ok && !tv.IsType() && arrayOf(tv.Type) != nil
+	}
+	// waiting returns the operand of an array operation that has no type
+	// and no user error in it, or nil.
+	waiting := func(x, y ast.Expr) ast.Expr {
+		for _, p := range [][2]ast.Expr{{x, y}, {y, x}} {
+			if _, ok := a.known(p[1]); isArray(p[0]) && !ok && !a.unresolved(p[1]) {
+				return p[1]
+			}
+		}
+		return nil
+	}
+	ast.Inspect(t.File, func(n ast.Node) bool {
+		if n == nil || a.written[n] {
+			return n == nil
+		}
+		// Text that touches an edit is not the user's: a lowered site, or
+		// an expression around one, which the edit made valid Go.
+		touched := a.inSpan(a.off(n.Pos()), a.off(n.End()))
+		if a.kinds[n] != notSite && !touched {
+			if what, at := siteName(n); what != "" {
+				switch name := firstName(n); {
+				case !outOfRounds:
+					a.errAt(at, CodeArrayLeft, what+" on an array was not lowered: report it as a marmot bug")
+				case name != "":
+					a.errAt(at, CodeArrayLeft, what+" on an array was not lowered because the lowering stopped after its last round: give "+name+" a declared type")
+				default:
+					a.errAt(at, CodeArrayLeft, what+" on an array was not lowered because the lowering stopped after its last round: give the variables in it declared types")
+				}
+				return false
+			}
+		}
+		var what string
+		var at token.Pos
+		var op ast.Expr
+		switch x := n.(type) {
+		case *ast.BinaryExpr:
+			if _, ok := a.known(x); !ok {
+				what, at, op = "operator "+x.Op.String(), x.OpPos, waiting(x.X, x.Y)
+			}
+		case *ast.AssignStmt:
+			if len(x.Lhs) == 1 && len(x.Rhs) == 1 && x.Tok != token.ASSIGN && x.Tok != token.DEFINE {
+				what, at, op = "operator "+x.Tok.String(), x.TokPos, waiting(x.Lhs[0], x.Rhs[0])
+			}
+		}
+		if op == nil || touched {
+			return true
+		}
+		if id, ok := ast.Unparen(op).(*ast.Ident); ok {
+			a.errAt(at, CodeArrayLeft, what+" on an array was not lowered because "+id.Name+" has no type after the last round: give "+id.Name+" a declared type")
+		} else {
+			a.errAt(at, CodeArrayLeft, what+" on an array was not lowered because an operand has no type after the last round: give the variables in it declared types")
+		}
+		return false
+	})
+	return a.errs
+}
+
+// firstName returns the first variable that a site reads, or "".
+func firstName(n ast.Node) string {
+	name := ""
+	ast.Inspect(n, func(m ast.Node) bool {
+		if id, ok := m.(*ast.Ident); ok && name == "" && id.Name != "_" {
+			name = id.Name
+		}
+		return name == ""
+	})
+	return name
+}
+
+// siteName names an array site for an error, and gives its position.
+func siteName(n ast.Node) (string, token.Pos) {
+	switch x := n.(type) {
+	case *ast.BinaryExpr:
+		return "operator " + x.Op.String(), x.OpPos
+	case *ast.UnaryExpr:
+		return "operator " + x.Op.String(), x.OpPos
+	case *ast.SelectorExpr:
+		return "swizzle ." + x.Sel.Name, x.Sel.Pos()
+	case *ast.CallExpr:
+		return "conversion", x.Lparen
+	case *ast.AssignStmt:
+		return "operator " + x.Tok.String(), x.TokPos
+	}
+	return "", token.NoPos
+}
+
+// unresolved reports whether e names something that does not exist: an
+// identifier with no object. The name of a selector is not checked, as a
+// swizzle name has no object either.
+func (a *arrayPass) unresolved(e ast.Expr) bool {
+	bad := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.SelectorExpr:
+			ast.Inspect(x.X, func(m ast.Node) bool {
+				if id, ok := m.(*ast.Ident); ok && a.noObject(id) {
+					bad = true
+				}
+				return !bad
+			})
+			return false
+		case *ast.Ident:
+			if a.noObject(x) {
+				bad = true
+			}
+		}
+		return !bad
+	})
+	return bad
+}
+
+func (a *arrayPass) noObject(id *ast.Ident) bool {
+	if id.Name == "_" {
+		return false
+	}
+	return a.t.Info.Uses[id] == nil && a.t.Info.Defs[id] == nil
 }
 
 // withLines puts n line breaks into text after its first { or (, so that
@@ -759,7 +968,35 @@ func (a *arrayPass) swizzle(s *ast.SelectorExpr) types.Type {
 	if len(idx) == 1 {
 		return at.Elem()
 	}
-	return types.NewArray(at.Elem(), int64(len(idx)))
+	res := types.NewArray(at.Elem(), int64(len(idx)))
+	if vt := a.vecType(a.typ(s.X), res); vt != nil {
+		return vt
+	}
+	return res
+}
+
+// vecType returns the type of package vec with the shape of res when t
+// (or the type t points to) is a type of package vec and the file imports
+// vec: v.xyz on a vec.Vec4 is a vec.Vec3, so the vector operators and
+// methods apply to it. Otherwise it returns nil.
+func (a *arrayPass) vecType(t types.Type, res *types.Array) types.Type {
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	n, ok := t.(*types.Named)
+	if !ok || n.Obj().Pkg() == nil || n.Obj().Pkg().Path() != vecPath {
+		return nil
+	}
+	if _, named := a.names[vecPath]; !named && n.Obj().Pkg() != a.t.Pkg {
+		return nil
+	}
+	scope := n.Obj().Pkg().Scope()
+	for _, name := range scope.Names() {
+		if tn, ok := scope.Lookup(name).(*types.TypeName); ok && tn.Exported() && types.Identical(tn.Type().Underlying(), res) {
+			return tn.Type()
+		}
+	}
+	return nil
 }
 
 // swizzleBase returns the array of a swizzle operand of type t: an array

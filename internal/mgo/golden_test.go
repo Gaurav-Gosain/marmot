@@ -114,6 +114,34 @@ func TestErrors(t *testing.T) {
 	}
 }
 
+// TestArrayUndefined lowers a file with an undefined name under an array
+// operator: gen reports no error of its own (no M0424), and the build of
+// the output reports the undefined name, as for any Go file.
+func TestArrayUndefined(t *testing.T) {
+	_, outs, err := genDir(t, filepath.Join(testdata, "undef"))
+	if err != nil {
+		t.Fatalf("gen: %v", err)
+	}
+	if len(outs) != 1 || !bytes.Contains(outs[0].Src, []byte("undefinedX")) {
+		t.Fatalf("output lost the undefined name:\n%s", outs[0].Src)
+	}
+	if testing.Short() {
+		return
+	}
+	tmp := t.TempDir()
+	copyGoFiles(t, filepath.Join(testdata, "undef"), tmp)
+	os.WriteFile(filepath.Join(tmp, "main.go"), outs[0].Src, 0o644)
+	// Build it the way TestGolden runs its programs, with vet for run.
+	args := goRunArgs(t, tmp, outs)
+	args[0] = "vet"
+	cmd := exec.Command("go", args...)
+	cmd.Dir, cmd.Env = tmp, goEnv()
+	got, _ := cmd.CombinedOutput()
+	if !bytes.Contains(got, []byte("undefined: undefinedX")) {
+		t.Fatalf("build output does not name the undefined name:\n%s", got)
+	}
+}
+
 // checkMap checks the source map of an output: every byte outside an
 // edit maps to the same byte of the output, and back.
 func checkMap(t *testing.T, src []byte, o Output) {

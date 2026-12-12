@@ -82,6 +82,7 @@ const (
 	CodeMgoKernel    = "M0421"
 	CodeMgoBarrier   = "M0422"
 	CodeMgoNotLoaded = "M0423"
+	CodeMgoArrayLeft = "M0424"
 )
 
 // CodeInfo describes one code for marmot explain.
@@ -210,6 +211,10 @@ var codeTable = []CodeInfo{
 		Text:  "marmot gen and builds with MARMOT_MGO=1 load each .mgo file with the go command to find the types of its operators, swizzles, ? calls and go for loops. A file that this load leaves out cannot be lowered. Usually a build constraint, such as //go:build marmot_web, excludes the file for the target of the load.",
 		Fix:   "Give the target that the file needs: marmot gen -target web, or -tags with the tags of its constraint. Without a constraint, run go vet on the package to see why it does not load.",
 		match: lazy(`^the type pass did not load`)},
+	{Code: CodeMgoArrayLeft, Title: "array operator not lowered",
+		Text:  "marmot gen lowers each operator on arrays in rounds of the type pass. The lowering runs 8 rounds. A chain of declarations, each one typed from the one before, needs one round for each declaration. An operator with an operand that has no type after the last round stays in the output, and the output does not compile.",
+		Fix:   "Give one declaration in the chain its type, such as var a vec.Vec3 = b + c.",
+		match: lazy(`^(operator|swizzle|conversion) .*on an array was not lowered`)},
 	{Code: CodeMgoKernel, Title: "kernel uses what the GPU lacks",
 		Wrong: "kernel func scale(t gpu.Thread, a float64, x []float64) {\n\tx[t.Global.X] *= a\n}",
 		Right: "kernel func scale(t gpu.Thread, a float32, x []float32) {\n\tx[t.Global.X] *= a\n}",

@@ -1,0 +1,15 @@
+// An undefined name under an array operator is the user's error: gen
+// reports no M0424, and the build reports the undefined name.
+package main
+
+import (
+	"fmt"
+
+	"github.com/Gaurav-Gosain/marmot/vec"
+)
+
+func main() {
+	base := vec.Vec3{1, 2, 3}
+	var d float32 = 2
+	fmt.Println(base + base*d + undefinedX)
+}

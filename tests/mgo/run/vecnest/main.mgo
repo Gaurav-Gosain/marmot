@@ -1,0 +1,51 @@
+// Nested vector expressions: sums of products with scalar variables, in
+// every grouping, and a swizzle of a vector that keeps the vector type.
+package main
+
+import (
+	"fmt"
+
+	"github.com/Gaurav-Gosain/marmot/vec"
+)
+
+type vertex struct {
+	pos   vec.Vec4
+	color vec.Vec3
+}
+
+func shade(base, lit, edge vec.Vec3, d, r float32) vec.Vec3 {
+	return base + lit*d + edge*(r*r)
+}
+
+func show(name string, v vec.Vec3) { fmt.Println(name, v) }
+
+func main() {
+	base := vec.Vec3{0.1, 0.2, 0.3}
+	lit := vec.Vec3{1, 2, 3}
+	edge := vec.Vec3{4, 5, 6}
+	var d, r float32 = 0.5, 0.25
+	rgb := base + lit*d + edge*r
+	fmt.Println("base + lit*d + edge*r  ", rgb)
+	fmt.Println("base + (lit*d + edge*r)", base+(lit*d+edge*r))
+	fmt.Println("lit*d + edge*r + base  ", lit*d+edge*r+base)
+	fmt.Println("(base + lit)*d - edge/r", (base+lit)*d-edge/r)
+	mvp := vec.Mat4{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}
+	p := vec.Vec3{1, 2, 3}
+	out := []vertex{{mvp * p.Vec4(1), base + lit*d + edge*(r*r)}}
+	fmt.Println("in a struct literal    ", out[0].color, out[0].pos)
+	show("as an argument         ", base+lit*d+edge*r)
+	fmt.Println("in a return            ", shade(base, lit, edge, d, r))
+	// rim has a type only after two rounds of the lowering (n from a
+	// swizzle of a matrix product, then n.z): the sum must still lower
+	// whole.
+	n := (mvp * lit.Vec4(0)).xyz
+	rim := 1 - max(0, n.z)
+	fmt.Println("operand typed late     ", base+lit*d+edge*(rim*rim))
+	// A swizzle of a vec type has the vec type of its length, so the
+	// methods and the operators of package vec apply to it.
+	q := vec.Vec4{1, 2, 3, 4}
+	fmt.Printf("swizzle type           %T %T %v\n", q.xyz, q.zw, q.xyz.Dot(lit))
+	fmt.Println("swizzle in a sum       ", q.xyz+edge*r, (mvp * q).xyz.Cross(edge))
+	pq := &q
+	fmt.Printf("swizzle via a pointer  %T\n", pq.xy)
+}

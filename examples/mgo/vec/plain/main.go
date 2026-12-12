@@ -20,10 +20,10 @@ func main() {
 	fmt.Println("a*2 + 1   ", vec.Vec4{a[0]*2 + 1, a[1]*2 + 1, a[2]*2 + 1, a[3]*2 + 1})
 	fmt.Println("-a        ", vec.Vec4{-a[0], -a[1], -a[2], -a[3]})
 
-	// A swizzle reads elements by index, and a swizzle write is a tuple
-	// assignment.
-	fmt.Println("a.xyz     ", [3]float32{a[0], a[1], a[2]})
-	fmt.Println("a.wzyx    ", [4]float32{a[3], a[2], a[1], a[0]})
+	// A swizzle reads elements by index and has the vec type of its
+	// length. A swizzle write is a tuple assignment.
+	fmt.Println("a.xyz     ", vec.Vec3{a[0], a[1], a[2]})
+	fmt.Println("a.wzyx    ", vec.Vec4{a[3], a[2], a[1], a[0]})
 	n := vec.Vec3{7, 8, 9}
 	a[2], a[1], a[0] = n[0], n[1], n[2]
 	fmt.Println("a.zyx = n ", a)
