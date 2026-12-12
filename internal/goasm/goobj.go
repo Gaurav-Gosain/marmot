@@ -101,6 +101,7 @@ type symRow struct {
 	relocLo, relocHi uint32 // rows of Object.relocs
 	dataLo, dataHi   uint32 // bytes of Object.b
 	funcInfo         int32  // symbol id of the FuncInfo aux symbol, or -1
+	aux              bool   // an aux symbol of another (FuncInfo, pcdata, DWARF)
 }
 
 // relocRow is one relocation of a defined symbol.
@@ -246,12 +247,16 @@ func (o *Object) read() error {
 		s.dataLo, s.dataHi = blk[blkData]+dlo, blk[blkData]+dhi
 		for j := alo; j < ahi; j++ {
 			p := blk[blkAux] + j*auxSize
+			a, err := o.ref(binary.LittleEndian.Uint32(b[p+1:]), binary.LittleEndian.Uint32(b[p+5:]))
+			if err != nil {
+				return err
+			}
+			if a < 0 {
+				continue
+			}
+			o.syms[a].aux = true
 			if b[p] == auxFuncInfo {
-				fi, err := o.ref(binary.LittleEndian.Uint32(b[p+1:]), binary.LittleEndian.Uint32(b[p+5:]))
-				if err != nil {
-					return err
-				}
-				s.funcInfo = fi
+				o.syms[i].funcInfo = a
 			}
 		}
 	}
