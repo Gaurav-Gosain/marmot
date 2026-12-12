@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -77,8 +78,10 @@ func puregoVersion(p *packages.Package) error {
 	return fmt.Errorf("%s %s: marmot builds purego %sx (its assembly and runtime hooks are replaced per version); use one of those versions", puregoPath, v, strings.Join(puregoVersions, "x, "))
 }
 
-// puregoEdits returns the edits of file f of p.
-func puregoEdits(p *packages.Package, f *ast.File) ([]embedEditAt, error) {
+// puregoEdits returns the edits of file f of p. *n counts the adapters of
+// p's earlier files: adapters are package-level functions, so their names
+// must be unique in the package.
+func puregoEdits(p *packages.Package, f *ast.File, n *int) ([]embedEditAt, error) {
 	name := p.Fset.File(f.Pos()).Name()
 	switch p.PkgPath {
 	case fakecgoPath:
@@ -93,7 +96,7 @@ func puregoEdits(p *packages.Package, f *ast.File) ([]embedEditAt, error) {
 		}
 		return puregoFileEdits(filepath.Base(name), string(src))
 	}
-	return puregoCallEdits(p, f), nil
+	return puregoCallEdits(p, f, n), nil
 }
 
 // puregoPatch replaces old by new in a purego file, n times; a negative n
@@ -283,11 +286,12 @@ func marmotMakeFunc(ty reflect.Type, adapter MarmotAdapter, impl MarmotImpl) ref
 //
 //	getFunc[MachHostSelfFunc](lib, "mach_host_self")
 //	-> var _ = zz_marmot_purego.MarmotRegisterAdapter((*MachHostSelfFunc)(nil), zz_marmot_purego_fn2)
-func puregoCallEdits(p *packages.Package, f *ast.File) []embedEditAt {
+func puregoCallEdits(p *packages.Package, f *ast.File, count *int) []embedEditAt {
 	if p.TypesInfo == nil || p.Types == nil {
 		return nil
 	}
 	var edits []embedEditAt
+	var rewritten []ast.Expr        // the call.Fun spans the edits replace
 	adapters := map[string]string{} // type -> adapter name
 	var adapterSrc []string
 	imports := map[string]string{} // path -> alias
@@ -348,10 +352,12 @@ func puregoCallEdits(p *packages.Package, f *ast.File) []embedEditAt {
 		}
 		name, ok := adapters[tstr]
 		if !ok {
-			name = fmt.Sprintf("%s%d", puregoAdapter, len(adapters)+1)
+			*count++
+			name = fmt.Sprintf("%s%d", puregoAdapter, *count)
 			adapters[tstr] = name
 			adapterSrc = append(adapterSrc, puregoAdapterSrc(name, tstr, sig, qual))
 		}
+		rewritten = append(rewritten, call.Fun)
 		start := p.Fset.Position(call.Fun.Pos()).Offset
 		end := p.Fset.Position(call.Fun.End()).Offset
 		edits = append(edits,
@@ -397,7 +403,8 @@ func puregoCallEdits(p *packages.Package, f *ast.File) []embedEditAt {
 			}
 			name, ok := adapters[tstr]
 			if !ok {
-				name = fmt.Sprintf("%s%d", puregoAdapter, len(adapters)+1)
+				*count++
+				name = fmt.Sprintf("%s%d", puregoAdapter, *count)
 				adapters[tstr] = name
 				adapterSrc = append(adapterSrc, puregoAdapterSrc(name, tstr, sig, qual))
 			}
@@ -418,7 +425,42 @@ func puregoCallEdits(p *packages.Package, f *ast.File) []embedEditAt {
 	edits = append(edits,
 		embedEditAt{pos: p.Fset.Position(f.Name.End()).Offset, text: imp},
 		embedEditAt{pos: p.Fset.Position(f.FileEnd).Offset, text: "\n" + strings.Join(adapterSrc, "\n")})
+	edits = append(edits, puregoBlankImport(p, f, rewritten)...)
 	return edits
+}
+
+// puregoBlankImport blanks f's import of purego when the rewritten calls
+// were its only uses: the calls now go through puregoAlias, and Go rejects
+// an unused import.
+func puregoBlankImport(p *packages.Package, f *ast.File, rewritten []ast.Expr) []embedEditAt {
+	used := false
+	ast.Inspect(f, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		if used || !ok {
+			return !used
+		}
+		if pn, ok := p.TypesInfo.Uses[id].(*types.PkgName); ok && pn.Imported().Path() == puregoPath &&
+			!slices.ContainsFunc(rewritten, func(e ast.Expr) bool { return e.Pos() <= id.Pos() && id.Pos() < e.End() }) {
+			used = true
+		}
+		return true
+	})
+	if used {
+		return nil
+	}
+	for _, s := range f.Imports {
+		if s.Path.Value != strconv.Quote(puregoPath) {
+			continue
+		}
+		switch {
+		case s.Name == nil:
+			return []embedEditAt{{pos: p.Fset.Position(s.Path.Pos()).Offset, text: "_ "}}
+		case s.Name.Name != "_" && s.Name.Name != ".":
+			pos := p.Fset.Position(s.Name.Pos()).Offset
+			return []embedEditAt{{pos: pos, del: len(s.Name.Name), text: "_"}}
+		}
+	}
+	return nil
 }
 
 // importsPurego reports whether pkg (the package of a generic) imports

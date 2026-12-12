@@ -50,6 +50,7 @@ func embedOverlays(pkgs []*packages.Package, inline bool) (map[string][]byte, []
 		}
 		needFS := false
 		fsFile, fsName := "", 0
+		pgN := 0 // purego adapters of the package so far: their names are package-wide
 		for _, f := range p.Syntax {
 			name := p.Fset.File(f.Pos()).Name()
 			var edits []embedEditAt
@@ -62,7 +63,7 @@ func embedOverlays(pkgs []*packages.Package, inline bool) (map[string][]byte, []
 			}
 			edits = append(edits, asmEdits(p, f, jumps)...)
 			if pg {
-				pe, err := puregoEdits(p, f)
+				pe, err := puregoEdits(p, f, &pgN)
 				if err != nil {
 					return nil, nil, err
 				}

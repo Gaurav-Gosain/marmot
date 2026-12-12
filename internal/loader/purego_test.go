@@ -14,7 +14,9 @@ import (
 // TestPurego loads a program using purego (the module cache's v0.11.3,
 // copied as a local replacement) and checks the edits: purego's marmot
 // side is there, fakecgo is empty, a RegisterLibFunc call with a func
-// variable gets an adapter and one with an interface does not.
+// variable gets an adapter and one with an interface does not. A second
+// file gets adapters with names of its own, and its purego import, left
+// unused by the rewrite, is blanked.
 func TestPurego(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -62,6 +64,9 @@ func main() {
 	purego.RegisterFunc(any_, 0)
 }
 `)
+	// A second file: adapter names are package-wide (b.go comes first,
+	// fn1), and its only purego use is rewritten, so its import is blanked.
+	write("b.go", "package main\n\nimport \"github.com/ebitengine/purego\"\n\nvar abs func(int32) int32\n\nfunc registerB() { purego.RegisterLibFunc(&abs, 0, \"abs\") }\n")
 	for _, incr := range []bool{false, true} {
 		cfg := Config{Dir: dir, Root: root, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Patterns: []string{"."}}
 		if incr {
@@ -89,7 +94,7 @@ func main() {
 			t.Errorf("incremental=%v: fakecgo not empty: %v", incr, fc.Types.Scope().Names())
 		}
 		sp := lp.SSAPkgs[mainPkg.Types]
-		for name, want := range map[string]bool{puregoAdapter + "1": true, puregoAdapter + "2": true, puregoAdapter + "3": false} {
+		for name, want := range map[string]bool{puregoAdapter + "1": true, puregoAdapter + "2": true, puregoAdapter + "3": true, puregoAdapter + "4": false} {
 			if got := sp.Func(name) != nil; got != want {
 				t.Errorf("incremental=%v: %s defined: %v, want %v", incr, name, got, want)
 			}
