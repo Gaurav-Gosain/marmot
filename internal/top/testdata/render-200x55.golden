@@ -2,7 +2,7 @@
    ▄▄▄▄   ▄▄  ▄ ▄▄ ▄▄▄▄   ▄▄  ▄█▄   TRACE VIEWER                                                                                                             ▂▂▂▂▂▂▂         ███████ ▇▇▇▇▇▇▇ ▇▇▇▇▇▇▇
    █ █ █  ▄▄█ █▀   █ █ █ █  █  █    fixture  ·  6 generations  ·  23,506 events                                                                      ▅▅▅▅▅▅▅ ███████ ███████ ███████ ███████ ███████
    █ █ █ ▀▄▄█ █    █ █ █ ▀▄▄▀  █▄   / window gen 1–5  ·  505 ms                                                                                      ███████ ███████ ███████ ███████ ███████ ███████
-                                                                                                                                                     gen 1        heap  ·  peak 8.4 MB          gen 6
+                                                                                                                                                     gen 1         heap  ·  peak 8.4 MB         gen 6
     11 goroutines     1 running     8.1 MB heap of 8.6 MB     16 GC cycles     6.02 ms STW p99  ·  max 6.02 ms                                                                                 ● held
 
                ▆▆▆▆▆▆▆ ▆▆▆▆▆▆▆ ▆▆▆▆▆▆▆ ▆▆▆▆▆▆▆ ▆▆▆▆▆▆▆ ▆▆▆▆▆▆▆                                                                                                                       gen 5  ·  103 ms

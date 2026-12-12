@@ -156,15 +156,23 @@ func (m *model) header(win []Frame) {
 		for i := range cm.n {
 			peak = max(peak, m.frame(cm.g0+int64(i)).Heap)
 		}
-		c.text(cm.x0, 4, "gen "+strconv.FormatInt(cm.g0+1, 10), fg(cFaint), 12)
-		mid := "heap  ·  peak " + fmtBytes(peak)
+		// The labels span at least 40 cells, into the empty part of the
+		// histogram when the bars are few.
 		used := cm.n * cm.pitch
-		c.text(cm.x0+(used-len(mid))/2, 4, mid, fg(cMuted), used)
+		lx := max(hx, right-max(used, 40))
+		lw := right - lx
+		left := "gen " + strconv.FormatInt(cm.g0+1, 10)
+		end, endSt := "gen "+strconv.FormatInt(cm.g0+int64(cm.n), 10), fg(cFaint)
 		if m.follow && !m.snap.Ended {
-			c.textR(right, 4, "now", fg(cGreen))
-		} else {
-			c.textR(right, 4, "gen "+strconv.FormatInt(cm.g0+int64(cm.n), 10), fg(cFaint))
+			end, endSt = "now", fg(cGreen)
 		}
+		mid := "heap  ·  peak " + fmtBytes(peak)
+		if len(left)+len([]rune(mid))+len(end)+4 <= lw {
+			c.text(lx, 4, left, fg(cFaint), lw)
+			c.textR(right, 4, end, endSt)
+		}
+		n := len([]rune(mid))
+		c.text(lx+(lw-n)/2, 4, mid, fg(cMuted), lw)
 	}
 	m.pills(x, 5, right-len(st)-4, win)
 	c.textR(right, 5, "● "+st, fg(sc).bold())

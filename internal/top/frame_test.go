@@ -41,7 +41,11 @@ func frameStore() *Store {
 // frameModel is a model in the state of the golden render: the window
 // one generation back, main.worker open and selected.
 func frameModel(t testing.TB, w, h int) *model {
-	m := newModel(frameStore(), "fixture")
+	title := "fixture"
+	if *tracePath != "" {
+		title = filepath.Base(*tracePath)
+	}
+	m := newModel(frameStore(), title)
 	m.Update(tickMsg{})
 	m.w, m.h = w, h
 	m.key("left")
