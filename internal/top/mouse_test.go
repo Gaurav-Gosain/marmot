@@ -84,6 +84,27 @@ func TestMouseSite(t *testing.T) {
 	}
 }
 
+// Every screen size draws without a panic and fills the screen exactly,
+// with the mouse over each part: layouts must clip at any size.
+func TestDrawSizes(t *testing.T) {
+	m := frameModel(t, 100, 30)
+	for w := 1; w <= 220; w += 7 {
+		for h := 1; h <= 60; h += 3 {
+			m.w, m.h = w, h
+			m.draw()
+			for _, p := range [][2]int{{w / 2, h / 2}, {w - 1, h - 1}, {3, 8}, {w / 3, 12}} {
+				m.Update(tea.MouseMotionMsg{X: p[0], Y: p[1]})
+				m.Update(tea.MouseClickMsg{X: p[0], Y: p[1], Button: tea.MouseLeft})
+				m.Update(tea.MouseReleaseMsg{X: p[0], Y: p[1]})
+				m.draw()
+			}
+			if got := len(m.cv.ch); got != w*h {
+				t.Fatalf("%dx%d: %d cells", w, h, got)
+			}
+		}
+	}
+}
+
 // Drawing a frame allocates a fixed small amount, not per cell or per
 // segment: a hover over a cached frame and a fresh snapshot both stay
 // under the bound.
