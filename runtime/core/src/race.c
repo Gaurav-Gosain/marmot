@@ -143,6 +143,25 @@ static void race_callback(uptr cmd, void *ctx) {
   race_skip--;
 }
 
+// Every TSan call runs as a runtime critical section (m->locks), as gc's
+// racecall runs on g0: an async stop or a safepoint must not park this thread
+// inside TSan. A call that can print a report holds TSan's report lock while
+// it calls back into the runtime (the symbolizer, Go code), and the other
+// calls hold a slot lock (an access, a sync operation, a trace part switch)
+// or the slot list lock (a goroutine start that takes a slot, or a global
+// reset that locks every slot). A thread parked with one of these locks
+// stops every thread that waits for it in a critical section, and the
+// thread that stops the world waits for those: a deadlock (condbarrier under
+// -race, 16384 goroutines for 256 slots).
+// MARMOT_RACE_NOSTOP=0 turns this off (race_nostop: see race_init).
+#define NOSTOP(call)                                                           \
+  do {                                                                         \
+    rt_m *m_ = race_nostop ? getm() : NULL;                                    \
+    if (m_) m_->locks++;                                                       \
+    call;                                                                      \
+    if (m_) m_->locks--;                                                       \
+  } while (0)
+
 // ---- start, goroutines, exit ----
 
 void race_init(void) {
@@ -162,21 +181,21 @@ void race_init(void) {
 // child g at the go statement pc.
 void race_go_start(rt_g *child, void *pc) {
   if (!rt_race_on) return;
-  __tsan_go_start(racectx(), &child->tsan_fiber, pc);
+  NOSTOP(__tsan_go_start(racectx(), &child->tsan_fiber, pc));
 }
 
 void race_go_end(rt_g *g) {
   if (!rt_race_on || !g->tsan_fiber) return;
-  __tsan_go_end(g->tsan_fiber);
+  NOSTOP(__tsan_go_end(g->tsan_fiber));
   g->tsan_fiber = NULL;
 }
 
 void race_malloc(void *p, uintptr_t size, void *pc) {
-  if (rt_race_on) __tsan_malloc(racectx(), (uptr)pc, (uptr)p, size);
+  if (rt_race_on) NOSTOP(__tsan_malloc(racectx(), (uptr)pc, (uptr)p, size));
 }
 
 void race_free(void *p, uintptr_t size) {
-  if (rt_race_on) __tsan_free((uptr)p, size);
+  if (rt_race_on) NOSTOP(__tsan_free((uptr)p, size));
 }
 
 // Exit status 66 when races were found (GORACE exitcode is read by TSan for
@@ -190,36 +209,22 @@ int race_fini(void) {
 }
 
 // Synchronization for the Go side (runtime.RaceAcquire and friends, channels).
-RT_API void rt_race_acquire(void *addr) { if (rt_race_on) __tsan_acquire(racectx(), addr); }
-RT_API void rt_race_release(void *addr) { if (rt_race_on) __tsan_release(racectx(), addr); }
-RT_API void rt_race_release_merge(void *addr) { if (rt_race_on) __tsan_release_merge(racectx(), addr); }
-RT_API void rt_race_release_acquire(void *addr) { if (rt_race_on) __tsan_release_acquire(racectx(), addr); }
+RT_API void rt_race_acquire(void *addr) { if (rt_race_on) NOSTOP(__tsan_acquire(racectx(), addr)); }
+RT_API void rt_race_release(void *addr) { if (rt_race_on) NOSTOP(__tsan_release(racectx(), addr)); }
+RT_API void rt_race_release_merge(void *addr) { if (rt_race_on) NOSTOP(__tsan_release_merge(racectx(), addr)); }
+RT_API void rt_race_release_acquire(void *addr) { if (rt_race_on) NOSTOP(__tsan_release_acquire(racectx(), addr)); }
 // A runtime object that starts a new life without an allocation (a reused
 // goroutine's g): its old accesses are forgotten, as for a new heap object.
 RT_API void rt_race_reset(void *p, uintptr_t n) {
   if (!rt_race_on) return;
-  __tsan_free((uptr)p, n);
-  __tsan_malloc(racectx(), (uptr)__builtin_return_address(0), (uptr)p, n);
+  void *pc = __builtin_return_address(0);
+  NOSTOP((__tsan_free((uptr)p, n), __tsan_malloc(racectx(), (uptr)pc, (uptr)p, n)));
 }
-RT_API void rt_race_fingo(void) { if (rt_race_on) __tsan_finalizer_goroutine(racectx()); }
+RT_API void rt_race_fingo(void) { if (rt_race_on) NOSTOP(__tsan_finalizer_goroutine(racectx())); }
 // pc 0: the caller of the Go function that called this (internal/race.Read
 // and friends pass no pc of their own). Frame records are kept in every
 // frame (-fno-omit-frame-pointer, Go code non-leaf), so level 1 is safe here.
 #pragma clang diagnostic ignored "-Wframe-address"
-// A TSan call that can print a report holds TSan's report lock while it
-// calls back into the runtime (the symbolizer, Go code). An async stop or a
-// safepoint must not park this thread there, or a thread that stops the
-// world and one that waits for the report lock wait for each other. So the
-// call runs as a runtime critical section (m->locks), as gc's racecall runs
-// on g0.
-// MARMOT_RACE_NOSTOP=0 turns this off (race_nostop: see race_init).
-#define NOSTOP(call)                                                           \
-  do {                                                                         \
-    rt_m *m_ = race_nostop ? getm() : NULL;                                    \
-    if (m_) m_->locks++;                                                       \
-    call;                                                                      \
-    if (m_) m_->locks--;                                                       \
-  } while (0)
 #define GOPC(pc) ((pc) ? (pc) : (uintptr_t)__builtin_return_address(1))
 RT_API NOINLINE void rt_race_read(void *addr, uintptr_t pc) {
   if (race_addr(addr)) NOSTOP(__tsan_read(racectx(), addr, (void *)GOPC(pc)));
@@ -236,8 +241,8 @@ RT_API NOINLINE void rt_race_write_range(void *addr, uintptr_t n, uintptr_t pc) 
 // internal/race.Disable and Enable: ignore synchronization in between (gc).
 RT_API void rt_race_ignore(int32_t begin) {
   if (!rt_race_on) return;
-  if (begin) __tsan_go_ignore_sync_begin(racectx());
-  else __tsan_go_ignore_sync_end(racectx());
+  if (begin) NOSTOP(__tsan_go_ignore_sync_begin(racectx()));
+  else NOSTOP(__tsan_go_ignore_sync_end(racectx()));
 }
 RT_API intptr_t rt_race_errors(void) {
   unsigned long long n = 0;
@@ -267,8 +272,8 @@ RT_API void __tsan_write_range(void *addr, uptr size) {
   if (size && race_addr(addr)) NOSTOP(__gotsan_write_range(racectx(), addr, size, (uptr)PC()));
 }
 
-RT_API void __tsan_func_entry(void *pc) { __tsan_func_enter(racectx(), pc); }
-RT_API void __tsan_func_exit(void) { __gotsan_func_exit(racectx()); }
+RT_API void __tsan_func_entry(void *pc) { NOSTOP(__tsan_func_enter(racectx(), pc)); }
+RT_API void __tsan_func_exit(void) { NOSTOP(__gotsan_func_exit(racectx())); }
 
 // The pass replaces memcpy, memmove and memset with these.
 RT_API void *__tsan_memcpy(void *dst, const void *src, uptr n) {
@@ -370,19 +375,19 @@ RT_API uint64_t __tsan_atomic64_fetch_sub(volatile uint64_t *a, uint64_t v, int 
 #define SMALLATOMIC(bits, T)                                                     \
   RT_API T __tsan_atomic##bits##_load(const volatile T *a, int mo) {             \
     (void)mo; T v = __atomic_load_n(a, __ATOMIC_SEQ_CST);                        \
-    if (race_addr((void *)a)) __tsan_acquire(racectx(), (void *)a);              \
+    if (race_addr((void *)a)) NOSTOP(__tsan_acquire(racectx(), (void *)a));      \
     return v;                                                                    \
   }                                                                              \
   RT_API void __tsan_atomic##bits##_store(volatile T *a, T v, int mo) {          \
-    (void)mo; if (race_addr((void *)a)) __tsan_release(racectx(), (void *)a);    \
+    (void)mo; if (race_addr((void *)a)) NOSTOP(__tsan_release(racectx(), (void *)a)); \
     __atomic_store_n(a, v, __ATOMIC_SEQ_CST);                                    \
   }                                                                              \
   RT_API T __tsan_atomic##bits##_exchange(volatile T *a, T v, int mo) {          \
-    (void)mo; if (race_addr((void *)a)) __tsan_release_acquire(racectx(), (void *)a); \
+    (void)mo; if (race_addr((void *)a)) NOSTOP(__tsan_release_acquire(racectx(), (void *)a)); \
     return __atomic_exchange_n(a, v, __ATOMIC_SEQ_CST);                          \
   }                                                                              \
   RT_API int __tsan_atomic##bits##_compare_exchange_strong(volatile T *a, T *c, T v, int mo, int fmo) { \
-    (void)mo, (void)fmo; if (race_addr((void *)a)) __tsan_release_acquire(racectx(), (void *)a); \
+    (void)mo, (void)fmo; if (race_addr((void *)a)) NOSTOP(__tsan_release_acquire(racectx(), (void *)a)); \
     return __atomic_compare_exchange_n(a, c, v, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST); \
   }
 SMALLATOMIC(8, uint8_t) SMALLATOMIC(16, uint16_t)
@@ -401,7 +406,7 @@ CASLOOP(32, uint32_t, xor, old ^ v) CASLOOP(64, uint64_t, xor, old ^ v)
 CASLOOP(32, uint32_t, nand, ~(old & v)) CASLOOP(64, uint64_t, nand, ~(old & v))
 #define SMALLRMW(bits, T, op, builtin)                                            \
   RT_API T __tsan_atomic##bits##_fetch_##op(volatile T *a, T v, int mo) {         \
-    (void)mo; if (race_addr((void *)a)) __tsan_release_acquire(racectx(), (void *)a); \
+    (void)mo; if (race_addr((void *)a)) NOSTOP(__tsan_release_acquire(racectx(), (void *)a)); \
     return builtin(a, v, __ATOMIC_SEQ_CST);                                       \
   }
 #define SMALLREST(bits, T)                                                        \

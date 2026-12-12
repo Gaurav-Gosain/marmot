@@ -8,6 +8,8 @@
 #
 # casspin checks that a failed compare-and-swap does not count as done.
 # condbarrier runs blocks of goroutines through a sync.Cond barrier.
+# stwslots starts many more goroutines than TSan has slots while the
+# collector stops the world often.
 #
 # The tree needs the race runtime (make -C runtime/core race). MARMOT_BIN
 # names the marmot binary (default build/bin/marmot).
