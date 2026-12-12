@@ -1,0 +1,2 @@
+GOGC=400 collects less than GOGC=100: true
+GOGC=50 collects more than GOGC=100: true

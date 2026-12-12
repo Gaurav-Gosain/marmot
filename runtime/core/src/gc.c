@@ -1869,7 +1869,10 @@ static void set_goal(uint64_t live) {
   }
   pace_percent = pct;
   uint64_t goal = live + live * (uint64_t)pct / 100;
-  next_gc = goal < (4 << 20) ? (4 << 20) : goal;
+  // The floor of the goal scales with GOGC, as gc's heapMinimum (4 MiB x
+  // GOGC/100): with a fixed 4 MiB, GOGC changed nothing on a small heap.
+  uint64_t floor = (uint64_t)(4 << 20) * (uint64_t)gc_percent / 100;
+  next_gc = goal < floor ? floor : goal;
   if (next_gc > lg) next_gc = lg;
   if (!gc_conc) {
     gc_trigger = next_gc;
