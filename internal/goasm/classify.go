@@ -44,6 +44,14 @@ func (r reason) String() string { return reasonText[r] }
 // step over the guard page, so its package falls back.
 const maxFrame = 4096 - 512
 
+// MaxFrame is maxFrame for the importer's callers.
+const MaxFrame = maxFrame
+
+// ArgsUnknown is the argument size of a TEXT symbol that gives none
+// ("$0" without "-args"): gc's objabi.ArgsSizeUnknown. The Go declaration
+// gives the size then.
+const ArgsUnknown uint32 = 1 << 31
+
 // Symbol kinds of cmd/internal/objabi (symkind.go), Go 1.27.
 const (
 	kText      = 1
@@ -151,6 +159,9 @@ func (p *Package) classifyText(o *Object, id int32, goVar func(string) bool) (re
 		return reasonABI, -1
 	}
 	args, locals, ok := o.frame(id)
+	if args == ArgsUnknown {
+		args = 0 // the loader checks the Go declaration's size with the locals
+	}
 	if !ok || uint64(args)+uint64(locals) > maxFrame {
 		return reasonFrame, -1
 	}

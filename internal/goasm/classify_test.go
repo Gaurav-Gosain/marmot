@@ -24,11 +24,15 @@ var classifyCases = map[string]struct{ amd64, arm64 string }{
 		"TEXT ·extern(SB), NOSPLIT, $0-8\n\tMOVQ other·v(SB), AX\n\tMOVQ AX, ret+0(FP)\n\tRET\n",
 		"TEXT ·extern(SB), NOSPLIT, $0-8\n\tMOVD other·v(SB), R0\n\tMOVD R0, ret+0(FP)\n\tRET\n",
 	},
+	"noargs": { // no argument size on the TEXT line (cpuid): ArgsUnknown, the Go declaration decides
+		"TEXT ·noargs(SB), 7, $0\n\tMOVQ $1, ret+0(FP)\n\tRET\n",
+		"TEXT ·noargs(SB), 7, $0\n\tMOVD $1, R0\n\tMOVD R0, ret+0(FP)\n\tRET\n",
+	},
 }
 
 var classifyWant = map[string]reason{
 	"leafns": reasonOK, "checked": reasonOK, "huge": reasonFrame,
-	"callsgo": reasonCallsGo, "extern": reasonExtern,
+	"callsgo": reasonCallsGo, "extern": reasonExtern, "noargs": reasonOK,
 }
 
 func TestClassify(t *testing.T) {

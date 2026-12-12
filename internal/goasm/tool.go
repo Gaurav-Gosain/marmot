@@ -79,17 +79,17 @@ func (p *Package) Check(goVar func(name string) bool) error {
 	return fmt.Errorf("%s", msg)
 }
 
-// TextArgs returns the argument frame size ($frame-args) of the TEXT
-// symbol name, and ok false when the package defines no such function.
-func (p *Package) TextArgs(name string) (args uint32, ok bool) {
+// TextArgs returns the argument frame size ($frame-args, ArgsUnknown when
+// the TEXT line gives none) and the locals of the TEXT symbol name, and ok
+// false when the package defines no such function.
+func (p *Package) TextArgs(name string) (args, locals uint32, ok bool) {
 	r, ok := p.defs[name]
 	if !ok {
-		return 0, false
+		return 0, 0, false
 	}
 	o := p.objs[r.obj]
 	if o.syms[r.sym].kind != kText {
-		return 0, false
+		return 0, 0, false
 	}
-	args, _, ok = o.frame(r.sym)
-	return args, ok
+	return o.frame(r.sym)
 }

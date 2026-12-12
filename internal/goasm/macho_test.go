@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"debug/macho"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,7 +63,11 @@ func TestEmitMachO(t *testing.T) {
 		name := "_" + p.label(0, int32(id))
 		ms, ok := at[name]
 		if !ok || ms.Sect == 0 {
-			t.Fatalf("%s: not in the object", name)
+			var names []string
+			for _, s := range f.Symtab.Syms {
+				names = append(names, fmt.Sprintf("%q/%d", s.Name, s.Sect))
+			}
+			t.Fatalf("%s: not in the object (symbols: %s)\n%s", name, strings.Join(names, " "), b.String())
 		}
 		sec := f.Sections[ms.Sect-1]
 		d, err := sec.Data()

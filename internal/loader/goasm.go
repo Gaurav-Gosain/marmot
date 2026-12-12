@@ -119,7 +119,7 @@ func goasmPlan(path string, tpkg *types.Package, tool goasm.Tool, sfiles []strin
 			continue
 		}
 		full := path + "." + name
-		args, ok := pk.TextArgs(full)
+		args, locals, ok := pk.TextArgs(full)
 		if !ok {
 			continue
 		}
@@ -145,7 +145,12 @@ func goasmPlan(path string, tpkg *types.Package, tool goasm.Tool, sfiles []strin
 		if sig.Results().Len() == 0 {
 			resOff, end = argsEnd, argsEnd
 		}
-		if int64(args) != total && int64(args) != end {
+		if args == goasm.ArgsUnknown {
+			// No size on the TEXT line (cpuid): the Go declaration gives it.
+			if total+int64(locals) > goasm.MaxFrame {
+				return &goasmUnit{err: fmt.Errorf("goasm: %s: frame larger than the stack guard", full)}
+			}
+		} else if int64(args) != total && int64(args) != end {
 			return &goasmUnit{err: fmt.Errorf("goasm: %s: argument frame %d in assembly, %d in Go", full, args, total)}
 		}
 		if total > 1<<16 {
