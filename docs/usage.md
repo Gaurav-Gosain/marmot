@@ -157,6 +157,7 @@ change the cap.
 | `GOGC` | Garbage collection target percentage, as in Go. The minimum heap goal of 4 MiB also scales with `GOGC`, as in Go. |
 | `MARMOT_CACHE_MAX_MB` | Size cap of the build cache in megabytes. |
 | `MARMOT_RELEASE=1` | Make `-release` the default. |
+| `MARMOT_GOASM=1` | Build the Go assembly (`.s` files) of module packages. Linux only. See [Go assembly](#go-assembly). |
 | `MARMOT_STATIC_NOCGO=1` | With `CGO_ENABLED=0` in the environment, link a static Linux executable with musl, as `go build` does. Run `marmot sysroot add -libc musl GOOS/GOARCH` first. Without the musl sysroot, the executable is dynamic and `-v` says why. |
 | `MARMOT_MIXED=1` | Do not stop when `build/bin/marmot-backend` or a runtime library is older than its sources in the marmot root. Use it only for a deliberate mix, for example to bisect one side. `marmot doctor` shows the state of each product. |
 | `MARMOT_OUTPUT` | Diagnostic output: `json`, `human` or `plain`. See below. |
@@ -672,6 +673,35 @@ generic from a package that imports purego, and purego finds it by type. A point
 interface panics with an explanation.
 Other purego versions are a build error naming the supported ones.
 
+
+## Go assembly
+
+By default, marmot does not build `.s` files. A package with a pure Go fallback builds from it
+(the `purego` and `noasm` build tags). A package without a fallback fails to link.
+
+Set `MARMOT_GOASM=1` to build the assembly of module packages:
+
+```sh
+MARMOT_GOASM=1 marmot build ./cmd/app
+```
+
+marmot runs the Go assembler on each `.s` file and links its machine code unchanged. A Go
+function without a body calls its assembly through an adapter that passes the arguments on the
+stack, as gc does.
+
+marmot takes the assembly of a package only when each function in it:
+
+- calls no Go code,
+- refers only to symbols of its own assembly,
+- has a stack frame of at most 3584 bytes, arguments included.
+
+Otherwise the package builds as without the switch, and marmot prints the reason.
+
+Limits:
+
+- Linux on x86-64 and arm64 only. On other targets the switch has no effect, and marmot prints a note.
+- Standard library packages keep the versions marmot ships.
+- Assembly that reads Go variables builds from its pure Go files.
 ## Bindings from C headers
 
 `marmot bind` reads a C header through clang and writes a Go file of bindings: plain cgo that

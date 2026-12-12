@@ -25,6 +25,10 @@ function pointer type known at compile time or a type argument of generic code, 
 `NewCallback`. See
 [purego](usage.md#purego).
 
+Go assembly (`.s` files) is opt-in and works on Linux only. Set `MARMOT_GOASM=1`, and marmot
+builds the assembly of module packages with the Go assembler. A package whose assembly marmot
+cannot take builds as without the switch. See [Go assembly](usage.md#go-assembly).
+
 Not supported: plugins and the race detector.
 
 ## Standard library
