@@ -699,10 +699,15 @@ marmot takes the assembly of a package only when each function in it:
 
 Otherwise the package builds as without the switch, and marmot prints the reason.
 
+A package with a pure Go fallback also keeps its fallback when it imports a package of its own
+module that keeps its fallback. marmot does not mix the two sides in one module.
+
 Limits:
 
 - Linux on x86-64 and arm64 only. On other targets the switch has no effect, and marmot prints a note.
 - Standard library packages keep the versions marmot ships.
+- Assembly that includes `go_asm.h` is not supported yet.
+
 ## Bindings from C headers
 
 `marmot bind` reads a C header through clang and writes a Go file of bindings: plain cgo that

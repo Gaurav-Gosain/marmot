@@ -157,6 +157,8 @@ func goasmPrepass(pcfg *packages.Config, patterns []string) error {
 	tool := goasmTool.t
 	goasmTool.Unlock()
 	files, sfiles, extras := map[string][]byte{}, map[string][]string{}, map[string][]string{}
+	refused := map[string]bool{} // candidates that keep their fallback
+	own := map[string][]string{} // package path -> its keys in files
 	for _, path := range slices.Sorted(slices.Values(cands)) {
 		a, f := withAsm[path], withFallback[path]
 		if f == nil || len(f.GoFiles) == 0 || slices.Equal(a.GoFiles, f.GoFiles) {
@@ -167,9 +169,11 @@ func goasmPrepass(pcfg *packages.Config, patterns []string) error {
 			ss = append(ss, filepath.Join(a.Dir, s))
 		}
 		if !supportedTool(tool) {
+			refused[path] = true
 			continue
 		}
 		refuse := func(why string) {
+			refused[path] = true
 			fmt.Fprintf(os.Stderr, "marmot: MARMOT_GOASM: %s: %s. marmot builds the package from its pure Go files.\n", path, why)
 		}
 		// The swap happens at parse time, after go list: the imports only
@@ -224,6 +228,7 @@ func goasmPrepass(pcfg *packages.Config, patterns []string) error {
 			carrier = common[0]
 			names = append(names, carrier)
 		} else {
+			refused[path] = true
 			continue
 		}
 		names = append(names, aOnly...)
@@ -245,14 +250,40 @@ func goasmPrepass(pcfg *packages.Config, patterns []string) error {
 			}
 		}
 		files[filepath.Join(f.Dir, carrier)] = merged
+		own[path] = append(own[path], filepath.Join(f.Dir, carrier))
 		for _, g := range fOnly {
 			if g != carrier {
 				files[filepath.Join(f.Dir, g)] = []byte("package " + a.Name + "\n")
+				own[path] = append(own[path], filepath.Join(f.Dir, g))
 			}
 		}
 		sfiles[path] = ss
 		if len(extra) > 0 {
 			extras[path] = extra
+		}
+	}
+	// The packages of a module assume one another's choice: zstd picks its
+	// decoder from internal/cpuinfo. A swapped package that imports a
+	// package of its own module that keeps its fallback keeps its own.
+	for changed := true; changed; {
+		changed = false
+		for _, path := range slices.Sorted(maps.Keys(sfiles)) {
+			a := withAsm[path]
+			for _, imp := range a.Imports {
+				q := withAsm[imp]
+				if !refused[imp] || q == nil || q.Module == nil || a.Module == nil || q.Module.Path != a.Module.Path {
+					continue
+				}
+				fmt.Fprintf(os.Stderr, "marmot: MARMOT_GOASM: %s: %s of its module keeps its pure Go files. marmot builds the package from its pure Go files.\n", path, imp)
+				for _, k := range own[path] {
+					delete(files, k)
+				}
+				delete(sfiles, path)
+				delete(extras, path)
+				refused[path] = true
+				changed = true
+				break
+			}
 		}
 	}
 	goasmSwapState.Lock()
