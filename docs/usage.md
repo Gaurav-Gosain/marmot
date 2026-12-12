@@ -154,7 +154,7 @@ change the cap.
 | Variable | Meaning |
 | --- | --- |
 | `GOMAXPROCS` | Number of threads that run Go code, as in Go. |
-| `GOGC` | Garbage collection target percentage, as in Go. |
+| `GOGC` | Garbage collection target percentage, as in Go. The minimum heap goal of 4 MiB also scales with `GOGC`, as in Go. |
 | `MARMOT_CACHE_MAX_MB` | Size cap of the build cache in megabytes. |
 | `MARMOT_RELEASE=1` | Make `-release` the default. |
 | `MARMOT_STATIC_NOCGO=1` | With `CGO_ENABLED=0` in the environment, link a static Linux executable with musl, as `go build` does. Run `marmot sysroot add -libc musl GOOS/GOARCH` first. Without the musl sysroot, the executable is dynamic and `-v` says why. |
