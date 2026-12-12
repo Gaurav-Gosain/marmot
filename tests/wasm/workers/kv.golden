@@ -11,4 +11,4 @@ big stream 413 "request body larger than 1048576 bytes (MARMOT_MAX_BODY)\n"
 1 MiB post 201 x-len 1048576
 after big 200 "{\"hits\":3,\"stage\":\"test\"}\n"
 concurrent: 50 answered true, kv ops 100, interleaved true
-waitUntil promises settled 58
+waitUntil promises settled 165
