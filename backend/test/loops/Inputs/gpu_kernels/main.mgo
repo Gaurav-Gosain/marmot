@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"os"
 
 	"github.com/Gaurav-Gosain/marmot/gpu"
@@ -47,6 +48,15 @@ kernel func sine(t gpu.Thread, x []float32) {
 	x[t.Global.X] = gpu.Sin(x[t.Global.X])
 }
 
+// muladd runs on the GPU and on the CPU device: the bits must agree, so the
+// GPU must not fuse a*b+c into one rounding where the CPU rounds twice.
+kernel func muladd(t gpu.Thread, a, b, c, out []float32) {
+	i := t.Global.X
+	if i < uint32(len(out)) {
+		out[i] = a[i]*b[i] + c[i]
+	}
+}
+
 func main() {
 	fmt.Fprintln(os.Stderr, "device", gpu.Default().Name())
 	x := make([]float32, 256)
@@ -66,6 +76,23 @@ func main() {
 	s := []float32{0, 1}
 	<-gpu.Launch(sine, gpu.Grid{X: 1}, gpu.Block{X: 2}, s)
 	fmt.Printf("sine %.4f\n", s[1])
+	const n = 1024
+	a, b, c := make([]float32, n), make([]float32, n), make([]float32, n)
+	for i := range a {
+		a[i] = 1 + float32(i)/3
+		b[i] = 1 - float32(i)/7
+		c[i] = float32(i) / 11
+	}
+	got, want := make([]float32, n), make([]float32, n)
+	<-gpu.Launch(muladd, gpu.Grid{X: n / 256}, gpu.Block{X: 256}, a, b, c, got)
+	<-gpu.LaunchOn(gpu.CPU(), muladd, gpu.Grid{X: n / 256}, gpu.Block{X: 256}, a, b, c, want)
+	differ := 0
+	for i := range got {
+		if math.Float32bits(got[i]) != math.Float32bits(want[i]) {
+			differ++
+		}
+	}
+	fmt.Println("muladd differ:", differ)
 	func() {
 		defer func() {
 			r := recover()
