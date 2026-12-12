@@ -27,6 +27,49 @@ func minKept(b []byte) { gs = min(string(b), "z") }
 
 func maxLocal(b []byte) int { return len(max(string(b), "z")) }
 
+func ret(b []byte) string { return string(b) }
+
+func keep(s string) { gs = s }
+
+func passKeep(b []byte) { keep(string(b)) }
+
+func use(s string) int { return len(s) }
+
+func passUse(b []byte) int { return use(string(b)) }
+
+func indexOf(s, sep []byte) int {
+	for i := 0; i+len(sep) <= len(s); i++ {
+		if string(s[i:i+len(sep)]) == string(sep) {
+			return i
+		}
+	}
+	return -1
+}
+
+func blockEnd(src []byte) int { return indexOf(src, []byte("*/")) }
+
+var ga any
+
+func toIface(b []byte) { ga = string(b) }
+
+func send(c chan []byte, s string) { c <- []byte(s) }
+
+func clos(s string) func() int {
+	b := []byte(s)
+	return func() int { return len(b) }
+}
+
+func gor(b []byte) {
+	s := string(b)
+	go func() { _ = len(s) }()
+}
+
+func concat(b []byte, suffix string) { gs = string(b) + suffix }
+
+func mapKey(m map[string]int, b []byte) { m[string(b)] = 1 }
+
+func mapLookup(m map[string]int, b []byte) int { return m[string(b)] }
+
 func loopPhi(xs []string) int {
 	var last []byte
 	n := 0
@@ -54,6 +97,9 @@ func TestFrameBuffers(t *testing.T) {
 		{"local", false}, {"kept", true}, {"keptBytes", true}, {"written", false},
 		{"made", false}, {"madeKept", true}, {"loopPhi", true},
 		{"minKept", true}, {"maxLocal", false},
+		{"ret", true}, {"passKeep", true}, {"passUse", false}, {"blockEnd", false},
+		{"toIface", true}, {"send", true}, {"clos", true}, {"gor", true},
+		{"concat", true}, {"mapKey", true}, {"mapLookup", false},
 	} {
 		fn := pkg.Func(c.fn)
 		var vals []ssa.Value
