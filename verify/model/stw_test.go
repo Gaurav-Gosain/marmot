@@ -34,7 +34,7 @@ package model
 // GOMAXPROCS that no M holds now moves its local run queue to the global queue before it
 // becomes P_DEAD, and the work check after the loop then sees it. The model has no GOMAXPROCS
 // change and empty local run queues, so the new branch is outside it; the paths it models
-// did not change.
+// did not change. retire_test.go models the GOMAXPROCS change with per-P run queues.
 //
 // Re-read for the WASI rt_safepoint (pin of rt_safepoint, now pp): on WASI the function is
 // empty, since one thread runs and no stop can be pending at a safepoint there. The model
