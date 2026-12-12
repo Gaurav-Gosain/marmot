@@ -101,4 +101,7 @@ var programKeys = map[string][2]string{
 	"deep":      {"neutral: summaries of code the module may look into", "neutral: summaries over the program's code, which the source keys cover"},
 	"byValue":   {"neutral: from the closure's own code", "neutral: from the closure's own code"},
 	"ctorSlots": {"neutral: from code the module may look into", "neutral: from the program's code, which the source keys cover"},
+
+	// Kernel funcs of -gpu builds (gpukernel.go).
+	"gpuKernels": {"neutral: kernel funcs of the package's own source, marked only with -gpu (key base)", "neutral: kernel funcs of the package's own source, marked only with -gpu (key base)"},
 }

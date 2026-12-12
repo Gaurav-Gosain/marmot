@@ -921,8 +921,13 @@ KernelResult compileGpuKernel(Module &host, Function *k, StringRef name, std::ve
   Value *glob = PoisonValue::get(dt);
   for (unsigned j = 0; j < 3; j++) {
     char d = "xyz"[j];
-    glob = b.CreateInsertValue(
-        glob, b.CreateAdd(b.CreateMul(sreg("ctaid", d), sreg("ntid", d)), sreg("tid", d)), j);
+    // One read per statement: the order of a call's arguments is the
+    // compiler's (backend/test/driver/arg-order.mlir).
+    Value *group = sreg("ctaid", d);
+    Value *size = sreg("ntid", d);
+    Value *local = sreg("tid", d);
+    Value *g = b.CreateAdd(b.CreateMul(group, size), local);
+    glob = b.CreateInsertValue(glob, g, j);
   }
   th = b.CreateInsertValue(th, glob, 0);
   th = b.CreateInsertValue(th, dim(dt, "tid"), 1);
