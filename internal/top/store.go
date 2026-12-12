@@ -53,11 +53,14 @@ type laneCols struct {
 	blockK  []uint64 // the blocking site (blockKey) while blocked
 }
 
-// blkCols: one row per block that ended (generation, site, duration).
+// blkCols: one row per block that ended: generation, site, duration, and
+// the group and goroutine that blocked.
 type blkCols struct {
-	gen []int64
-	key []uint64
-	dur []int64
+	gen   []int64
+	key   []uint64
+	dur   []int64
+	group []uint32
+	gid   []uint64
 }
 
 // A blockKey packs the string ids of a wait reason and a stack.
@@ -258,10 +261,12 @@ func (s *Store) compact(from, gen int64) {
 	for i := range s.blk.gen {
 		if s.blk.gen[i] >= gen {
 			s.blk.gen[k], s.blk.key[k], s.blk.dur[k] = s.blk.gen[i], s.blk.key[i], s.blk.dur[i]
+			s.blk.group[k], s.blk.gid[k] = s.blk.group[i], s.blk.gid[i]
 			k++
 		}
 	}
 	s.blk.gen, s.blk.key, s.blk.dur = s.blk.gen[:k], s.blk.key[:k], s.blk.dur[:k]
+	s.blk.group, s.blk.gid = s.blk.group[:k], s.blk.gid[:k]
 	// Segments, and which lanes keep one.
 	keep := make([]bool, len(s.lane.gid))
 	k = 0
@@ -310,12 +315,23 @@ func (s *Store) stackID(st trace.Stack, n int) uint32 {
 	for f := range st.Frames() {
 		frames = append(frames, f)
 	}
+	// Start at the innermost frame of the program's own code, and name the
+	// library function it called after it: "main.worker:29 < ... · in
+	// sync.(*Mutex).Lock:46". Without such a frame, start outside the
+	// runtime.
 	i := 0
-	for i < len(frames) && strings.HasPrefix(frames[i].Func, "runtime.") {
+	for i < len(frames) && !userFunc(frames[i].Func) {
 		i++
 	}
+	in := i > 0 && i < len(frames)
 	if i == len(frames) {
 		i = 0
+		for i < len(frames) && strings.HasPrefix(frames[i].Func, "runtime.") {
+			i++
+		}
+		if i == len(frames) {
+			i = 0
+		}
 	}
 	var b strings.Builder
 	for j, f := range frames[i:min(i+n, len(frames))] {
@@ -323,6 +339,9 @@ func (s *Store) stackID(st trace.Stack, n int) uint32 {
 			b.WriteString(" < ")
 		}
 		fmt.Fprintf(&b, "%s:%d", shortFunc(f.Func), f.Line)
+	}
+	if in {
+		fmt.Fprintf(&b, "%s%s:%d", stackIn, shortFunc(frames[i-1].Func), frames[i-1].Line)
 	}
 	id := s.strs.id(b.String())
 	s.stackIDs[key] = id
@@ -362,6 +381,8 @@ func (s *Store) goTransition(t trace.Time, st trace.StateTransition) {
 			s.blk.gen = append(s.blk.gen, s.cur.Gen)
 			s.blk.key = append(s.blk.key, s.lane.blockK[l])
 			s.blk.dur = append(s.blk.dur, int64(t)-at)
+			s.blk.group = append(s.blk.group, s.lane.group[l])
+			s.blk.gid = append(s.blk.gid, uint64(gid))
 		}
 	}
 	if to == trace.GoNotExist {
@@ -423,6 +444,26 @@ func groupOf(st trace.Stack) (string, bool) {
 	return "", false
 }
 
+// stackIn joins the frames of a stack name to the library function that
+// its first frame called.
+const stackIn = " · in "
+
+// userFunc reports whether fn is the program's own code: not a package of
+// the standard library (whose import paths have no dot in the first
+// element), except main, and not a wrapper of a go statement.
+func userFunc(fn string) bool {
+	if fn == "" || strings.Contains(fn, "$thunk") || strings.Contains(fn, ".gowrap") {
+		return false
+	}
+	path := fn
+	if i := strings.LastIndexByte(path, '/'); i >= 0 {
+		first, _, _ := strings.Cut(path, "/")
+		return strings.Contains(first, ".")
+	}
+	pkg, _, _ := strings.Cut(path, ".")
+	return pkg == "main"
+}
+
 // shortFunc drops the package path from a function name.
 func shortFunc(fn string) string {
 	if i := strings.LastIndexByte(fn, '/'); i >= 0 {
@@ -465,7 +506,7 @@ func (s *Store) Snapshot() Snapshot {
 	}
 	snap.Seg = segCols{slices.Clone(s.seg.from), slices.Clone(s.seg.to), slices.Clone(s.seg.lane), slices.Clone(s.seg.state), slices.Clone(s.seg.reason)}
 	snap.Lane = laneCols{slices.Clone(s.lane.gid), slices.Clone(s.lane.group), slices.Clone(s.lane.open), slices.Clone(s.lane.dead), slices.Clone(s.lane.blockAt), slices.Clone(s.lane.blockK)}
-	snap.Blk = blkCols{slices.Clone(s.blk.gen), slices.Clone(s.blk.key), slices.Clone(s.blk.dur)}
+	snap.Blk = blkCols{slices.Clone(s.blk.gen), slices.Clone(s.blk.key), slices.Clone(s.blk.dur), slices.Clone(s.blk.group), slices.Clone(s.blk.gid)}
 	return snap
 }
 
@@ -489,6 +530,19 @@ func (sn *Snapshot) Group(l int) string {
 type Blocked struct {
 	Reason, Stack string
 	D             time.Duration
+	key           uint64
+}
+
+// A blockFilter picks the blocks of one group or one goroutine. The zero
+// value picks all.
+type blockFilter struct {
+	group          uint32
+	gid            uint64
+	byGroup, byGid bool
+}
+
+func (f blockFilter) has(group uint32, gid uint64) bool {
+	return (!f.byGroup || group == f.group) && (!f.byGid || gid == f.gid)
 }
 
 // TopBlocked sums the blocked time of generations [g0, g1] by site,
@@ -496,22 +550,28 @@ type Blocked struct {
 // blocks still going at the end of the trace (counted from the start of
 // g0, at most).
 func (sn *Snapshot) TopBlocked(g0, g1 int64, from trace.Time, ongoing bool, n int) []Blocked {
-	sum := map[uint64]int64{}
+	return sn.topBlocked(nil, map[uint64]int64{}, g0, g1, from, ongoing, blockFilter{}, n)
+}
+
+// topBlocked is TopBlocked of the blocks f picks. It appends to dst and
+// sums in sum, so a caller can reuse both.
+func (sn *Snapshot) topBlocked(dst []Blocked, sum map[uint64]int64, g0, g1 int64, from trace.Time, ongoing bool, f blockFilter, n int) []Blocked {
+	clear(sum)
 	for i, g := range sn.Blk.gen {
-		if g >= g0 && g <= g1 {
+		if g >= g0 && g <= g1 && f.has(sn.Blk.group[i], sn.Blk.gid[i]) {
 			sum[sn.Blk.key[i]] += sn.Blk.dur[i]
 		}
 	}
 	if ongoing {
 		for l, at := range sn.Lane.blockAt {
-			if at != 0 && sn.Lane.group[l] != 0 && sn.Strs[sn.Lane.group[l]] != tracerGroup {
+			if at != 0 && sn.Lane.group[l] != 0 && sn.Strs[sn.Lane.group[l]] != tracerGroup && f.has(sn.Lane.group[l], sn.Lane.gid[l]) {
 				sum[sn.Lane.blockK[l]] += int64(sn.Last) - max(at, int64(from))
 			}
 		}
 	}
-	out := make([]Blocked, 0, len(sum))
+	out := dst[:0]
 	for k, d := range sum {
-		out = append(out, Blocked{sn.Strs[k>>32], sn.Strs[uint32(k)], time.Duration(d)})
+		out = append(out, Blocked{sn.Strs[k>>32], sn.Strs[uint32(k)], time.Duration(d), k})
 	}
 	slices.SortFunc(out, func(a, b Blocked) int {
 		return cmp.Or(cmp.Compare(b.D, a.D), cmp.Compare(a.Reason, b.Reason), cmp.Compare(a.Stack, b.Stack))

@@ -271,9 +271,17 @@ from its start with no change to it, run it with `MARMOT_TRACE=v2=PATH`:
 - The trace ends with the last generation that ended before the program exited.
 - The tracer works in native builds without `-race` and `-static`.
 
-`marmot top` shows a running program from its trace: a strip of heap, goroutines, GC cycles and
-stop-the-world pauses per generation, goroutine lanes coloured by state and wait reason, and the
-sites that blocked the longest.
+`marmot top` shows a running program from its trace. The screen has these parts:
+
+- A header with the live numbers of the window and a histogram of the heap per generation.
+- A strip of goroutines, GC cycles and stop-the-world pauses per generation. A band marks the window.
+- Goroutine lanes over the window, coloured by state and wait reason. A row is all goroutines, a
+  group of goroutines with the same start function, or one goroutine of an open group.
+- A detail pane for the selected row: time in each state, the sites that blocked the longest, and
+  the goroutines with their state now.
+
+A terminal of 150 by 40 or more shows the lanes and the detail pane side by side. A smaller
+terminal stacks them.
 
     marmot top app.trace          # follow a trace that a program writes
     marmot top -- ./app ARGS      # run the program with the tracer on and follow it
@@ -290,7 +298,18 @@ another.
 | f | follow the newest generation |
 | space | pause the view |
 | up, down, enter | select a group, open it into its goroutines |
+| esc | clear the selected blocking site |
 | q | quit |
+
+| Mouse | Action |
+|---|---|
+| click on the strip or the histogram | move the end of the window to that generation |
+| drag on the strip or the histogram | set the window to the generations under the drag |
+| wheel on the strip | move the window by one generation; with shift, widen or narrow it |
+| click on a row | select the row; a second click opens or closes a group |
+| wheel on the lanes | scroll the rows |
+| click on a blocking site | mark the rows whose goroutines blocked there; a second click clears it |
+| pointer on the strip | show the numbers of the generation under the pointer |
 
 | Flag | Default | Meaning |
 |---|---|---|

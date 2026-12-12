@@ -20,7 +20,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // Config is what marmot top runs.
@@ -110,6 +109,7 @@ func plain(w io.Writer, st *Store, title, prog string) error {
 		}
 		return err
 	}
-	_, err := fmt.Fprintln(w, ansi.Strip(m.render()))
+	m.draw()
+	_, err := fmt.Fprintln(w, string(m.cv.plain()))
 	return err
 }

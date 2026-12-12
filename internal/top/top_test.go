@@ -2,6 +2,7 @@ package top
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,7 @@ import (
 	"golang.org/x/exp/trace"
 )
 
-var update = flag.Bool("update", false, "rewrite testdata/render.golden")
+var update = flag.Bool("update", false, "rewrite testdata/render-*.golden")
 
 // testdata/fixture.trace: testdata/fixture built by marmot with
 // MARMOT_TRACE_V2=1 and run with MARMOT_TRACE=v2=PATH and
@@ -116,32 +117,61 @@ func TestTail(t *testing.T) {
 	}
 }
 
-// The screen at 100 by 32 matches testdata/render.golden (go test -update
-// rewrites it), and no line is wider than the screen.
+// The screen at each size matches testdata/render-WxH.golden (go test
+// -update rewrites it), every line is the width of the screen, and the
+// encoded frame shows the same text as the plain one.
 func TestRender(t *testing.T) {
-	m := newModel(load(t, 1000, 1<<20), "fixture")
-	m.Update(tickMsg{})
-	m.key("left")
-	m.key("enter")
-	out := ansi.Strip(m.render())
-	for i, l := range strings.Split(out, "\n") {
-		if w := ansi.StringWidth(l); w > m.w {
-			t.Errorf("line %d is %d wide, over %d: %q", i+1, w, m.w, l)
+	for _, s := range sizes {
+		t.Run(fmt.Sprintf("%dx%d", s[0], s[1]), func(t *testing.T) {
+			m := frameModel(t, s[0], s[1])
+			m.draw()
+			out := string(m.cv.plain())
+			lines := strings.Split(out, "\n")
+			enc := strings.Split(ansi.Strip(string(m.cv.ansi())), "\n")
+			if len(enc) != s[1] || len(lines) != s[1] {
+				t.Fatalf("%d encoded lines and %d plain lines, want %d", len(enc), len(lines), s[1])
+			}
+			for i, l := range enc {
+				if w := ansi.StringWidth(l); w != s[0] {
+					t.Errorf("line %d is %d wide, want %d: %q", i+1, w, s[0], l)
+				}
+				if strings.TrimRight(l, " ") != lines[i] {
+					t.Errorf("line %d encodes as %q, plain %q", i+1, l, lines[i])
+				}
+			}
+			golden := fmt.Sprintf("testdata/render-%dx%d.golden", s[0], s[1])
+			if *update {
+				os.WriteFile(golden, []byte(out), 0o644)
+			}
+			want, err := os.ReadFile(golden)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out != string(want) {
+				t.Errorf("render differs from %s (go test -update rewrites it):\n%s", golden, out)
+			}
+		})
+	}
+}
+
+// Stack names start at the program's own code: main, or a module path
+// with a dot in its first element; not the standard library and not the
+// wrappers of go statements.
+func TestUserFunc(t *testing.T) {
+	for fn, want := range map[string]bool{
+		"main.worker":                      true,
+		"main.main$thunk1":                 false,
+		"github.com/a/b.(*T).Run":          true,
+		"example.com/x.F.gowrap1":          false,
+		"sync.(*Mutex).Lock":               false,
+		"internal/poll.(*FD).Read":         false,
+		"runtime.gopark":                   false,
+		"golang.org/x/exp/trace.NewReader": true,
+		"":                                 false,
+	} {
+		if got := userFunc(fn); got != want {
+			t.Errorf("userFunc(%q) = %v, want %v", fn, got, want)
 		}
-	}
-	if n := strings.Count(out, "\n") + 1; n > m.h {
-		t.Errorf("%d lines, over %d", n, m.h)
-	}
-	golden := "testdata/render.golden"
-	if *update {
-		os.WriteFile(golden, []byte(out), 0o644)
-	}
-	want, err := os.ReadFile(golden)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out != string(want) {
-		t.Errorf("render differs from %s (go test -update rewrites it):\n%s", golden, out)
 	}
 }
 
