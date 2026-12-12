@@ -25,11 +25,16 @@ let ex = null; // the instance's exports
 let env = {}; // the bindings of the latest request
 const requests = new Map(); // id -> request state
 const results = new Map(); // handle -> { status, bytes }
+const contexts = new Map(); // request id -> { ctx, pending promises, ended }, while it lives
 let nextId = 1;
 let nextHandle = 1;
 let timer = null;
 let timerAt = Infinity;
 let objectState = null; // the Durable Object's state, in its isolate
+// current is the request whose event runs now (its id), or 0 outside a
+// request: startup, a timer of no request, a WebSocket event, an alarm.
+let current = 0;
+let timerOwner = 0; // the context that made Go's timeout
 let alarmAt = Infinity; // when the object's alarm fires
 const ALARM_MS = 50;
 // KEEP_MS: while a WebSocket is open, an alarm comes at least this often.
@@ -290,11 +295,104 @@ function stop(e) {
     } catch {}
   }
   sockets.clear();
-  for (const r of requests.values()) {
-    r.reject(e);
-    r.done();
+  // Each request ends in its own context: this one now, the others at
+  // their next poll.
+  const r = requests.get(current);
+  if (r) flush(r);
+}
+
+// ---- request contexts ----
+//
+// workerd runs each request in its own context and runs a continuation
+// only in the context that made the promise. Go does not know about
+// contexts: an event of request B can run the goroutine of request A (a
+// lock or a channel that B releases), and A's handler then writes A's
+// response inside B's event. workerd cancels A as hung when A has no
+// event of its own pending, and a stream that B makes cannot be A's body.
+// So:
+//
+//   - Response calls from Go only queue on the request (r.ops). The
+//     queue is delivered in the request's own context: at once when Go
+//     runs in it, else at the request's next poll.
+//   - A request that waits keeps a poll timer in its own context. The
+//     poll delivers the queue and keeps the request live. It backs off
+//     from POLL_MIN_MS to POLL_MAX_MS while nothing arrives: a wake costs
+//     CPU time, which Workers bills.
+//   - A promise that Go starts (KV, D1, fetch) keeps the context that
+//     made it alive until it settles (waitUntil), or its continuation,
+//     the answer to Go, is lost when that request ends first.
+//   - Go's timeout runs in the context that set it. When that request has
+//     ended, the timeout never fires: a poll that finds it overdue runs Go
+//     in its own context.
+const POLL_MIN_MS = 1;
+const POLL_MAX_MS = 50;
+
+// run runs f, a call into Go, as an event of context c: it sets Go's
+// next timeout from c, then delivers what Go queued for c's own request.
+function run(c, f) {
+  const prev = current;
+  current = c;
+  try {
+    after(call(f));
+  } finally {
+    current = prev;
+    const r = requests.get(c);
+    if (r) flush(r);
   }
-  requests.clear();
+}
+
+// flush delivers r's queued response calls. It runs in r's context only.
+function flush(r) {
+  if (stopped && !r.ended) {
+    if (r.writer) r.writer.abort(stopped).catch(() => {});
+    else r.resolve(new Response(stoppedText(), { status: 500 }));
+    r.ops.length = 0;
+    finish(r);
+    return;
+  }
+  if (r.ops.length === 0) return;
+  r.wait = POLL_MIN_MS;
+  for (const op of r.ops) {
+    if (op.status !== undefined) {
+      const { readable, writable } = new TransformStream();
+      r.writer = writable.getWriter();
+      const nobody = op.status === 204 || op.status === 304 || r.method === "HEAD";
+      r.resolve(new Response(nobody ? null : readable, { status: op.status, headers: op.headers }));
+    } else if (op.chunk) {
+      r.writer.write(op.chunk);
+    } else {
+      if (r.writer) r.writer.close();
+      else r.resolve(new Response(null, { status: 200 }));
+      finish(r);
+    }
+  }
+  r.ops.length = 0;
+}
+
+function finish(r) {
+  r.ended = true;
+  requests.delete(r.id);
+  if (r.poll !== null) clearTimeout(r.poll);
+  r.poll = null;
+  r.done();
+}
+
+// poll wakes r in its own context until its response has ended.
+function poll(r) {
+  r.poll = setTimeout(() => {
+    r.poll = null;
+    if (!stopped && timer !== null && timerAt < Date.now()) {
+      // Go's timeout is overdue: the request that set it has ended.
+      clearTimeout(timer);
+      timer = null;
+      timerAt = Infinity;
+      run(r.id, () => ex.marmot_host_tick());
+    }
+    flush(r);
+    if (r.ended) return;
+    r.wait = Math.min(r.wait * 2, POLL_MAX_MS);
+    poll(r);
+  }, r.wait);
 }
 
 const stoppedText = () => "the Go program stopped: " + ((stopped && stopped.message) || stopped) + "\n";
@@ -328,10 +426,11 @@ function after(ns) {
   }
   if (timer !== null) clearTimeout(timer);
   timerAt = at;
+  timerOwner = current;
   timer = setTimeout(() => {
     timer = null;
     timerAt = Infinity;
-    after(call(() => ex.marmot_host_tick()));
+    run(timerOwner, () => ex.marmot_host_tick());
   }, ms);
 }
 
@@ -339,10 +438,18 @@ function after(ns) {
 // it settles.
 function track(p) {
   const h = nextHandle++;
-  p.then(
-    (r) => results.set(h, r),
-    (e) => results.set(h, { status: 2, bytes: enc.encode(String(e && e.message ? e.message : e)) }),
-  ).then(() => stopped || after(call(() => ex.marmot_host_complete(h))));
+  const owner = current;
+  const settled = p
+    .then(
+      (r) => results.set(h, r),
+      (e) => results.set(h, { status: 2, bytes: enc.encode(String(e && e.message ? e.message : e)) }),
+    )
+    .then(() => stopped || run(owner, () => ex.marmot_host_complete(h)));
+  const c = contexts.get(owner);
+  if (c) {
+    c.pending++;
+    c.ctx.waitUntil(settled.catch(() => {}).then(() => --c.pending === 0 && c.ended && contexts.delete(owner)));
+  }
   return h;
 }
 
@@ -464,21 +571,18 @@ const workers = {
   resp_start(id, status, hp, hn) {
     const r = requests.get(id);
     const [headers] = readHeaders(bytes(hp, hn));
-    const { readable, writable } = new TransformStream();
-    r.writer = writable.getWriter();
-    const nobody = status === 204 || status === 304 || r.method === "HEAD";
-    r.resolve(new Response(nobody ? null : readable, { status, headers }));
+    r.ops.push({ status, headers });
+    if (current === id) flush(r);
   },
   resp_write(id, p, n) {
     const r = requests.get(id);
-    r.writer.write(bytes(p, n));
+    r.ops.push({ chunk: bytes(p, n) });
+    if (current === id) flush(r);
   },
   resp_end(id) {
     const r = requests.get(id);
-    requests.delete(id);
-    if (r.writer) r.writer.close();
-    else r.resolve(new Response(null, { status: 200 }));
-    r.done();
+    r.ops.push({ end: true });
+    if (current === id) flush(r);
   },
   env_get(np, nn, p, n) {
     const v = env[str(np, nn)];
@@ -712,7 +816,7 @@ let goStarted = false;
 async function handle(request, bindings, ctx) {
   if (stopped) return new Response(stoppedText(), { status: 500 });
   env = bindings;
-  if (!goStarted) {
+  if (!goStarted && isUpgrade(request)) {
     goStarted = true;
     after(call(() => ex.marmot_host_tick()));
   }
@@ -726,16 +830,35 @@ async function handle(request, bindings, ctx) {
   const id = nextId++;
   let done;
   const finished = new Promise((r) => (done = r));
-  if (ctx) ctx.waitUntil(finished);
+  if (ctx) {
+    // The context lives while the response streams and while promises
+    // that Go started in it are pending.
+    ctx.waitUntil(finished);
+    const c = { ctx, pending: 0, ended: false };
+    contexts.set(id, c);
+    finished.then(() => (c.ended = true) && c.pending === 0 && contexts.delete(id));
+  }
   return new Promise((resolve, reject) => {
-    requests.set(id, { record: concat(parts), body, method: request.method, resolve, reject, done, writer: null });
+    const r = {
+      id, record: concat(parts), body, method: request.method, resolve, reject, done,
+      writer: null, ops: [], ended: false, poll: null, wait: POLL_MIN_MS,
+    };
+    requests.set(id, r);
     try {
-      after(call(() => ex.marmot_workers_request(id)));
+      if (!goStarted) {
+        goStarted = true;
+        run(id, () => ex.marmot_host_tick());
+      }
+      if (!r.ended) run(id, () => ex.marmot_workers_request(id));
     } catch (e) {
-      requests.delete(id);
-      done();
-      reject(e);
+      if (!r.ended) {
+        requests.delete(id);
+        done();
+        reject(e);
+      }
+      return;
     }
+    if (!r.ended) poll(r);
   });
 }
 

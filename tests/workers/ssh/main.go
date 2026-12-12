@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/Gaurav-Gosain/marmot/workers"
@@ -30,11 +32,54 @@ func main() {
 	// A level takes about 2.7 KiB or more of wasm stack in dev and in
 	// -release, so 32 levels need more than 64 KiB and fit in 256 KiB.
 	// mock.mjs checks the default stack size with it, and a stack overflow.
+	// /wait?k=K waits until /release?k=K&how=HOW closes gate K: at once
+	// (now), from a timer after the release request has ended (later), or
+	// after a KV write that the release request started and did not wait
+	// for (kv). The waiting request is released inside another request's
+	// event, which workerd does not let answer it.
+	http.HandleFunc("/wait", func(w http.ResponseWriter, r *http.Request) {
+		<-gate(r.FormValue("k"))
+		fmt.Fprintln(w, "released", r.FormValue("k"))
+	})
+	http.HandleFunc("/release", func(w http.ResponseWriter, r *http.Request) {
+		c := gate(r.FormValue("k"))
+		switch how := r.FormValue("how"); how {
+		case "later":
+			time.AfterFunc(300*time.Millisecond, func() { close(c) })
+		case "kv":
+			go func() {
+				if err := workers.KV("KV").Put(context.Background(), "release", []byte("x"), 0); err != nil {
+					fmt.Println("release: kv:", err)
+				}
+				close(c)
+			}()
+		default:
+			close(c)
+		}
+		fmt.Fprintln(w, "release", r.FormValue("k"))
+	})
 	http.HandleFunc("/deep", func(w http.ResponseWriter, r *http.Request) {
 		n, _ := strconv.Atoi(r.FormValue("n"))
 		fmt.Fprintln(w, "deep", n, deep(n))
 	})
 	workers.Serve(nil)
+}
+
+var (
+	gateMu sync.Mutex
+	gates  = map[string]chan struct{}{}
+)
+
+// gate returns the channel named k.
+func gate(k string) chan struct{} {
+	gateMu.Lock()
+	defer gateMu.Unlock()
+	c := gates[k]
+	if c == nil {
+		c = make(chan struct{})
+		gates[k] = c
+	}
+	return c
 }
 
 func config() *ssh.ServerConfig {

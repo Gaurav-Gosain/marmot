@@ -15,6 +15,8 @@
 # MARMOT_BIN names the marmot binary (default build/bin/marmot). WRANGLER
 # names wrangler (default wrangler on PATH). NODE names node and GO names go
 # (defaults on PATH). Without wrangler or ssh, the wrangler runs are skipped.
+# WORKER_MJS names a worker.mjs to use in place of the one marmot writes:
+# a check that the tests fail with an older one.
 set -u
 cd "$(dirname "$0")/../../.."
 ROOT=$(pwd)
@@ -36,6 +38,9 @@ if ! (cd tests/workers/ssh && "$MARMOT" build -target workers -release -o "$work
 	echo "FAIL ssh: marmot build"
 	cat "$work/build.log"
 	exit 1
+fi
+if [ -n "${WORKER_MJS:-}" ]; then
+	cp "$WORKER_MJS" "$work/w/dist/worker.mjs" || exit 1
 fi
 if ! (cd tests/workers/ssh && "$GO" build -o "$work/client" ./client) > "$work/client.log" 2>&1; then
 	echo "FAIL ssh: go build ./client"
@@ -86,6 +91,23 @@ sshrun() {
 		fail=1
 	fi
 }
+# release HOW: GET /wait?k=HOW blocks until GET /release?k=HOW&how=HOW
+# releases it (main.go). The wait request ends inside another request's
+# event. workerd cancels a request whose answer depends on another
+# request ("hung"), so the wait must still get its 200.
+release() {
+	curl -s --max-time 15 "http://127.0.0.1:$port/wait?k=$1" > "$work/wait.txt" 2>&1 &
+	cp=$!
+	sleep 1
+	rel=$(curl -s --max-time 10 "http://127.0.0.1:$port/release?k=$1&how=$1")
+	wait $cp
+	if [ "$(cat "$work/wait.txt")" = "released $1" ]; then
+		echo "ok   release from another request: $1"
+	else
+		echo "FAIL release from another request: $1: the wait got: $(head -c 300 "$work/wait.txt"), the release got: $rel"
+		fail=1
+	fi
+}
 for mode in object plain; do
 	if [ $mode = object ]; then
 		cat > "$work/w/wrangler.jsonc" << EOF
@@ -98,7 +120,7 @@ for mode in object plain; do
 }
 EOF
 	else
-		printf '{ "name": "ssh", "main": "dist/worker.mjs", "compatibility_date": "2026-11-01" }\n' > "$work/w/wrangler.jsonc"
+		printf '{ "name": "ssh", "main": "dist/worker.mjs", "compatibility_date": "2026-11-01", "kv_namespaces": [{ "binding": "KV", "id": "local" }] }\n' > "$work/w/wrangler.jsonc"
 	fi
 	if ! serve; then
 		fail=1
@@ -108,6 +130,11 @@ EOF
 	sshrun "$mode, mlkem768x25519, whole messages" 0 mlkem768x25519-sha256
 	sshrun "$mode, curve25519, 1-byte messages" 1 curve25519-sha256
 	sshrun "$mode, mlkem768x25519, 7-byte messages" 7 mlkem768x25519-sha256
+	if [ $mode = plain ]; then
+		release now
+		release later
+		release kv
+	fi
 	stop
 	if [ $fail = 1 ]; then
 		echo "-- wrangler log ($mode)"
