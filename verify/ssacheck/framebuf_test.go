@@ -23,6 +23,10 @@ func made(n int) int { b := make([]int, n); b[0] = 1; return len(b) }
 
 func madeKept(n int) { gb = make([]byte, n) }
 
+func minKept(b []byte) { gs = min(string(b), "z") }
+
+func maxLocal(b []byte) int { return len(max(string(b), "z")) }
+
 func loopPhi(xs []string) int {
 	var last []byte
 	n := 0
@@ -49,6 +53,7 @@ func TestFrameBuffers(t *testing.T) {
 	}{
 		{"local", false}, {"kept", true}, {"keptBytes", true}, {"written", false},
 		{"made", false}, {"madeKept", true}, {"loopPhi", true},
+		{"minKept", true}, {"maxLocal", false},
 	} {
 		fn := pkg.Func(c.fn)
 		var vals []ssa.Value

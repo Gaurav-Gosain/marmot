@@ -621,7 +621,13 @@ func (c *esc) call(cc *ssa.CallCommon, t ssa.Value, res ssa.Value, seen map[ssa.
 				return "its elements copied out by copy" // pointers out of t's graph
 			}
 			return ""
-		case "len", "cap", "print", "println", "min", "max", "clear":
+		case "len", "cap", "print", "println", "clear":
+			return ""
+		case "min", "max":
+			// The result is one of the arguments: a string result shares t's bytes.
+			if res != nil && !noPtr(res.Type()) {
+				return c.leaksFrom(res, seen, inCycle, ret)
+			}
 			return ""
 		case "ssa:wrapnilchk":
 			if res != nil {

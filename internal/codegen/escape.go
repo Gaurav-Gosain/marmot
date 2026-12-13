@@ -393,8 +393,9 @@ func (p *Program) callLeaksF(q *escQuery, c *ssa.CallCommon, v ssa.Value, res ss
 	case *ssa.Builtin:
 		switch fn.Name() {
 		case "len", "cap", "print", "println", "copy", "ssa:wrapnilchk", "min", "max", "clear":
-			// ssa:wrapnilchk returns its argument.
-			if fn.Name() == "ssa:wrapnilchk" && res != nil {
+			// ssa:wrapnilchk returns its argument. min and max return one of
+			// theirs: a string result shares v's bytes.
+			if res != nil && (fn.Name() == "ssa:wrapnilchk" || isString(res.Type()) && (fn.Name() == "min" || fn.Name() == "max")) {
 				return p.escapesF(q, res, seen, noPhi, ret)
 			}
 			return false
