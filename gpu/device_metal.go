@@ -37,7 +37,9 @@ func rt_metal_launch(pipe uintptr, gx, gy, gz, bx, by, bz uint32, bufs unsafe.Po
 // platformDevice is the Mac's GPU through Metal, or nil when there is none
 // or MARMOT_GPU=0.
 func platformDevice() *Device {
-	if rt_metal_available() == 0 {
+	// A -race build runs kernels on the CPU device, so the race detector
+	// checks every thread (race.go), as on CUDA.
+	if raceEnabled || rt_metal_available() == 0 {
 		return nil
 	}
 	return &Device{name: "metal", be: &metalBackend{pipes: map[*Info]uintptr{}}}
