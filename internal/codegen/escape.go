@@ -798,7 +798,7 @@ func (p *Program) localOnlyUses(v ssa.Value) (ok, viaCall bool) {
 				return false, false
 			}
 		case *ssa.Call:
-			if !optEscNoescArgs || !p.noescapeBodyless(x.Common()) || x.Common().Value == v {
+			if !optEscNoescArgs || !p.noescapeBodyless(x.Parent(), x.Common()) || x.Common().Value == v {
 				return false, false
 			}
 			viaCall = true
@@ -809,10 +809,14 @@ func (p *Program) localOnlyUses(v ssa.Value) (ok, viaCall bool) {
 	return true, viaCall
 }
 
-// noescapeBodyless reports whether c statically calls a function without a
-// body (assembly) marked //go:noescape.
-func (p *Program) noescapeBodyless(c *ssa.CallCommon) bool {
-	fn := c.StaticCallee()
+// noescapeBodyless reports whether c, a call in from, statically calls a
+// function without a body (assembly) marked //go:noescape. It looks only at
+// callees of from's unit (calleeFor): the pragmas of other units are not
+// known in an incremental build, so the answer must not depend on them.
+// Assembly is called by the Go wrappers of its own package, so this keeps
+// the cases that matter.
+func (p *Program) noescapeBodyless(from *ssa.Function, c *ssa.CallCommon) bool {
+	fn := p.calleeFor(from, c)
 	return fn != nil && len(fn.Blocks) == 0 && p.pragmas[fn]&pragmaNoescape != 0
 }
 
