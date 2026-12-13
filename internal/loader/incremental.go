@@ -371,6 +371,9 @@ func (st *incrState) writeCache(key string, tpkg *types.Package, m *pkgMeta) err
 // WriteAtomic writes path as writeAtomic does.
 func WriteAtomic(path string, data []byte) error { return writeAtomic(path, data) }
 
+// closeFile closes f (a test makes it fail).
+var closeFile = (*os.File).Close
+
 // writeAtomic writes path through a temporary file of its own, so that
 // builds sharing the cache never see or rename each other's partial files.
 func writeAtomic(path string, data []byte) error {
@@ -379,7 +382,8 @@ func writeAtomic(path string, data []byte) error {
 		return err
 	}
 	_, err = f.Write(data)
-	if cerr := f.Close(); err == nil {
+	// A failed Close can leave the file short: it must not be renamed.
+	if cerr := closeFile(f); err == nil {
 		err = cerr
 	}
 	if err == nil {
