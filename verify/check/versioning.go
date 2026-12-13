@@ -238,6 +238,24 @@ func (c *vChecker) build() error {
 				}
 			}
 		case "other":
+			if e.Kind == "addrec" && len(e.Args) == 2 {
+				// An affine add recurrence {a,+,b}<L> is a + b*k_L, k_L the iteration of L
+				// (mod 2^64, as SCEV's recurrences are), so recurrences of an outer loop in
+				// lo, hi, mn and mx cancel as they do in the pass.
+				if i := strings.LastIndex(e.Text, "<%"); i >= 0 && strings.HasSuffix(e.Text, ">") {
+					a, err := get(e.Args[0], depth+1)
+					if err != nil {
+						return nil, err
+					}
+					b, err := get(e.Args[1], depth+1)
+					if err != nil {
+						return nil, err
+					}
+					k := poly{"iter:" + strings.ReplaceAll(e.Text[i+1:len(e.Text)-1], "*", "·"): 1}
+					p = a.add(b.mul(k), 1)
+					break
+				}
+			}
 			var ks []string
 			for _, a := range e.Args {
 				q, err := get(a, depth+1)

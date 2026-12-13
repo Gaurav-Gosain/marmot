@@ -123,6 +123,28 @@ func TestVersionRejected(t *testing.T) {
 	}
 }
 
+// The row cut of a blocked loop (tests/run/opt/loops_vector_tail.go): lo = hi is a recurrence
+// {%a,+,%t}<%outer> of an enclosing loop, and mx = {%a + btc,+,%t}<%outer>, which is hi + btc
+// only when recurrences are a + b*k of their loop.
+func TestVersionOuterAddrec(t *testing.T) {
+	l := vFixture()
+	l.Exprs = append(l.Exprs,
+		vExpr{ID: 14, Op: "sym", Text: "%a"}, vExpr{ID: 15, Op: "sym", Text: "%t"},
+		vExpr{ID: 16, Op: "other", Kind: "addrec", Text: "{%a,+,%t}<%outer>", Args: []int{14, 15}},
+		vExpr{ID: 17, Op: "add", Args: []int{14, 2}},
+		vExpr{ID: 18, Op: "other", Kind: "addrec", Text: "{(%a + %btc),+,%t}<%outer>", Args: []int{17, 15}})
+	x := l.Checks[0].X.Aff
+	x.Lo, x.Hi, x.Mn, x.Mx = 16, 16, 16, 18
+	l.Conds = append(l.Conds, vCond{"sle", 16, 7}, vCond{"sge", 16, 8}, vCond{"sge", 16, 0}, vCond{"slt", 18, 3})
+	if bad := CheckVersionLoop(&l); len(bad) > 0 {
+		t.Fatal(bad)
+	}
+	l.Exprs[18].Text = "{(%a + %btc),+,%t}<%other>" // a recurrence of another loop
+	if bad := CheckVersionLoop(&l); !strings.Contains(strings.Join(bad, "\n"), "mn and mx") {
+		t.Fatalf("mx over another loop's recurrence is not rejected: %q", bad)
+	}
+}
+
 // Equal steps: s[len(s)-1-i] style, x = {a,+,1}, y = {b,+,1}, d = b - a.
 func TestVersionStride(t *testing.T) {
 	var l VLoop
