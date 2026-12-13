@@ -144,11 +144,24 @@ std::string fileName(llvm::DIScope *s) {
   return dir + "/" + file;
 }
 
-// The location of a call: innermost first, then each inlinedAt.
+// A C word shim (codegen's cWordWrapper, sym$cwHASH): an always_inline
+// function that only converts the arguments of a C call. gc has no frame for
+// it, so a call inlined from it belongs to the shim's call site.
+bool isCShim(llvm::DILocation *loc) {
+  llvm::DISubprogram *sp = loc->getScope() ? loc->getScope()->getSubprogram() : nullptr;
+  if (!sp)
+    return false;
+  llvm::StringRef n = sp->getLinkageName().empty() ? sp->getName() : sp->getLinkageName();
+  return n.contains("$cw");
+}
+
+// The location of a call: innermost first, then each inlinedAt. Locations
+// inside an inlined C word shim are dropped: the call is the shim's call.
 llvm::SmallVector<llvm::DILocation *, 4> callChain(llvm::Instruction &inst) {
   llvm::SmallVector<llvm::DILocation *, 4> chain;
   for (llvm::DILocation *loc = inst.getDebugLoc().get(); loc; loc = loc->getInlinedAt())
-    chain.push_back(loc);
+    if (!(chain.empty() && loc->getInlinedAt() && isCShim(loc)))
+      chain.push_back(loc);
   return chain;
 }
 
