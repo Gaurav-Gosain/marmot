@@ -51,6 +51,7 @@ need_dirs web workers vec
 suites="callback all
 deepcallers none
 export all
+frames web
 js js
 memcap none
 outptr none
