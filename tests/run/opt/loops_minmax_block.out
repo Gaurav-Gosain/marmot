@@ -1,0 +1,56 @@
+B=64 n=1 len=1 0
+blk B=64 n=1 len=0 panic: runtime error: index out of range [0] with length 0
+blkDown B=64 n=1 len=0 panic: runtime error: index out of range [0] with length 0
+B=64 n=1 len=0 0
+B=64 n=63 len=63 250480
+blk B=64 n=63 len=62 panic: runtime error: index out of range [62] with length 62
+blkDown B=64 n=63 len=62 panic: runtime error: index out of range [62] with length 62
+B=64 n=63 len=62 79918
+B=64 n=64 len=64 262608
+blk B=64 n=64 len=63 panic: runtime error: index out of range [63] with length 63
+blkDown B=64 n=64 len=63 panic: runtime error: index out of range [63] with length 63
+B=64 n=64 len=63 83856
+B=64 n=65 len=65 275088
+blk B=64 n=65 len=64 panic: runtime error: index out of range [64] with length 64
+blkDown B=64 n=65 len=64 panic: runtime error: index out of range [64] with length 64
+B=64 n=65 len=64 262608
+B=64 n=127 len=127 2050272
+blk B=64 n=127 len=126 panic: runtime error: index out of range [126] with length 126
+blkDown B=64 n=127 len=126 panic: runtime error: index out of range [126] with length 126
+B=64 n=127 len=126 843486
+B=64 n=128 len=128 2099104
+blk B=64 n=128 len=127 panic: runtime error: index out of range [127] with length 127
+blkDown B=64 n=128 len=127 panic: runtime error: index out of range [127] with length 127
+B=64 n=128 len=127 859552
+B=64 n=200 len=200 8004850
+blk B=64 n=200 len=199 panic: runtime error: index out of range [199] with length 199
+blkDown B=64 n=200 len=199 panic: runtime error: index out of range [199] with length 199
+B=64 n=200 len=199 7350314
+B=3 n=1 len=1 0
+blk B=3 n=1 len=0 panic: runtime error: index out of range [0] with length 0
+blkDown B=3 n=1 len=0 panic: runtime error: index out of range [0] with length 0
+B=3 n=1 len=0 0
+B=3 n=63 len=63 250480
+blk B=3 n=63 len=62 panic: runtime error: index out of range [62] with length 62
+blkDown B=3 n=63 len=62 panic: runtime error: index out of range [62] with length 62
+B=3 n=63 len=62 223878
+B=3 n=64 len=64 262608
+blk B=3 n=64 len=63 panic: runtime error: index out of range [63] with length 63
+blkDown B=3 n=64 len=63 panic: runtime error: index out of range [63] with length 63
+B=3 n=64 len=63 250512
+B=3 n=65 len=65 275088
+blk B=3 n=65 len=64 panic: runtime error: index out of range [64] with length 64
+blkDown B=3 n=65 len=64 panic: runtime error: index out of range [64] with length 64
+B=3 n=65 len=64 254544
+B=3 n=127 len=127 2050272
+blk B=3 n=127 len=126 panic: runtime error: index out of range [126] with length 126
+blkDown B=3 n=127 len=126 panic: runtime error: index out of range [126] with length 126
+B=3 n=127 len=126 2002266
+B=3 n=128 len=128 2099104
+blk B=3 n=128 len=127 panic: runtime error: index out of range [127] with length 127
+blkDown B=3 n=128 len=127 panic: runtime error: index out of range [127] with length 127
+B=3 n=128 len=127 2018332
+B=3 n=200 len=200 8004850
+blk B=3 n=200 len=199 panic: runtime error: index out of range [199] with length 199
+blkDown B=3 n=200 len=199 panic: runtime error: index out of range [199] with length 199
+B=3 n=200 len=199 7806646

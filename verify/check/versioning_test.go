@@ -267,3 +267,51 @@ func TestVersionPruneStrictChain(t *testing.T) {
 		t.Fatal("a pruned lower bound implied by an upper bound is not rejected")
 	}
 }
+
+// The report for a blocked loop (backend/test/loops/versioning-minmax.mlir, -loops-bcv-minmax):
+//
+//	for jj := 0; jj < n; jj += 64 { for j := jj; j < min(jj+64, n); j++ { _ = c[j] } }
+//
+// The checked value j = {{0,+,64}<outer>,+,1}<inner> has the count -1 - jj + smin(jj+64, n),
+// which varies in the outer loop; end = -1 + smin(jj+64, n). The bound is mx =
+// smin(64*btc + 63, n - 1) (expr 14).
+const vMMSrc = "{\"func\":\"blk\",\"loop\":\"blk.go:3:2\",\"exprs\":[{\"id\":0,\"op\":\"const\",\"v\":\"-1\"},{\"id\":1,\"op\":\"const\",\"v\":\"63\"},{\"id\":2,\"op\":\"sym\",\"text\":\"%u0\"},{\"id\":3,\"op\":\"add\",\"args\":[1,2]},{\"id\":4,\"op\":\"const\",\"v\":\"64\"},{\"id\":5,\"op\":\"other\",\"kind\":\"udiv\",\"text\":\"((63 + %2) /u 64)\",\"args\":[3,4]},{\"id\":6,\"op\":\"add\",\"args\":[0,5]},{\"id\":7,\"op\":\"const\",\"v\":\"0\"},{\"id\":8,\"op\":\"other\",\"kind\":\"addrec\",\"text\":\"{0,+,64}<%.preheader5>\",\"args\":[7,4]},{\"id\":9,\"op\":\"const\",\"v\":\"1\"},{\"id\":10,\"op\":\"other\",\"kind\":\"addrec\",\"text\":\"{{0,+,64}<%.preheader5>,+,1}<nuw><nsw><%.preheader>\",\"args\":[8,9]},{\"id\":11,\"op\":\"mul\",\"args\":[4,5]},{\"id\":12,\"op\":\"add\",\"args\":[0,11]},{\"id\":13,\"op\":\"add\",\"args\":[0,2]},{\"id\":14,\"op\":\"other\",\"kind\":\"smin\",\"text\":\"((-1 + (64 * ((63 + %2) /u 64))<nuw>) smin (-1 + %2))\",\"args\":[12,13]},{\"id\":15,\"op\":\"other\",\"kind\":\"addrec\",\"text\":\"{64,+,64}<%.preheader5>\",\"args\":[4,4]},{\"id\":16,\"op\":\"const\",\"v\":\"-64\"},{\"id\":17,\"op\":\"other\",\"kind\":\"addrec\",\"text\":\"{(-1 + %2),+,-64}<%.preheader5>\",\"args\":[13,16]},{\"id\":18,\"op\":\"mul\",\"args\":[16,5]},{\"id\":19,\"op\":\"add\",\"args\":[1,18,2]},{\"id\":20,\"op\":\"add\",\"args\":[16,11]},{\"id\":21,\"op\":\"other\",\"kind\":\"addrec\",\"text\":\"{63,+,64}<%.preheader5>\",\"args\":[1,4]},{\"id\":22,\"op\":\"other\",\"kind\":\"addrec\",\"text\":\"{-1,+,-64}<%.preheader5>\",\"args\":[0,16]},{\"id\":23,\"op\":\"other\",\"kind\":\"smin\",\"text\":\"({64,+,64}<%.preheader5> smin %2)\",\"args\":[15,2]},{\"id\":24,\"op\":\"add\",\"args\":[22,23]},{\"id\":25,\"op\":\"add\",\"args\":[0,23]},{\"id\":26,\"op\":\"sym\",\"text\":\"%u1\"},{\"id\":27,\"op\":\"const\",\"v\":\"9223372036854775743\"},{\"id\":28,\"op\":\"const\",\"v\":\"18014398509481984\"},{\"id\":29,\"op\":\"const\",\"v\":\"2305843009213693952\"},{\"id\":30,\"op\":\"const\",\"v\":\"-2305843009213693952\"},{\"id\":31,\"op\":\"other\",\"kind\":\"smin\",\"text\":\"(63 smin (63 + (-64 * ((63 + %2) /u 64)) + %2))\",\"args\":[1,19]},{\"id\":32,\"op\":\"other\",\"kind\":\"smin\",\"text\":\"(63 smin (-1 + %2))\",\"args\":[1,13]},{\"id\":33,\"op\":\"const\",\"v\":\"1152921504606846976\"}],\"btc\":6,\"latch\":{\"start\":7,\"n\":2,\"step\":64},\"checks\":[{\"br\":\"\",\"panic\":\"panicIndex\",\"kind\":\"ult\",\"x\":{\"mm\":{\"value\":10,\"mn\":7,\"mx\":14,\"leaves\":[{\"value\":15,\"side\":{\"aff\":{\"value\":15,\"lo\":4,\"hi\":4,\"coef\":4,\"coefSign\":\"pos\",\"terms\":[{\"step\":4,\"count\":6,\"sign\":\"nonneg\"}],\"mn\":4,\"mx\":11}}},{\"value\":2,\"side\":{\"inv\":2}},{\"value\":1,\"side\":{\"inv\":1}},{\"value\":17,\"side\":{\"aff\":{\"value\":17,\"lo\":13,\"hi\":13,\"coef\":16,\"coefSign\":\"neg\",\"terms\":[{\"step\":16,\"count\":6,\"sign\":\"nonpos\"}],\"mn\":19,\"mx\":13}}},{\"value\":8,\"side\":{\"aff\":{\"value\":8,\"lo\":7,\"hi\":7,\"coef\":4,\"coefSign\":\"pos\",\"terms\":[{\"step\":4,\"count\":6,\"sign\":\"nonneg\"}],\"mn\":7,\"mx\":20}}},{\"value\":21,\"side\":{\"aff\":{\"value\":21,\"lo\":1,\"hi\":1,\"coef\":4,\"coefSign\":\"pos\",\"terms\":[{\"step\":4,\"count\":6,\"sign\":\"nonneg\"}],\"mn\":1,\"mx\":12}}},{\"value\":13,\"side\":{\"inv\":13}}],\"inner\":[{\"rec\":10,\"count\":24,\"end\":25}]}},\"y\":{\"inv\":26},\"conds\":[2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33],\"loadConds\":[]}],\"loads\":[],\"conds\":[{\"pred\":\"slt\",\"lhs\":7,\"rhs\":2},{\"pred\":\"sle\",\"lhs\":2,\"rhs\":27},{\"pred\":\"ule\",\"lhs\":6,\"rhs\":28},{\"pred\":\"sle\",\"lhs\":4,\"rhs\":29},{\"pred\":\"sge\",\"lhs\":4,\"rhs\":30},{\"pred\":\"sle\",\"lhs\":4,\"rhs\":29},{\"pred\":\"sge\",\"lhs\":4,\"rhs\":30},{\"pred\":\"sge\",\"lhs\":4,\"rhs\":30},{\"pred\":\"sle\",\"lhs\":11,\"rhs\":29},{\"pred\":\"sge\",\"lhs\":2,\"rhs\":30},{\"pred\":\"sle\",\"lhs\":2,\"rhs\":29},{\"pred\":\"ule\",\"lhs\":6,\"rhs\":28},{\"pred\":\"sle\",\"lhs\":13,\"rhs\":29},{\"pred\":\"sge\",\"lhs\":13,\"rhs\":30},{\"pred\":\"sle\",\"lhs\":13,\"rhs\":29},{\"pred\":\"sge\",\"lhs\":13,\"rhs\":30},{\"pred\":\"sge\",\"lhs\":31,\"rhs\":7},{\"pred\":\"sle\",\"lhs\":32,\"rhs\":33},{\"pred\":\"sge\",\"lhs\":4,\"rhs\":30},{\"pred\":\"sle\",\"lhs\":11,\"rhs\":29},{\"pred\":\"sge\",\"lhs\":2,\"rhs\":30},{\"pred\":\"sle\",\"lhs\":2,\"rhs\":29},{\"pred\":\"ule\",\"lhs\":6,\"rhs\":28},{\"pred\":\"sle\",\"lhs\":7,\"rhs\":29},{\"pred\":\"sge\",\"lhs\":7,\"rhs\":30},{\"pred\":\"sle\",\"lhs\":7,\"rhs\":29},{\"pred\":\"sge\",\"lhs\":7,\"rhs\":30},{\"pred\":\"ule\",\"lhs\":6,\"rhs\":28},{\"pred\":\"sle\",\"lhs\":1,\"rhs\":29},{\"pred\":\"sge\",\"lhs\":1,\"rhs\":30},{\"pred\":\"sle\",\"lhs\":1,\"rhs\":29},{\"pred\":\"sge\",\"lhs\":1,\"rhs\":30},{\"pred\":\"sge\",\"lhs\":7,\"rhs\":7},{\"pred\":\"slt\",\"lhs\":14,\"rhs\":26}],\"loadConds\":[],\"pruned\":[{\"cond\":1,\"by\":10},{\"cond\":9,\"by\":0},{\"cond\":11,\"by\":2},{\"cond\":14,\"by\":12},{\"cond\":15,\"by\":13},{\"cond\":19,\"by\":8},{\"cond\":20,\"by\":0},{\"cond\":21,\"by\":10},{\"cond\":22,\"by\":2},{\"cond\":27,\"by\":2}],\"known\":[3,4,5,6,7,17,18,23,24,25,26,28,29,30,31,32],\"preds\":[],\"panics\":{\"original\":1,\"fast\":0}}"
+
+func vMMFixture() VLoop {
+	var l VLoop
+	if err := json.Unmarshal([]byte(vMMSrc), &l); err != nil {
+		panic(err)
+	}
+	return l
+}
+
+func TestVersionMinMax(t *testing.T) {
+	l := vMMFixture()
+	if bad := CheckVersionLoop(&l); len(bad) > 0 {
+		t.Fatal(bad)
+	}
+	// Each mutant breaks one hypothesis of the min/max section of RuleV.lean.
+	for _, c := range []struct {
+		why, want string
+		mut       func(l *VLoop)
+	}{
+		{"mx of one smin operand only", "minmax_range", func(l *VLoop) { l.Checks[0].X.MM.Mx = 12 }},
+		{"smax in place of smin", "(min/max)", func(l *VLoop) { l.Exprs[14].Kind = "smax" }},
+		{"mn of the upper form", "minmax_range", func(l *VLoop) { l.Checks[0].X.MM.Mn = 14 }},
+		{"a dropped leaf guard (lo <= 2^61)", "lo <= 2^61", func(l *VLoop) { l.Conds[12].Rhs = 33; l.Conds[14].Rhs = 33 }},
+		{"a looser smin operand guard (n <= 2^63-65 for n <= 2^61)", "min_word", func(l *VLoop) { l.Conds[10].Rhs = 27 }},
+		{"a dropped count >= 0 guard", "inner_word", func(l *VLoop) { l.Conds[16].Rhs = 30 }},
+		{"end without the count", "last_bound", func(l *VLoop) { l.Checks[0].X.MM.Inner[0].End = 8 }},
+		{"a step of 2", "step is not 1", func(l *VLoop) { l.Exprs[9].V = "2" }},
+		{"umin of operands not checked nonnegative", "(min/max)", func(l *VLoop) { l.Exprs[23].Kind = "umin" }},
+		{"a leaf the report does not list", "no reported leaf", func(l *VLoop) { l.Checks[0].X.MM.Leaves = l.Checks[0].X.MM.Leaves[:2] }},
+		{"no inner recurrence", "no inner recurrence", func(l *VLoop) { l.Checks[0].X.MM.Inner = nil }},
+	} {
+		l := vMMFixture()
+		c.mut(&l)
+		bad := CheckVersionLoop(&l)
+		if !strings.Contains(strings.Join(bad, "\n"), c.want) {
+			t.Errorf("%s: not rejected with %q, got %q", c.why, c.want, bad)
+		}
+	}
+}

@@ -155,12 +155,20 @@ private:
   // -loops-version-report: what each dropped check came to, for a checker
   // that re-derives the guard RuleV.lean needs and finds it among conds.
   struct SideRec {
-    enum Kind { None, Inv, Load, Aff } kind = None;
+    enum Kind { None, Inv, Load, Aff, MinMax } kind = None;
     const SCEV *value = nullptr, *lo = nullptr, *hi = nullptr, *coef = nullptr;
     const SCEV *mn = nullptr, *mx = nullptr;
     const char *coefSign = "zero";
     SmallVector<Term, 4> terms; // counts as range() uses them (i64)
     int load = -1;
+    // MinMax (-loops-bcv-minmax): the leaves (each an Inv or Aff record of
+    // the value in mmLeafVals) and the inner recurrences whose count varies.
+    std::vector<const SCEV *> mmLeafVals;
+    std::vector<SideRec> mmLeaves;
+    struct Inner {
+      const SCEV *rec, *count, *end;
+    };
+    std::vector<Inner> mmInner;
   };
   struct CheckRec {
     BranchInst *br = nullptr;
@@ -175,6 +183,42 @@ private:
   std::vector<CheckRec> recs;
   CheckRec *curRec = nullptr;
   SideRec *curSide = nullptr;
+
+  // -loops-bcv-minmax: the range of a value that holds an inner recurrence
+  // {a,+,s}<A> (s = 1 or -1) whose latch count c varies in L, as in a
+  // blocked loop, for j := jj; j < min(jj+B, n); j++. Over A the value runs
+  // from a to end = a + s*c; ScalarEvolution folds end (jj cancels), and the
+  // forms below push adds and constant factors into smin/smax until every
+  // leaf is affine in L (range() handles a leaf as before). The range is
+  // then the interval rule: mn(smin(p, q)) = smin(mn p, mn q) and so on.
+  // Guards: 0 <= c <= 2^60, each smin/smax operand in [-2^61, 2^61] and each
+  // umin/umax operand in [0, 2^61] (then it is the smin/smax), plus the
+  // guards of each leaf. Adds and constant products need none: they are
+  // exact mod 2^64, and only min/max needs operands whose words are their
+  // integer values. RuleV.lean, section "min/max of affine".
+  struct MM {
+    enum Kind { Leaf, SMin, SMax } k = Leaf;
+    const SCEV *leaf = nullptr;
+    std::vector<MM> ops;
+  };
+  static constexpr unsigned MMMaxLeaves = 16;
+  SideRec *mmRec = nullptr;
+  DenseMap<const SCEV *, std::pair<const SCEV *, const SCEV *>> mmLeafRange;
+  bool mmLeafOK(Loop *L, const SCEV *S);
+  MM mmAdd(const MM &a, const MM &b);
+  MM mmScale(const SCEVConstant *k, const MM &a);
+  static unsigned mmLeaves(const MM &f) {
+    if (f.k == MM::Leaf)
+      return 1;
+    unsigned n = 0;
+    for (const MM &x : f.ops)
+      n += mmLeaves(x);
+    return n;
+  }
+  bool mmForms(Loop *L, const SCEV *S, MM &lo, MM &hi, unsigned depth);
+  bool mmEval(Loop *L, const MM &f, bool upper, const SCEV *&v);
+  bool mmBound(Loop *L, const MM &lo, const MM &hi, int64_t least, int64_t most);
+  bool mmRange(Loop *L, const SCEV *S, const SCEV *&mn, const SCEV *&mx);
   std::string reportHead; // the object up to "panics", built before cloning
   std::string buildReport(Loop *L, const std::vector<size_t> &runtimeIdx,
                           const std::vector<size_t> &knownIdx,
@@ -501,8 +545,11 @@ bool Versioner::range(Loop *L, const SCEV *S, const SCEV *&mn, const SCEV *&mx) 
   SmallVector<const SCEVPredicate *, 4> p;
   SmallVector<const SCEV *, 2> signs;
   if (!decomposeAffine(SE, S, L, coef, lo, hi, &terms, /*latchOnly=*/true, &p,
-                       ruleOn(Rule::RtSign) ? &signs : nullptr))
+                       ruleOn(Rule::RtSign) ? &signs : nullptr)) {
+    if (ruleOn(Rule::BcvMinMax))
+      return mmRange(L, S, mn, mx);
     return reject("checked value is not affine in the loop");
+  }
   for (const SCEV *s : signs)
     conds.push_back({ICmpInst::ICMP_SGE, s, SE.getZero(s->getType())});
   for (const SCEVPredicate *q : p)
@@ -588,6 +635,215 @@ bool Versioner::range(Loop *L, const SCEV *S, const SCEV *&mn, const SCEV *&mx) 
       t.sign = cs == "neg" ? Term::SignNonPos : cs == "rtsign" ? Term::SignChecked : Term::SignNonNeg;
       t.checked = cs == "rtsign" ? coef : nullptr;
     }
+  }
+  return true;
+}
+
+bool Versioner::mmLeafOK(Loop *L, const SCEV *S) {
+  if (SE.isLoopInvariant(S, L))
+    return true;
+  const SCEV *coef, *lo, *hi;
+  SmallVector<Term, 4> terms;
+  SmallVector<const SCEVPredicate *, 4> p;
+  SmallVector<const SCEV *, 2> signs;
+  return decomposeAffine(SE, S, L, coef, lo, hi, &terms, /*latchOnly=*/true, &p,
+                         ruleOn(Rule::RtSign) ? &signs : nullptr);
+}
+
+// a + b, with the add pushed into a min/max: a + smin(p, q) = smin(a+p, a+q).
+Versioner::MM Versioner::mmAdd(const MM &a, const MM &b) {
+  MM r;
+  if (a.k == MM::Leaf && b.k == MM::Leaf) {
+    r.leaf = SE.getAddExpr(a.leaf, b.leaf);
+    return r;
+  }
+  const MM &n = a.k != MM::Leaf ? a : b, &o = a.k != MM::Leaf ? b : a;
+  r.k = n.k;
+  for (const MM &x : n.ops)
+    r.ops.push_back(mmAdd(x, o));
+  return r;
+}
+
+// k * a: k * smin(p, q) = smin(k*p, k*q) for k >= 0, smax for k < 0.
+Versioner::MM Versioner::mmScale(const SCEVConstant *k, const MM &a) {
+  MM r;
+  if (a.k == MM::Leaf) {
+    r.leaf = SE.getMulExpr(k, a.leaf);
+    return r;
+  }
+  r.k = !k->getAPInt().isNegative() ? a.k : a.k == MM::SMin ? MM::SMax : MM::SMin;
+  for (const MM &x : a.ops)
+    r.ops.push_back(mmScale(k, x));
+  return r;
+}
+
+// lo and hi: forms whose value bounds S from below and above, for each
+// iteration of L and of the loops inside it where A runs.
+bool Versioner::mmForms(Loop *L, const SCEV *S, MM &lo, MM &hi, unsigned depth) {
+  if (depth > 8)
+    return reject("min/max bound: expression too deep");
+  if (mmLeafOK(L, S)) {
+    lo = MM();
+    lo.leaf = S;
+    hi = lo;
+    return true;
+  }
+  Type *ty = S->getType();
+  if (!ty->isIntegerTy(64))
+    return reject("min/max bound: not a 64-bit value");
+  auto small = [&](const MM &l, const MM &h) {
+    return mmLeaves(l) <= MMMaxLeaves && mmLeaves(h) <= MMMaxLeaves ? true
+                                                                     : reject("min/max bound: too many leaves");
+  };
+  if (auto *ar = dyn_cast<SCEVAddRecExpr>(S)) {
+    const Loop *al = ar->getLoop();
+    if (!ar->isAffine() || al == L || !L->contains(al))
+      return reject("checked value is not affine in the loop");
+    auto *st = dyn_cast<SCEVConstant>(ar->getStepRecurrence(SE));
+    if (!st || !(st->getAPInt().isOne() || st->getAPInt().isAllOnes()))
+      return reject("min/max bound needs a unit inner step");
+    BasicBlock *latch = al->getLoopLatch();
+    if (!latch || !al->isLoopExiting(latch))
+      return reject("min/max bound: inner loop without a latch exit");
+    const SCEV *c = SE.getExitCount(al, latch);
+    if (isa<SCEVCouldNotCompute>(c)) {
+      SmallVector<const SCEVPredicate *, 4> p;
+      c = SE.getPredicatedExitCount(al, latch, &p);
+      if (isa<SCEVCouldNotCompute>(c))
+        return reject("min/max bound: inner latch count not computable");
+      for (const SCEVPredicate *q : p)
+        if (!is_contained(preds, q))
+          preds.push_back(q);
+    }
+    c = SE.getTruncateOrZeroExtend(c, ty);
+    // 0 <= c <= 2^60 in every iteration of L: A runs c+1 times (const_step_ok).
+    MM clo, chi;
+    if (!mmForms(L, c, clo, chi, depth + 1) || !mmBound(L, clo, chi, 0, TermLimit))
+      return false;
+    bool up = st->getAPInt().isOne();
+    const SCEV *a = ar->getStart();
+    const SCEV *end = up ? SE.getAddExpr(a, c) : SE.getMinusSCEV(a, c);
+    MM alo, ahi, elo, ehi;
+    if (!mmForms(L, a, alo, ahi, depth + 1) || !mmForms(L, end, elo, ehi, depth + 1))
+      return false;
+    if (mmRec)
+      mmRec->mmInner.push_back({S, c, end});
+    lo = up ? alo : elo;
+    hi = up ? ehi : ahi;
+    return small(lo, hi);
+  }
+  if (auto *add = dyn_cast<SCEVAddExpr>(S)) {
+    bool first = true;
+    for (const SCEV *op : add->operands()) {
+      MM ol, oh;
+      if (!mmForms(L, op, ol, oh, depth + 1))
+        return false;
+      lo = first ? ol : mmAdd(lo, ol);
+      hi = first ? oh : mmAdd(hi, oh);
+      first = false;
+      if (!small(lo, hi))
+        return false;
+    }
+    return true;
+  }
+  if (auto *mul = dyn_cast<SCEVMulExpr>(S)) {
+    auto *k = mul->getNumOperands() == 2 ? dyn_cast<SCEVConstant>(mul->getOperand(0)) : nullptr;
+    if (!k)
+      return reject("min/max bound: a product other than a constant times a value");
+    MM ol, oh;
+    if (!mmForms(L, mul->getOperand(1), ol, oh, depth + 1))
+      return false;
+    bool neg = k->getAPInt().isNegative();
+    lo = mmScale(k, neg ? oh : ol);
+    hi = mmScale(k, neg ? ol : oh);
+    return small(lo, hi);
+  }
+  if (auto *m = dyn_cast<SCEVMinMaxExpr>(S)) {
+    SCEVTypes t = m->getSCEVType();
+    bool isMin = t == scSMinExpr || t == scUMinExpr;
+    bool uns = t == scUMinExpr || t == scUMaxExpr;
+    lo = MM();
+    hi = MM();
+    lo.k = hi.k = isMin ? MM::SMin : MM::SMax;
+    for (const SCEV *op : m->operands()) {
+      MM ol, oh;
+      if (!mmForms(L, op, ol, oh, depth + 1))
+        return false;
+      // The operand's word is its integer value (min_word); umin/umax of
+      // operands in [0, 2^61] is their smin/smax (umin_nonneg).
+      if (!mmBound(L, ol, oh, uns ? 0 : -InvariantLimit, InvariantLimit))
+        return false;
+      lo.ops.push_back(std::move(ol));
+      hi.ops.push_back(std::move(oh));
+    }
+    return small(lo, hi);
+  }
+  return reject("checked value is not affine in the loop");
+}
+
+// The lower (upper = false) or upper bound of form f over L.
+bool Versioner::mmEval(Loop *L, const MM &f, bool upper, const SCEV *&v) {
+  if (f.k == MM::Leaf) {
+    auto it = mmLeafRange.find(f.leaf);
+    if (it == mmLeafRange.end()) {
+      SideRec rec;
+      SideRec *saved = curSide;
+      curSide = mmRec ? &rec : nullptr;
+      const SCEV *mn, *mx;
+      bool ok = range(L, f.leaf, mn, mx);
+      curSide = saved;
+      if (!ok)
+        return false;
+      it = mmLeafRange.try_emplace(f.leaf, mn, mx).first;
+      if (mmRec) {
+        mmRec->mmLeafVals.push_back(f.leaf);
+        mmRec->mmLeaves.push_back(std::move(rec));
+      }
+    }
+    v = upper ? it->second.second : it->second.first;
+    return true;
+  }
+  SmallVector<const SCEV *, 4> vs;
+  for (const MM &x : f.ops) {
+    const SCEV *y;
+    if (!mmEval(L, x, upper, y))
+      return false;
+    vs.push_back(y);
+  }
+  v = f.k == MM::SMin ? SE.getSMinExpr(vs) : SE.getSMaxExpr(vs);
+  return true;
+}
+
+// Guards least <= mn(lo) and mx(hi) <= most.
+bool Versioner::mmBound(Loop *L, const MM &lo, const MM &hi, int64_t least, int64_t most) {
+  const SCEV *mn, *mx;
+  if (!mmEval(L, lo, false, mn) || !mmEval(L, hi, true, mx))
+    return false;
+  Type *ty = mn->getType();
+  conds.push_back({ICmpInst::ICMP_SGE, mn, SE.getConstant(ty, least)});
+  conds.push_back({ICmpInst::ICMP_SLE, mx, SE.getConstant(ty, most)});
+  return true;
+}
+
+bool Versioner::mmRange(Loop *L, const SCEV *S, const SCEV *&mn, const SCEV *&mx) {
+  SideRec rec;
+  SideRec *outer = curSide;
+  mmRec = outer ? &rec : nullptr;
+  curSide = nullptr;
+  mmLeafRange.clear();
+  MM lo, hi;
+  bool ok = mmForms(L, S, lo, hi, 0) && mmEval(L, lo, false, mn) && mmEval(L, hi, true, mx);
+  curSide = outer;
+  mmRec = nullptr;
+  mmLeafRange.clear();
+  if (!ok)
+    return false;
+  if (outer) {
+    rec.kind = SideRec::MinMax;
+    rec.value = S;
+    rec.mn = mn;
+    rec.mx = mx;
+    *outer = std::move(rec);
   }
   return true;
 }
@@ -1355,7 +1611,7 @@ std::string Versioner::buildReport(Loop *L, const std::vector<size_t> &runtimeId
     }
     return o + "]";
   };
-  auto sideJSON = [&](const SideRec &r) -> std::string {
+  std::function<std::string(const SideRec &)> sideJSON = [&](const SideRec &r) -> std::string {
     switch (r.kind) {
     case SideRec::Inv:
       return "{\"inv\":" + std::to_string(id(r.mn)) + "}";
@@ -1366,6 +1622,19 @@ std::string Versioner::buildReport(Loop *L, const std::vector<size_t> &runtimeId
              ",\"hi\":" + std::to_string(id(r.hi)) + ",\"coef\":" + std::to_string(id(r.coef)) +
              ",\"coefSign\":\"" + r.coefSign + "\",\"terms\":" + termsJSON(r.terms) +
              ",\"mn\":" + std::to_string(id(r.mn)) + ",\"mx\":" + std::to_string(id(r.mx)) + "}}";
+    case SideRec::MinMax: {
+      std::string o = "{\"mm\":{\"value\":" + std::to_string(id(r.value)) + ",\"mn\":" + std::to_string(id(r.mn)) +
+                      ",\"mx\":" + std::to_string(id(r.mx)) + ",\"leaves\":[";
+      for (size_t i = 0; i < r.mmLeaves.size(); i++)
+        o += (i ? "," : "") + std::string("{\"value\":") + std::to_string(id(r.mmLeafVals[i])) +
+             ",\"side\":" + sideJSON(r.mmLeaves[i]) + "}";
+      o += "],\"inner\":[";
+      for (size_t i = 0; i < r.mmInner.size(); i++)
+        o += (i ? "," : "") + std::string("{\"rec\":") + std::to_string(id(r.mmInner[i].rec)) +
+             ",\"count\":" + std::to_string(id(r.mmInner[i].count)) + ",\"end\":" +
+             std::to_string(id(r.mmInner[i].end)) + "}";
+      return o + "]}}";
+    }
     case SideRec::None:
       break;
     }

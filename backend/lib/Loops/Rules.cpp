@@ -44,6 +44,9 @@ static cl::opt<bool> RtSign("loops-rtsign", cl::Hidden,
 static cl::opt<bool> BcvLatch("loops-bcv-latch", cl::Hidden,
                               cl::desc("Rule V: derive the latch count of i += c; i < n when the "
                                        "step has no no-wrap flag (guard s < n <= 2^63 - 1 - c)"));
+static cl::opt<bool> BcvMinMax("loops-bcv-minmax", cl::Hidden,
+                               cl::desc("Rule V: bound an inner recurrence whose trip count varies in "
+                                        "the loop (j < min(jj+B, n)) by min/max of affine terms"));
 static cl::opt<bool> MaskedJamOn("loops-masked-jam", cl::Hidden,
                                  cl::desc("Rule M: masked jam (outer loop vectorization)"));
 
@@ -98,6 +101,9 @@ bool ruleOn(Rule r) {
     return versionOnlyDefault(RtSign);
   case Rule::BcvLatch:
     return versionOnlyDefault(BcvLatch);
+  case Rule::BcvMinMax:
+    // Off unless set, in the versioning-only pass too.
+    return BcvMinMax;
   }
   return false;
 }
@@ -132,6 +138,8 @@ const char *ruleFlag(Rule r) {
     return "-loops-rtsign";
   case Rule::BcvLatch:
     return "-loops-bcv-latch";
+  case Rule::BcvMinMax:
+    return "-loops-bcv-minmax";
   }
   return "";
 }
@@ -155,6 +163,8 @@ std::string cacheKey() {
     k += "rtsign";
   if (ruleOn(Rule::BcvLatch))
     k += "latch";
+  if (ruleOn(Rule::BcvMinMax))
+    k += "minmax";
   // Later options: only when on, so default keys stay the same.
   if (unsigned vs = versionShortOption())
     k += "vs" + std::to_string(vs);

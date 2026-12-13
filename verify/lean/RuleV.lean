@@ -338,6 +338,118 @@ theorem latch_count (s n c : Int) (hc : 1 ≤ c) (hs : -H ≤ s) (hlt : s < n) (
     rw [this]
     omega
 
+/-! ## Min/max of affine (-loops-bcv-minmax) -/
+
+/-- mmRange (Versioning.cpp): the checked value holds an inner recurrence x = {a,+,s} of a loop A
+inside L (s = 1 or -1) whose latch count c varies with L's iteration k, as in a blocked loop
+`for j := jj; j < min(jj+B, n); j++`. Over A, x runs from a to end = a + s*c (last_bound).
+ScalarEvolution folds end (jj cancels), and the pass pushes adds and constant factors into
+smin/smax (mm_add_distrib, mm_scale_distrib) until each leaf is affine in L. A leaf is an Aff
+with Aff.Guard, so its value is in [Aff.mn, Aff.mx]. The bounds of a form are the form over the
+leaves' bounds (minmax_range). The IR value of the expression is the word of its integer value
+when every min/max in it has operands whose words are their integer values: adds and constant
+products are exact mod 2^64 (wrap_add, wrap_mul), min/max of such operands is the integer one
+(min_word). The guards give that: each smin/smax operand's range in [-2^61, 2^61] (wrap_id),
+each umin/umax operand's range in [0, 2^61], where umin/umax is smin/smax (umin_nonneg), and
+0 <= c <= 2^60 (inner_word). The value itself is in [mn, mx], and mn, mx are min/max of leaf
+bounds, which are words, so its word is its integer value too.
+The bound is claimed only for the iterations k of L in which A runs: when A does not run, c(k)
+may be -1 or wrap, and then the guard 0 <= c fails and the original loop runs.
+Trusted, as for affine values: the decomposition (that x is that recurrence of A with count c)
+and ScalarEvolution's folding of end. -/
+
+inductive Form where
+  | leaf (i : Nat)
+  | smin (a b : Form)
+  | smax (a b : Form)
+
+def Form.eval (e : Nat → Int) : Form → Int
+  | .leaf i => e i
+  | .smin a b => min (a.eval e) (b.eval e)
+  | .smax a b => max (a.eval e) (b.eval e)
+
+/-- The interval rule: a form over the leaves' lower (upper) bounds bounds the form. -/
+theorem minmax_range (f : Form) (lo x hi : Nat → Int) (h : ∀ i, lo i ≤ x i ∧ x i ≤ hi i) :
+    f.eval lo ≤ f.eval x ∧ f.eval x ≤ f.eval hi := by
+  induction f with
+  | leaf i => exact h i
+  | smin a b iha ihb => simp only [Form.eval]; omega
+  | smax a b iha ihb => simp only [Form.eval]; omega
+
+/-- A form stays within the range of its leaves. -/
+theorem form_within (f : Form) (e : Nat → Int) (L U : Int) (h : ∀ i, L ≤ e i ∧ e i ≤ U) :
+    L ≤ f.eval e ∧ f.eval e ≤ U := by
+  induction f with
+  | leaf i => exact h i
+  | smin a b iha ihb => simp only [Form.eval]; omega
+  | smax a b iha ihb => simp only [Form.eval]; omega
+
+theorem mm_add_distrib (a p q : Int) :
+    a + min p q = min (a + p) (a + q) ∧ a + max p q = max (a + p) (a + q) := by
+  omega
+
+theorem mm_scale_distrib (k p q : Int) :
+    (0 ≤ k → k * min p q = min (k * p) (k * q) ∧ k * max p q = max (k * p) (k * q)) ∧
+    (k ≤ 0 → k * min p q = max (k * p) (k * q) ∧ k * max p q = min (k * p) (k * q)) := by
+  rcases Int.le_total p q with h | h
+  · have m1 : min p q = p := Int.min_eq_left h
+    have m2 : max p q = q := Int.max_eq_right h
+    rw [m1, m2]
+    refine ⟨fun hk => ?_, fun hk => ?_⟩
+    · have := Int.mul_le_mul_of_nonneg_left h hk
+      exact ⟨(Int.min_eq_left this).symm, (Int.max_eq_right this).symm⟩
+    · have := Int.mul_le_mul_of_nonpos_left hk h
+      exact ⟨(Int.max_eq_left this).symm, (Int.min_eq_right this).symm⟩
+  · have m1 : min p q = q := Int.min_eq_right h
+    have m2 : max p q = p := Int.max_eq_left h
+    rw [m1, m2]
+    refine ⟨fun hk => ?_, fun hk => ?_⟩
+    · have := Int.mul_le_mul_of_nonneg_left h hk
+      exact ⟨(Int.min_eq_right this).symm, (Int.max_eq_left this).symm⟩
+    · have := Int.mul_le_mul_of_nonpos_left hk h
+      exact ⟨(Int.max_eq_right this).symm, (Int.min_eq_left this).symm⟩
+
+/-- Over A the value is between its start and its end. -/
+theorem last_bound (a c t : Int) (ht0 : 0 ≤ t) (htc : t ≤ c) :
+    a ≤ a + t ∧ a + t ≤ a + c ∧ a - c ≤ a - t ∧ a - t ≤ a := by
+  omega
+
+/-- With 0 <= c <= 2^60 and a start in [-3*2^60, 3*2^60], every value of the inner recurrence
+is a word: the IR value is the integer one. -/
+theorem inner_word (a c t : Int) (ha1 : -3 * T60 ≤ a) (ha2 : a ≤ 3 * T60) (hc : c ≤ T60)
+    (ht0 : 0 ≤ t) (htc : t ≤ c) : wrap (a + t) = a + t ∧ wrap (a - t) = a - t :=
+  ⟨wrap_id (by omega) (by omega), wrap_id (by omega) (by omega)⟩
+
+/-- Adds and constant products are exact mod 2^64: the word of a sum of words is the word of
+the integer sum. -/
+theorem wrap_add (a b : Int) : wrap (wrap a + wrap b) = wrap (a + b) := by
+  unfold wrap; omega
+
+theorem wrap_mul (k a : Int) : wrap (k * wrap a) = wrap (k * a) := by
+  have h1 : k * ((a + H) % M) % M = k * (a + H) % M := by
+    rw [Int.mul_emod, Int.emod_emod, ← Int.mul_emod]
+  have e1 : k * ((a + H) % M - H) + H = k * ((a + H) % M) + (H - k * H) := by
+    rw [Int.mul_sub]; omega
+  have e2 : k * a + H = k * (a + H) + (H - k * H) := by
+    rw [Int.mul_add]; omega
+  unfold wrap
+  rw [e1, e2, Int.add_emod, h1, ← Int.add_emod]
+
+/-- smin/smax of operands whose words are their integer values (the guard puts each operand's
+integer range in [-2^61, 2^61], so wrap_id applies) is the integer min/max. -/
+theorem min_word (p q : Int) (hp : wrap p = p) (hq : wrap q = q) :
+    min (wrap p) (wrap q) = wrap (min p q) ∧ max (wrap p) (wrap q) = wrap (max p q) := by
+  rw [hp, hq]
+  rcases Int.le_total p q with h | h
+  · rw [Int.min_eq_left h, Int.max_eq_right h, hp, hq]; exact ⟨rfl, rfl⟩
+  · rw [Int.min_eq_right h, Int.max_eq_left h, hp, hq]; exact ⟨rfl, rfl⟩
+
+/-- umin and umax of words in [0, 2^63) compare as signed words: the unsigned value of a
+nonnegative word is the word. -/
+theorem umin_nonneg (p q : Int) (hp : 0 ≤ p ∧ p < H) (hq : 0 ≤ q ∧ q < H) :
+    (p % M ≤ q % M ↔ p ≤ q) := by
+  omega
+
 /-! ## Versioning -/
 
 inductive Out (σ : Type) where
@@ -505,3 +617,13 @@ end RuleV
 #print axioms RuleV.hoist_max
 #print axioms RuleV.foldMin_le
 #print axioms RuleV.latch_count
+#print axioms RuleV.minmax_range
+#print axioms RuleV.form_within
+#print axioms RuleV.mm_add_distrib
+#print axioms RuleV.mm_scale_distrib
+#print axioms RuleV.last_bound
+#print axioms RuleV.inner_word
+#print axioms RuleV.wrap_add
+#print axioms RuleV.wrap_mul
+#print axioms RuleV.min_word
+#print axioms RuleV.umin_nonneg

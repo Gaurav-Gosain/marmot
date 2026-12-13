@@ -51,6 +51,24 @@ type vSide struct {
 	Inv  *int  `json:"inv"`
 	Load *int  `json:"load"`
 	Aff  *vAff `json:"aff"`
+	MM   *vMM  `json:"mm"`
+}
+
+// vMM: a side bounded by min/max of affine leaves (-loops-bcv-minmax). Inner lists the inner
+// recurrences {a,+,s} (s = 1 or -1) whose latch count varies in the loop: end = a + s*count.
+type vMM struct {
+	Value  int `json:"value"`
+	Mn     int `json:"mn"`
+	Mx     int `json:"mx"`
+	Leaves []struct {
+		Value int    `json:"value"`
+		Side  *vSide `json:"side"`
+	} `json:"leaves"`
+	Inner []struct {
+		Rec   int `json:"rec"`
+		Count int `json:"count"`
+		End   int `json:"end"`
+	} `json:"inner"`
 }
 
 type vCheck struct {
@@ -448,6 +466,8 @@ func (c *vChecker) side(what string, s *vSide) (mn, mx poly, ok bool) {
 		return v, v, true
 	case s.Load != nil:
 		return nil, nil, true
+	case s.MM != nil:
+		return c.mmSide(what, s.MM)
 	case s.Aff == nil:
 		c.fail("%s: empty side", what)
 		return nil, nil, false
