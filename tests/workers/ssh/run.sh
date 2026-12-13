@@ -108,6 +108,35 @@ release() {
 		fail=1
 	fi
 }
+# later: GET /later sets a time.AfterFunc of 1 s after its response. With
+# no other request in between, it must run on time.
+later() {
+	curl -s --max-time 10 -o /dev/null "http://127.0.0.1:$port/later?k=l"
+	sleep 4
+	st=$(curl -s --max-time 10 "http://127.0.0.1:$port/state?k=l")
+	if [ "$st" = "on time" ]; then
+		echo "ok   a timer after the response runs on time"
+	else
+		echo "FAIL a timer after the response runs on time: state: $st"
+		fail=1
+	fi
+}
+# later2: the timer of /later?k=a (1 s) runs in a's context. Go then asks
+# for the timer of b (22 s, set 5 s later), which falls after a's linger
+# time: b's own context must run it.
+later2() {
+	curl -s --max-time 10 -o /dev/null "http://127.0.0.1:$port/later?k=a&ms=1000"
+	sleep 5
+	curl -s --max-time 10 -o /dev/null "http://127.0.0.1:$port/later?k=b&ms=22000"
+	sleep 24
+	st=$(curl -s --max-time 10 "http://127.0.0.1:$port/state?k=b")
+	if [ "$st" = "on time" ]; then
+		echo "ok   a later timer runs in the context of the request that set it"
+	else
+		echo "FAIL a later timer runs in the context of the request that set it: state: $st"
+		fail=1
+	fi
+}
 for mode in object plain; do
 	if [ $mode = object ]; then
 		cat > "$work/w/wrangler.jsonc" << EOF
@@ -134,6 +163,8 @@ EOF
 		release now
 		release later
 		release kv
+		later
+		later2
 	fi
 	stop
 	if [ $fail = 1 ]; then

@@ -1,8 +1,10 @@
 #!/bin/sh
 # edge.sh: deploy the server in this directory to workers.dev under a
-# temporary name, hang up on GET /hang after 2 s, and check in wrangler tail
-# that the Go handler saw its context end. wrangler dev and a local workerd
-# do not pass a client's disconnect on, so this check needs the edge. It
+# temporary name and check two things in wrangler tail: a client hangs up on
+# GET /hang after 2 s and the Go handler sees its context end, and a
+# time.AfterFunc after the response of GET /later runs on time with no
+# later request. wrangler dev and a local workerd do not pass a client's
+# disconnect on, so the first check needs the edge. It
 # needs a wrangler login, sends at most 65 requests and deletes the Worker
 # at the end.
 #
@@ -52,16 +54,31 @@ if [ $seen = 0 ]; then
 	echo "FAIL edge: wrangler tail shows no request"
 	exit 1
 fi
+st=0
 # The handler's lines come with the end of its request: at once when its
 # context ends, after 20 s when it does not.
 curl -s --max-time 2 "$url/hang?k=h" > /dev/null
 for i in $(seq 1 30); do
-	grep -q 'hang h: [ct]' "$work/tail.json" && break
+	grep -q 'state h: [ct]' "$work/tail.json" && break
 	sleep 1
 done
-if grep -q 'hang h: cancelled' "$work/tail.json"; then
+if grep -q 'state h: cancelled' "$work/tail.json"; then
 	echo "ok   edge: client hangs up: the handler's context ends"
-	exit 0
+else
+	echo "FAIL edge: client hangs up: the handler's context ends: $(grep -o 'state h: [a-z ]*' "$work/tail.json" | tr '\n' ' ')"
+	st=1
 fi
-echo "FAIL edge: client hangs up: the handler's context ends: $(grep -o 'hang h: [a-z ]*' "$work/tail.json" | tr '\n' ' ')"
-exit 1
+# GET /later sets a time.AfterFunc of 1 s after its response. No request
+# follows: the timer must run on its own, in the request's context.
+curl -s --max-time 10 -o /dev/null "$url/later?k=l"
+for i in $(seq 1 15); do
+	grep -q 'state l: [ol]' "$work/tail.json" && break
+	sleep 1
+done
+if grep -q 'state l: on time' "$work/tail.json"; then
+	echo "ok   edge: a timer after the response runs on time"
+else
+	echo "FAIL edge: a timer after the response runs on time: $(grep -o 'state l: [a-z0-9. ]*' "$work/tail.json" | tr '\n' ' ')"
+	st=1
+fi
+exit $st

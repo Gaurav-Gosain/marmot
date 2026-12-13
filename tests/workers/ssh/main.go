@@ -71,6 +71,26 @@ func main() {
 			setState(k, "timed out")
 		}
 	})
+	// /later?k=K&ms=N answers at once and runs a time.AfterFunc of N ms
+	// (default 1000) after the response: /state?k=K then tells how late it
+	// ran.
+	http.HandleFunc("/later", func(w http.ResponseWriter, r *http.Request) {
+		k := r.FormValue("k")
+		d := time.Second
+		if ms, err := strconv.Atoi(r.FormValue("ms")); err == nil && ms > 0 {
+			d = time.Duration(ms) * time.Millisecond
+		}
+		set := time.Now()
+		setState(k, "set")
+		time.AfterFunc(d, func() {
+			late := time.Since(set) - d
+			if late < 500*time.Millisecond {
+				setState(k, "on time")
+			} else {
+				setState(k, "late "+late.Round(100*time.Millisecond).String())
+			}
+		})
+	})
 	http.HandleFunc("/state", func(w http.ResponseWriter, r *http.Request) {
 		gateMu.Lock()
 		defer gateMu.Unlock()
@@ -89,13 +109,13 @@ var (
 	states = map[string]string{}
 )
 
-// setState records the state of /hang?k=K and prints it: edge.sh reads
-// the line in wrangler tail.
+// setState records the state of /hang?k=K or /later?k=K and prints it:
+// edge.sh reads the line in wrangler tail.
 func setState(k, s string) {
 	gateMu.Lock()
 	states[k] = s
 	gateMu.Unlock()
-	fmt.Println("hang " + k + ": " + s)
+	fmt.Println("state " + k + ": " + s)
 }
 
 // gate returns the channel named k.

@@ -870,6 +870,9 @@ The requests of one isolate share the Go program. A request can wait for another
 While such a request has no KV, D1 or fetch call of its own, the Worker checks it at most every 50 ms.
 Each second of this wait uses about 1 ms of CPU time.
 
+A timer that a handler starts, such as `time.AfterFunc`, runs on time if it is due less than 25 seconds after the response.
+A timer that is due later runs at the next request.
+
 When a client goes away, the request's context in Go ends. This needs the compatibility flag `enable_request_signal`.
 `marmot build` writes it into a new `wrangler.jsonc`. For an older project, add `"compatibility_flags": ["enable_request_signal"]` to `wrangler.jsonc`.
 Without the flag, the handler of a client that went away runs until it ends.

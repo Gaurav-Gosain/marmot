@@ -37,6 +37,10 @@ let current = 0;
 let timerOwner = 0; // the context that made Go's timeout
 let alarmAt = Infinity; // when the object's alarm fires
 const ALARM_MS = 50;
+// LINGER_MS: how long after its response a request's context stays alive
+// for a Go timeout that it set. workerd runs waitUntil work for 30 s after
+// the response at most.
+const LINGER_MS = 25000;
 // KEEP_MS: while a WebSocket is open, an alarm comes at least this often.
 // An object with no event for some seconds can hibernate, and then the Go
 // program and its sessions are gone.
@@ -289,6 +293,7 @@ function stop(e) {
   console.error("marmot: the Go program stopped (" + ((e && e.message) || e) + "). This isolate refuses later events.");
   if (timer !== null) clearTimeout(timer);
   timer = null;
+  for (const id of contexts.keys()) release(id);
   for (const s of sockets.values()) {
     try {
       s.ws.close(1011, "the Go program stopped");
@@ -324,9 +329,12 @@ function stop(e) {
 //   - A promise that Go starts (KV, D1, fetch) keeps the context that
 //     made it alive until it settles (waitUntil), or its continuation,
 //     the answer to Go, is lost when that request ends first.
-//   - Go's timeout runs in the context that set it. When that request has
-//     ended, the timeout never fires: a poll that finds it overdue runs Go
-//     in its own context.
+//   - Go's timeout runs in the context that set it. A request whose
+//     response has ended keeps its context alive for that timeout
+//     (waitUntil), for LINGER_MS at most: a time.AfterFunc after the
+//     response runs on time with no later request. A timeout past that
+//     never fires in its context: a poll that finds it overdue runs Go in
+//     its own context.
 const POLL_MIN_MS = 1;
 const POLL_MAX_MS = 50;
 
@@ -421,6 +429,7 @@ function poll(r) {
       clearTimeout(timer);
       timer = null;
       timerAt = Infinity;
+      release(timerOwner);
       run(r.id, () => ex.marmot_host_tick());
     }
     flush(r);
@@ -459,13 +468,89 @@ function after(ns) {
     }
   }
   if (timer !== null) clearTimeout(timer);
+  if (timerOwner !== current) release(timerOwner);
   timerAt = at;
   timerOwner = current;
+  hold(current, at);
   timer = setTimeout(() => {
     timer = null;
     timerAt = Infinity;
-    run(timerOwner, () => ex.marmot_host_tick());
+    const owner = timerOwner;
+    run(owner, () => ex.marmot_host_tick());
+    if (timer === null || timerOwner !== owner) release(owner);
   }, ms);
+}
+
+// hold keeps the context of request id alive (waitUntil) while Go's
+// timeout due at "at" is pending, if its response has ended and "at"
+// falls in its linger time; release lets it end. A live request needs no
+// hold, and a context of no request (0) has none.
+function hold(id, at) {
+  const c = contexts.get(id);
+  if (!c || !c.ended) return;
+  if (at > c.endAt + LINGER_MS) {
+    release(id);
+    return;
+  }
+  if (c.hold) return;
+  const p = new Promise((res) => (c.hold = res));
+  c.ctx.waitUntil(p);
+}
+
+function release(id) {
+  const c = contexts.get(id);
+  if (!c) return;
+  if (c.wake !== null) {
+    try {
+      clearTimeout(c.wake);
+    } catch {}
+    c.wake = null;
+  }
+  if (backup === id) backup = 0;
+  if (!c.hold) return;
+  c.hold();
+  c.hold = null;
+  if (c.ended && c.pending === 0) contexts.delete(id);
+}
+
+// backup is the latest ended request that keeps a wake of its own for
+// Go's timeout, which another context owns. JavaScript sees only Go's
+// next timeout: when it runs, the owner context asks for the next one,
+// which can fall after the owner's linger time but in a later request's.
+// The later request then runs it in its own context. One backup at most:
+// the latest ended request has the longest linger time left.
+let backup = 0;
+
+// guard runs when request id has ended without owning Go's timeout.
+function guard(id) {
+  const c = contexts.get(id);
+  if (!c || timer === null || timerOwner === id || timerAt > c.endAt + LINGER_MS) return;
+  if (backup !== 0 && backup !== id && backup !== timerOwner) release(backup);
+  backup = id;
+  rewake(id);
+}
+
+// rewake sets backup id's wake at Go's timeout. It runs in id's context.
+function rewake(id) {
+  const c = contexts.get(id);
+  hold(id, timerAt);
+  c.wake = setTimeout(() => {
+    c.wake = null;
+    if (!stopped && timer !== null && timerAt <= Date.now()) {
+      // The owner's timeout did not run: its context has ended.
+      try {
+        clearTimeout(timer);
+      } catch {}
+      timer = null;
+      timerAt = Infinity;
+      const owner = timerOwner;
+      run(id, () => ex.marmot_host_tick());
+      if (owner !== id && (timer === null || timerOwner !== owner)) release(owner);
+    }
+    if (!stopped && timer !== null && timerOwner !== id && timerAt <= c.endAt + LINGER_MS) return rewake(id);
+    if (backup === id) backup = 0;
+    if (timer === null || timerOwner !== id) release(id);
+  }, Math.max(0, timerAt - Date.now()));
 }
 
 // track keeps the result of promise p under a new handle and calls Go when
@@ -485,7 +570,7 @@ function track(p) {
       if (!stopped) run(owner, () => ex.marmot_host_complete(h));
     })
     .finally(() => {
-      if (c && c.pending === 0 && c.ended) contexts.delete(owner);
+      if (c && c.pending === 0 && c.ended && !c.hold) contexts.delete(owner);
       const r = requests.get(owner);
       if (r) arm(r);
     });
@@ -915,11 +1000,14 @@ async function handle(request, bindings, ctx) {
     // The context lives while the response streams and while promises
     // that Go started in it are pending.
     ctx.waitUntil(finished);
-    const c = { ctx, pending: 0, ended: false };
+    const c = { ctx, pending: 0, ended: false, endAt: 0, hold: null, wake: null };
     contexts.set(id, c);
     finished.then(() => {
       c.ended = true;
-      if (c.pending === 0) contexts.delete(id);
+      c.endAt = Date.now();
+      if (timer !== null && timerOwner === id) hold(id, timerAt);
+      else guard(id);
+      if (c.pending === 0 && !c.hold) contexts.delete(id);
     });
   }
   return new Promise((resolve, reject) => {
