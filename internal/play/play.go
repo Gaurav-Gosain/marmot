@@ -249,7 +249,10 @@ type Response struct {
 	// (front-end mode with target wasm): the module of a wasip1/wasm dev build, which the
 	// page compiles and links with the prebuilt standard library (deploy/play/stdobj).
 	RunMLIR string `json:"runMlir,omitempty"`
-	Millis  int64  `json:"millis"`
+	Millis  int64  `json:"millis"` // the whole request: checks, the build and the stages
+	// BuildMillis is the build of the program alone, from the moment it has a compile
+	// slot to its end. It leaves out the queue, the stages and the size report.
+	BuildMillis int64 `json:"buildMillis"`
 }
 
 // Diagnostic is one compiler message.
@@ -573,8 +576,9 @@ func (s *Server) Compile(ctx context.Context, q *Request) (*Response, error) {
 	} else if q.Target == "web" {
 		exeFlags = []string{"-target", "web", "-o", "web"}
 	}
-	diags, other, ok := s.build(ctx, dir, q.Mode, exeFlags...)
+	diags, other, ok, took := s.build(ctx, dir, q.Mode, exeFlags...)
 	res.Diagnostics, res.OK = diags, ok
+	res.BuildMillis = took.Milliseconds()
 	if h, ok := s.lastHuman.LoadAndDelete(dir); ok {
 		res.Human = h.(string)
 	}
@@ -763,16 +767,20 @@ func frontWorkspace(files map[string][]byte, gomod []byte) (string, error) {
 
 // build runs marmot build in dir with the mode's flags and extra flags,
 // waiting for a compile slot, and returns the diagnostics, other output,
-// and whether it worked.
-func (s *Server) build(ctx context.Context, dir, mode string, extra ...string) ([]Diagnostic, string, bool) {
+// whether it worked, and how long it ran once it had a slot.
+func (s *Server) build(ctx context.Context, dir, mode string, extra ...string) (diags []Diagnostic, other string, ok bool, took time.Duration) {
 	select {
 	case s.slots <- struct{}{}:
 	case <-ctx.Done():
-		return nil, "canceled", false
+		return nil, "canceled", false, 0
 	}
 	defer func() { <-s.slots }()
+	t0 := time.Now()
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, s.opt.Limits.Timeout)
 	defer cancel()
+	// timedOut: this build's own limit ended it (the request was not canceled).
+	timedOut := func() bool { return ctx.Err() == context.DeadlineExceeded && parent.Err() == nil }
 	args := append(append([]string{"build"}, modeFlags[mode]...), extra...)
 	args = append(args, ".")
 	env := []string{"MARMOT_OUTPUT=json", "MARMOT_ROOT=" + s.opt.Root,
@@ -782,14 +790,16 @@ func (s *Server) build(ctx context.Context, dir, mode string, extra ...string) (
 	}
 	if s.opt.Run != nil {
 		out, err := s.opt.Run(ctx, dir, args, env)
-		diags, other := parseDiagnostics(out)
+		diags, other = parseDiagnostics(out)
 		if len(diags) > 0 {
 			s.lastHuman.Store(dir, humanText(out, dir))
 		}
-		if err != nil && other == "" && len(diags) == 0 {
+		if err != nil && timedOut() {
+			other = timeoutMessage(s.opt.Limits.Timeout, mode)
+		} else if err != nil && other == "" && len(diags) == 0 {
 			other = err.Error()
 		}
-		return diags, other, err == nil
+		return diags, other, err == nil, time.Since(t0)
 	}
 	var cmd *exec.Cmd
 	if runtime.GOOS == "linux" && s.opt.Limits.CPUSeconds > 0 {
@@ -802,17 +812,30 @@ func (s *Server) build(ctx context.Context, dir, mode string, extra ...string) (
 	cmd.Env = append(os.Environ(), env...)
 	inGroup(cmd)
 	out, err := cmd.CombinedOutput()
-	diags, other := parseDiagnostics(out)
+	diags, other = parseDiagnostics(out)
 	if len(diags) > 0 {
 		s.lastHuman.Store(dir, humanText(out, dir))
 	}
-	if ctx.Err() != nil {
-		other = strings.TrimSpace(other + "\nthe compile took too long")
-	}
-	if err != nil && other == "" && len(diags) == 0 {
+	if err != nil && timedOut() {
+		// The output of a killed compile is partial: the message replaces it.
+		other = timeoutMessage(s.opt.Limits.Timeout, mode)
+	} else if err != nil && other == "" && len(diags) == 0 {
 		other = err.Error()
 	}
-	return diags, other, err == nil
+	return diags, other, err == nil, time.Since(t0)
+}
+
+// timeoutMessage is the error of a build that ran past limit. A dev build is
+// the fastest mode, so the hint to use dev goes only with the other modes.
+func timeoutMessage(limit time.Duration, mode string) string {
+	d := limit.String()
+	if limit%time.Second == 0 {
+		d = fmt.Sprintf("%d s", limit/time.Second)
+	}
+	if mode == "dev" {
+		return "The build took longer than " + d + ". Try again."
+	}
+	return "The build took longer than " + d + ". Try again, or use dev."
 }
 
 // parseDiagnostics reads marmot's JSON output.
@@ -909,7 +932,7 @@ func (s *Server) stage(ctx context.Context, dir, mode, target, stage string) Sta
 		if web {
 			flags = append([]string{"-target", "web"}, flags...)
 		}
-		if _, other, ok := s.build(ctx, dir, mode, flags...); !ok {
+		if _, other, ok, _ := s.build(ctx, dir, mode, flags...); !ok {
 			return firstNonEmpty(other, "the stage did not build")
 		}
 		return ""
@@ -1069,8 +1092,8 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t0 := time.Now()
-	diags, other, ok := s.build(r.Context(), dir, q.Mode, "-o", "prog")
-	res := map[string]any{"diagnostics": diags, "buildMillis": time.Since(t0).Milliseconds()}
+	diags, other, ok, took := s.build(r.Context(), dir, q.Mode, "-o", "prog")
+	res := map[string]any{"diagnostics": diags, "buildMillis": took.Milliseconds(), "millis": time.Since(t0).Milliseconds()}
 	if ok {
 		lim := s.opt.Limits
 		lim.Timeout = 10 * time.Second
