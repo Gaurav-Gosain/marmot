@@ -45,8 +45,11 @@ static cl::opt<bool> MaskedJamOn("loops-masked-jam", cl::Hidden,
                                  cl::desc("Rule M: masked jam (outer loop vectorization)"));
 
 // Set while the versioning-only pass runs (VersionOnlyRules): it uses the
-// loaded-bound, pin and stride forms of rule V unless the command line sets
-// the switch explicitly (-loops-bcv-stride=false turns one off). That pass
+// loaded-bound, pin, stride, nest and run time sign forms of rule V unless the
+// command line sets the switch explicitly (-loops-bcv-stride=false turns one
+// off). The run time sign form guards a stride of unknown sign, the row cut
+// c[i*n : i*n+n] with a run time n, with 1 <= n <= 2^30 (sym_step_ok in
+// RuleV.lean; verify/check/versioning.go checks it from -loops-version-report). That pass
 // runs a loaded bound's check loop once per run of an enclosing loop (a
 // cache) and does not version a loop whose check loop would run on every
 // entry: for a loop bound by a float reduction's latency (matmul) that costs
@@ -89,7 +92,7 @@ bool ruleOn(Rule r) {
   case Rule::MaskedJam:
     return MaskedJamOn;
   case Rule::RtSign:
-    return RtSign;
+    return versionOnlyDefault(RtSign);
   }
   return false;
 }
