@@ -38,7 +38,7 @@ for dir in tests/race/*/; do
 	i=0
 	while [ $i -lt "$runs" ]; do
 		i=$((i + 1))
-		timeout 300 "$work/$prog" > "$work/$prog.out" 2>&1
+		timeout 120 "$work/$prog" > "$work/$prog.out" 2>&1
 		st=$?
 		if [ -f "$dir/want.status" ]; then
 			head -n "$(wc -l < "$dir/want.txt")" "$work/$prog.out" > "$work/$prog.head"
