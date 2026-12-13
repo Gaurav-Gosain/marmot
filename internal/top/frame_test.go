@@ -7,12 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"testing"
 )
 
 var (
 	framesDir = flag.String("frames", "", "write the ANSI frames at 200x55 and 100x30 to this directory")
 	// Not "trace": go test owns -trace and writes its execution trace to the file.
+	frameKeys = flag.String("top.keys", "left", "keys pressed before the row selection, space-separated (empty: the default window)")
 	tracePath = flag.String("top.trace", "", "frames and benchmarks of this trace instead of the fixture, under marmot top's default -mem 64")
 )
 
@@ -49,7 +51,9 @@ func frameModel(t testing.TB, w, h int) *model {
 	m := newModel(frameStore(), title)
 	m.Update(tickMsg{})
 	m.w, m.h = w, h
-	m.key("left")
+	for _, k := range strings.Fields(*frameKeys) {
+		m.key(k)
+	}
 	for range 5 {
 		m.key("down") // main.worker
 	}
