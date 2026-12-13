@@ -26,10 +26,7 @@ modes=${*:-dev}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fail=0
-# names release: at -release, FuncForPC of a Caller pc can name a function
-# inlined into the caller (an inlined C word shim, or the site before the
-# call). Frames are for dev builds until it is fixed.
-known="names-release"
+known=""
 for prog in switch twoblock names; do
 	if ! GOOS=wasip1 GOARCH=wasm go build -o "$work/gc-$prog.wasm" ./tests/wasm/frames/$prog; then
 		echo "FAIL $prog: gc build"
