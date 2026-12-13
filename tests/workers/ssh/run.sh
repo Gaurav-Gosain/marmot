@@ -138,6 +138,34 @@ later2() {
 		fail=1
 	fi
 }
+# burst: two streams of 300 short requests while Go's 16.7 ms ticker
+# (main.go) runs. Each request ends without Go's timeout, becomes the
+# backup, and releases the backup before it from its own context. There clearTimeout
+# cannot cancel the old backup's wake: when that wake is already due, it
+# still runs after its context is gone, and must not arm again.
+burst() {
+	before=$(grep -c 'Uncaught TypeError' "$work/wrangler.log")
+	bp=
+	for s in 1 2; do
+		i=0
+		while [ $i -lt 300 ]; do
+			curl -s --max-time 5 -o /dev/null -w '%{http_code}\n' "http://127.0.0.1:$port/state?k=burst"
+			i=$((i + 1))
+		done > "$work/burst.$s.txt" &
+		bp="$bp $!"
+	done
+	wait $bp
+	cat "$work/burst.1.txt" "$work/burst.2.txt" > "$work/burst.txt"
+	sleep 1
+	n=$(grep -c '^200$' "$work/burst.txt")
+	after=$(grep -c 'Uncaught TypeError' "$work/wrangler.log")
+	if [ "$n" = 600 ] && [ "$after" = "$before" ]; then
+		echo "ok   a burst of short requests while a ticker runs"
+	else
+		echo "FAIL a burst of short requests while a ticker runs: $n of 600 answered, $((after - before)) new uncaught TypeErrors in the wrangler log"
+		fail=1
+	fi
+}
 # uploads: request bodies above MARMOT_MAX_BODY (1M) stream into Go. A
 # 50 MB upload must arrive whole while Go's memory stays under 16 MiB; a
 # chunked body with no Content-Length streams too (len -1); a client that
@@ -246,10 +274,20 @@ EOF
 		release kv
 		later
 		later2
+		burst
 		uploads
 		crons
 	fi
 	stop
+	# A JavaScript error in a timer callback does not fail a request: look
+	# for it in the wrangler log.
+	if grep -q 'Uncaught TypeError' "$work/wrangler.log"; then
+		echo "FAIL no uncaught TypeError in the wrangler log ($mode)"
+		grep -A3 'Uncaught TypeError' "$work/wrangler.log" | head -12
+		fail=1
+	else
+		echo "ok   no uncaught TypeError in the wrangler log ($mode)"
+	fi
 	if [ $fail = 1 ]; then
 		echo "-- wrangler log ($mode)"
 		tail -30 "$work/wrangler.log"

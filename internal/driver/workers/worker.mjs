@@ -547,8 +547,14 @@ function guard(id) {
 }
 
 // rewake sets backup id's wake at Go's timeout. It runs in id's context.
+// The context of id can end while its wake waits (release, or the last
+// host call of an ended request): then rewake arms nothing.
 function rewake(id) {
   const c = contexts.get(id);
+  if (!c) {
+    if (backup === id) backup = 0;
+    return;
+  }
   hold(id, timerAt);
   c.wake = setTimeout(() => {
     c.wake = null;
@@ -563,7 +569,7 @@ function rewake(id) {
       run(id, () => ex.marmot_host_tick());
       if (owner !== id && (timer === null || timerOwner !== owner)) release(owner);
     }
-    if (!stopped && timer !== null && timerOwner !== id && timerAt <= c.endAt + LINGER_MS) return rewake(id);
+    if (!stopped && contexts.get(id) === c && timer !== null && timerOwner !== id && timerAt <= c.endAt + LINGER_MS) return rewake(id);
     if (backup === id) backup = 0;
     if (timer === null || timerOwner !== id) release(id);
   }, Math.max(0, timerAt - Date.now()));
