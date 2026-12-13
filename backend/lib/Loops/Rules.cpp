@@ -148,6 +148,8 @@ std::string cacheKey() {
     k += "vs" + std::to_string(vs);
   if (unsigned vm = versionMaxSizeOption(); vm != 400)
     k += "vm" + std::to_string(vm);
+  if (!versionVectorOption())
+    k += "nvv";
   k += forceParOption() ? "F" : "-";
   k += tileOption() ? "T" : "-";
   k += "mv" + std::to_string(mvLevelOption());

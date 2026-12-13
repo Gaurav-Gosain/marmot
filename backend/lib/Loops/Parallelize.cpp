@@ -86,6 +86,10 @@ static cl::opt<bool> VersionShort(
              "most -loops-version-short-conds compares and needs no check loop"));
 static cl::opt<unsigned> VersionShortConds("loops-version-short-conds", cl::Hidden, cl::init(4),
                                            cl::desc("Limit for -loops-version-short"));
+static cl::opt<bool> VersionVector(
+    "loops-version-vector", cl::Hidden, cl::init(true),
+    cl::desc("Versioning-only mode: version a nested loop of unknown trip count when its "
+             "innermost loops are vector candidates (unit-stride access, no calls)"));
 static cl::opt<unsigned> VersionMaxSize(
     "loops-version-max-size", cl::Hidden, cl::init(400),
     cl::desc("Versioning-only mode: the largest loop (instructions, inner loops included) to version"));
@@ -2475,6 +2479,54 @@ private:
 };
 
 
+// Whether the loop vectorizer would likely widen innermost loop In: no calls
+// but intrinsics in it, every load and store at an address that is invariant
+// in In or steps up by the access size each iteration, and at least one of the
+// second kind. (A swap of p[i] and p[j] with j stepping down, fannkuch's flip,
+// is not a candidate.) Its bounds checks are exits the vectorizer keeps, and
+// for those it runs a scalar epilogue of 1 to VF*UF iterations on every entry
+// (a full VF*UF when the trip count is a multiple of it): numgo's blocked f32
+// GEMM, 64-trip j loop, ran 32 of 64 iterations scalar at x86-64-v3.
+static bool vectorCandidate(Loop *In, ScalarEvolution &SE) {
+  const DataLayout &DL = In->getHeader()->getModule()->getDataLayout();
+  bool unit = false;
+  for (BasicBlock *bb : In->blocks())
+    for (Instruction &I : *bb) {
+      if (auto *cb = dyn_cast<CallBase>(&I)) {
+        if (!isa<IntrinsicInst>(cb))
+          return false;
+        continue;
+      }
+      Value *ptr = getLoadStorePointerOperand(&I);
+      if (!ptr) {
+        if (I.mayReadOrWriteMemory())
+          return false; // atomics, fences
+        continue;
+      }
+      const SCEV *s = SE.getSCEV(ptr);
+      if (SE.isLoopInvariant(s, In))
+        continue;
+      auto *ar = dyn_cast<SCEVAddRecExpr>(s);
+      if (!ar || ar->getLoop() != In || !ar->isAffine())
+        return false;
+      auto *step = dyn_cast<SCEVConstant>(ar->getStepRecurrence(SE));
+      TypeSize size = DL.getTypeStoreSize(getLoadStoreType(&I));
+      if (!step || size.isScalable() || !step->getAPInt().isStrictlyPositive() ||
+          step->getAPInt() != size.getFixedValue())
+        return false;
+      unit = true;
+    }
+  return unit;
+}
+
+// A loop whose innermost loops are all vector candidates.
+static bool vectorNest(Loop *L, ScalarEvolution &SE) {
+  for (Loop *sub : L->getLoopsInPreorder())
+    if (sub->getSubLoops().empty() && !vectorCandidate(sub, SE))
+      return false;
+  return true;
+}
+
 // Rule V without parallelization (MARMOT_LOOPS_VERSION=1, opts.versionOnly): version the
 // innermost loops whose only extra exits are bounds checks, in builds without -par. Uses
 // the loaded-bound, pin and stride forms of rule V (VersionOnlyRules). With
@@ -2549,7 +2601,11 @@ public:
             if (appends)
               continue;
             unsigned maxTrip = SE.getSmallConstantMaxTripCount(L);
-            bool longLoop = maxTrip >= 16 || (maxTrip == 0 && !L->getParentLoop());
+            // A nested loop of unknown trip count is long enough when the
+            // vectorizer would widen its innermost loops: the guard runs once
+            // per entry, the checks it removes cost a scalar tail per entry.
+            bool vector = maxTrip == 0 && L->getParentLoop() && VersionVector && vectorNest(L, SE);
+            bool longLoop = maxTrip >= 16 || (maxTrip == 0 && !L->getParentLoop()) || vector;
             // -loops-version-short: a short loop may still be versioned when
             // its precondition costs a few compares per entry (fannkuch's flip
             // loop, bound by a loaded k): versionBoundsChecks checks that.
@@ -2574,7 +2630,8 @@ public:
               if (opts.remarks)
                 RemarkLine() << "loops: " << F->getName() << ": loop "
                              << L->getHeader()->getName()
-                             << ": versioned (version-only mode)\n";
+                             << ": versioned (version-only mode)"
+                             << (vector ? ", vector candidate" : "") << "\n";
               did = true;
               break;
             }
@@ -2626,6 +2683,7 @@ void addVersionOnly(ModulePassManager &mpm, const Options &opts) {
 bool forceParOption() { return ForcePar; }
 unsigned versionShortOption() { return VersionShort ? VersionShortConds : 0; }
 unsigned versionMaxSizeOption() { return VersionMaxSize; }
+bool versionVectorOption() { return VersionVector; }
 
 } // namespace loops
 } // namespace marmot
