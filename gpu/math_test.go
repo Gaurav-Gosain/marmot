@@ -118,9 +118,9 @@ func TestMathDeviceCalls(t *testing.T) {
 	})
 }
 
-// TestMathPortable: exp, log and tanh are within one float64 ulp of package
-// math, which uses assembly ports for some of them. pow composes exp and log,
-// so it may be 4 ulps away where math.Exp and math.Log are assembly.
+// TestMathPortable: exp, log and tanh are within 2 float64 ulps of package
+// math, which uses assembly ports for some of them (amd64 Exp uses FMA).
+// pow composes exp and log, so it may be 4 ulps away.
 func TestMathPortable(t *testing.T) {
 	xs := mathInputs()
 	for _, x32 := range xs {
@@ -130,9 +130,9 @@ func TestMathPortable(t *testing.T) {
 			got, want float64
 			max       uint64
 		}{
-			{"exp", exp(x), math.Exp(x), 1},
-			{"log", log(x), math.Log(x), 1},
-			{"tanh", tanh(x), math.Tanh(x), 1},
+			{"exp", exp(x), math.Exp(x), 2},
+			{"log", log(x), math.Log(x), 2},
+			{"tanh", tanh(x), math.Tanh(x), 2},
 			{"pow(x, 2.5)", pow(x, 2.5), math.Pow(x, 2.5), 4},
 			{"pow(1.5, x)", pow(1.5, x), math.Pow(1.5, x), 4},
 			{"pow(x, -3)", pow(x, -3), math.Pow(x, -3), 4},
