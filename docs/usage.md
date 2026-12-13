@@ -375,7 +375,8 @@ These races are not found yet:
 - `-covermode` selects `set`, `count` or `atomic`. The default is `set`, and `atomic` with
   `-race`.
 - `-coverpkg` names the packages to cover, as comma separated patterns. Without it, marmot covers
-  the packages that the command names. `marmot test` covers the package under test.
+  the packages that the command names. `marmot test` covers the package under test. The program
+  writes the data also when `-coverpkg` does not name its main package.
 - Packages of the standard library are not covered.
 
 A program built with `-cover` writes its coverage data to the directory in `GOCOVERDIR` when it

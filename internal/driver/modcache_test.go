@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -30,8 +31,9 @@ func modCacheMarmot(t *testing.T) (marmot, root string) {
 
 // TestCoverModCacheDep builds a program with -coverpkg naming a dependency
 // in the module cache, runs it and checks that the profile counts the
-// dependency's blocks. -coverpkg names the main package too: its init hook
-// writes the profile.
+// dependency's blocks. Once -coverpkg names the main package too, once it
+// does not: then main gets only the init hook that writes the profile, as
+// cmd/go's regonly mode does (the profile was empty).
 func TestCoverModCacheDep(t *testing.T) {
 	marmot, root := modCacheMarmot(t)
 	out, err := exec.Command("go", "env", "GOMODCACHE").Output()
@@ -62,15 +64,24 @@ func TestCoverModCacheDep(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for i, pkgs := range []string{mod + ",example.com/covdep", mod} {
+		coverModCacheRun(t, marmot, src, filepath.Join(dir, strconv.Itoa(i)), mod, pkgs)
+	}
+}
+
+// coverModCacheRun builds src with -coverpkg pkgs in dir, runs it and
+// checks the profile for mod's width.go.
+func coverModCacheRun(t *testing.T, marmot, src, dir, mod, pkgs string) {
+	t.Helper()
 	exe, cov := filepath.Join(dir, "p"), filepath.Join(dir, "cov")
-	if err := os.Mkdir(cov, 0o755); err != nil {
+	if err := os.MkdirAll(cov, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(marmot, "build", "-coverpkg", mod+",example.com/covdep", "-o", exe, ".")
+	cmd := exec.Command(marmot, "build", "-coverpkg", pkgs, "-o", exe, ".")
 	cmd.Dir = src
 	cmd.Env = append(os.Environ(), "MARMOT_TIER1=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("marmot build -coverpkg %s: %v\n%s", mod, err, out)
+		t.Fatalf("marmot build -coverpkg %s: %v\n%s", pkgs, err, out)
 	}
 	run := exec.Command(exe)
 	run.Env = append(os.Environ(), "GOCOVERDIR="+cov)
@@ -86,7 +97,7 @@ func TestCoverModCacheDep(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(data), mod+"/width.go:") {
-		t.Errorf("the profile has no blocks of %s/width.go:\n%s", mod, data)
+		t.Errorf("-coverpkg %s: the profile has no blocks of %s/width.go:\n%s", pkgs, mod, data)
 	}
 }
 
