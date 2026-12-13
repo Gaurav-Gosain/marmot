@@ -86,13 +86,15 @@ func (m *moduleGen) callAdapter(sig *types.Signature) string {
 		f.store(v, f.gep("%res", rmt, 0, j), t)
 	}
 	f.emit("llvm.return")
-	// reflect calls the adapter as a func value (callAdapter): wasm checks
-	// the signature, so it takes the trailing closure parameter (unused).
-	unused := ""
-	if m.p.opts.GOARCH == "wasm" {
-		unused = ", %unused: " + tP
-	}
-	head := fmt.Sprintf("  llvm.func linkonce_odr %s(%%fv: %s, %%args: %s, %%res: %s%s) attributes {no_unwind, passthrough = [[\"frame-pointer\", \"non-leaf\"]]} {\n", mlir.Symbol(sym), tP, tP, tP, unused)
+	// reflect calls the adapter as a func value (callAdapter), so it takes
+	// the trailing closure parameter (unused) on every target: its LLVM type
+	// must be the call site's. wasm checks the signature at run time, and
+	// the whole-program devirtualization groups indirect call candidates by
+	// LLVM type: with the 3-parameter type no adapter was a candidate of the
+	// call in reflect.Value.call, and a lone closure of the 4-pointer type
+	// was promoted with a trap on the fallback (tuios vt fuzz tests,
+	// darwin/arm64 -release).
+	head := fmt.Sprintf("  llvm.func linkonce_odr %s(%%fv: %s, %%args: %s, %%res: %s, %%unused: %s) attributes {no_unwind, passthrough = [[\"frame-pointer\", \"non-leaf\"]]} {\n", mlir.Symbol(sym), tP, tP, tP, tP)
 	m.defs.WriteString(f.finishAdapter(head))
 	return sym
 }
