@@ -300,6 +300,44 @@ theorem nil_sound (p : Side) (g : p.Guard) (pre : 0 < p.mn) : p.val ≠ 0 := by
 precondition; stay_sound with two `inv` sides covers that too (for the signed forms; for
 the unsigned forms the pass uses the compare directly, which is the stay predicate). -/
 
+/-! ## A derived latch count -/
+
+/-- deriveLatchCount (Versioning.cpp, -loops-bcv-latch): a latch that tests x_k = s + (k+1)*c < n
+(signed) with a constant step c >= 1 and no no-wrap flag on the recurrence, so ScalarEvolution
+gives no exit count. s is the word before the first step. The pass uses
+btc = (n - s + c - 1) /u c - 1 and adds the guard s < n, n <= 2^63 - 1 - c. Then the numerator is
+in [0, 2^64), so the unsigned division is the integer one; every value tested up to the exit is
+a word (no wrap), so the IR's test is the integer test; the test passes for k < btc and fails at
+k = btc, so btc is the latch count. -/
+theorem latch_count (s n c : Int) (hc : 1 ≤ c) (hs : -H ≤ s) (hlt : s < n) (hn : n ≤ H - 1 - c) :
+    0 ≤ n - s + c - 1 ∧ n - s + c - 1 < M ∧
+    0 ≤ (n - s + c - 1) / c - 1 ∧
+    (∀ k, 0 ≤ k → k < (n - s + c - 1) / c - 1 → s + (k + 1) * c < n) ∧
+    n ≤ s + ((n - s + c - 1) / c - 1 + 1) * c ∧
+    s + ((n - s + c - 1) / c - 1 + 1) * c < H := by
+  have c0 : (0 : Int) < c := by omega
+  have e1 := Int.ediv_mul_le (n - s + c - 1) (Int.ne_of_gt c0)
+  have e2 := Int.lt_ediv_add_one_mul_self (n - s + c - 1) c0
+  generalize hq : (n - s + c - 1) / c = q at e1 e2 ⊢
+  have q1 : 1 ≤ q := by
+    rcases Int.lt_or_le q 1 with h | h
+    · have : (q + 1) * c ≤ 1 * c := Int.mul_le_mul_of_nonneg_right (by omega) (by omega)
+      rw [Int.one_mul] at this
+      omega
+    · exact h
+  refine ⟨by omega, by omega, by omega, ?_, ?_, ?_⟩
+  · intro k k0 hk
+    have : (k + 1) * c ≤ (q - 1) * c := Int.mul_le_mul_of_nonneg_right (by omega) (by omega)
+    have h2 : (q - 1) * c = q * c - c := by rw [Int.sub_mul, Int.one_mul]
+    omega
+  · have : q - 1 + 1 = q := by omega
+    rw [this]
+    have h3 : (q + 1) * c = q * c + c := by rw [Int.add_mul, Int.one_mul]
+    omega
+  · have : q - 1 + 1 = q := by omega
+    rw [this]
+    omega
+
 /-! ## Versioning -/
 
 inductive Out (σ : Type) where
@@ -466,3 +504,4 @@ end RuleV
 #print axioms RuleV.hoist_min
 #print axioms RuleV.hoist_max
 #print axioms RuleV.foldMin_le
+#print axioms RuleV.latch_count

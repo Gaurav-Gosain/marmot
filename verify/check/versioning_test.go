@@ -123,6 +123,50 @@ func TestVersionRejected(t *testing.T) {
 	}
 }
 
+// A derived latch count (latch_count): btc = (n - s + 3) /u 4 - 1 with the guard s < n and
+// n <= 2^63 - 1 - 4. The fixture's btc becomes that expression.
+func vLatchFixture() VLoop {
+	l := vFixture()
+	l.Exprs = append(l.Exprs,
+		vExpr{ID: 14, Op: "sym", Text: "%s"}, vExpr{ID: 15, Op: "sym", Text: "%n"},
+		vExpr{ID: 16, Op: "const", V: "4"}, vExpr{ID: 17, Op: "const", V: "3"},
+		vExpr{ID: 18, Op: "const", V: "-1"}, vExpr{ID: 19, Op: "mul", Args: []int{18, 14}},
+		vExpr{ID: 20, Op: "add", Args: []int{17, 15, 19}},
+		vExpr{ID: 21, Op: "other", Kind: "udiv", Text: "((3 + %n + (-1 * %s)) /u 4)", Args: []int{20, 16}},
+		vExpr{ID: 22, Op: "const", V: "9223372036854775803"})
+	l.Exprs[2] = vExpr{ID: 2, Op: "add", Args: []int{18, 21}}
+	l.Conds = append(l.Conds, vCond{"slt", 14, 15}, vCond{"sle", 15, 22})
+	l.Latch = &vLatch{Start: 14, N: 15, Step: 4}
+	return l
+}
+
+func TestVersionLatch(t *testing.T) {
+	l := vLatchFixture()
+	if bad := CheckVersionLoop(&l); len(bad) > 0 {
+		t.Fatal(bad)
+	}
+	n := len(l.Conds)
+	for _, c := range []struct {
+		why string
+		mut func(l *VLoop)
+	}{
+		{"s <= n in place of s < n", func(l *VLoop) { l.Conds[n-2].Pred = "sle" }},
+		{"no upper guard on n", func(l *VLoop) { l.Conds = l.Conds[:n-1] }},
+		{"the upper guard off by one", func(l *VLoop) { l.Exprs[22].V = "9223372036854775804" }},
+		{"the numerator without step - 1", func(l *VLoop) { l.Exprs[17].V = "0" }},
+		{"a division by another step", func(l *VLoop) { l.Latch.Step = 8 }},
+		{"btc without the - 1", func(l *VLoop) { l.Exprs[2] = vExpr{ID: 2, Op: "add", Args: []int{0, 21}} }},
+		{"a zero step", func(l *VLoop) { l.Latch.Step = 0 }},
+		{"start and n swapped", func(l *VLoop) { l.Latch.Start, l.Latch.N = 15, 14 }},
+	} {
+		l := vLatchFixture()
+		c.mut(&l)
+		if bad := CheckVersionLoop(&l); !strings.Contains(strings.Join(bad, "\n"), "latch count") {
+			t.Errorf("%s: not rejected, got %q", c.why, bad)
+		}
+	}
+}
+
 // The row cut of a blocked loop (tests/run/opt/loops_vector_tail.go): lo = hi is a recurrence
 // {%a,+,%t}<%outer> of an enclosing loop, and mx = {%a + btc,+,%t}<%outer>, which is hi + btc
 // only when recurrences are a + b*k of their loop.

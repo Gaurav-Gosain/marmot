@@ -73,7 +73,7 @@ void addMaskedJam(llvm::FunctionPassManager &fpm, const Options &opts);
 void addTile(llvm::FunctionPassManager &fpm, const Options &opts);
 // Rules that -par uses only when their switch is on (Rules.cpp): the ones
 // verify has not signed off yet.
-enum class Rule { RtChecks, Privatize, BcvGrowth, BcvLoaded, BcvPin, BcvStride, BcvNest, ByteCount, Scan, Interchange, Jam, MaskedJam, RtSign };
+enum class Rule { RtChecks, Privatize, BcvGrowth, BcvLoaded, BcvPin, BcvStride, BcvNest, ByteCount, Scan, Interchange, Jam, MaskedJam, RtSign, BcvLatch };
 bool ruleOn(Rule r);
 // While one is alive on this thread, ruleOn turns on the rule V forms the
 // versioning-only pass uses (BcvLoaded, BcvPin, BcvStride), unless the

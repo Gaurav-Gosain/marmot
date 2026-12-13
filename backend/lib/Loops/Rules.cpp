@@ -41,13 +41,16 @@ static cl::opt<bool> JamOn("loops-jam", cl::Hidden, cl::desc("loop-jam of chunk 
 static cl::opt<bool> RtSign("loops-rtsign", cl::Hidden,
                             cl::desc("Rule P: a stride of unknown sign (c[i*n+j] with a run time n) "
                                      "is checked positive at run time"));
+static cl::opt<bool> BcvLatch("loops-bcv-latch", cl::Hidden,
+                              cl::desc("Rule V: derive the latch count of i += c; i < n when the "
+                                       "step has no no-wrap flag (guard s < n <= 2^63 - 1 - c)"));
 static cl::opt<bool> MaskedJamOn("loops-masked-jam", cl::Hidden,
                                  cl::desc("Rule M: masked jam (outer loop vectorization)"));
 
 // Set while the versioning-only pass runs (VersionOnlyRules): it uses the
-// loaded-bound, pin, stride, nest and run time sign forms of rule V unless the
-// command line sets the switch explicitly (-loops-bcv-stride=false turns one
-// off). The run time sign form guards a stride of unknown sign, the row cut
+// loaded-bound, pin, stride, nest, run time sign and derived latch count
+// forms of rule V unless the command line sets the switch explicitly
+// (-loops-bcv-stride=false turns one off). The run time sign form guards a stride of unknown sign, the row cut
 // c[i*n : i*n+n] with a run time n, with 1 <= n <= 2^30 (sym_step_ok in
 // RuleV.lean; verify/check/versioning.go checks it from -loops-version-report). That pass
 // runs a loaded bound's check loop once per run of an enclosing loop (a
@@ -93,6 +96,8 @@ bool ruleOn(Rule r) {
     return MaskedJamOn;
   case Rule::RtSign:
     return versionOnlyDefault(RtSign);
+  case Rule::BcvLatch:
+    return versionOnlyDefault(BcvLatch);
   }
   return false;
 }
@@ -125,6 +130,8 @@ const char *ruleFlag(Rule r) {
     return "-loops-masked-jam";
   case Rule::RtSign:
     return "-loops-rtsign";
+  case Rule::BcvLatch:
+    return "-loops-bcv-latch";
   }
   return "";
 }
@@ -146,6 +153,8 @@ std::string cacheKey() {
     k += "nest";
   if (ruleOn(Rule::RtSign))
     k += "rtsign";
+  if (ruleOn(Rule::BcvLatch))
+    k += "latch";
   // Later options: only when on, so default keys stay the same.
   if (unsigned vs = versionShortOption())
     k += "vs" + std::to_string(vs);

@@ -284,17 +284,74 @@ private:
   // Exit count of L's latch, if needed under predicates (Go's `i <= n`
   // only terminates when i does not wrap, so its count needs one).
   const SCEV *latchCount(Loop *L) {
+    // The derived count's fields describe the last loop asked about: reset
+    // them so a count from SCEV never carries another loop's guard.
+    dLoop = L;
+    dStart = dN = nullptr;
+    dStep = 0;
     BasicBlock *latch = L->getLoopLatch();
     const SCEV *c = SE.getExitCount(L, latch);
     if (!isa<SCEVCouldNotCompute>(c))
       return c;
     SmallVector<const SCEVPredicate *, 4> p;
     c = SE.getPredicatedExitCount(L, latch, &p);
-    if (!isa<SCEVCouldNotCompute>(c))
+    if (!isa<SCEVCouldNotCompute>(c)) {
       for (const SCEVPredicate *q : p)
         if (!is_contained(preds, q))
           preds.push_back(q);
-    return c;
+      return c;
+    }
+    return deriveLatchCount(L);
+  }
+
+  // -loops-bcv-latch: the exit count of a latch that tests x < n (signed)
+  // where x is an add recurrence of L with a constant step c >= 1 and no
+  // no-wrap flag (jj += 64 in a blocked loop): ScalarEvolution gives none,
+  // since x might wrap. With s = x's start - c (the value before the first
+  // step), the count is (n - s + c - 1) /u c - 1 under the guard s < n and
+  // n <= 2^63 - 1 - c, which run() adds to conds (latch_count in
+  // RuleV.lean; verify/check/versioning.go checks the count and the guard
+  // from the report's "latch"). The count is not pinned.
+  Loop *dLoop = nullptr;
+  const SCEV *dStart = nullptr, *dN = nullptr;
+  int64_t dStep = 0;
+  // A derived count for L (latchCount(L) set the fields).
+  bool derived(Loop *L) const { return dStart && dLoop == L; }
+  const SCEV *deriveLatchCount(Loop *L) {
+    const SCEV *none = SE.getCouldNotCompute();
+    if (!ruleOn(Rule::BcvLatch))
+      return none;
+    BasicBlock *latch = L->getLoopLatch();
+    auto *br = dyn_cast<BranchInst>(latch->getTerminator());
+    if (!br || !br->isConditional())
+      return none;
+    auto *cmp = dyn_cast<ICmpInst>(br->getCondition());
+    if (!cmp || !cmp->getOperand(0)->getType()->isIntegerTy(64))
+      return none;
+    // Normalize to "a pred b" true while the loop continues.
+    ICmpInst::Predicate pred = cmp->getPredicate();
+    if (!L->contains(br->getSuccessor(0)))
+      pred = ICmpInst::getInversePredicate(pred);
+    Value *a = cmp->getOperand(0), *b = cmp->getOperand(1);
+    if (pred == ICmpInst::ICMP_SGT) {
+      std::swap(a, b);
+      pred = ICmpInst::ICMP_SLT;
+    }
+    if (pred != ICmpInst::ICMP_SLT)
+      return none;
+    auto *x = dyn_cast<SCEVAddRecExpr>(SE.getSCEV(a));
+    const SCEV *n = SE.getSCEV(b);
+    if (!x || x->getLoop() != L || !x->isAffine() || !SE.isLoopInvariant(n, L))
+      return none;
+    auto *c = dyn_cast<SCEVConstant>(x->getStepRecurrence(SE));
+    if (!c || c->getAPInt().slt(1) || c->getAPInt().sgt(int64_t(1) << 30))
+      return none;
+    Type *ty = x->getType();
+    dStep = c->getAPInt().getSExtValue();
+    dStart = SE.getMinusSCEV(x->getStart(), c);
+    dN = n;
+    const SCEV *num = SE.getAddExpr(n, SE.getNegativeSCEV(dStart), SE.getConstant(ty, dStep - 1));
+    return SE.getMinusSCEV(SE.getUDivExpr(num, c), SE.getOne(ty));
   }
 
   bool reject(const Twine &msg) {
@@ -454,7 +511,7 @@ bool Versioner::range(Loop *L, const SCEV *S, const SCEV *&mn, const SCEV *&mx) 
   const SCEV *btc = latchCount(L);
   if (isa<SCEVCouldNotCompute>(btc))
     return reject("latch exit count not computable");
-  if (ruleOn(Rule::BcvPin))
+  if (ruleOn(Rule::BcvPin) && !derived(L))
     btc = pin(L, btc);
   btc = SE.getTruncateOrZeroExtend(btc, ty);
   if (!coef->isZero())
@@ -703,6 +760,12 @@ bool Versioner::run(Loop *L, std::string &whyOut) {
     return done(reject("latch is not the loop's counted exit"));
   if (isa<SCEVCouldNotCompute>(latchCount(L)))
     return done(reject("latch exit count not computable"));
+  if (derived(L)) {
+    // The guard of a derived latch count (deriveLatchCount).
+    Type *ty = dStart->getType();
+    conds.push_back({ICmpInst::ICMP_SLT, dStart, dN});
+    conds.push_back({ICmpInst::ICMP_SLE, dN, SE.getConstant(ty, INT64_MAX - dStep)});
+  }
   BasicBlock *latchExit = nullptr;
   for (BasicBlock *s : successors(latch))
     if (!L->contains(s))
@@ -1339,7 +1402,7 @@ std::string Versioner::buildReport(Loop *L, const std::vector<size_t> &runtimeId
   // btc: the latch count as range() uses it.
   const SCEV *btc = latchCount(L);
   if (!isa<SCEVCouldNotCompute>(btc)) {
-    if (ruleOn(Rule::BcvPin))
+    if (ruleOn(Rule::BcvPin) && !derived(L))
       btc = pin(L, btc);
     btc = SE.getTruncateOrZeroExtend(btc, Type::getInt64Ty(F.getContext()));
   } else {
@@ -1357,7 +1420,10 @@ std::string Versioner::buildReport(Loop *L, const std::vector<size_t> &runtimeId
         break;
       }
     }
-  os << ",\"btc\":" << id(btc) << ",\"checks\":[";
+  os << ",\"btc\":" << id(btc);
+  if (derived(L))
+    os << ",\"latch\":{\"start\":" << id(dStart) << ",\"n\":" << id(dN) << ",\"step\":" << dStep << "}";
+  os << ",\"checks\":[";
   for (size_t i = 0; i < recs.size(); i++) {
     const CheckRec &r = recs[i];
     // The compare names the check's source line; the branch often has

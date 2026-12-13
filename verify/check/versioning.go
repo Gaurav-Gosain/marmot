@@ -66,6 +66,13 @@ type vCheck struct {
 	Growth    bool   `json:"growth"` // an append growth branch: not a panic exit
 }
 
+// vLatch: the latch tests s + (k+1)*step < n (signed); btc = (n - s + step - 1) /u step - 1
+type vLatch struct {
+	Start int   `json:"start"`
+	N     int   `json:"n"`
+	Step  int64 `json:"step"`
+}
+
 type vCond struct {
 	Pred string `json:"pred"`
 	Lhs  int    `json:"lhs"`
@@ -85,6 +92,7 @@ type VLoop struct {
 	Loop      string      `json:"loop"`
 	Exprs     []vExpr     `json:"exprs"`
 	Btc       int         `json:"btc"`
+	Latch     *vLatch     `json:"latch"` // a derived latch count (deriveLatchCount), else btc is SCEV's
 	Checks    []vCheck    `json:"checks"`
 	Conds     []vCond     `json:"conds"`
 	LoadConds []vLoadCond `json:"loadConds"`
@@ -665,6 +673,37 @@ func (c *vChecker) stride(what string, ch vCheck) {
 }
 
 // CheckVersionLoop checks one versioned loop of the report.
+// latch: a derived latch count (latch_count in RuleV.lean). The step is a constant in
+// [1, 2^30]; btc + 1 is an unsigned division of n - s + step - 1 by step; the guard has
+// s < n and n <= 2^63 - 1 - step. That the latch tests the recurrence s + (k+1)*step against
+// n is the decomposition (trusted).
+func (c *vChecker) latch(d *vLatch) {
+	if d.Step < 1 || d.Step > vT30 {
+		c.fail("latch count: step %d is not in [1, 2^30]", d.Step)
+		return
+	}
+	if c.l.Btc < 0 {
+		c.fail("latch count: derived, but no btc")
+		return
+	}
+	s, n := c.p(d.Start), c.p(d.N)
+	num := n.add(s, ^uint64(0)).add(constPoly(d.Step-1), 1)
+	q := c.p(c.l.Btc).add(constPoly(1), 1)
+	found := false
+	for _, e := range c.l.Exprs {
+		if e.Op == "other" && e.Kind == "udiv" && len(e.Args) == 2 && c.p(e.ID).equal(q) &&
+			c.p(e.Args[0]).equal(num) && c.p(e.Args[1]).equal(constPoly(d.Step)) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		c.fail("latch count: btc is not (n - s + %d) /u %d - 1 (latch_count)", d.Step-1, d.Step)
+	}
+	c.need("latch count (latch_count)", "slt", s, n)
+	c.need("latch count (latch_count)", "sle", n, constPoly(math.MaxInt64-d.Step))
+}
+
 func CheckVersionLoop(l *VLoop) []string {
 	bad, _ := checkVersionLoop(l)
 	return bad
@@ -682,6 +721,9 @@ func checkVersionLoop(l *VLoop) ([]string, int) {
 	c.known = map[int]bool{}
 	for _, k := range l.Known {
 		c.known[k] = true
+	}
+	if l.Latch != nil {
+		c.latch(l.Latch)
 	}
 	// Two checks may share a location (a slice expression has two); the panic count below
 	// finds a check the report misses.
