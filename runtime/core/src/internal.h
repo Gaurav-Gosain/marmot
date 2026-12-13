@@ -817,4 +817,14 @@ void race_free(void *p, uintptr_t size);
 int race_fini(void);
 #endif
 
+#if !RT_OS_WASI
+// rt_write_full writes all n bytes of p to fd (io.c). It loops on short
+// counts and EINTR. On EAGAIN, a full non-blocking pipe, it waits with poll
+// for the fd to take more, and gives up after 10 s without progress so that
+// a crash report never hangs on a reader that stopped. It returns the bytes
+// written, or -errno when the first write failed. Async-signal-safe: write
+// and poll only, no locks.
+intptr_t rt_write_full(int fd, const void *p, uintptr_t n);
+#endif
+
 #endif

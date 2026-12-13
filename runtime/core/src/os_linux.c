@@ -338,17 +338,7 @@ void os_write_err(const void *buf, uintptr_t n) {
   }
 }
 
-static void write_all(int fd, const char *p, uintptr_t n) {
-  while (n > 0) {
-    ssize_t r = write(fd, p, n);
-    if (r < 0) {
-      if (errno == EINTR) continue;
-      return;
-    }
-    p += r;
-    n -= (uintptr_t)r;
-  }
-}
+static void write_all(int fd, const char *p, uintptr_t n) { (void)rt_write_full(fd, p, n); }
 
 // PGO: an instrumented build links the LLVM profile runtime, whose strong
 // __llvm_profile_write_file replaces this weak no-op; it normally writes the

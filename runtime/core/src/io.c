@@ -8,7 +8,36 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
+
+intptr_t rt_write_full(int fd, const void *p, uintptr_t n) {
+  const char *b = p;
+  uintptr_t done = 0;
+  while (done < n) {
+    ssize_t r = write(fd, b + done, n - done);
+    if (r > 0) {
+      done += (uintptr_t)r;
+      continue;
+    }
+    if (r < 0 && errno == EINTR) continue;
+    if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+      // The fd is non-blocking (a parent such as node set O_NONBLOCK on a
+      // shared pipe) and the pipe is full: wait until the reader takes
+      // some, as the netpoller does for os.File.
+      struct pollfd pf = {.fd = fd, .events = POLLOUT};
+      int k;
+      do {
+        k = poll(&pf, 1, 10000);
+      } while (k < 0 && errno == EINTR);
+      if (k > 0) continue;
+      errno = EAGAIN;
+    }
+    if (done > 0) return (intptr_t)done;
+    return r < 0 ? -(intptr_t)errno : 0;
+  }
+  return (intptr_t)done;
+}
 
 RT_API intptr_t rt_write(int32_t fd, const void *buf, uintptr_t n) {
   // Under an rt_mutex (print's printMu, the CPU profiler's lock) the write
@@ -18,11 +47,9 @@ RT_API intptr_t rt_write(int32_t fd, const void *buf, uintptr_t n) {
   rt_m *m = getm();
   bool bracket = !m || m->rtlocks == 0;
   if (bracket) rt_entersyscall();
-  intptr_t r;
-  do {
-    r = write(fd, buf, n);
-  } while (r < 0 && errno == EINTR);
-  if (r < 0) r = -(intptr_t)errno;
+  // Whole writes: print and panic text to a full non-blocking pipe are not
+  // cut short (gc's write1 drops the rest there).
+  intptr_t r = rt_write_full(fd, buf, n);
   if (bracket) rt_exitsyscall();
   // runtime/debug.SetCrashOutput: a fatal report that Go code prints (an
   // unrecovered panic) goes to the crash file too, as os_write_err does
