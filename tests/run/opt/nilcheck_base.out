@@ -1,0 +1,10 @@
+[0 1 2 3 4 5 6 7]
+5 [112 101 59 32 125] [0 6 12 18 24]
+nil cursor: runtime error: invalid memory address or nil pointer dereference
+nil cursor, no iterations: <nil>
+nil kinds: runtime error: invalid memory address or nil pointer dereference
+0
+nil kinds, empty source: <nil>
+nil base, offset 16: runtime error: invalid memory address or nil pointer dereference
+3
+offset 16: <nil>

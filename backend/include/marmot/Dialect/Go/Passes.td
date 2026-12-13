@@ -65,12 +65,14 @@ def GoBCE : Pass<"go-bce", "::mlir::ModuleOp"> {
   let summary = "Bounds check and nil check elimination";
   let description = [{
     Removes go.bounds_check and go.nil_check ops, and marks go.index
-    `nocheck`, when a rule of the pass proves the check cannot fail.
+    `nocheck`, when a rule of the pass proves the check cannot fail. Moves a
+    go.nil_check of a derived pointer to its base pointer (N3).
   }];
   let options = [
     Option<"report", "report", "std::string", /*default=*/"\"\"",
-           "Append one line per removed check to this file: func, walk index, rule, "
-           "and for B2/N2 the walk index of the dominating check">
+           "Append one line per removed check, and per nil check moved by N3, to this "
+           "file: func, walk index, rule, and for B2/N2 the walk index of the "
+           "dominating check">
   ];
 }
 

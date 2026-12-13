@@ -4,7 +4,9 @@ package main
 // BCE.cpp): one line per removed check,
 //	<func> TAB <walk index> TAB <rule> [TAB <walk index of the dominating check>]
 // where the walk index counts go.bounds_check, go.index and go.nil_check ops in pre-order
-// before anything is removed. The checker validates exactly the rule the pass names.
+// before anything is removed. An N3 line names a nil check the pass moved to its base
+// pointer; the check counts as removed only when an N1 or N2 line names it too. The checker
+// validates exactly the rule the pass names.
 
 import (
 	"bufio"
@@ -69,6 +71,10 @@ func checkClaim(f *Func, d *Dom, cs []*Check, cl Claim) string {
 		}
 	case "N1":
 		if c.Kind == "nil" && n1(f, c.P) {
+			return ""
+		}
+	case "N3":
+		if c.Kind == "nil" && c.Moved {
 			return ""
 		}
 	case "B2", "N2":

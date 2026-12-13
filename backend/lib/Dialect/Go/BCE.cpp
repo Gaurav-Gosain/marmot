@@ -1,11 +1,13 @@
 // BCE.cpp: bounds check and nil check elimination by the rules B1-B3 and
-// N1-N2 below; nothing else is removed.
+// N1-N2 below; nothing else is removed. N3 moves a nil check to the pointer
+// a derived pointer comes from, so that N2 and LLVM see one check per base.
 #include "marmot/Dialect/Go/Passes.h"
 
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/Dominance.h"
 #include "mlir/IR/Matchers.h"
+#include "mlir/Interfaces/ControlFlowInterfaces.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -122,11 +124,66 @@ bool knownNonNil(Value p) {
   return false;
 }
 
+// N3: the pointer whose nil check stands for a check of p. p is followed
+// through llvm.getelementptr to its base, and through a block argument whose
+// incoming values all have one root other than the argument itself (a loop
+// cursor: the entry value, and the argument advanced on the back edges). The
+// rule assumes what gc's nilcheckelim assumes (go.dev/issue/27180): pointer
+// arithmetic never turns a non-nil pointer into nil. A nil base with an offset
+// then panics at the check, as the nil dereference does in gc. depth bounds the
+// block arguments followed; verify/check (bce.go, n3Root) uses the same bound.
+constexpr int kN3Depth = 4;
+
+Value stripGEP(Value p) {
+  while (auto g = p.getDefiningOp<LLVM::GEPOp>())
+    p = g.getBase();
+  return p;
+}
+
+Value n3Root(Value p, SmallVectorImpl<Value> &stack) {
+  p = stripGEP(p);
+  auto arg = dyn_cast<BlockArgument>(p);
+  if (!arg || arg.getOwner()->isEntryBlock() || stack.size() >= kN3Depth ||
+      llvm::is_contained(stack, p))
+    return p;
+  Block *h = arg.getOwner();
+  stack.push_back(p);
+  Value root;
+  bool ok = true;
+  for (auto it = h->pred_begin(), e = h->pred_end(); ok && it != e; ++it) {
+    auto br = dyn_cast<BranchOpInterface>((*it)->getTerminator());
+    Value in = br ? br.getSuccessorOperands(it.getSuccessorIndex())[arg.getArgNumber()] : Value();
+    if (!in) {
+      ok = false;
+      break;
+    }
+    Value r = n3Root(in, stack);
+    if (r == p)
+      continue; // the cursor advanced on a back edge
+    if (root && root != r)
+      ok = false;
+    root = r;
+  }
+  stack.pop_back();
+  return ok && root ? root : p;
+}
+
+// The pointer the nil check of p at op tests under N3: the root when it is
+// defined before op, else the GEP base.
+Value n3Target(Value p, Operation *op, DominanceInfo &dom) {
+  SmallVector<Value> stack;
+  Value r = n3Root(p, stack);
+  if (r != p && dom.properlyDominates(r, op))
+    return r;
+  return stripGEP(p);
+}
+
 struct GoBCEPass : marmot::go::impl::GoBCEBase<GoBCEPass> {
   using GoBCEBase::GoBCEBase;
   void runOnOperation() override {
     // -report: "<func>\t<walk index>\t<rule>[\t<walk index of the dominating check>]" per
-    // removed check. The walk index counts go.bounds_check, go.index (also those already
+    // removed check, and an N3 line (no dominating index) per nil check moved to its base;
+    // a moved check can be removed after that by N1 or N2 of the base. The walk index counts go.bounds_check, go.index (also those already
     // nocheck) and go.nil_check ops in pre-order walk order within the function.
     std::string lines;
     llvm::raw_string_ostream rep(lines);
@@ -160,6 +217,11 @@ struct GoBCEPass : marmot::go::impl::GoBCEBase<GoBCEPass> {
           n = ix.getLen();
         } else if (auto nc = dyn_cast<NilCheckOp>(op)) {
           Value p = nc.getPtr();
+          if (Value r = n3Target(p, op, dom); r != p) {
+            nc.getPtrMutable().assign(r);
+            p = r;
+            note(op, "N3", nullptr);
+          }
           bool remove = knownNonNil(p);
           if (remove)
             note(op, "N1", nullptr);

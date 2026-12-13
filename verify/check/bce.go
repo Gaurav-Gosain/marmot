@@ -2,13 +2,15 @@ package main
 
 // bce.go: an independent re-check of go-bce (backend/lib/Dialect/Go/BCE.cpp). For every check the pass
 // removed, find a justification by the rules as written and as proved in verify/bend
-// (B1, B2, B3, N1, N2). Dominance is decided the way the proofs take it: t dominates x
+// (B1, B2, B3, N1, N2), and for every nil check the pass moved to a base pointer, that
+// N3 gives that base. Dominance is decided the way the proofs take it: t dominates x
 // when x is not reachable from entry on paths that avoid t (the closed set S of the
 // dominance certificate is exactly that reachable set).
 
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -17,6 +19,7 @@ type Check struct {
 	Op      *Op
 	I, N, P string
 	Removed bool
+	Moved   bool // N3: P is now the base the pass tests in place of the original pointer
 }
 
 func checksOf(f *Func) []*Check {
@@ -222,6 +225,92 @@ func b3(f *Func, d *Dom, c *Check) (bool, string) {
 		}
 	}
 	return true, ""
+}
+
+// n3Depth is BCE.cpp's kN3Depth: the block arguments n3Root follows.
+const n3Depth = 4
+
+func stripGEP(f *Func, p string) string {
+	for {
+		op := f.Def[p]
+		if op == nil || op.Name != "llvm.getelementptr" || len(op.Operands) == 0 {
+			return p
+		}
+		p = op.Operands[0]
+	}
+}
+
+// n3Root is N3 (BCE.cpp n3Root): follow p through GEPs to its base, and through a block
+// argument whose incoming values, other than the argument itself, all have one root.
+func n3Root(f *Func, p string, stack []string) string {
+	p = stripGEP(f, p)
+	h := f.ArgOf[p]
+	if h == nil || h == f.Blocks[0] || len(stack) >= n3Depth || slices.Contains(stack, p) {
+		return p
+	}
+	stack = append(stack, p)
+	idx := f.ArgIdx[p]
+	root := ""
+	for _, pr := range h.Preds {
+		for _, s := range pr.Succs {
+			if f.ByName[s.Block] != h {
+				continue
+			}
+			if idx >= len(s.Operands) {
+				return p
+			}
+			r := n3Root(f, s.Operands[idx], stack)
+			if r == p {
+				continue
+			}
+			if root != "" && root != r {
+				return p
+			}
+			root = r
+		}
+	}
+	if root == "" {
+		return p
+	}
+	return root
+}
+
+// n3Target is the pointer N3 makes the nil check of p at op test: the root when its
+// definition properly dominates op, else the GEP base.
+func n3Target(f *Func, d *Dom, p string, op *Op) string {
+	if r := n3Root(f, p, nil); r != p && d.defDominates(r, op) {
+		return r
+	}
+	return stripGEP(f, p)
+}
+
+// applyN3 sets P of every nil check to the pointer N3 gives (BCE.cpp applies N3 to every
+// nil check before N1 and N2), so that the kept checks match the output and the removals
+// are judged on the pointer the pass tested.
+func applyN3(f *Func, d *Dom, cs []*Check) {
+	for _, c := range cs {
+		if c.Kind == "nil" {
+			if t := n3Target(f, d, c.P, c.Op); t != c.P {
+				c.P, c.Moved = t, true
+			}
+		}
+	}
+}
+
+// defDominates: the definition of v properly dominates op. Function arguments are defined
+// at entry; a block argument at the top of its block.
+func (d *Dom) defDominates(v string, op *Op) bool {
+	if _, ok := d.f.FArg[v]; ok {
+		return true
+	}
+	if b := d.f.ArgOf[v]; b != nil {
+		return d.dominates(b, op.Block)
+	}
+	def := d.f.Def[v]
+	if def == nil {
+		return false
+	}
+	return d.properlyDominates(def, op)
 }
 
 var nonNilOps = map[string]bool{"go.new": true, "go.box": true, "go.make_closure": true, "llvm.alloca": true, "llvm.mlir.addressof": true}

@@ -123,3 +123,40 @@ func TestReportMutants(t *testing.T) {
 		}
 	}
 }
+
+// N3 moves the checks of %q and %p to %t and %s (the cursor's entry value); the check of
+// %p1 = %p + 1 then has the root %s too and goes by N2.
+func TestN3Accepted(t *testing.T) {
+	rs := run(t, "n3_before.mlir", "n3_after_ok.mlir")
+	if len(rs) != 1 || rs[0].Rule != "N2" {
+		t.Fatalf("want one N2 removal, got %v", rs)
+	}
+	dir := t.TempDir()
+	r := filepath.Join(dir, "bce.report")
+	rep := "t.cursor\t0\tN3\nt.cursor\t1\tN3\nt.cursor\t2\tN3\nt.cursor\t2\tN2\t1\n"
+	if err := os.WriteFile(r, []byte(rep), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rs, err := CheckReport("testdata/n3_before.mlir", "testdata/n3_after_ok.mlir", r)
+	if err != nil || bad(rs) != 0 {
+		t.Fatalf("want the report accepted, got %v, %v", rs, err)
+	}
+	// The same output with a report that leaves out a move.
+	if err := os.WriteFile(r, []byte("t.cursor\t0\tN3\nt.cursor\t2\tN3\nt.cursor\t2\tN2\t1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rs, err = CheckReport("testdata/n3_before.mlir", "testdata/n3_after_ok.mlir", r)
+	if err != nil || bad(rs) != 1 || !strings.Contains(rs[len(rs)-1].Why, "without an N3 claim") {
+		t.Fatalf("want the unclaimed move rejected, got %v, %v", rs, err)
+	}
+}
+
+// A check moved to one side of a merge, and checks left in place where N3 moves them, do
+// not match what the rule gives: the checker fails closed.
+func TestN3Rejected(t *testing.T) {
+	for _, after := range []string{"n3_after_bad.mlir", "n3_after_unmoved.mlir"} {
+		if _, err := CheckFiles("testdata/n3_before.mlir", "testdata/"+after); err == nil || !strings.Contains(err.Error(), "cannot match") {
+			t.Errorf("%s: want a match failure, got %v", after, err)
+		}
+	}
+}

@@ -244,10 +244,11 @@ func CheckFiles(beforePath, afterPath string) ([]Result, error) {
 			return nil, fmt.Errorf("%s: block count changed (%d -> %d)", name, len(f.Blocks), len(g.Blocks))
 		}
 		cs, ds := checksOf(f), checksOf(g)
+		d := newDom(f)
+		applyN3(f, d, cs)
 		if err := markRemoved(f, g, cs, ds); err != nil {
 			return nil, fmt.Errorf("%s: %v", name, err)
 		}
-		d := newDom(f)
 		var kept []*Check
 		for _, c := range cs {
 			if !c.Removed {
@@ -287,13 +288,19 @@ func CheckReport(beforePath, afterPath, reportPath string) ([]Result, error) {
 			return nil, fmt.Errorf("function %s missing after go-bce", name)
 		}
 		cs, ds := checksOf(f), checksOf(g)
+		d := newDom(f)
+		applyN3(f, d, cs)
 		if err := markRemoved(f, g, cs, ds); err != nil {
 			return nil, fmt.Errorf("%s: %v", name, err)
 		}
 		claimed := map[int]bool{}
-		d := newDom(f)
+		moved := map[int]bool{}
 		for _, cl := range rep[name] {
-			claimed[cl.Idx] = true
+			if cl.Rule == "N3" {
+				moved[cl.Idx] = true
+			} else {
+				claimed[cl.Idx] = true
+			}
 			var c *Check
 			if cl.Idx >= 0 && cl.Idx < len(cs) {
 				c = cs[cl.Idx]
@@ -304,7 +311,7 @@ func CheckReport(beforePath, afterPath, reportPath string) ([]Result, error) {
 			r := Result{Func: name, Check: c, Rule: cl.Rule}
 			if why != "" {
 				r.Rule, r.Why = "", "claimed "+cl.Rule+": "+why
-			} else if !c.Removed {
+			} else if !c.Removed && cl.Rule != "N3" {
 				r.Rule, r.Why = "", "claimed removed but still present"
 			}
 			out = append(out, r)
@@ -312,6 +319,9 @@ func CheckReport(beforePath, afterPath, reportPath string) ([]Result, error) {
 		for i, c := range cs {
 			if c.Removed && !claimed[i] {
 				out = append(out, Result{Func: name, Check: c, Why: "removed without a claim in the report"})
+			}
+			if c.Moved && !moved[i] {
+				out = append(out, Result{Func: name, Check: c, Why: "moved to its base without an N3 claim in the report"})
 			}
 		}
 	}

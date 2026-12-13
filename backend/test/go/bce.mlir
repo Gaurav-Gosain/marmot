@@ -7,6 +7,11 @@
 // REP-NEXT: loop	0	B3
 // REP-NEXT: nils	0	N1
 // REP-NEXT: nils	2	N2	1
+// REP-NEXT: cursor	0	N3
+// REP-NEXT: cursor	1	N3
+// REP-NEXT: cursor	2	N3
+// REP-NEXT: cursor	2	N2	1
+// REP-NOT: mixed
 !slice = !llvm.struct<(ptr, i64, i64)>
 module {
   llvm.mlir.global external constant @"type:int"() : !llvm.array<56 x i8>
@@ -123,6 +128,49 @@ module {
     go.nil_check %p
     go.nil_check %q
     go.nil_check %q
+    llvm.return
+  }
+
+  // CHECK-LABEL: llvm.func @cursor
+  // CHECK: go.nil_check %arg1
+  // CHECK: go.nil_check %arg0
+  // CHECK-NOT: go.nil_check
+  // CHECK: llvm.return
+  // CHECK-LABEL: llvm.func @mixed
+  // CHECK-NOT: go.nil_check %arg
+  // CHECK: go.nil_check %
+  // N3: a cursor that starts at %s and advances by GEPs, and a GEP of %t.
+  llvm.func @cursor(%s: !llvm.ptr, %t: !llvm.ptr, %n: i64) {
+    %c0 = llvm.mlir.constant(0 : i64) : i64
+    %c1 = llvm.mlir.constant(1 : i64) : i64
+    llvm.br ^head(%s, %c0 : !llvm.ptr, i64)
+  ^head(%p: !llvm.ptr, %i: i64):
+    %more = llvm.icmp "slt" %i, %n : i64
+    llvm.cond_br %more, ^body, ^done
+  ^body:
+    %q = llvm.getelementptr %t[%i] : (!llvm.ptr, i64) -> !llvm.ptr, i8
+    go.nil_check %q
+    %v = llvm.load %q : !llvm.ptr -> i8
+    go.nil_check %p
+    llvm.store %v, %p : i8, !llvm.ptr
+    %p1 = llvm.getelementptr %p[1] : (!llvm.ptr) -> !llvm.ptr, i8
+    go.nil_check %p1
+    llvm.store %v, %p1 : i8, !llvm.ptr
+    %i1 = llvm.add %i, %c1 : i64
+    %p2 = llvm.getelementptr %p[2] : (!llvm.ptr) -> !llvm.ptr, i8
+    llvm.br ^head(%p2, %i1 : !llvm.ptr, i64)
+  ^done:
+    llvm.return
+  }
+  // A merge of two different pointers has no root: the check stays on %p.
+  llvm.func @mixed(%a: !llvm.ptr, %b: !llvm.ptr, %c: i1) {
+    llvm.cond_br %c, ^x, ^y
+  ^x:
+    llvm.br ^m(%a : !llvm.ptr)
+  ^y:
+    llvm.br ^m(%b : !llvm.ptr)
+  ^m(%p: !llvm.ptr):
+    go.nil_check %p
     llvm.return
   }
 }
