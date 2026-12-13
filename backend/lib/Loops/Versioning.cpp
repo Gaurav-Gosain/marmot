@@ -709,8 +709,11 @@ bool Versioner::mmForms(Loop *L, const SCEV *S, MM &lo, MM &hi, unsigned depth) 
     if (isa<SCEVCouldNotCompute>(c)) {
       SmallVector<const SCEVPredicate *, 4> p;
       c = SE.getPredicatedExitCount(al, latch, &p);
+      // A downward inner loop (j >= jj; j--) without nsw has no count here:
+      // the s = -1 path is proved and checked but has no producer yet.
       if (isa<SCEVCouldNotCompute>(c))
-        return reject("min/max bound: inner latch count not computable");
+        return reject(st->getAPInt().isOne() ? "min/max bound: inner latch count not computable"
+                                             : "min/max bound: no latch count for a downward inner loop");
       for (const SCEVPredicate *q : p)
         if (!is_contained(preds, q))
           preds.push_back(q);

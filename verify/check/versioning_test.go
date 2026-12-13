@@ -306,6 +306,11 @@ func TestVersionMinMax(t *testing.T) {
 		{"umin of operands not checked nonnegative", "(min/max)", func(l *VLoop) { l.Exprs[23].Kind = "umin" }},
 		{"a leaf the report does not list", "no reported leaf", func(l *VLoop) { l.Checks[0].X.MM.Leaves = l.Checks[0].X.MM.Leaves[:2] }},
 		{"no inner recurrence", "no inner recurrence", func(l *VLoop) { l.Checks[0].X.MM.Inner = nil }},
+		{"mx as a sum of leaf bounds (words that may wrap)", "minmax_range", func(l *VLoop) {
+			l.Exprs = append(l.Exprs, vExpr{ID: 34, Op: "add", Args: []int{12, 13, 12, 13}})
+			l.Checks[0].X.MM.Mx = 34
+			l.Conds[33].Lhs = 34
+		}},
 	} {
 		l := vMMFixture()
 		c.mut(&l)

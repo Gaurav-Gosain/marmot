@@ -353,7 +353,8 @@ products are exact mod 2^64 (wrap_add, wrap_mul), min/max of such operands is th
 each umin/umax operand's range in [0, 2^61], where umin/umax is smin/smax (umin_nonneg), and
 0 <= c <= 2^60 (inner_word). The value itself is in [mn, mx], and mn, mx are min/max of leaf
 bounds, which are words, so its word is its integer value too.
-The bound is claimed only for the iterations k of L in which A runs: when A does not run, c(k)
+The s = -1 path has no producer yet: ScalarEvolution gives no latch count for a downward inner
+loop without nsw, so the pass rejects it. The bound is claimed only for the iterations k of L in which A runs: when A does not run, c(k)
 may be -1 or wrap, and then the guard 0 <= c fails and the original loop runs.
 Trusted, as for affine values: the decomposition (that x is that recurrence of A with count c)
 and ScalarEvolution's folding of end. -/
@@ -443,6 +444,15 @@ theorem min_word (p q : Int) (hp : wrap p = p) (hq : wrap q = q) :
   rcases Int.le_total p q with h | h
   · rw [Int.min_eq_left h, Int.max_eq_right h, hp, hq]; exact ⟨rfl, rfl⟩
   · rw [Int.min_eq_right h, Int.max_eq_left h, hp, hq]; exact ⟨rfl, rfl⟩
+
+/-- The guard on a min/max operand. The operand p is a form over leaves, each leaf one Aff with
+Aff.Guard, so each leaf bound the pass computes is a word equal to its integer value (Aff.range):
+the bound of the form is a min/max of those words, with no sum over leaves, so the guard reads
+the integer bounds. They hold the integer value of p (minmax_range), so p's word is p. -/
+theorem operand_word (f : Form) (lo x hi : Nat → Int) (h : ∀ i, lo i ≤ x i ∧ x i ≤ hi i)
+    (g1 : -T61 ≤ f.eval lo) (g2 : f.eval hi ≤ T61) : wrap (f.eval x) = f.eval x := by
+  have := minmax_range f lo x hi h
+  exact wrap_id (by omega) (by omega)
 
 /-- umin and umax of words in [0, 2^63) compare as signed words: the unsigned value of a
 nonnegative word is the word. -/
@@ -626,4 +636,5 @@ end RuleV
 #print axioms RuleV.wrap_add
 #print axioms RuleV.wrap_mul
 #print axioms RuleV.min_word
+#print axioms RuleV.operand_word
 #print axioms RuleV.umin_nonneg

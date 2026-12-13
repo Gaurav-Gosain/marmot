@@ -13,7 +13,7 @@
 // RUN: %FileCheck %s --check-prefix=OFF < %t3.ll
 
 // REMARK: loops: blk: loop {{.*}}: versioned (version-only mode)
-// REMARK: loops: blkdown: loop {{.*}}: not versioned: min/max bound: inner latch count not computable
+// REMARK: loops: blkdown: loop {{.*}}: not versioned: min/max bound: no latch count for a downward inner loop
 // REMARK: loops: blkshort: loop {{.*}}: versioned (version-only mode)
 // REMARK: loops: blkstep2: loop {{.*}}: not versioned: min/max bound needs a unit inner step
 
