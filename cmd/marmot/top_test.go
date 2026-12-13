@@ -71,7 +71,10 @@ func TestTopRuns(t *testing.T) {
 		if code != 0 {
 			t.Errorf("marmot %s: exit %d", strings.Join(args, " "), code)
 		}
-		for _, want := range []string{"marmot top", "gen", "goroutines", "blocked longest"} {
+		// The screen labels belong to internal/top and its golden
+		// frames: the redesign renamed them and this test failed on
+		// every run. Check facts of the fixture only.
+		for _, want := range []string{"fixture.trace", "11 goroutines"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("marmot %s does not show %q:\n%s", strings.Join(args, " "), want, out)
 			}
