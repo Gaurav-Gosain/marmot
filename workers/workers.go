@@ -30,8 +30,10 @@
 //   - MARMOT_STACKSIZE is the goroutine stack size. The default for a
 //     Worker is 256K. A program that stops with "stack overflow" needs a
 //     larger value.
-//   - MARMOT_MAX_BODY is the largest request body, default 1M. A request
-//     with a larger body gets status 413, and the program does not see it.
+//   - MARMOT_MAX_BODY is the largest request body that the Worker reads
+//     whole before the handler runs, default 1M. A larger body, or one
+//     with no Content-Length, streams into r.Body one chunk at a time. No
+//     body gets status 413: limit a body with http.MaxBytesReader.
 //
 // After a fatal error (a stack overflow, a crash in the runtime, os.Exit),
 // the isolate does not run Go again. Each later request gets status 500
@@ -65,6 +67,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -248,7 +251,7 @@ func decodeHeaders(b []byte) (http.Header, []byte, error) {
 }
 
 // decodeRequest builds the request of a record and its body.
-func decodeRequest(rec, body []byte) (*http.Request, error) {
+func decodeRequest(id int32, rec, body []byte) (*http.Request, error) {
 	method, rest, err := readString(rec)
 	if err != nil {
 		return nil, err
@@ -257,13 +260,33 @@ func decodeRequest(rec, body []byte) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	h, _, err := decodeHeaders(rest)
+	h, rest, err := decodeHeaders(rest)
 	if err != nil {
 		return nil, err
+	}
+	// The record ends with the length of a streamed body ("-1": unknown),
+	// or "" when the body came whole.
+	var stream string
+	if len(rest) > 0 {
+		if stream, _, err = readString(rest); err != nil {
+			return nil, err
+		}
 	}
 	r, err := http.NewRequest(method, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
+	}
+	if stream != "" {
+		r.Header = h
+		r.Host = r.URL.Host
+		r.RequestURI = r.URL.RequestURI()
+		r.RemoteAddr = h.Get("Cf-Connecting-Ip")
+		r.ContentLength, err = strconv.ParseInt(stream, 10, 64)
+		if err != nil {
+			r.ContentLength = -1
+		}
+		r.Body = &bodyReader{id: id}
+		return r, nil
 	}
 	r.Header = h
 	r.Host = r.URL.Host
@@ -275,6 +298,42 @@ func decodeRequest(rec, body []byte) (*http.Request, error) {
 	}
 	return r, nil
 }
+
+// bodyReader reads a streamed request body: each Read that finds no
+// buffered bytes asks the host for the next chunk and waits for it. Only
+// one chunk is held at a time.
+type bodyReader struct {
+	id  int32
+	ctx context.Context
+	buf []byte
+	err error
+}
+
+func (b *bodyReader) Read(p []byte) (int, error) {
+	for len(b.buf) == 0 {
+		if b.err != nil {
+			return 0, b.err
+		}
+		st, data, err := hostcall.Await(b.ctx, reqRead(b.id))
+		switch {
+		case err == hostcall.ErrRefused:
+			b.err = errors.New("workers: the request body is no longer readable")
+		case err != nil:
+			return 0, err // the context's error; a later Read asks again
+		case st == hostcall.StatusNone:
+			b.err = io.EOF
+		case st == hostcall.StatusValue:
+			b.buf = data
+		default:
+			b.err = errors.New("workers: request body: " + string(data))
+		}
+	}
+	n := copy(p, b.buf)
+	b.buf = b.buf[n:]
+	return n, nil
+}
+
+func (b *bodyReader) Close() error { return nil }
 
 // responseWriter sends the response to the host: the status and headers at
 // the first Write (or WriteHeader), then each Write as it comes.
@@ -346,13 +405,16 @@ func serve(id int32) {
 	if err != nil {
 		panic(err)
 	}
-	r, err := decodeRequest(rec, body)
+	r, err := decodeRequest(id, rec, body)
 	if err != nil {
 		panic(err)
 	}
 	h := handler
 	if h == nil {
 		h = http.NotFoundHandler()
+	}
+	if b, ok := r.Body.(*bodyReader); ok {
+		b.ctx = ctx
 	}
 	h.ServeHTTP(w, r.WithContext(ctx))
 }

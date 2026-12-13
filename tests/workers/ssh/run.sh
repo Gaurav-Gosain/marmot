@@ -16,7 +16,8 @@
 # names wrangler (default wrangler on PATH). NODE names node and GO names go
 # (defaults on PATH). Without wrangler or ssh, the wrangler runs are skipped.
 # WORKER_MJS names a worker.mjs to use in place of the one marmot writes:
-# a check that the tests fail with an older one.
+# a check that the tests fail with an older one. SSH_VARS is a JSON object
+# of Worker vars for the plain server (default {}).
 set -u
 cd "$(dirname "$0")/../../.."
 ROOT=$(pwd)
@@ -137,6 +138,50 @@ later2() {
 		fail=1
 	fi
 }
+# uploads: request bodies above MARMOT_MAX_BODY (1M) stream into Go. A
+# 50 MB upload must arrive whole while Go's memory stays under 16 MiB; a
+# chunked body with no Content-Length streams too (len -1); a client that
+# stops in the middle of its body ends the handler's read.
+uploads() {
+	head -c 52428800 /dev/urandom > "$work/big"
+	want=$(sha256sum "$work/big" | cut -c1-64)
+	out=$(curl -s --max-time 300 -H 'Content-Type: application/octet-stream' --data-binary @"$work/big" "http://127.0.0.1:$port/sum?k=u")
+	set -- $out
+	if [ "${2:-}" = 52428800 ] && [ "${4:-}" = "$want" ] && [ "${6:-}" = 52428800 ] && [ "${8:-0}" -lt 16777216 ]; then
+		echo "ok   a 50 MB upload streams: Go's Sys $(( ${8} / 1048576 )) MiB"
+	else
+		echo "FAIL a 50 MB upload streams: got: $(echo "$out" | head -c 300)"
+		fail=1
+	fi
+	head -c 3145728 "$work/big" > "$work/med"
+	want=$(sha256sum "$work/med" | cut -c1-64)
+	out=$(curl -s --max-time 60 -H 'Content-Type: application/octet-stream' -H 'Transfer-Encoding: chunked' --data-binary @"$work/med" "http://127.0.0.1:$port/sum?k=c")
+	set -- $out
+	if [ "${2:-}" = 3145728 ] && [ "${4:-}" = "$want" ] && [ "${6:-}" = -1 ]; then
+		echo "ok   a chunked upload with no Content-Length streams"
+	else
+		echo "FAIL a chunked upload with no Content-Length streams: got: $(echo "$out" | head -c 300)"
+		fail=1
+	fi
+	"$NODE" -e '
+const s = require("net").connect(+process.argv[1], "127.0.0.1", () => {
+  s.write("POST /sum?k=m HTTP/1.1\r\nHost: x\r\nContent-Length: 10485760\r\n\r\n");
+  s.write(Buffer.alloc(1 << 20, 97));
+  setTimeout(() => s.destroy(), 1000);
+});
+s.on("error", () => {});' "$port"
+	sleep 3
+	st=$(curl -s --max-time 10 "http://127.0.0.1:$port/state?k=m")
+	case "$st" in
+	cancelled | error:*) echo "ok   a client that stops mid-body ends the handler's read" ;;
+	*)
+		echo "FAIL a client that stops mid-body ends the handler's read: state: $st"
+		fail=1
+		;;
+	esac
+}
+vars=${SSH_VARS:-}
+[ -n "$vars" ] || vars='{}'
 for mode in object plain; do
 	if [ $mode = object ]; then
 		cat > "$work/w/wrangler.jsonc" << EOF
@@ -149,7 +194,7 @@ for mode in object plain; do
 }
 EOF
 	else
-		printf '{ "name": "ssh", "main": "dist/worker.mjs", "compatibility_date": "2026-11-01", "compatibility_flags": ["enable_request_signal"], "kv_namespaces": [{ "binding": "KV", "id": "local" }] }\n' > "$work/w/wrangler.jsonc"
+		printf '{ "name": "ssh", "main": "dist/worker.mjs", "compatibility_date": "2026-11-01", "compatibility_flags": ["enable_request_signal"], "kv_namespaces": [{ "binding": "KV", "id": "local" }], "vars": %s }\n' "$vars" > "$work/w/wrangler.jsonc"
 	fi
 	if ! serve; then
 		fail=1
@@ -165,6 +210,7 @@ EOF
 		release kv
 		later
 		later2
+		uploads
 	fi
 	stop
 	if [ $fail = 1 ]; then

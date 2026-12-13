@@ -8,6 +8,7 @@ const inWorker = false
 
 func reqRecord(id int32, p *byte, n int32) int32                   { return -1 }
 func reqBody(id int32, p *byte, n int32) int32                     { return -1 }
+func reqRead(id int32) int32                                       { return -1 }
 func respStart(id, status int32, hdr *byte, n int32)               {}
 func respWrite(id int32, p *byte, n int32)                         {}
 func respEnd(id int32)                                             {}

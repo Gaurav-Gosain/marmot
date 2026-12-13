@@ -909,12 +909,16 @@ program's environment before `main` runs. Set them under `vars` in `wrangler.jso
 | Variable | Default | Effect |
 |---|---|---|
 | `MARMOT_STACKSIZE` | `256K` | Goroutine stack size. Set a larger value for a program that stops with a stack overflow. |
-| `MARMOT_MAX_BODY` | `1M` | Largest request body. A larger body gets status 413, and Go does not see it. |
+| `MARMOT_MAX_BODY` | `1M` | Largest request body that the Worker reads whole before the handler runs. A larger body, or a body with no `Content-Length`, streams into `r.Body`. |
 | `GOGC`, `GOMEMLIMIT` | as in Go | Garbage collector settings, as in Go. |
 
 The requests of one isolate share the Go program. A request can wait for another request, for example on a lock or a channel.
 While such a request has no KV, D1 or fetch call of its own, the Worker checks it at most every 50 ms.
 Each second of this wait uses about 1 ms of CPU time.
+
+A request body of any size reaches the handler. The Worker does not send status 413.
+To limit a body, wrap it in the handler: `r.Body = http.MaxBytesReader(w, r.Body, 10<<20)`.
+Cloudflare refuses request bodies larger than 100 MB.
 
 A timer that a handler starts, such as `time.AfterFunc`, runs on time if it is due less than 25 seconds after the response.
 A timer that is due later runs at the next request.

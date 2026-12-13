@@ -29,6 +29,12 @@ func reqRecord(id int32, p *byte, n int32) int32
 //go:wasmimport workers req_body
 func reqBody(id int32, p *byte, n int32) int32
 
+// req_read asks for the next chunk of a streamed request body: a handle
+// for await (no value at the end of the body), or -1.
+//
+//go:wasmimport workers req_read
+func reqRead(id int32) int32
+
 //go:wasmimport workers resp_start
 func respStart(id, status int32, hdr *byte, n int32)
 

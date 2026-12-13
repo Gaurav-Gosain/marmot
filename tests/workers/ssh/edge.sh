@@ -3,8 +3,9 @@
 # temporary name and check two things in wrangler tail: a client hangs up on
 # GET /hang after 2 s and the Go handler sees its context end, and a
 # time.AfterFunc after the response of GET /later runs on time with no
-# later request. wrangler dev and a local workerd do not pass a client's
-# disconnect on, so the first check needs the edge. It
+# later request, and a 20 MB upload streams into Go. wrangler dev and a
+# local workerd do not pass a client's disconnect on, so the first check
+# needs the edge. It
 # needs a wrangler login, sends at most 65 requests and deletes the Worker
 # at the end.
 #
@@ -79,6 +80,18 @@ if grep -q 'state l: on time' "$work/tail.json"; then
 	echo "ok   edge: a timer after the response runs on time"
 else
 	echo "FAIL edge: a timer after the response runs on time: $(grep -o 'state l: [a-z0-9. ]*' "$work/tail.json" | tr '\n' ' ')"
+	st=1
+fi
+# A 20 MB upload streams into Go: the right length and hash, with Go's
+# memory under 16 MiB.
+head -c 20971520 /dev/urandom > "$work/up"
+want=$(sha256sum "$work/up" | cut -c1-64)
+out=$(curl -s --max-time 300 -H 'Content-Type: application/octet-stream' --data-binary @"$work/up" "$url/sum?k=u")
+set -- $out
+if [ "${2:-}" = 20971520 ] && [ "${4:-}" = "$want" ] && [ "${8:-0}" -lt 16777216 ]; then
+	echo "ok   edge: a 20 MB upload streams: Go's Sys $(( ${8} / 1048576 )) MiB"
+else
+	echo "FAIL edge: a 20 MB upload streams: got: $(echo "$out" | head -c 300)"
 	st=1
 fi
 exit $st

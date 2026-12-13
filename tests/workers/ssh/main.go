@@ -7,10 +7,12 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"runtime"
 	"strconv"
 	"sync"
 	"time"
@@ -90,6 +92,29 @@ func main() {
 				setState(k, "late "+late.Round(100*time.Millisecond).String())
 			}
 		})
+	})
+	// /sum?k=K reads the request body as a stream into SHA-256 and answers
+	// with its length, its hash, the ContentLength Go saw and the
+	// runtime's Sys and HeapInuse after the read. /state?k=K shows
+	// "reading" while it reads, then "done" or the read's error.
+	http.HandleFunc("/sum", func(w http.ResponseWriter, r *http.Request) {
+		// Not FormValue: for a form content type it reads the body.
+		k := r.URL.Query().Get("k")
+		setState(k, "reading")
+		h := sha256.New()
+		n, err := io.Copy(h, r.Body)
+		if err != nil {
+			if r.Context().Err() != nil {
+				setState(k, "cancelled")
+			} else {
+				setState(k, "error: "+err.Error())
+			}
+			return
+		}
+		setState(k, "done")
+		var ms runtime.MemStats
+		runtime.ReadMemStats(&ms)
+		fmt.Fprintf(w, "bytes %d sha256 %x len %d sys %d heap %d\n", n, h.Sum(nil), r.ContentLength, ms.Sys, ms.HeapInuse)
 	})
 	http.HandleFunc("/state", func(w http.ResponseWriter, r *http.Request) {
 		gateMu.Lock()

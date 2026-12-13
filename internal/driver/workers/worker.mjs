@@ -89,31 +89,48 @@ function size(s, def) {
   return Number(m[1]) * { "": 1, k: 1024, m: 1048576, g: 1073741824 }[m[2].toLowerCase()];
 }
 
-// maxBody is the largest request body Go gets: MARMOT_MAX_BODY, default
-// 1 MiB. Cloudflare passes bodies up to 100 MB and an isolate has 128 MB, so
-// one large body read whole could end the isolate and every request in it.
-// A larger body gets a 413, and the rest of it is not read.
+// maxBody is the largest request body read whole before Go runs:
+// MARMOT_MAX_BODY, default 1 MiB. Cloudflare passes bodies up to 100 MB and
+// an isolate has 128 MB, so a larger body, or one of unknown length,
+// streams into Go one chunk at a time.
 const maxBody = size(vars.get("MARMOT_MAX_BODY"), 1 << 20);
 
-// readBody returns request's body, or null when it is larger than maxBody.
+// readBody returns request's body when its Content-Length is at most
+// maxBody, or null: then Go reads the body as a stream (req_read).
 async function readBody(request) {
   if (!request.body) return new Uint8Array();
-  const declared = Number(request.headers.get("Content-Length"));
-  if (declared > maxBody) return null;
-  const reader = request.body.getReader();
-  const parts = [];
-  let n = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    n += value.length;
-    if (n > maxBody) {
-      reader.cancel().catch(() => {});
-      return null;
-    }
-    parts.push(value);
+  const len = request.headers.get("Content-Length");
+  if (len === null || !(Number(len) <= maxBody)) return null;
+  return new Uint8Array(await request.arrayBuffer());
+}
+
+// pump starts the reads that Go asked for on r's body (req_read). It runs
+// in r's context only: workerd refuses I/O on a request's body from
+// another request. Each read keeps the context alive until it settles,
+// and its answer goes to Go as the result of the read's handle: a chunk,
+// no value at the end of the body, or an error.
+function pump(r) {
+  const c = contexts.get(r.id);
+  while (r.reads.length > 0) {
+    const h = r.reads.shift();
+    if (c) c.pending++;
+    const p = r.reader
+      .read()
+      .then(
+        (x) => results.set(h, x.done ? { status: 1, bytes: new Uint8Array() } : { status: 0, bytes: x.value }),
+        (e) => results.set(h, { status: 2, bytes: enc.encode(String(e && e.message ? e.message : e)) }),
+      )
+      .then(() => {
+        if (c) c.pending--;
+        if (!stopped) run(r.id, () => ex.marmot_host_complete(h));
+      })
+      .finally(() => {
+        if (c && c.pending === 0 && c.ended && !c.hold) contexts.delete(r.id);
+        const rr = requests.get(r.id);
+        if (rr) arm(rr);
+      });
+    if (c) c.ctx.waitUntil(p.catch(() => {}));
   }
-  return concat(parts);
 }
 const lines = ["", "", ""];
 const nowNs = () => BigInt(Math.round(performance.now() * 1e6));
@@ -372,6 +389,7 @@ function flush(r) {
     finish(r);
     return;
   }
+  if (r.reads.length > 0) pump(r);
   if (r.ops.length === 0) return;
   r.wait = POLL_MIN_MS;
   for (const op of r.ops) {
@@ -393,6 +411,8 @@ function flush(r) {
 
 function finish(r) {
   r.ended = true;
+  if (r.reader) r.reader.cancel().catch(() => {});
+  r.reader = null;
   requests.delete(r.id);
   if (r.poll !== null) clearTimeout(r.poll);
   r.poll = null;
@@ -734,6 +754,17 @@ async function d1Batch(db, rec) {
 const workers = {
   req_record: (id, p, n) => copyOut(requests.get(id).record, p, n),
   req_body: (id, p, n) => copyOut(requests.get(id).body, p, n),
+  // req_read asks for the next chunk of a streamed body: a handle, or -1
+  // when the request has no streamed body (any more).
+  req_read: (id) => {
+    const r = requests.get(id);
+    if (!r || !r.reader) return -1;
+    const h = nextHandle++;
+    r.reads.push(h);
+    if (current === id) pump(r);
+    else arm(r);
+    return h;
+  },
   resp_start(id, status, hp, hn) {
     const r = requests.get(id);
     const [headers] = readHeaders(bytes(hp, hn));
@@ -991,8 +1022,16 @@ async function handle(request, bindings, ctx) {
   putString(parts, request.method);
   putString(parts, request.url);
   putHeaders(parts, request.headers);
-  const body = await readBody(request);
-  if (body === null) return new Response("request body larger than " + maxBody + " bytes (MARMOT_MAX_BODY)\n", { status: 413 });
+  let body = await readBody(request);
+  let reader = null;
+  if (body === null) {
+    // A body larger than maxBody, or of unknown length, streams.
+    reader = request.body.getReader();
+    body = new Uint8Array();
+  }
+  // The record ends with the length of a streamed body ("-1": unknown), or
+  // "" when the body is read whole.
+  putString(parts, reader === null ? "" : request.headers.get("Content-Length") || "-1");
   const id = nextId++;
   let done;
   const finished = new Promise((r) => (done = r));
@@ -1014,6 +1053,7 @@ async function handle(request, bindings, ctx) {
     const r = {
       id, record: concat(parts), body, method: request.method, resolve, reject, done,
       writer: null, ops: [], ended: false, aborted: false, poll: null, wait: POLL_MIN_MS,
+      reader, reads: [],
     };
     requests.set(id, r);
     // request.signal aborts when the client goes away (workerd with the
