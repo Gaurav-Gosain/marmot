@@ -58,7 +58,7 @@ port=$("$NODE" -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()
 # serve: start wrangler dev in its own process group and wait until its port
 # takes connections. No request is sent: the first one is the upgrade.
 serve() {
-	(cd "$work/w" && exec setsid "$WRANGLER" dev --ip 127.0.0.1 --port "$port" --inspector-port 0 --log-level info > "$work/wrangler.log" 2>&1) &
+	(cd "$work/w" && exec setsid "$WRANGLER" dev --test-scheduled --ip 127.0.0.1 --port "$port" --inspector-port 0 --log-level info > "$work/wrangler.log" 2>&1) &
 	pid=$!
 	i=0
 	while [ $i -lt 120 ]; do
@@ -142,6 +142,42 @@ later2() {
 # 50 MB upload must arrive whole while Go's memory stays under 16 MiB; a
 # chunked body with no Content-Length streams too (len -1); a client that
 # stops in the middle of its body ends the handler's read.
+# crons: wrangler dev --test-scheduled runs a cron trigger on a request to
+# /__scheduled?cron=CRON. The handler of workers.OnSchedule must run to its
+# end (KV write, 1 s sleep, KV read). An error and a panic must fail the
+# run, and a later run must still work.
+crons() {
+	code=$(curl -s -o "$work/cron.out" -w '%{http_code}' --max-time 30 "http://127.0.0.1:$port/__scheduled?cron=*+*+*+*+*")
+	st=$(curl -s --max-time 10 "http://127.0.0.1:$port/state?k=cron")
+	if [ "$st" = "ran * * * * * kv same" ]; then
+		echo "ok   a cron trigger runs its handler (status $code)"
+	else
+		echo "FAIL a cron trigger runs its handler: status $code: state: $st: $(head -c 200 "$work/cron.out")"
+		fail=1
+	fi
+	code=$(curl -s -o "$work/cron.out" -w '%{http_code}' --max-time 30 "http://127.0.0.1:$port/__scheduled?cron=1+1+1+1+1")
+	if [ "$code" != 200 ] && grep -q 'cron says no' "$work/wrangler.log" "$work/cron.out"; then
+		echo "ok   a cron handler error fails the run (status $code)"
+	else
+		echo "FAIL a cron handler error fails the run: status $code: $(head -c 200 "$work/cron.out")"
+		fail=1
+	fi
+	code=$(curl -s -o "$work/cron.out" -w '%{http_code}' --max-time 30 "http://127.0.0.1:$port/__scheduled?cron=2+2+2+2+2")
+	if [ "$code" != 200 ] && grep -q 'panic in the scheduled handler: cron panics' "$work/cron.out"; then
+		echo "ok   a cron handler panic fails the run (status $code)"
+	else
+		echo "FAIL a cron handler panic fails the run: status $code: $(head -c 200 "$work/cron.out")"
+		fail=1
+	fi
+	curl -s -o /dev/null --max-time 30 "http://127.0.0.1:$port/__scheduled?cron=3+3+3+3+3"
+	st=$(curl -s --max-time 10 "http://127.0.0.1:$port/state?k=cron")
+	if [ "$st" = "ran 3 3 3 3 3 kv same" ]; then
+		echo "ok   a cron trigger runs after a failed run"
+	else
+		echo "FAIL a cron trigger runs after a failed run: state: $st"
+		fail=1
+	fi
+}
 uploads() {
 	head -c 52428800 /dev/urandom > "$work/big"
 	want=$(sha256sum "$work/big" | cut -c1-64)
@@ -211,6 +247,7 @@ EOF
 		later
 		later2
 		uploads
+		crons
 	fi
 	stop
 	if [ $fail = 1 ]; then

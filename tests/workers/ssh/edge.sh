@@ -3,7 +3,8 @@
 # temporary name and check two things in wrangler tail: a client hangs up on
 # GET /hang after 2 s and the Go handler sees its context end, and a
 # time.AfterFunc after the response of GET /later runs on time with no
-# later request, and a 20 MB upload streams into Go. wrangler dev and a
+# later request, a 20 MB upload streams into Go, and a cron trigger of
+# every minute runs the handler of workers.OnSchedule. wrangler dev and a
 # local workerd do not pass a client's disconnect on, so the first check
 # needs the edge. It
 # needs a wrangler login, sends at most 65 requests and deletes the Worker
@@ -18,10 +19,10 @@ set -u
 dist=$1
 WRANGLER=${WRANGLER:-wrangler}
 work=$(mktemp -d)
-name=marmot-hangup-$(date +%s)
+name=marmot-hangup-$(date +%s)-$$
 tp=
 cp "$dist/app.wasm" "$dist/worker.mjs" "$work/" || exit 1
-printf '{ "name": "%s", "main": "worker.mjs", "compatibility_date": "2025-09-01", "compatibility_flags": ["enable_request_signal"] }\n' "$name" > "$work/wrangler.jsonc"
+printf '{ "name": "%s", "main": "worker.mjs", "compatibility_date": "2025-09-01", "compatibility_flags": ["enable_request_signal"], "triggers": { "crons": ["* * * * *"] }, "vars": { "CRON_KV": "off" } }\n' "$name" > "$work/wrangler.jsonc"
 cleanup() {
 	[ -n "$tp" ] && kill "$tp" 2> /dev/null
 	(cd "$work" && "$WRANGLER" delete --name "$name" --force > /dev/null 2>&1)
@@ -92,6 +93,18 @@ if [ "${2:-}" = 20971520 ] && [ "${4:-}" = "$want" ] && [ "${8:-0}" -lt 16777216
 	echo "ok   edge: a 20 MB upload streams: Go's Sys $(( ${8} / 1048576 )) MiB"
 else
 	echo "FAIL edge: a 20 MB upload streams: got: $(echo "$out" | head -c 300)"
+	st=1
+fi
+# The cron trigger runs once a minute. Its log lines show in tail like a
+# request's.
+for i in $(seq 1 150); do
+	grep -q 'state cron: ran' "$work/tail.json" && break
+	sleep 1
+done
+if grep -q 'state cron: ran \* \* \* \* \*' "$work/tail.json"; then
+	echo "ok   edge: a cron trigger runs its handler"
+else
+	echo "FAIL edge: a cron trigger runs its handler: $(grep -o 'state cron: [^"]*' "$work/tail.json" | head -3 | tr '\n' ' ')"
 	st=1
 fi
 exit $st

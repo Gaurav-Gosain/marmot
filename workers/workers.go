@@ -68,7 +68,6 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 
 	"github.com/Gaurav-Gosain/marmot/internal/hostcall"
@@ -454,16 +453,16 @@ func bytesPtr(b []byte) *byte {
 }
 
 func printPanic(p any) {
-	var sb strings.Builder
-	sb.WriteString("workers: panic in a handler: ")
+	logLine("workers: panic in a handler: " + panicText(p) + "\n")
+}
+
+// panicText is the text of a recovered panic value.
+func panicText(p any) string {
 	switch v := p.(type) {
 	case error:
-		sb.WriteString(v.Error())
+		return v.Error()
 	case string:
-		sb.WriteString(v)
-	default:
-		sb.WriteString("(not a string or an error)")
+		return v
 	}
-	sb.WriteString("\n")
-	logLine(sb.String())
+	return "(not a string or an error)"
 }

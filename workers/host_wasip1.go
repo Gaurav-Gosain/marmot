@@ -110,6 +110,15 @@ func exportRequest(id int32) int64 {
 	return hostcall.RunIdle()
 }
 
+// marmot_workers_scheduled runs a cron trigger: event id is a request
+// with no body, and its record holds the cron and the time.
+//
+//go:wasmexport marmot_workers_scheduled
+func exportScheduled(id int32) int64 {
+	go runScheduled(id)
+	return hostcall.RunIdle()
+}
+
 // marmot_workers_cancel: the client of request id went away. Its
 // context is cancelled; the handler sees ctx.Done.
 //

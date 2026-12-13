@@ -8,6 +8,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -124,6 +125,42 @@ func main() {
 	http.HandleFunc("/deep", func(w http.ResponseWriter, r *http.Request) {
 		n, _ := strconv.Atoi(r.FormValue("n"))
 		fmt.Fprintln(w, "deep", n, deep(n))
+	})
+	// Cron triggers (run.sh: wrangler dev --test-scheduled). "1 1 1 1 1"
+	// fails with an error and "2 2 2 2 2" panics. Any other cron writes
+	// its scheduled time to KV, sleeps 1 s, reads it back and sets state
+	// "cron" to "ran CRON kv same" (or "kv differs"). With the var
+	// CRON_KV=off (edge.sh, no KV binding) it only sleeps: "ran CRON".
+	workers.OnSchedule(func(ctx context.Context, e workers.ScheduledEvent) error {
+		switch e.Cron {
+		case "1 1 1 1 1":
+			return errors.New("cron says no")
+		case "2 2 2 2 2":
+			panic("cron panics")
+		}
+		if workers.Env("CRON_KV") == "off" {
+			time.Sleep(time.Second)
+			setState("cron", "ran "+e.Cron)
+			return nil
+		}
+		t := strconv.FormatInt(e.Time.UnixMilli(), 10)
+		kv := workers.KV("KV")
+		if err := kv.Put(ctx, "cron", []byte(t), 0); err != nil {
+			setState("cron", "error: "+err.Error())
+			return err
+		}
+		time.Sleep(time.Second)
+		v, err := kv.Get(ctx, "cron")
+		if err != nil {
+			setState("cron", "error: "+err.Error())
+			return err
+		}
+		same := "same"
+		if string(v) != t {
+			same = "differs"
+		}
+		setState("cron", "ran "+e.Cron+" kv "+same)
+		return nil
 	})
 	workers.Serve(nil)
 }

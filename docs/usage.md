@@ -909,7 +909,7 @@ The deep calls of a dev build can then overflow it.
 
 `marmot build -target workers -o DIR .` writes `app.wasm`, `worker.mjs` and `wrangler.jsonc`
 into DIR. Deploy DIR with `npx wrangler deploy`. Package
-`github.com/Gaurav-Gosain/marmot/workers` has the API: `Serve` for net/http handlers, `Env`, `KV`, `D1`, `Listen`
+`github.com/Gaurav-Gosain/marmot/workers` has the API: `Serve` for net/http handlers, `OnSchedule` for cron triggers, `Env`, `KV`, `D1`, `Listen`
 for WebSockets, and a database/sql driver in `workers/d1`.
 
 Worker variables whose names start with `MARMOT_`, and `GOGC` and `GOMEMLIMIT`, go into the
@@ -936,6 +936,12 @@ When a client goes away, the request's context in Go ends. This needs the compat
 `marmot build` writes it into a new `wrangler.jsonc`. For an older project, add `"compatibility_flags": ["enable_request_signal"]` to `wrangler.jsonc`.
 Without the flag, the handler of a client that went away runs until it ends.
 `wrangler dev` and a local `workerd` do not pass a client's disconnect on to the Worker. Test this behavior on workers.dev.
+
+To run Go on a schedule, add cron triggers to `wrangler.jsonc`: `"triggers": { "crons": ["*/5 * * * *"] }`.
+Then call `workers.OnSchedule` once in `main`. Its function gets each run, with the cron and the scheduled time.
+KV, D1, fetch and timers work as in a request. The context ends when the run ends.
+An error or a panic in the function makes the run fail. A second call to `OnSchedule` panics.
+To test a trigger locally, run `npx wrangler dev --test-scheduled` and open `/__scheduled?cron=*+*+*+*+*`.
 
 After a fatal error, the isolate does not run Go again. Each later request gets status 500 with
 the error. Each WebSocket closes with code 1011.

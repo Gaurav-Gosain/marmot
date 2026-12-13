@@ -1028,6 +1028,13 @@ async function handle(request, bindings, ctx) {
   // The record ends with the length of a streamed body ("-1": unknown), or
   // "" when the body is read whole.
   putString(parts, reader === null ? "" : request.headers.get("Content-Length") || "-1");
+  return dispatch(concat(parts), body, request.method, ctx, reader, request.signal, (id) => ex.marmot_workers_request(id));
+}
+
+// dispatch starts one event of Go's: a request, or a cron run (as a
+// request with no body). enter(id) calls the export that runs Go's
+// handler. The promise is the response that Go writes.
+function dispatch(record, body, method, ctx, reader, signal, enter) {
   const id = nextId++;
   let done;
   const finished = new Promise((r) => (done = r));
@@ -1047,20 +1054,20 @@ async function handle(request, bindings, ctx) {
   }
   return new Promise((resolve, reject) => {
     const r = {
-      id, record: concat(parts), body, method: request.method, resolve, reject, done,
+      id, record, body, method, resolve, reject, done,
       writer: null, ops: [], ended: false, aborted: false, poll: null, wait: POLL_MIN_MS,
       reader, reads: [],
     };
     requests.set(id, r);
     // request.signal aborts when the client goes away (workerd with the
     // enable_request_signal compatibility flag).
-    if (request.signal && ex.marmot_workers_cancel) request.signal.addEventListener("abort", () => abort(r), { once: true });
+    if (signal && ex.marmot_workers_cancel) signal.addEventListener("abort", () => abort(r), { once: true });
     try {
       if (!goStarted) {
         goStarted = true;
         run(id, () => ex.marmot_host_tick());
       }
-      if (!r.ended) run(id, () => ex.marmot_workers_request(id));
+      if (!r.ended) run(id, () => enter(id));
     } catch (e) {
       if (!r.ended) {
         requests.delete(id);
@@ -1073,6 +1080,19 @@ async function handle(request, bindings, ctx) {
   });
 }
 
+// scheduled runs a cron trigger: Go's handler of workers.OnSchedule gets
+// the cron and the scheduled time. Go answers 200, or 500 with the
+// error; then the run fails.
+async function scheduled(controller, bindings, ctx) {
+  if (stopped) throw stopped;
+  env = bindings;
+  const parts = [];
+  putString(parts, controller.cron || "");
+  putString(parts, String(controller.scheduledTime || Date.now()));
+  const res = await dispatch(concat(parts), new Uint8Array(), "SCHEDULED", ctx, null, null, (id) => ex.marmot_workers_scheduled(id));
+  if (res.status !== 200) throw new Error(await res.text());
+}
+
 export default {
   fetch(request, bindings, ctx) {
     // WebSockets of a listener live in a Durable Object when the Worker
@@ -1083,6 +1103,7 @@ export default {
     }
     return handle(request, bindings, ctx);
   },
+  scheduled,
 };
 
 // MarmotObject is the Durable Object class for the WebSockets of
