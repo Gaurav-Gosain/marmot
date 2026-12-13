@@ -9,6 +9,7 @@
 // one exit: n.vec = trip & -32, and the rest goes to a vector epilogue.
 // RUN: env MARMOT_LOOPS_VERSION=1 %backend -O2 -target x86_64-unknown-linux-gnu -mcpu=x86-64-v3 -loops-remarks -emit=llvm -o %t.ll %s 2>&1 | %FileCheck %s --check-prefix=REMARK
 // RUN: %FileCheck %s --check-prefix=TAIL < %t.ll
+// RUN: %FileCheck %s --check-prefix=FASTVEC < %t.ll
 // With the policy off (the old cost policy: an unknown trip count is short),
 // only the forced-tail form is left: this run is the mutation of the check.
 // RUN: env MARMOT_LOOPS_VERSION=1 %backend -O2 -target x86_64-unknown-linux-gnu -mcpu=x86-64-v3 -loops-version-vector=false -loops-remarks -emit=llvm -o %t2.ll %s 2>&1 | %FileCheck %s --check-prefix=SHORT
@@ -24,6 +25,14 @@
 // TAIL-DAG: %n.vec{{[0-9]*}} = and i64 %{{[^,]+}}, -32
 // TAIL-DAG: call void @panicIndex(
 // TAIL-LABEL: define void @flip(
+// The fast copy's vector loop exits on that n.vec. The forced select is the
+// slow copy's: LLVM hoists it into the shared preheader.
+// FASTVEC-LABEL: define void @blockrow(
+// FASTVEC: %[[NV:n.vec[0-9]*]] = and i64 %{{[^,]+}}, -32
+// FASTVEC: br i1 %bcv.ok{{[0-9]*}}, label %iter.check, label %.preheader.slow.pre
+// FASTVEC: {{^}}vector.body{{[0-9]*}}:
+// FASTVEC: icmp eq i64 %index.next{{[0-9]*}}, %[[NV]]
+// FASTVEC: {{^}}.preheader.slow.pre:
 // SHORT: loops: blockrow: loop {{.*}}: not versioned: cost policy (max trip 0)
 // FORCED-LABEL: define void @blockrow(
 // FORCED-NOT: bcv.ok
