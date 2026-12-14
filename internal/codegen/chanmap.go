@@ -47,7 +47,7 @@ func (f *funcGen) recv(v *ssa.UnOp) string {
 func (f *funcGen) zeroSlot(t types.Type) string {
 	mt := f.tm.memType(t)
 	a := f.m.p.opts.Sizes.Alignof(t)
-	if f.m.p.opts.Sizes.Sizeof(t) > maxStackVar {
+	if f.m.p.opts.Sizes.Sizeof(t) > f.m.p.maxStackVar() {
 		return f.newObject(t)
 	}
 	p := f.alloca(mt, a)

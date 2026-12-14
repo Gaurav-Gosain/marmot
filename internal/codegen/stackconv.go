@@ -57,8 +57,8 @@ func (f *funcGen) stackConvert(v *ssa.Convert) (bool, string) {
 			if len(s) == 0 {
 				return false, "an empty string: the runtime returns no new memory"
 			}
-			if len(s) > maxStackVar {
-				return false, fmt.Sprintf("too large for the frame (%d bytes, the limit is %d)", len(s), maxStackVar)
+			if int64(len(s)) > f.m.p.maxStackVar() {
+				return false, fmt.Sprintf("too large for the frame (%d bytes, the limit is %d)", len(s), f.m.p.maxStackVar())
 			}
 			buf := f.alloca(fmt.Sprintf("!llvm.array<%d x i8>", len(s)), 1)
 			x := f.value(v.X)

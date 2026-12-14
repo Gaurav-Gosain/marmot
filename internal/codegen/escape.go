@@ -580,7 +580,7 @@ func (p *Program) stackAllocs(fn *ssa.Function) map[ssa.Value]bool {
 				if !x.Heap {
 					continue
 				}
-				if p.opts.Sizes.Sizeof(x.Type().(*types.Pointer).Elem()) > maxStackVar {
+				if p.opts.Sizes.Sizeof(x.Type().(*types.Pointer).Elem()) > p.maxStackVar() {
 					continue
 				}
 				v = x
@@ -603,7 +603,7 @@ func (p *Program) stackAllocs(fn *ssa.Function) map[ssa.Value]bool {
 				if _, isConst := x.X.(*ssa.Const); !optStackBox || isConst || isDirectIface(x.X.Type()) {
 					continue
 				}
-				if sz := p.opts.Sizes.Sizeof(x.X.Type()); sz == 0 || sz > maxStackVar {
+				if sz := p.opts.Sizes.Sizeof(x.X.Type()); sz == 0 || sz > p.maxStackVar() {
 					continue
 				}
 				v = x
@@ -779,7 +779,7 @@ func (p *Program) localStoreRoot(addr ssa.Value) *ssa.Alloc {
 				// Its address is taken (&f for the noescape call): only that
 				// form, and only when stackAllocs keeps the variable in the
 				// frame, so no heap object points into the frame.
-				if !viaCall || inLoop(a.Block()) || p.opts.Sizes.Sizeof(a.Type().(*types.Pointer).Elem()) > maxStackVar ||
+				if !viaCall || inLoop(a.Block()) || p.opts.Sizes.Sizeof(a.Type().(*types.Pointer).Elem()) > p.maxStackVar() ||
 					p.escapes(a, map[ssa.Value]bool{}, false) {
 					return nil
 				}

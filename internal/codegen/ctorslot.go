@@ -93,7 +93,7 @@ func (p *Program) ctorSlotIn(fn *ssa.Function, running map[*ssa.Function]bool, c
 		out.elem = elem
 		out.sites[site] = true
 	}
-	if out.elem == nil || p.opts.Sizes.Sizeof(out.elem) > maxStackVar {
+	if out.elem == nil || p.opts.Sizes.Sizeof(out.elem) > p.maxStackVar() {
 		return nil
 	}
 	// Only objects without pointers: stacks are scanned conservatively,

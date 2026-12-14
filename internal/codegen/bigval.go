@@ -13,10 +13,6 @@ import (
 // is made, so copies are only needed when a value is loaded from mutable
 // memory (load), when it escapes the frame (return), and when it is stored.
 
-// maxStackVar is the largest local variable or temporary kept on the stack;
-// larger ones go to the heap (gc uses a similar limit).
-const maxStackVar = 64 << 10
-
 // tempFor returns memory for a copy of a big value of type t: a stack slot,
 // or a heap object when the copy is very large or is made in a loop and may
 // still be live when the next iteration makes the next copy in the same
@@ -32,7 +28,7 @@ func (f *funcGen) tempFor(t types.Type) string {
 
 func (f *funcGen) tempFor1(t types.Type) string {
 	size := f.m.p.opts.Sizes.Sizeof(t)
-	if size > maxStackVar {
+	if size > f.m.p.maxStackVar() {
 		return f.newObject(t)
 	}
 	if f.curBlock != nil && inLoop(f.curBlock) {

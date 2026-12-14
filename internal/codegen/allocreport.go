@@ -87,8 +87,8 @@ func (f *funcGen) reportAllocWhy(v ssa.Value, kind string, t types.Type, where, 
 		switch {
 		case why != "":
 			rec.Reason = why
-		case t != nil && rec.Bytes > maxStackVar && (kind == "new" || kind == "composite" || kind == "var"):
-			rec.Reason = fmt.Sprintf("too large for the frame (%d bytes, the limit is %d)", rec.Bytes, maxStackVar)
+		case t != nil && rec.Bytes > f.m.p.maxStackVar() && (kind == "new" || kind == "composite" || kind == "var"):
+			rec.Reason = fmt.Sprintf("too large for the frame (%d bytes, the limit is %d)", rec.Bytes, f.m.p.maxStackVar())
 		default:
 			rec.Reason = f.m.p.escapeWhy(v, map[ssa.Value]bool{}, rec.Loop)
 		}

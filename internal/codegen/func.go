@@ -1118,7 +1118,7 @@ func (f *funcGen) allocObj(v *ssa.Alloc) {
 		return
 	}
 	mt := f.tm.memType(et)
-	if f.m.p.opts.Sizes.Sizeof(et) > maxStackVar {
+	if f.m.p.opts.Sizes.Sizeof(et) > f.m.p.maxStackVar() {
 		f.reportAlloc(v, allocKind(v), et, "heap")
 		f.vals[v] = f.newObject(et)
 		return
