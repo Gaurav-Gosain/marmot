@@ -44,7 +44,7 @@ func (f *funcGen) makeInterface(v *ssa.MakeInterface) {
 	}
 	tw := f.typeWord(t, v.Type())
 	var data string
-	if f.stackOK[v] {
+	if f.stackOK[v] && f.frameFull(f.m.p.opts.Sizes.Sizeof(t)) == "" {
 		// The interface value does not escape (MARMOT_STACKBOX): its box
 		// is a frame slot.
 		data = f.alloca(f.tm.memType(t), f.m.p.opts.Sizes.Alignof(t))

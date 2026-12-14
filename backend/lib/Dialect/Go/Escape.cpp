@@ -19,6 +19,8 @@
 #include "llvm/ADT/SCCIterator.h"
 #include "llvm/ADT/TypeSwitch.h"
 
+#include <algorithm>
+
 namespace marmot::go {
 #define GEN_PASS_DEF_GOESCAPE
 #include "marmot/Dialect/Go/Passes.h.inc"
@@ -222,6 +224,23 @@ struct GoEscapePass : marmot::go::impl::GoEscapeBase<GoEscapePass> {
     if (!layout)
       return signalPassFailure();
     DataLayout &dl = *layout;
+    // The frontend writes smaller budgets on the module line for a target
+    // whose goroutine stacks are small (wasm32: go.stack_object_max and
+    // go.stack_frame_max, from codegen's stack table). The smaller of the
+    // option and the attribute holds.
+    uint64_t objectMax = maxObjectSize, frameMax = maxFrameSize;
+    for (auto [name, max] : {std::pair<llvm::StringRef, uint64_t *>{"go.stack_object_max", &objectMax},
+                             {"go.stack_frame_max", &frameMax}}) {
+      Attribute a = m->getAttr(name);
+      if (!a)
+        continue;
+      auto i = dyn_cast<IntegerAttr>(a);
+      if (!i || i.getValue().isNegative()) {
+        m->emitError() << name << " must be a non-negative integer, not " << a;
+        return signalPassFailure();
+      }
+      *max = std::min<uint64_t>(*max, i.getInt());
+    }
     m.walk([&](LLVM::LLVMFuncOp fn) {
       if (fn.isExternal())
         return;
@@ -233,7 +252,7 @@ struct GoEscapePass : marmot::go::impl::GoEscapeBase<GoEscapePass> {
       uint64_t frame = 0;
       fn.walk([&](Operation *op) {
         std::optional<uint64_t> size = stackSize(op, dl);
-        if (!size || *size > maxObjectSize || frame + *size > maxFrameSize)
+        if (!size || *size > objectMax || frame + *size > frameMax)
           return;
         if (ea.escapes(op->getResult(0), cyclic.contains(op->getBlock()), false))
           return;

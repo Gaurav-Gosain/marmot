@@ -31,7 +31,7 @@ func (f *funcGen) call(c *ssa.CallCommon, instr ssa.Instruction) string {
 		if f.ctorSlot != "" && f.ctorSites[call] {
 			return f.callSlotClone(c, c.StaticCallee(), f.ctorSlot) // the object goes into this clone's slot
 		}
-		if cs := f.m.p.ctorSlotCall(f.fn, call); cs != nil && f.stackOK[call] {
+		if cs := f.m.p.ctorSlotCall(f.fn, call); cs != nil && f.stackOK[call] && f.frameFull(f.m.p.opts.Sizes.Sizeof(cs.elem)) == "" {
 			f.reportAlloc(call, "new", cs.elem, "stack")
 			slot := f.alloca(f.tm.memType(cs.elem), f.m.p.opts.Sizes.Alignof(cs.elem))
 			f.zeroObjAt(slot, cs.elem) // before every call, not once at entry

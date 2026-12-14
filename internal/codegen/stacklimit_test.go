@@ -43,13 +43,35 @@ func TestStackLimitsFitRuntime(t *testing.T) {
 		if l.objMax*4 > l.goroutineUsable {
 			t.Errorf("%s: a frame object of %d bytes is over a quarter of the %d bytes frames can use", arch, l.objMax, l.goroutineUsable)
 		}
+		if l.frameTotal*4 > l.goroutineUsable {
+			t.Errorf("%s: a frame total of %d bytes is over a quarter of the %d bytes frames can use", arch, l.frameTotal, l.goroutineUsable)
+		}
+		if l.frameMax*4 > l.goroutineUsable {
+			t.Errorf("%s: %d bytes of moved objects per frame is over a quarter of the %d bytes frames can use", arch, l.frameMax, l.goroutineUsable)
+		}
 		p := &Program{opts: Options{GOARCH: arch}}
 		if p.maxStackVar() != l.objMax {
 			t.Errorf("%s: maxStackVar %d, table %d", arch, p.maxStackVar(), l.objMax)
 		}
 	}
-	// Native output must not change with the table: 64 KiB, as before it.
+	// Native output must not change with the table: 64 KiB, as before it,
+	// and no escape budgets on the module line.
 	if got := stackLimitsFor("amd64").objMax; got != 64<<10 {
 		t.Errorf("native frame object limit %d, want 65536", got)
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		if ft := stackLimitsFor(arch).frameTotal; ft != 0 {
+			t.Errorf("%s: frame total %d, want none", arch, ft)
+		}
+		if a := (&Program{opts: Options{GOARCH: arch, GoDialect: true}}).moduleAttrs(); a != "" {
+			t.Errorf("%s: module attributes %q, want none", arch, a)
+		}
+	}
+	if a := (&Program{opts: Options{GOARCH: "wasm"}}).moduleAttrs(); a != "" {
+		t.Errorf("wasm, llvm dialect: module attributes %q, want none (no go-escape)", a)
+	}
+	want := " attributes {go.stack_object_max = 4096 : i64, go.stack_frame_max = 7168 : i64}"
+	if a := (&Program{opts: Options{GOARCH: "wasm", GoDialect: true}}).moduleAttrs(); a != want {
+		t.Errorf("wasm, go dialect: module attributes %q, want %q", a, want)
 	}
 }

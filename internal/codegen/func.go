@@ -20,6 +20,9 @@ import (
 type funcGen struct {
 	m  *moduleGen
 	fn *ssa.Function
+	// frameUsed counts the bytes of objects and temporaries given a slot in
+	// this frame, against the target's frame total (frameFits).
+	frameUsed int64
 	// goForLatch is the block that closes an iteration of the go for loop
 	// when fn is a go for body (gofor.go); goForSeen is set once it is known.
 	goForLatch *ssa.BasicBlock
@@ -1120,6 +1123,11 @@ func (f *funcGen) allocObj(v *ssa.Alloc) {
 	mt := f.tm.memType(et)
 	if f.m.p.opts.Sizes.Sizeof(et) > f.m.p.maxStackVar() {
 		f.reportAlloc(v, allocKind(v), et, "heap")
+		f.vals[v] = f.newObject(et)
+		return
+	}
+	if why := f.frameFull(f.m.p.opts.Sizes.Sizeof(et)); why != "" {
+		f.reportAllocWhy(v, allocKind(v), et, "heap", why)
 		f.vals[v] = f.newObject(et)
 		return
 	}

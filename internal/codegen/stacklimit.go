@@ -1,5 +1,7 @@
 package codegen
 
+import "fmt"
+
 // Stack limits by target. A value kept in a stack frame must fit the stack
 // of every goroutine that may run the function, and the compiler cannot
 // know which goroutine that is: the table holds, for each target, the part
@@ -20,9 +22,19 @@ package codegen
 // stack, so a call chain can hold several frames with such an object.
 // TestStackLimitsFitRuntime reads the C constants and fails when the
 // runtime stack shrinks below what this table assumes.
+//
+// frameMax bounds the bytes of objects that the backend escape pass
+// (go-escape, go dialect) moves into one frame. On wasm32 it is a quarter of
+// the usable stack; the backend's own defaults (8 KiB per object, 64 KiB per
+// frame) hold elsewhere, so native output does not change.
 type stackLimits struct {
 	goroutineUsable int64 // bytes of a goroutine stack that frames can use
 	objMax          int64 // the largest object kept in a frame
+	frameMax        int64 // the most bytes of moved objects per frame (backend)
+	// frameTotal bounds the bytes of objects and big temporaries that
+	// codegen gives slots in one frame (frameFull); 0 means no bound. Only
+	// wasm32 has one, so native output does not change.
+	frameTotal int64
 }
 
 const (
@@ -34,9 +46,46 @@ const (
 
 func stackLimitsFor(goarch string) stackLimits {
 	if goarch == "wasm" {
-		return stackLimits{goroutineUsable: wasmGoroutineStack/2 - wasmStackMargin, objMax: wasmStackObjMax}
+		usable := int64(wasmGoroutineStack/2 - wasmStackMargin)
+		return stackLimits{goroutineUsable: usable, objMax: wasmStackObjMax, frameMax: usable / 4, frameTotal: usable / 4}
 	}
-	return stackLimits{goroutineUsable: 64 << 20, objMax: nativeStackLimitObj}
+	return stackLimits{goroutineUsable: 64 << 20, objMax: nativeStackLimitObj, frameMax: backendFrameMax}
+}
+
+// The defaults of the go-escape pass options (backend Passes.td).
+const (
+	backendObjMax   = 8 << 10
+	backendFrameMax = 64 << 10
+)
+
+// moduleAttrs is the attribute list of the module line: the backend escape
+// budgets when the target needs less than the backend defaults, else "".
+func (p *Program) moduleAttrs() string {
+	if !p.opts.GoDialect {
+		return ""
+	}
+	l := stackLimitsFor(p.opts.GOARCH)
+	obj := min(l.objMax, backendObjMax)
+	if obj == backendObjMax && l.frameMax >= backendFrameMax {
+		return ""
+	}
+	return fmt.Sprintf(" attributes {go.stack_object_max = %d : i64, go.stack_frame_max = %d : i64}", obj, min(l.frameMax, backendFrameMax))
+}
+
+// frameFull returns why an object or temporary of size bytes does not get a
+// slot in this frame ("" when it does, and then counts it): on a target with
+// a frame total, the frame already holds too much. Slots of a few words
+// (spills, defer records, call argument copies) are not counted.
+func (f *funcGen) frameFull(size int64) string {
+	max := stackLimitsFor(f.m.p.opts.GOARCH).frameTotal
+	if max == 0 {
+		return ""
+	}
+	if f.frameUsed+size > max {
+		return fmt.Sprintf("the frame is full (%d bytes of objects already, the limit is %d)", f.frameUsed, max)
+	}
+	f.frameUsed += size
+	return ""
 }
 
 // maxStackVar is the largest local variable, temporary or frame buffer

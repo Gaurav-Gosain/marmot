@@ -373,8 +373,9 @@ func (m *moduleGen) finish(name string) (Module, error) {
 	for _, c := range m.locDefs.chunks {
 		out.add(c)
 	}
-	decls := make([]byte, 0, len("module {\n")+size)
-	decls = append(decls, "module {\n"...)
+	attrs := m.p.moduleAttrs()
+	decls := make([]byte, 0, len("module {\n")+len(attrs)+size)
+	decls = append(decls, "module"+attrs+" {\n"...)
 	for _, k := range keys {
 		decls = append(decls, m.decls[k]...)
 	}

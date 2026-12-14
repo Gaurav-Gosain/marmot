@@ -37,6 +37,9 @@ func (f *funcGen) tempFor1(t types.Type) string {
 			return f.newObject(t)
 		}
 	}
+	if f.frameFull(size) != "" {
+		return f.newObject(t)
+	}
 	return f.alloca(f.tm.memType(t), f.m.p.opts.Sizes.Alignof(t))
 }
 

@@ -60,6 +60,9 @@ func (f *funcGen) stackConvert(v *ssa.Convert) (bool, string) {
 			if int64(len(s)) > f.m.p.maxStackVar() {
 				return false, fmt.Sprintf("too large for the frame (%d bytes, the limit is %d)", len(s), f.m.p.maxStackVar())
 			}
+			if why := f.frameFull(int64(len(s))); why != "" {
+				return false, why
+			}
 			buf := f.alloca(fmt.Sprintf("!llvm.array<%d x i8>", len(s)), 1)
 			x := f.value(v.X)
 			f.memmove(buf, f.extractRaw(x, tString, 0), int64(len(s)))
