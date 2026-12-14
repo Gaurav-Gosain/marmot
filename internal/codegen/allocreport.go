@@ -87,6 +87,15 @@ func (f *funcGen) reportAllocWhy(v ssa.Value, kind string, t types.Type, where, 
 		switch {
 		case why != "":
 			rec.Reason = why
+			// A refusal of the frame buffer (the switch off, a region, a
+			// size) is the reason only for a value that does not escape:
+			// an escaping one stays on the heap with every switch on, and
+			// its escape is what the report must name.
+			if f.m.p.escapes(v, map[ssa.Value]bool{}, rec.Loop) {
+				if e := f.m.p.escapeWhy(v, map[ssa.Value]bool{}, rec.Loop); e != "" {
+					rec.Reason = e
+				}
+			}
 		case t != nil && rec.Bytes > f.m.p.maxStackVar() && (kind == "new" || kind == "composite" || kind == "var"):
 			rec.Reason = fmt.Sprintf("too large for the frame (%d bytes, the limit is %d)", rec.Bytes, f.m.p.maxStackVar())
 		default:

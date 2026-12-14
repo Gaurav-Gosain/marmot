@@ -82,7 +82,7 @@ func main() {
 			if _, err := Build(cfg); err != nil {
 				t.Fatal(err)
 			}
-			heap, mine := 0, 0
+			heap, mine, stored := 0, 0, false
 			for line := range strings.Lines(report.String()) {
 				var rec struct {
 					Fn, Pos, Kind, Where, Reason string
@@ -105,10 +105,18 @@ func main() {
 				if strings.HasPrefix(rec.Fn, "example.com/allocwhy.") {
 					mine++
 					t.Logf("%s %s: %s", rec.Fn, rec.Kind, rec.Reason)
+					// sink = []byte(os.Args[0]) escapes: the report names
+					// the store, not a frame buffer refusal.
+					if rec.Fn == "example.com/allocwhy.main" && rec.Kind == "convert" && strings.Contains(rec.Reason, "stored in a global variable") {
+						stored = true
+					}
 				}
 			}
 			if heap == 0 || mine == 0 {
 				t.Fatalf("%d heap records, %d of package main: the report is empty", heap, mine)
+			}
+			if !stored {
+				t.Errorf("no convert of main gives the store into sink as its reason")
 			}
 		})
 	}
