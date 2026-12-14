@@ -970,6 +970,9 @@ func (g *kernelGen) call(c *ast.CallExpr) kExpr {
 		if f, ok := g.info.Uses[sel.Sel].(*types.Func); ok && f.Pkg() != nil && f.Pkg().Path() == GPUPath {
 			if n, ok := gpuMath[f.Name()]; ok && n == len(c.Args) {
 				m := kMath{name: strings.ToLower(f.Name())}
+				if m.name == "sqrt" {
+					g.help["mgo_fsqrt"] = true
+				}
 				for _, a := range c.Args {
 					m.args = append(m.args, g.expr(a))
 				}

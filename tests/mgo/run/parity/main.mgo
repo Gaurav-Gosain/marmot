@@ -133,6 +133,14 @@ kernel func quotients(t gpu.Thread, a, b, out []float32) {
 	out[3*i+2] = float32(p) + x
 }
 
+// roots takes square roots of edge inputs (0, -0, subnormals, +Inf, -Inf,
+// NaN, negatives, the largest float32) and of bit patterns over the whole
+// range: WGSL's sqrt may be off by ulps and may flush a subnormal to 0.
+kernel func roots(t gpu.Thread, x, out []float32) {
+	i := t.Global.X
+	out[i] = gpu.Sqrt(x[i])
+}
+
 // lens: the length of slice parameters, an empty one included.
 kernel func lens(t gpu.Thread, x []float32, empty []uint32, out []uint32) {
 	out[0] = uint32(len(x))
@@ -190,9 +198,8 @@ func ulps(a, b float32) int64 {
 // [-pi, pi]. exp: 3 + 2|x| ulps. log: an absolute error of 2^-21 for an
 // argument in [0.5, 2], else 3 ulps. tanh and pow inherit their accuracy
 // from the formulas of exp and log; for these inputs that is a relative
-// error under 2^-11. sqrt inherits from 1 / inverseSqrt: 2 ulps and 2.5
-// ulps, so 5. floor and ceil are exact. Each ulp bound has 1 more for the
-// CPU device's rounding.
+// error under 2^-11. sqrt is exact: the printer calls mgo_fsqrt. floor and
+// ceil are exact. Each ulp bound has 1 more for the CPU device's rounding.
 func webgpuWithin(f int, x, g, c float32) bool {
 	abs := func(v float32) float64 { return math.Abs(float64(v)) }
 	switch f {
@@ -207,8 +214,6 @@ func webgpuWithin(f int, x, g, c float32) bool {
 		return ulps(g, c) <= 4
 	case 4, 5:
 		return abs(g-c) <= abs(c)/2048 || abs(g-c) <= 1.0/(1<<24)
-	case 6:
-		return ulps(g, c) <= 6
 	}
 	return ulps(g, c) == 0
 }
@@ -301,6 +306,30 @@ func main() {
 		}
 	}
 	fmt.Println("quotients differ:", differ)
+	edges := []uint32{0, 0x80000000, 1, 2, 3, 0x7fffff, 0x400000, 0x800000, 0x800001, 0x3f800000, 0x40000000, 0x40800000, 0x41100000, 0x7f7fffff, 0x7f7ffffe, 0x7f800000, 0xff800000, 0x7fc00000, 0xbf800000, 0x80000001, 0xff7fffff, 0x3f7fffff, 0x3f800001}
+	const nr = 4096
+	sx, so := make([]float32, nr), make([]float32, nr)
+	for i := range nr {
+		if i < len(edges) {
+			sx[i] = math.Float32frombits(edges[i])
+			continue
+		}
+		seed ^= seed << 13
+		seed ^= seed >> 17
+		seed ^= seed << 5
+		sx[i] = math.Float32frombits(seed)
+	}
+	<-gpu.Launch(roots, gpu.Grid{X: nr / 256}, gpu.Block{X: 256}, sx, so)
+	differ = 0
+	for i, x := range sx {
+		w := float32(math.Sqrt(float64(x)))
+		if g := so[i]; math.Float32bits(g) != math.Float32bits(w) && !(g != g && w != w) {
+			if differ++; differ <= 3 {
+				fmt.Printf("roots %#x: %g, want %g\n", math.Float32bits(x), g, w)
+			}
+		}
+	}
+	fmt.Println("roots differ:", differ)
 	lo := make([]uint32, 2)
 	<-gpu.Launch(lens, gpu.Grid{X: 1}, gpu.Block{X: 1}, fa[:13], nil, lo)
 	fmt.Println("lens", lo)

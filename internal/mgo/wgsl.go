@@ -176,7 +176,11 @@ func wgslExpr(e kExpr) string {
 		for i, a := range e.args {
 			args[i] = wgslExpr(a)
 		}
-		return e.name + "(" + strings.Join(args, ", ") + ")"
+		name := e.name
+		if name == "sqrt" {
+			name = "mgo_fsqrt" // Go's rounding (wgslHelpers)
+		}
+		return name + "(" + strings.Join(args, ", ") + ")"
 	}
 	panic(fmt.Sprintf("wgsl: expression %T", e))
 }
@@ -274,7 +278,56 @@ var wgslHelpers = map[string]string{
 	"mgo_shr_i32": "fn mgo_shr_i32(a: i32, s: u32) -> i32 {\n\treturn a >> min(s, 31u);\n}\n",
 	"mgo_shr_u32": "fn mgo_shr_u32(a: u32, s: u32) -> u32 {\n\treturn select(a >> min(s, 31u), 0u, s >= 32u);\n}\n",
 	"mgo_fdiv":    mgoFdiv,
+	"mgo_fsqrt":   mgoFsqrt,
 }
+
+// mgo_fsqrt is sqrt(x) rounded as Go rounds it: WGSL's sqrt may be off by
+// a few ulps, and a GPU may flush a subnormal x to 0. With x = m * 2^e (m
+// an integer, e even), q is the floor of the square root of n = m * 2^k
+// (a 24-bit result). The remainder n - q*q is small, so u32 arithmetic,
+// which wraps, gives it exactly. q rounds up when the remainder is more
+// than q (a tie cannot occur). 0, -0, +Inf and NaN give x; x < 0 gives NaN.
+const mgoFsqrt = `fn mgo_fsqrt(x: f32) -> f32 {
+	let bx = bitcast<u32>(x);
+	let ex = (bx >> 23u) & 255u;
+	if ((bx & 0x7fffffffu) == 0u || bx == 0x7f800000u || (ex == 255u && (bx & 0x7fffffu) != 0u)) {
+		return x;
+	}
+	if ((bx >> 31u) != 0u) {
+		return bitcast<f32>((bx & 0x7fffffffu) | 0x7fc00000u); // NaN: WGSL has no NaN constant
+	}
+	var m = bx & 0x7fffffu;
+	var e = i32(ex) - 150i;
+	if (ex == 0u) {
+		let s = countLeadingZeros(m) - 8u;
+		m = m << s;
+		e = -149i - i32(s);
+	} else {
+		m = m | 0x800000u;
+	}
+	if ((e & 1i) != 0i) {
+		m = m << 1u;
+		e -= 1i;
+	}
+	let k = select(24u, 22u, m >= 0x1000000u);
+	var q = u32(ldexp(sqrt(f32(m)), i32(k / 2u)));
+	let n = m << k;
+	var r = bitcast<i32>(n - q * q);
+	for (var i = 0u; i < 4u; i++) {
+		if (r < 0i) {
+			q -= 1u;
+			r += i32(2u * q + 1u);
+		} else if (r > i32(2u * q)) {
+			r -= i32(2u * q + 1u);
+			q += 1u;
+		}
+	}
+	if (r > i32(q)) {
+		q += 1u;
+	}
+	return ldexp(f32(q), (e - i32(k)) / 2i);
+}
+`
 
 // mgo_fdiv is x / y rounded as Go rounds it: WGSL's x / y may be 2.5 ulps
 // off, and its fma need not be fused, so the helper corrects the quotient
@@ -374,7 +427,7 @@ func (g *kernelGen) wgslModule() *KernelResult {
 	for _, s := range g.shared {
 		fmt.Fprintf(&b, "var<workgroup> %s: %s;\n", s.name, s.t.wgsl())
 	}
-	for _, name := range []string{"mgo_fail", "mgo_bc", "mgo_div_i32", "mgo_rem_i32", "mgo_div_u32", "mgo_rem_u32", "mgo_shl_i32", "mgo_shl_u32", "mgo_shr_i32", "mgo_shr_u32", "mgo_fdiv"} {
+	for _, name := range []string{"mgo_fail", "mgo_bc", "mgo_div_i32", "mgo_rem_i32", "mgo_div_u32", "mgo_rem_u32", "mgo_shl_i32", "mgo_shl_u32", "mgo_shr_i32", "mgo_shr_u32", "mgo_fdiv", "mgo_fsqrt"} {
 		if g.help[name] {
 			b.WriteString(wgslHelpers[name])
 		}

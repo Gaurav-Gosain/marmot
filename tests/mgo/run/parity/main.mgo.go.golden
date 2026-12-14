@@ -136,16 +136,24 @@ const n = 64
 	out[3*i+2] = float32(p) + x
 }; var _mgoK_quotients = _mgoG.NewKernel3(quotients, &_mgoG.Info{Name: "quotients", WGSL: "// Kernel quotients, written by marmot gen.\n@group(0) @binding(0) var<storage, read> p_a: array<f32>;\n@group(0) @binding(1) var<storage, read> p_b: array<f32>;\n@group(0) @binding(2) var<storage, read_write> p_out: array<f32>;\nstruct MgoParams {\n\tp_a_len: u32,\n\tp_b_len: u32,\n\tp_out_len: u32,\n\tmgo_one: f32,\n}\n@group(0) @binding(3) var<uniform> mgo_u: MgoParams;\n@group(0) @binding(4) var<storage, read_write> mgo_err: atomic<u32>;\nconst mgo_wsize = vec3<u32>(MGO_WX, MGO_WY, MGO_WZ);\nfn mgo_fail(site: u32) {\n\tatomicMax(&mgo_err, site);\n}\nfn mgo_bc(i: u32, n: u32, site: u32) -> u32 {\n\tif (i >= n) {\n\t\tmgo_fail(site);\n\t\treturn 0u;\n\t}\n\treturn i;\n}\nfn mgo_fdiv(x: f32, y: f32) -> f32 {\n\tlet bx = bitcast<u32>(x);\n\tlet by = bitcast<u32>(y);\n\tlet ex = (bx >> 23u) & 255u;\n\tlet ey = (by >> 23u) & 255u;\n\tlet mx = (bx & 0x7fffffu) | 0x800000u;\n\tlet my = (by & 0x7fffffu) | 0x800000u;\n\tlet s = select(24u, 23u, mx >= my);\n\tvar q = u32(round(ldexp(f32(mx) / f32(my), i32(s))));\n\tvar r = bitcast<i32>((mx << s) - q * my);\n\tfor (var k = 0u; k < 4u; k++) {\n\t\tif (r < 0i) {\n\t\t\tq -= 1u;\n\t\t\tr += i32(my);\n\t\t} else if (r >= i32(my)) {\n\t\t\tq += 1u;\n\t\t\tr -= i32(my);\n\t\t}\n\t}\n\tif (2i * r > i32(my) || (2i * r == i32(my) && (q & 1u) == 1u)) {\n\t\tq += 1u;\n\t}\n\tlet e = i32(ex) - i32(ey) - i32(s);\n\tlet v = bitcast<u32>(ldexp(f32(q), e)) | ((bx ^ by) & 0x80000000u);\n\tlet ok = ex - 1u < 254u && ey - 1u < 254u && e >= -149i && e <= 104i;\n\treturn select(x / y, bitcast<f32>(v), ok);\n}\n@compute @workgroup_size(MGO_WX, MGO_WY, MGO_WZ)\nfn main(@builtin(global_invocation_id) mgo_gid: vec3<u32>, @builtin(local_invocation_id) mgo_lid: vec3<u32>, @builtin(workgroup_id) mgo_wid: vec3<u32>, @builtin(num_workgroups) mgo_nwg: vec3<u32>) {\n\tvar v1_i: u32 = mgo_gid.x;\n\tlet t2 = p_a[mgo_bc(v1_i, mgo_u.p_a_len, 1u)];\n\tlet t3 = p_b[mgo_bc(v1_i, mgo_u.p_b_len, 2u)];\n\tvar v4_x: f32 = t2;\n\tvar v5_y: f32 = t3;\n\tp_out[mgo_bc((3u * v1_i), mgo_u.p_out_len, 3u)] = mgo_fdiv(v4_x, v5_y);\n\tvar v6_q: f32 = v4_x;\n\tv6_q = mgo_fdiv(v6_q, v5_y);\n\tp_out[mgo_bc(((3u * v1_i) + 1u), mgo_u.p_out_len, 4u)] = v6_q;\n\tvar v7_p: f32 = v4_x;\n\tv7_p = (v7_p * v5_y * mgo_u.mgo_one);\n\tp_out[mgo_bc(((3u * v1_i) + 2u), mgo_u.p_out_len, 5u)] = (f32(v7_p) + v4_x);\n}\n", Params: []_mgoG.Param{{Binding: 0, Written: false, Offset: -1, Len: 0}, {Binding: 1, Written: false, Offset: -1, Len: 4}, {Binding: 2, Written: true, Offset: -1, Len: 8}}, Uniform: 3, UniformSize: 16, Err: 4, One: 12, Pos: []string{"main.mgo:126:10", "main.mgo:126:16", "main.mgo:127:2", "main.mgo:130:2", "main.mgo:133:2"}})
 
+// roots takes square roots of edge inputs (0, -0, subnormals, +Inf, -Inf,
+// NaN, negatives, the largest float32) and of bit patterns over the whole
+// range: WGSL's sqrt may be off by ulps and may flush a subnormal to 0.
+/*line main.mgo:139:8*/func roots(t gpu.Thread, x, out []float32) {
+	i := t.Global.X
+	out[i] = gpu.Sqrt(x[i])
+}; var _mgoK_roots = _mgoG.NewKernel2(roots, &_mgoG.Info{Name: "roots", WGSL: "// Kernel roots, written by marmot gen.\n@group(0) @binding(0) var<storage, read> p_x: array<f32>;\n@group(0) @binding(1) var<storage, read_write> p_out: array<f32>;\nstruct MgoParams {\n\tp_x_len: u32,\n\tp_out_len: u32,\n}\n@group(0) @binding(2) var<uniform> mgo_u: MgoParams;\n@group(0) @binding(3) var<storage, read_write> mgo_err: atomic<u32>;\nconst mgo_wsize = vec3<u32>(MGO_WX, MGO_WY, MGO_WZ);\nfn mgo_fail(site: u32) {\n\tatomicMax(&mgo_err, site);\n}\nfn mgo_bc(i: u32, n: u32, site: u32) -> u32 {\n\tif (i >= n) {\n\t\tmgo_fail(site);\n\t\treturn 0u;\n\t}\n\treturn i;\n}\nfn mgo_fsqrt(x: f32) -> f32 {\n\tlet bx = bitcast<u32>(x);\n\tlet ex = (bx >> 23u) & 255u;\n\tif ((bx & 0x7fffffffu) == 0u || bx == 0x7f800000u || (ex == 255u && (bx & 0x7fffffu) != 0u)) {\n\t\treturn x;\n\t}\n\tif ((bx >> 31u) != 0u) {\n\t\treturn bitcast<f32>((bx & 0x7fffffffu) | 0x7fc00000u); // NaN: WGSL has no NaN constant\n\t}\n\tvar m = bx & 0x7fffffu;\n\tvar e = i32(ex) - 150i;\n\tif (ex == 0u) {\n\t\tlet s = countLeadingZeros(m) - 8u;\n\t\tm = m << s;\n\t\te = -149i - i32(s);\n\t} else {\n\t\tm = m | 0x800000u;\n\t}\n\tif ((e & 1i) != 0i) {\n\t\tm = m << 1u;\n\t\te -= 1i;\n\t}\n\tlet k = select(24u, 22u, m >= 0x1000000u);\n\tvar q = u32(ldexp(sqrt(f32(m)), i32(k / 2u)));\n\tlet n = m << k;\n\tvar r = bitcast<i32>(n - q * q);\n\tfor (var i = 0u; i < 4u; i++) {\n\t\tif (r < 0i) {\n\t\t\tq -= 1u;\n\t\t\tr += i32(2u * q + 1u);\n\t\t} else if (r > i32(2u * q)) {\n\t\t\tr -= i32(2u * q + 1u);\n\t\t\tq += 1u;\n\t\t}\n\t}\n\tif (r > i32(q)) {\n\t\tq += 1u;\n\t}\n\treturn ldexp(f32(q), (e - i32(k)) / 2i);\n}\n@compute @workgroup_size(MGO_WX, MGO_WY, MGO_WZ)\nfn main(@builtin(global_invocation_id) mgo_gid: vec3<u32>, @builtin(local_invocation_id) mgo_lid: vec3<u32>, @builtin(workgroup_id) mgo_wid: vec3<u32>, @builtin(num_workgroups) mgo_nwg: vec3<u32>) {\n\tvar v1_i: u32 = mgo_gid.x;\n\tp_out[mgo_bc(v1_i, mgo_u.p_out_len, 2u)] = mgo_fsqrt(p_x[mgo_bc(v1_i, mgo_u.p_x_len, 1u)]);\n}\n", Params: []_mgoG.Param{{Binding: 0, Written: false, Offset: -1, Len: 0}, {Binding: 1, Written: true, Offset: -1, Len: 4}}, Uniform: 2, UniformSize: 16, Err: 3, One: -1, Pos: []string{"main.mgo:141:20", "main.mgo:141:2"}})
+
 // lens: the length of slice parameters, an empty one included.
-/*line main.mgo:137:8*/func lens(t gpu.Thread, x []float32, empty []uint32, out []uint32) {
+/*line main.mgo:145:8*/func lens(t gpu.Thread, x []float32, empty []uint32, out []uint32) {
 	out[0] = uint32(len(x))
 	out[1] = uint32(len(empty))
-}; var _mgoK_lens = _mgoG.NewKernel3(lens, &_mgoG.Info{Name: "lens", WGSL: "// Kernel lens, written by marmot gen.\n@group(0) @binding(0) var<storage, read> p_x: array<f32>;\n@group(0) @binding(1) var<storage, read> p_empty: array<u32>;\n@group(0) @binding(2) var<storage, read_write> p_out: array<u32>;\nstruct MgoParams {\n\tp_x_len: u32,\n\tp_empty_len: u32,\n\tp_out_len: u32,\n}\n@group(0) @binding(3) var<uniform> mgo_u: MgoParams;\n@group(0) @binding(4) var<storage, read_write> mgo_err: atomic<u32>;\nconst mgo_wsize = vec3<u32>(MGO_WX, MGO_WY, MGO_WZ);\nfn mgo_fail(site: u32) {\n\tatomicMax(&mgo_err, site);\n}\nfn mgo_bc(i: u32, n: u32, site: u32) -> u32 {\n\tif (i >= n) {\n\t\tmgo_fail(site);\n\t\treturn 0u;\n\t}\n\treturn i;\n}\n@compute @workgroup_size(MGO_WX, MGO_WY, MGO_WZ)\nfn main(@builtin(global_invocation_id) mgo_gid: vec3<u32>, @builtin(local_invocation_id) mgo_lid: vec3<u32>, @builtin(workgroup_id) mgo_wid: vec3<u32>, @builtin(num_workgroups) mgo_nwg: vec3<u32>) {\n\tp_out[mgo_bc(0u, mgo_u.p_out_len, 1u)] = u32(mgo_u.p_x_len);\n\tp_out[mgo_bc(1u, mgo_u.p_out_len, 2u)] = u32(mgo_u.p_empty_len);\n}\n", Params: []_mgoG.Param{{Binding: 0, Written: false, Offset: -1, Len: 0}, {Binding: 1, Written: false, Offset: -1, Len: 4}, {Binding: 2, Written: true, Offset: -1, Len: 8}}, Uniform: 3, UniformSize: 16, Err: 4, One: -1, Pos: []string{"main.mgo:138:2", "main.mgo:139:2"}})
+}; var _mgoK_lens = _mgoG.NewKernel3(lens, &_mgoG.Info{Name: "lens", WGSL: "// Kernel lens, written by marmot gen.\n@group(0) @binding(0) var<storage, read> p_x: array<f32>;\n@group(0) @binding(1) var<storage, read> p_empty: array<u32>;\n@group(0) @binding(2) var<storage, read_write> p_out: array<u32>;\nstruct MgoParams {\n\tp_x_len: u32,\n\tp_empty_len: u32,\n\tp_out_len: u32,\n}\n@group(0) @binding(3) var<uniform> mgo_u: MgoParams;\n@group(0) @binding(4) var<storage, read_write> mgo_err: atomic<u32>;\nconst mgo_wsize = vec3<u32>(MGO_WX, MGO_WY, MGO_WZ);\nfn mgo_fail(site: u32) {\n\tatomicMax(&mgo_err, site);\n}\nfn mgo_bc(i: u32, n: u32, site: u32) -> u32 {\n\tif (i >= n) {\n\t\tmgo_fail(site);\n\t\treturn 0u;\n\t}\n\treturn i;\n}\n@compute @workgroup_size(MGO_WX, MGO_WY, MGO_WZ)\nfn main(@builtin(global_invocation_id) mgo_gid: vec3<u32>, @builtin(local_invocation_id) mgo_lid: vec3<u32>, @builtin(workgroup_id) mgo_wid: vec3<u32>, @builtin(num_workgroups) mgo_nwg: vec3<u32>) {\n\tp_out[mgo_bc(0u, mgo_u.p_out_len, 1u)] = u32(mgo_u.p_x_len);\n\tp_out[mgo_bc(1u, mgo_u.p_out_len, 2u)] = u32(mgo_u.p_empty_len);\n}\n", Params: []_mgoG.Param{{Binding: 0, Written: false, Offset: -1, Len: 0}, {Binding: 1, Written: false, Offset: -1, Len: 4}, {Binding: 2, Written: true, Offset: -1, Len: 8}}, Uniform: 3, UniformSize: 16, Err: 4, One: -1, Pos: []string{"main.mgo:146:2", "main.mgo:147:2"}})
 
 // maths: the math functions of package gpu. Devices compute them with
 // their own code, so main checks each against the CPU device within the
 // device's documented bound.
-/*line main.mgo:145:8*/func maths(t gpu.Thread, x []float32, out []float32) {
+/*line main.mgo:153:8*/func maths(t gpu.Thread, x []float32, out []float32) {
 	i := t.Global.X
 	v := x[i]
 	out[8*i] = gpu.Sin(v)
@@ -156,20 +164,20 @@ const n = 64
 	out[8*i+5] = gpu.Pow(gpu.Abs(v)+1, 0.75)
 	out[8*i+6] = gpu.Sqrt(gpu.Abs(v))
 	out[8*i+7] = gpu.Floor(v) + gpu.Ceil(-v)
-}; var _mgoK_maths = _mgoG.NewKernel2(maths, &_mgoG.Info{Name: "maths", WGSL: "// Kernel maths, written by marmot gen.\n@group(0) @binding(0) var<storage, read> p_x: array<f32>;\n@group(0) @binding(1) var<storage, read_write> p_out: array<f32>;\nstruct MgoParams {\n\tp_x_len: u32,\n\tp_out_len: u32,\n}\n@group(0) @binding(2) var<uniform> mgo_u: MgoParams;\n@group(0) @binding(3) var<storage, read_write> mgo_err: atomic<u32>;\nconst mgo_wsize = vec3<u32>(MGO_WX, MGO_WY, MGO_WZ);\nfn mgo_fail(site: u32) {\n\tatomicMax(&mgo_err, site);\n}\nfn mgo_bc(i: u32, n: u32, site: u32) -> u32 {\n\tif (i >= n) {\n\t\tmgo_fail(site);\n\t\treturn 0u;\n\t}\n\treturn i;\n}\nfn mgo_fdiv(x: f32, y: f32) -> f32 {\n\tlet bx = bitcast<u32>(x);\n\tlet by = bitcast<u32>(y);\n\tlet ex = (bx >> 23u) & 255u;\n\tlet ey = (by >> 23u) & 255u;\n\tlet mx = (bx & 0x7fffffu) | 0x800000u;\n\tlet my = (by & 0x7fffffu) | 0x800000u;\n\tlet s = select(24u, 23u, mx >= my);\n\tvar q = u32(round(ldexp(f32(mx) / f32(my), i32(s))));\n\tvar r = bitcast<i32>((mx << s) - q * my);\n\tfor (var k = 0u; k < 4u; k++) {\n\t\tif (r < 0i) {\n\t\t\tq -= 1u;\n\t\t\tr += i32(my);\n\t\t} else if (r >= i32(my)) {\n\t\t\tq += 1u;\n\t\t\tr -= i32(my);\n\t\t}\n\t}\n\tif (2i * r > i32(my) || (2i * r == i32(my) && (q & 1u) == 1u)) {\n\t\tq += 1u;\n\t}\n\tlet e = i32(ex) - i32(ey) - i32(s);\n\tlet v = bitcast<u32>(ldexp(f32(q), e)) | ((bx ^ by) & 0x80000000u);\n\tlet ok = ex - 1u < 254u && ey - 1u < 254u && e >= -149i && e <= 104i;\n\treturn select(x / y, bitcast<f32>(v), ok);\n}\n@compute @workgroup_size(MGO_WX, MGO_WY, MGO_WZ)\nfn main(@builtin(global_invocation_id) mgo_gid: vec3<u32>, @builtin(local_invocation_id) mgo_lid: vec3<u32>, @builtin(workgroup_id) mgo_wid: vec3<u32>, @builtin(num_workgroups) mgo_nwg: vec3<u32>) {\n\tvar v1_i: u32 = mgo_gid.x;\n\tvar v2_v: f32 = p_x[mgo_bc(v1_i, mgo_u.p_x_len, 1u)];\n\tp_out[mgo_bc((8u * v1_i), mgo_u.p_out_len, 2u)] = sin(v2_v);\n\tp_out[mgo_bc(((8u * v1_i) + 1u), mgo_u.p_out_len, 3u)] = cos(v2_v);\n\tp_out[mgo_bc(((8u * v1_i) + 2u), mgo_u.p_out_len, 4u)] = exp(mgo_fdiv(v2_v, 8.0f));\n\tp_out[mgo_bc(((8u * v1_i) + 3u), mgo_u.p_out_len, 5u)] = log((abs(v2_v) + 1.0f));\n\tp_out[mgo_bc(((8u * v1_i) + 4u), mgo_u.p_out_len, 6u)] = tanh(mgo_fdiv(v2_v, 4.0f));\n\tp_out[mgo_bc(((8u * v1_i) + 5u), mgo_u.p_out_len, 7u)] = pow((abs(v2_v) + 1.0f), 0.75f);\n\tp_out[mgo_bc(((8u * v1_i) + 6u), mgo_u.p_out_len, 8u)] = sqrt(abs(v2_v));\n\tp_out[mgo_bc(((8u * v1_i) + 7u), mgo_u.p_out_len, 9u)] = (floor(v2_v) + ceil((-v2_v)));\n}\n", Params: []_mgoG.Param{{Binding: 0, Written: false, Offset: -1, Len: 0}, {Binding: 1, Written: true, Offset: -1, Len: 4}}, Uniform: 2, UniformSize: 16, Err: 3, One: -1, Pos: []string{"main.mgo:147:7", "main.mgo:148:2", "main.mgo:149:2", "main.mgo:150:2", "main.mgo:151:2", "main.mgo:152:2", "main.mgo:153:2", "main.mgo:154:2", "main.mgo:155:2"}})
+}; var _mgoK_maths = _mgoG.NewKernel2(maths, &_mgoG.Info{Name: "maths", WGSL: "// Kernel maths, written by marmot gen.\n@group(0) @binding(0) var<storage, read> p_x: array<f32>;\n@group(0) @binding(1) var<storage, read_write> p_out: array<f32>;\nstruct MgoParams {\n\tp_x_len: u32,\n\tp_out_len: u32,\n}\n@group(0) @binding(2) var<uniform> mgo_u: MgoParams;\n@group(0) @binding(3) var<storage, read_write> mgo_err: atomic<u32>;\nconst mgo_wsize = vec3<u32>(MGO_WX, MGO_WY, MGO_WZ);\nfn mgo_fail(site: u32) {\n\tatomicMax(&mgo_err, site);\n}\nfn mgo_bc(i: u32, n: u32, site: u32) -> u32 {\n\tif (i >= n) {\n\t\tmgo_fail(site);\n\t\treturn 0u;\n\t}\n\treturn i;\n}\nfn mgo_fdiv(x: f32, y: f32) -> f32 {\n\tlet bx = bitcast<u32>(x);\n\tlet by = bitcast<u32>(y);\n\tlet ex = (bx >> 23u) & 255u;\n\tlet ey = (by >> 23u) & 255u;\n\tlet mx = (bx & 0x7fffffu) | 0x800000u;\n\tlet my = (by & 0x7fffffu) | 0x800000u;\n\tlet s = select(24u, 23u, mx >= my);\n\tvar q = u32(round(ldexp(f32(mx) / f32(my), i32(s))));\n\tvar r = bitcast<i32>((mx << s) - q * my);\n\tfor (var k = 0u; k < 4u; k++) {\n\t\tif (r < 0i) {\n\t\t\tq -= 1u;\n\t\t\tr += i32(my);\n\t\t} else if (r >= i32(my)) {\n\t\t\tq += 1u;\n\t\t\tr -= i32(my);\n\t\t}\n\t}\n\tif (2i * r > i32(my) || (2i * r == i32(my) && (q & 1u) == 1u)) {\n\t\tq += 1u;\n\t}\n\tlet e = i32(ex) - i32(ey) - i32(s);\n\tlet v = bitcast<u32>(ldexp(f32(q), e)) | ((bx ^ by) & 0x80000000u);\n\tlet ok = ex - 1u < 254u && ey - 1u < 254u && e >= -149i && e <= 104i;\n\treturn select(x / y, bitcast<f32>(v), ok);\n}\nfn mgo_fsqrt(x: f32) -> f32 {\n\tlet bx = bitcast<u32>(x);\n\tlet ex = (bx >> 23u) & 255u;\n\tif ((bx & 0x7fffffffu) == 0u || bx == 0x7f800000u || (ex == 255u && (bx & 0x7fffffu) != 0u)) {\n\t\treturn x;\n\t}\n\tif ((bx >> 31u) != 0u) {\n\t\treturn bitcast<f32>((bx & 0x7fffffffu) | 0x7fc00000u); // NaN: WGSL has no NaN constant\n\t}\n\tvar m = bx & 0x7fffffu;\n\tvar e = i32(ex) - 150i;\n\tif (ex == 0u) {\n\t\tlet s = countLeadingZeros(m) - 8u;\n\t\tm = m << s;\n\t\te = -149i - i32(s);\n\t} else {\n\t\tm = m | 0x800000u;\n\t}\n\tif ((e & 1i) != 0i) {\n\t\tm = m << 1u;\n\t\te -= 1i;\n\t}\n\tlet k = select(24u, 22u, m >= 0x1000000u);\n\tvar q = u32(ldexp(sqrt(f32(m)), i32(k / 2u)));\n\tlet n = m << k;\n\tvar r = bitcast<i32>(n - q * q);\n\tfor (var i = 0u; i < 4u; i++) {\n\t\tif (r < 0i) {\n\t\t\tq -= 1u;\n\t\t\tr += i32(2u * q + 1u);\n\t\t} else if (r > i32(2u * q)) {\n\t\t\tr -= i32(2u * q + 1u);\n\t\t\tq += 1u;\n\t\t}\n\t}\n\tif (r > i32(q)) {\n\t\tq += 1u;\n\t}\n\treturn ldexp(f32(q), (e - i32(k)) / 2i);\n}\n@compute @workgroup_size(MGO_WX, MGO_WY, MGO_WZ)\nfn main(@builtin(global_invocation_id) mgo_gid: vec3<u32>, @builtin(local_invocation_id) mgo_lid: vec3<u32>, @builtin(workgroup_id) mgo_wid: vec3<u32>, @builtin(num_workgroups) mgo_nwg: vec3<u32>) {\n\tvar v1_i: u32 = mgo_gid.x;\n\tvar v2_v: f32 = p_x[mgo_bc(v1_i, mgo_u.p_x_len, 1u)];\n\tp_out[mgo_bc((8u * v1_i), mgo_u.p_out_len, 2u)] = sin(v2_v);\n\tp_out[mgo_bc(((8u * v1_i) + 1u), mgo_u.p_out_len, 3u)] = cos(v2_v);\n\tp_out[mgo_bc(((8u * v1_i) + 2u), mgo_u.p_out_len, 4u)] = exp(mgo_fdiv(v2_v, 8.0f));\n\tp_out[mgo_bc(((8u * v1_i) + 3u), mgo_u.p_out_len, 5u)] = log((abs(v2_v) + 1.0f));\n\tp_out[mgo_bc(((8u * v1_i) + 4u), mgo_u.p_out_len, 6u)] = tanh(mgo_fdiv(v2_v, 4.0f));\n\tp_out[mgo_bc(((8u * v1_i) + 5u), mgo_u.p_out_len, 7u)] = pow((abs(v2_v) + 1.0f), 0.75f);\n\tp_out[mgo_bc(((8u * v1_i) + 6u), mgo_u.p_out_len, 8u)] = mgo_fsqrt(abs(v2_v));\n\tp_out[mgo_bc(((8u * v1_i) + 7u), mgo_u.p_out_len, 9u)] = (floor(v2_v) + ceil((-v2_v)));\n}\n", Params: []_mgoG.Param{{Binding: 0, Written: false, Offset: -1, Len: 0}, {Binding: 1, Written: true, Offset: -1, Len: 4}}, Uniform: 2, UniformSize: 16, Err: 3, One: -1, Pos: []string{"main.mgo:155:7", "main.mgo:156:2", "main.mgo:157:2", "main.mgo:158:2", "main.mgo:159:2", "main.mgo:160:2", "main.mgo:161:2", "main.mgo:162:2", "main.mgo:163:2"}})
 
 // oob indexes past the end of x; divide divides by zero.
-/*line main.mgo:159:8*/func oob(t gpu.Thread, x []uint32) {
+/*line main.mgo:167:8*/func oob(t gpu.Thread, x []uint32) {
 	x[t.Global.X+1] = 1
-}; var _mgoK_oob = _mgoG.NewKernel1(oob, &_mgoG.Info{Name: "oob", WGSL: "// Kernel oob, written by marmot gen.\n@group(0) @binding(0) var<storage, read_write> p_x: array<u32>;\nstruct MgoParams {\n\tp_x_len: u32,\n}\n@group(0) @binding(1) var<uniform> mgo_u: MgoParams;\n@group(0) @binding(2) var<storage, read_write> mgo_err: atomic<u32>;\nconst mgo_wsize = vec3<u32>(MGO_WX, MGO_WY, MGO_WZ);\nfn mgo_fail(site: u32) {\n\tatomicMax(&mgo_err, site);\n}\nfn mgo_bc(i: u32, n: u32, site: u32) -> u32 {\n\tif (i >= n) {\n\t\tmgo_fail(site);\n\t\treturn 0u;\n\t}\n\treturn i;\n}\n@compute @workgroup_size(MGO_WX, MGO_WY, MGO_WZ)\nfn main(@builtin(global_invocation_id) mgo_gid: vec3<u32>, @builtin(local_invocation_id) mgo_lid: vec3<u32>, @builtin(workgroup_id) mgo_wid: vec3<u32>, @builtin(num_workgroups) mgo_nwg: vec3<u32>) {\n\tp_x[mgo_bc((mgo_gid.x + 1u), mgo_u.p_x_len, 1u)] = 1u;\n}\n", Params: []_mgoG.Param{{Binding: 0, Written: true, Offset: -1, Len: 0}}, Uniform: 1, UniformSize: 16, Err: 2, One: -1, Pos: []string{"main.mgo:160:2"}})
+}; var _mgoK_oob = _mgoG.NewKernel1(oob, &_mgoG.Info{Name: "oob", WGSL: "// Kernel oob, written by marmot gen.\n@group(0) @binding(0) var<storage, read_write> p_x: array<u32>;\nstruct MgoParams {\n\tp_x_len: u32,\n}\n@group(0) @binding(1) var<uniform> mgo_u: MgoParams;\n@group(0) @binding(2) var<storage, read_write> mgo_err: atomic<u32>;\nconst mgo_wsize = vec3<u32>(MGO_WX, MGO_WY, MGO_WZ);\nfn mgo_fail(site: u32) {\n\tatomicMax(&mgo_err, site);\n}\nfn mgo_bc(i: u32, n: u32, site: u32) -> u32 {\n\tif (i >= n) {\n\t\tmgo_fail(site);\n\t\treturn 0u;\n\t}\n\treturn i;\n}\n@compute @workgroup_size(MGO_WX, MGO_WY, MGO_WZ)\nfn main(@builtin(global_invocation_id) mgo_gid: vec3<u32>, @builtin(local_invocation_id) mgo_lid: vec3<u32>, @builtin(workgroup_id) mgo_wid: vec3<u32>, @builtin(num_workgroups) mgo_nwg: vec3<u32>) {\n\tp_x[mgo_bc((mgo_gid.x + 1u), mgo_u.p_x_len, 1u)] = 1u;\n}\n", Params: []_mgoG.Param{{Binding: 0, Written: true, Offset: -1, Len: 0}}, Uniform: 1, UniformSize: 16, Err: 2, One: -1, Pos: []string{"main.mgo:168:2"}})
 
-/*line main.mgo:163:8*/func divide(t gpu.Thread, d int32, x []int32) {
+/*line main.mgo:171:8*/func divide(t gpu.Thread, d int32, x []int32) {
 	x[t.Global.X] = 7 / d
-}; var _mgoK_divide = _mgoG.NewKernel2(divide, &_mgoG.Info{Name: "divide", WGSL: "// Kernel divide, written by marmot gen.\n@group(0) @binding(0) var<storage, read_write> p_x: array<i32>;\nstruct MgoParams {\n\tp_d: i32,\n\tp_x_len: u32,\n}\n@group(0) @binding(1) var<uniform> mgo_u: MgoParams;\n@group(0) @binding(2) var<storage, read_write> mgo_err: atomic<u32>;\nconst mgo_wsize = vec3<u32>(MGO_WX, MGO_WY, MGO_WZ);\nfn mgo_fail(site: u32) {\n\tatomicMax(&mgo_err, site);\n}\nfn mgo_bc(i: u32, n: u32, site: u32) -> u32 {\n\tif (i >= n) {\n\t\tmgo_fail(site);\n\t\treturn 0u;\n\t}\n\treturn i;\n}\nfn mgo_div_i32(a: i32, b: i32, site: u32) -> i32 {\n\tif (b == 0i) {\n\t\tmgo_fail(site);\n\t\treturn 0i;\n\t}\n\tif (b == -1i) {\n\t\treturn 0i - a;\n\t}\n\treturn a / b;\n}\n@compute @workgroup_size(MGO_WX, MGO_WY, MGO_WZ)\nfn main(@builtin(global_invocation_id) mgo_gid: vec3<u32>, @builtin(local_invocation_id) mgo_lid: vec3<u32>, @builtin(workgroup_id) mgo_wid: vec3<u32>, @builtin(num_workgroups) mgo_nwg: vec3<u32>) {\n\tp_x[mgo_bc(mgo_gid.x, mgo_u.p_x_len, 2u)] = mgo_div_i32(7i, mgo_u.p_d, 1u);\n}\n", Params: []_mgoG.Param{{Binding: -1, Written: false, Offset: 0, Len: -1}, {Binding: 0, Written: true, Offset: -1, Len: 4}}, Uniform: 1, UniformSize: 16, Err: 2, One: -1, Pos: []string{"main.mgo:164:18", "main.mgo:164:2"}})
+}; var _mgoK_divide = _mgoG.NewKernel2(divide, &_mgoG.Info{Name: "divide", WGSL: "// Kernel divide, written by marmot gen.\n@group(0) @binding(0) var<storage, read_write> p_x: array<i32>;\nstruct MgoParams {\n\tp_d: i32,\n\tp_x_len: u32,\n}\n@group(0) @binding(1) var<uniform> mgo_u: MgoParams;\n@group(0) @binding(2) var<storage, read_write> mgo_err: atomic<u32>;\nconst mgo_wsize = vec3<u32>(MGO_WX, MGO_WY, MGO_WZ);\nfn mgo_fail(site: u32) {\n\tatomicMax(&mgo_err, site);\n}\nfn mgo_bc(i: u32, n: u32, site: u32) -> u32 {\n\tif (i >= n) {\n\t\tmgo_fail(site);\n\t\treturn 0u;\n\t}\n\treturn i;\n}\nfn mgo_div_i32(a: i32, b: i32, site: u32) -> i32 {\n\tif (b == 0i) {\n\t\tmgo_fail(site);\n\t\treturn 0i;\n\t}\n\tif (b == -1i) {\n\t\treturn 0i - a;\n\t}\n\treturn a / b;\n}\n@compute @workgroup_size(MGO_WX, MGO_WY, MGO_WZ)\nfn main(@builtin(global_invocation_id) mgo_gid: vec3<u32>, @builtin(local_invocation_id) mgo_lid: vec3<u32>, @builtin(workgroup_id) mgo_wid: vec3<u32>, @builtin(num_workgroups) mgo_nwg: vec3<u32>) {\n\tp_x[mgo_bc(mgo_gid.x, mgo_u.p_x_len, 2u)] = mgo_div_i32(7i, mgo_u.p_d, 1u);\n}\n", Params: []_mgoG.Param{{Binding: -1, Written: false, Offset: 0, Len: -1}, {Binding: 0, Written: true, Offset: -1, Len: 4}}, Uniform: 1, UniformSize: 16, Err: 2, One: -1, Pos: []string{"main.mgo:172:18", "main.mgo:172:2"}})
 
-/*line main.mgo:167:8*/func udivide(t gpu.Thread, d uint32, x []uint32) {
+/*line main.mgo:175:8*/func udivide(t gpu.Thread, d uint32, x []uint32) {
 	x[t.Global.X] = 7 % d
-}; var _mgoK_udivide = _mgoG.NewKernel2(udivide, &_mgoG.Info{Name: "udivide", WGSL: "// Kernel udivide, written by marmot gen.\n@group(0) @binding(0) var<storage, read_write> p_x: array<u32>;\nstruct MgoParams {\n\tp_d: u32,\n\tp_x_len: u32,\n}\n@group(0) @binding(1) var<uniform> mgo_u: MgoParams;\n@group(0) @binding(2) var<storage, read_write> mgo_err: atomic<u32>;\nconst mgo_wsize = vec3<u32>(MGO_WX, MGO_WY, MGO_WZ);\nfn mgo_fail(site: u32) {\n\tatomicMax(&mgo_err, site);\n}\nfn mgo_bc(i: u32, n: u32, site: u32) -> u32 {\n\tif (i >= n) {\n\t\tmgo_fail(site);\n\t\treturn 0u;\n\t}\n\treturn i;\n}\nfn mgo_rem_u32(a: u32, b: u32, site: u32) -> u32 {\n\tif (b == 0u) {\n\t\tmgo_fail(site);\n\t\treturn 0u;\n\t}\n\treturn a % b;\n}\n@compute @workgroup_size(MGO_WX, MGO_WY, MGO_WZ)\nfn main(@builtin(global_invocation_id) mgo_gid: vec3<u32>, @builtin(local_invocation_id) mgo_lid: vec3<u32>, @builtin(workgroup_id) mgo_wid: vec3<u32>, @builtin(num_workgroups) mgo_nwg: vec3<u32>) {\n\tp_x[mgo_bc(mgo_gid.x, mgo_u.p_x_len, 2u)] = mgo_rem_u32(7u, mgo_u.p_d, 1u);\n}\n", Params: []_mgoG.Param{{Binding: -1, Written: false, Offset: 0, Len: -1}, {Binding: 0, Written: true, Offset: -1, Len: 4}}, Uniform: 1, UniformSize: 16, Err: 2, One: -1, Pos: []string{"main.mgo:168:18", "main.mgo:168:2"}})
+}; var _mgoK_udivide = _mgoG.NewKernel2(udivide, &_mgoG.Info{Name: "udivide", WGSL: "// Kernel udivide, written by marmot gen.\n@group(0) @binding(0) var<storage, read_write> p_x: array<u32>;\nstruct MgoParams {\n\tp_d: u32,\n\tp_x_len: u32,\n}\n@group(0) @binding(1) var<uniform> mgo_u: MgoParams;\n@group(0) @binding(2) var<storage, read_write> mgo_err: atomic<u32>;\nconst mgo_wsize = vec3<u32>(MGO_WX, MGO_WY, MGO_WZ);\nfn mgo_fail(site: u32) {\n\tatomicMax(&mgo_err, site);\n}\nfn mgo_bc(i: u32, n: u32, site: u32) -> u32 {\n\tif (i >= n) {\n\t\tmgo_fail(site);\n\t\treturn 0u;\n\t}\n\treturn i;\n}\nfn mgo_rem_u32(a: u32, b: u32, site: u32) -> u32 {\n\tif (b == 0u) {\n\t\tmgo_fail(site);\n\t\treturn 0u;\n\t}\n\treturn a % b;\n}\n@compute @workgroup_size(MGO_WX, MGO_WY, MGO_WZ)\nfn main(@builtin(global_invocation_id) mgo_gid: vec3<u32>, @builtin(local_invocation_id) mgo_lid: vec3<u32>, @builtin(workgroup_id) mgo_wid: vec3<u32>, @builtin(num_workgroups) mgo_nwg: vec3<u32>) {\n\tp_x[mgo_bc(mgo_gid.x, mgo_u.p_x_len, 2u)] = mgo_rem_u32(7u, mgo_u.p_d, 1u);\n}\n", Params: []_mgoG.Param{{Binding: -1, Written: false, Offset: 0, Len: -1}, {Binding: 0, Written: true, Offset: -1, Len: 4}}, Uniform: 1, UniformSize: 16, Err: 2, One: -1, Pos: []string{"main.mgo:176:18", "main.mgo:176:2"}})
 
 // ulps is the distance of a and b in float32 steps; NaN equals NaN.
 func ulps(a, b float32) int64 {
@@ -193,9 +201,8 @@ func ulps(a, b float32) int64 {
 // [-pi, pi]. exp: 3 + 2|x| ulps. log: an absolute error of 2^-21 for an
 // argument in [0.5, 2], else 3 ulps. tanh and pow inherit their accuracy
 // from the formulas of exp and log; for these inputs that is a relative
-// error under 2^-11. sqrt inherits from 1 / inverseSqrt: 2 ulps and 2.5
-// ulps, so 5. floor and ceil are exact. Each ulp bound has 1 more for the
-// CPU device's rounding.
+// error under 2^-11. sqrt is exact: the printer calls mgo_fsqrt. floor and
+// ceil are exact. Each ulp bound has 1 more for the CPU device's rounding.
 func webgpuWithin(f int, x, g, c float32) bool {
 	abs := func(v float32) float64 { return math.Abs(float64(v)) }
 	switch f {
@@ -210,8 +217,6 @@ func webgpuWithin(f int, x, g, c float32) bool {
 		return ulps(g, c) <= 4
 	case 4, 5:
 		return abs(g-c) <= abs(c)/2048 || abs(g-c) <= 1.0/(1<<24)
-	case 6:
-		return ulps(g, c) <= 6
 	}
 	return ulps(g, c) == 0
 }
@@ -239,30 +244,30 @@ func main() {
 	ia[1], ib[1] = math.MaxInt32, 2
 
 	io := make([]int32, 8*n)
-	<-_mgoK_ints.Launch(/*line main.mgo:239:21*/gpu.Grid{X: 1}, gpu.Block{X: n}, ia, ib, io)
+	<-_mgoK_ints.Launch(/*line main.mgo:244:21*/gpu.Grid{X: 1}, gpu.Block{X: n}, ia, ib, io)
 	fmt.Println("ints", io)
 	uo := make([]uint32, 8*n)
-	<-_mgoK_uints.Launch(/*line main.mgo:242:22*/gpu.Grid{X: 2}, gpu.Block{X: n / 2}, ua, ub, uo)
+	<-_mgoK_uints.Launch(/*line main.mgo:247:22*/gpu.Grid{X: 2}, gpu.Block{X: n / 2}, ua, ub, uo)
 	fmt.Println("uints", uo)
 	fo := make([]float32, 8*n)
-	<-_mgoK_floats.Launch(/*line main.mgo:245:23*/gpu.Grid{X: 4}, gpu.Block{X: n / 4}, fa, fb, fo)
+	<-_mgoK_floats.Launch(/*line main.mgo:250:23*/gpu.Grid{X: 4}, gpu.Block{X: n / 4}, fa, fb, fo)
 	bits := make([]uint32, len(fo))
 	for i, f := range fo {
 		bits[i] = math.Float32bits(f)
 	}
 	fmt.Println("floats", bits)
 	fl := make([]uint32, n)
-	<-_mgoK_flow.Launch(/*line main.mgo:252:21*/gpu.Grid{X: 1}, gpu.Block{X: n}, fl)
+	<-_mgoK_flow.Launch(/*line main.mgo:257:21*/gpu.Grid{X: 1}, gpu.Block{X: n}, fl)
 	fmt.Println("flow", fl)
 	gr := make([]uint32, 4*2*2*2*2*2)
-	<-_mgoK_grid.Launch(/*line main.mgo:255:21*/gpu.Grid{X: 4, Y: 2, Z: 2}, gpu.Block{X: 2, Y: 2, Z: 2}, gr)
+	<-_mgoK_grid.Launch(/*line main.mgo:260:21*/gpu.Grid{X: 4, Y: 2, Z: 2}, gpu.Block{X: 2, Y: 2, Z: 2}, gr)
 	fmt.Println("grid", gr)
 	rx := make([]uint32, 4*n)
 	for i := range rx {
 		rx[i] = uint32(i * 3)
 	}
 	sums := make([]uint32, 4)
-	<-_mgoK_reduce.Launch(/*line main.mgo:262:23*/gpu.Grid{X: 4}, gpu.Block{X: n}, rx, sums)
+	<-_mgoK_reduce.Launch(/*line main.mgo:267:23*/gpu.Grid{X: 4}, gpu.Block{X: n}, rx, sums)
 	fmt.Println("reduce", sums)
 	// Pairs with exponents over the whole range whose quotient and product
 	// are normal numbers (a GPU may flush subnormals to 0).
@@ -291,7 +296,7 @@ func main() {
 			}
 		}
 	}
-	<-_mgoK_quotients.Launch(/*line main.mgo:291:26*/gpu.Grid{X: nq / 256}, gpu.Block{X: 256}, qa, qb, qo)
+	<-_mgoK_quotients.Launch(/*line main.mgo:296:26*/gpu.Grid{X: nq / 256}, gpu.Block{X: 256}, qa, qb, qo)
 	differ := 0
 	for i := range nq {
 		want := [3]float32{qa[i] / qb[i], qa[i] / qb[i], float32(qa[i]*qb[i]) + qa[i]}
@@ -304,13 +309,37 @@ func main() {
 		}
 	}
 	fmt.Println("quotients differ:", differ)
+	edges := []uint32{0, 0x80000000, 1, 2, 3, 0x7fffff, 0x400000, 0x800000, 0x800001, 0x3f800000, 0x40000000, 0x40800000, 0x41100000, 0x7f7fffff, 0x7f7ffffe, 0x7f800000, 0xff800000, 0x7fc00000, 0xbf800000, 0x80000001, 0xff7fffff, 0x3f7fffff, 0x3f800001}
+	const nr = 4096
+	sx, so := make([]float32, nr), make([]float32, nr)
+	for i := range nr {
+		if i < len(edges) {
+			sx[i] = math.Float32frombits(edges[i])
+			continue
+		}
+		seed ^= seed << 13
+		seed ^= seed >> 17
+		seed ^= seed << 5
+		sx[i] = math.Float32frombits(seed)
+	}
+	<-_mgoK_roots.Launch(/*line main.mgo:322:22*/gpu.Grid{X: nr / 256}, gpu.Block{X: 256}, sx, so)
+	differ = 0
+	for i, x := range sx {
+		w := float32(math.Sqrt(float64(x)))
+		if g := so[i]; math.Float32bits(g) != math.Float32bits(w) && !(g != g && w != w) {
+			if differ++; differ <= 3 {
+				fmt.Printf("roots %#x: %g, want %g\n", math.Float32bits(x), g, w)
+			}
+		}
+	}
+	fmt.Println("roots differ:", differ)
 	lo := make([]uint32, 2)
-	<-_mgoK_lens.Launch(/*line main.mgo:305:21*/gpu.Grid{X: 1}, gpu.Block{X: 1}, fa[:13], nil, lo)
+	<-_mgoK_lens.Launch(/*line main.mgo:334:21*/gpu.Grid{X: 1}, gpu.Block{X: 1}, fa[:13], nil, lo)
 	fmt.Println("lens", lo)
 
 	mg, mc := make([]float32, 8*n), make([]float32, 8*n)
-	<-_mgoK_maths.Launch(/*line main.mgo:309:22*/gpu.Grid{X: 1}, gpu.Block{X: n}, fa, mg)
-	<-_mgoK_maths.LaunchOn(/*line main.mgo:310:17*/gpu.CPU(), /*line main.mgo:310:35*/gpu.Grid{X: 1}, gpu.Block{X: n}, fa, mc)
+	<-_mgoK_maths.Launch(/*line main.mgo:338:22*/gpu.Grid{X: 1}, gpu.Block{X: n}, fa, mg)
+	<-_mgoK_maths.LaunchOn(/*line main.mgo:339:17*/gpu.CPU(), /*line main.mgo:339:35*/gpu.Grid{X: 1}, gpu.Block{X: n}, fa, mc)
 	// The bound of each function against the CPU device. CUDA and Metal
 	// document a maximum error in ulps: the bound is that plus 1 for the CPU
 	// device's own rounding. CUDA: libdevice (-gpu=fast; the default gives
@@ -343,8 +372,8 @@ func main() {
 	}
 	fmt.Println("maths within the device's bound:", ok)
 
-	fmt.Println("fault oob:", fault(func() { <-_mgoK_oob.Launch(/*line main.mgo:343:61*/gpu.Grid{X: 1}, gpu.Block{X: 4}, make([]uint32, 4)) }))
-	fmt.Println("fault divide:", fault(func() { <-_mgoK_divide.Launch(/*line main.mgo:344:67*/gpu.Grid{X: 1}, gpu.Block{X: 4}, 0, make([]int32, 4)) }))
-	fmt.Println("fault udivide:", fault(func() { <-_mgoK_udivide.Launch(/*line main.mgo:345:69*/gpu.Grid{X: 1}, gpu.Block{X: 4}, 0, make([]uint32, 4)) }))
-	fmt.Println("fault none:", fault(func() { <-_mgoK_oob.Launch(/*line main.mgo:346:62*/gpu.Grid{X: 1}, gpu.Block{X: 3}, make([]uint32, 4)) }))
+	fmt.Println("fault oob:", fault(func() { <-_mgoK_oob.Launch(/*line main.mgo:372:61*/gpu.Grid{X: 1}, gpu.Block{X: 4}, make([]uint32, 4)) }))
+	fmt.Println("fault divide:", fault(func() { <-_mgoK_divide.Launch(/*line main.mgo:373:67*/gpu.Grid{X: 1}, gpu.Block{X: 4}, 0, make([]int32, 4)) }))
+	fmt.Println("fault udivide:", fault(func() { <-_mgoK_udivide.Launch(/*line main.mgo:374:69*/gpu.Grid{X: 1}, gpu.Block{X: 4}, 0, make([]uint32, 4)) }))
+	fmt.Println("fault none:", fault(func() { <-_mgoK_oob.Launch(/*line main.mgo:375:62*/gpu.Grid{X: 1}, gpu.Block{X: 3}, make([]uint32, 4)) }))
 }
