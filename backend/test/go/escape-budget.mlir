@@ -25,4 +25,22 @@ module attributes {go.stack_object_max = 4096 : i64, go.stack_frame_max = 7168 :
     %s = llvm.add %s1, %s2 : i8
     llvm.return %s : i8
   }
+
+  // Codegen's own frame slots count against the same budget: with 6000
+  // bytes of allocas, a 3000-byte object no longer fits in 7168.
+  // CHECK-LABEL: llvm.func @shared
+  // CHECK: go.new @"type:buf", !llvm.array<1000 x i8> stack
+  // CHECK: go.new @"type:buf", !llvm.array<3000 x i8>{{$}}
+  llvm.func @shared() -> i8 {
+    %one = llvm.mlir.constant(1 : i64) : i64
+    %slot = llvm.alloca %one x !llvm.array<6000 x i8> : (i64) -> !llvm.ptr
+    %a = go.new @"type:buf", !llvm.array<1000 x i8>
+    %b = go.new @"type:buf", !llvm.array<3000 x i8>
+    %v0 = llvm.load %slot : !llvm.ptr -> i8
+    %va = llvm.load %a : !llvm.ptr -> i8
+    %vb = llvm.load %b : !llvm.ptr -> i8
+    %s1 = llvm.add %v0, %va : i8
+    %s = llvm.add %s1, %vb : i8
+    llvm.return %s : i8
+  }
 }

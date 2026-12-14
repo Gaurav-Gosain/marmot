@@ -229,6 +229,10 @@ struct GoEscapePass : marmot::go::impl::GoEscapeBase<GoEscapePass> {
     // go.stack_frame_max, from codegen's stack table). The smaller of the
     // option and the attribute holds.
     uint64_t objectMax = maxObjectSize, frameMax = maxFrameSize;
+    // With a frame budget from codegen, the frame slots codegen already
+    // made (llvm.alloca of a constant count) count against it: the two
+    // share one budget instead of adding up.
+    const bool shared = static_cast<bool>(m->getAttr("go.stack_frame_max"));
     for (auto [name, max] : {std::pair<llvm::StringRef, uint64_t *>{"go.stack_object_max", &objectMax},
                              {"go.stack_frame_max", &frameMax}}) {
       Attribute a = m->getAttr(name);
@@ -250,6 +254,12 @@ struct GoEscapePass : marmot::go::impl::GoEscapeBase<GoEscapePass> {
           for (Block *b : *scc)
             cyclic.insert(b);
       uint64_t frame = 0;
+      if (shared)
+        fn.walk([&](LLVM::AllocaOp a) {
+          APInt n;
+          if (matchPattern(a.getArraySize(), m_ConstantInt(&n)))
+            frame += dl.getTypeSize(a.getElemType()) * n.getZExtValue();
+        });
       fn.walk([&](Operation *op) {
         std::optional<uint64_t> size = stackSize(op, dl);
         if (!size || *size > objectMax || frame + *size > frameMax)
