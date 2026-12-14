@@ -61,9 +61,12 @@ type Config struct {
 	// GPU: -gpu, the NVIDIA architecture of the embedded PTX ("" without it).
 	// GPUStrict: -gpu=strict, a kernel func that cannot compile to PTX
 	// fails the build (also MARMOT_GPU_STRICT=1).
+	// GPUFast: -gpu=fast, the math functions of package gpu run libdevice's
+	// code on the GPU (also MARMOT_GPU_FAST=1; gpufast.go).
 	// GPURemarks: -gpu-remarks, print the loop and GPU remarks.
 	GPU        string
 	GPUStrict  bool
+	GPUFast    bool
 	GPURemarks bool
 	Race       bool // -race: the race detector (race.go)
 	// Cover: -cover (cover.go). CoverMode: -covermode (set, count or
@@ -95,6 +98,7 @@ type Config struct {
 }
 
 type build struct {
+	gpuLib         string        // the libdevice bitcode of a -gpu=fast build, or "" (gpufast.go)
 	pins           *rootdir.Pins // pins of the cache entries this build reads (rootdir/pin.go)
 	mgoErrs        error         // gen errors of .mgo files left out of the overlay (mgo.go)
 	coverTestmain  string        // the overlay file that -cover adds to the test main (cover.go)
@@ -354,6 +358,9 @@ func (b *build) run1() (string, error) {
 	}
 	if cfg.GPURemarks && cfg.GPU == "" {
 		return "", fmt.Errorf("-gpu-remarks reports on -gpu builds: add -gpu")
+	}
+	if err := b.checkGPUFast(); err != nil {
+		return "", err
 	}
 	if err := b.checkRace(); err != nil {
 		return "", err
@@ -1147,6 +1154,9 @@ func (b *build) backendArgs(emitKind, batch string) []string {
 		args = append(args, "-gpu="+b.cfg.GPU)
 		if b.gpuStrict() {
 			args = append(args, "-gpu-strict")
+		}
+		if p := b.gpuLibdevice(); p != "" {
+			args = append(args, "-gpu-libdevice="+p)
 		}
 		if b.cfg.GPURemarks {
 			args = append(args, "-loops-remarks")

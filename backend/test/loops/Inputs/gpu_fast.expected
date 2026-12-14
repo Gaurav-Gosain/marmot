@@ -1,0 +1,6 @@
+sin within bound: true
+cos within bound: true
+exp within bound: true
+log within bound: true
+tanh within bound: true
+pow within bound: true

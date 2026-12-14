@@ -133,6 +133,10 @@ func (b *build) buildStamp(goos, goarch string) string {
 		if b.gpuStrict() {
 			fmt.Fprintf(h, "gpu-strict\n")
 		}
+		if p := b.gpuLibdevice(); p != "" { // only -gpu=fast builds
+			fmt.Fprintf(h, "gpu-libdevice\n")
+			fileSig(h, p)
+		}
 	}
 	if b.cfg.PGO != "" {
 		fileSig(h, b.cfg.PGO)
@@ -280,6 +284,10 @@ func (b *build) initKeyBase() {
 			fmt.Fprintf(exeSig, "gpu=%s\n", b.cfg.GPU)
 			if b.gpuStrict() {
 				fmt.Fprintf(exeSig, "gpu-strict\n")
+			}
+			if p := b.gpuLibdevice(); p != "" { // only -gpu=fast builds
+				fmt.Fprintf(exeSig, "gpu-libdevice\n")
+				fileSig(exeSig, p)
 			}
 		}
 		if b.cfg.Race {

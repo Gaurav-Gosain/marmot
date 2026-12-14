@@ -1500,7 +1500,7 @@ bool optimizeAndEmit(llvm::Module &lmod, llvm::TargetMachine &tm, const std::str
   // Kernel funcs (internal/codegen/gpukernel.go) compile to PTX from the IR
   // codegen wrote, before the optimizer inlines their markers away.
   // The strict error names the kernel and its .mgo line: no module path.
-  if (!lowerGpuKernels(lmod, opts.gpuArch, opts.gpuStrict, err)) {
+  if (!lowerGpuKernels(lmod, opts.gpuArch, opts.gpuStrict, opts.gpuLibdevice, err)) {
     errs << err << "\n";
     return false;
   }

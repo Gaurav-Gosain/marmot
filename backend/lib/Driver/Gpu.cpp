@@ -17,7 +17,10 @@
 #include "llvm/IR/IntrinsicsNVPTX.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Module.h"
+#include "llvm/IRReader/IRReader.h"
+#include "llvm/Linker/Linker.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/Support/SourceMgr.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
@@ -820,8 +823,67 @@ std::string blocker(const Instruction &inst, const DenseSet<const GlobalValue *>
   return "";
 }
 
+// The math functions of package gpu that -gpu=fast runs with libdevice, the
+// CUDA toolkit's math library, and the libdevice function of each.
+constexpr std::pair<StringLiteral, StringLiteral> kFastMath[] = {
+    {"github.com/Gaurav-Gosain/marmot/gpu.Sin", "__nv_sinf"},
+    {"github.com/Gaurav-Gosain/marmot/gpu.Cos", "__nv_cosf"},
+    {"github.com/Gaurav-Gosain/marmot/gpu.Exp", "__nv_expf"},
+    {"github.com/Gaurav-Gosain/marmot/gpu.Log", "__nv_logf"},
+    {"github.com/Gaurav-Gosain/marmot/gpu.Tanh", "__nv_tanhf"},
+    {"github.com/Gaurav-Gosain/marmot/gpu.Pow", "__nv_powf"},
+};
+
+// fastMath gives each math function of package gpu in dev a body that calls
+// libdevice's function, then links the libdevice functions those bodies
+// need from the bitcode file at path. Denormals are kept (no flush to zero),
+// as on the CPU. Sqrt, Abs, Floor and Ceil stay: they are PTX instructions
+// with the CPU's bits already.
+bool fastMath(Module &dev, const std::string &path, std::string &err) {
+  LLVMContext &ctx = dev.getContext();
+  Type *f32 = Type::getFloatTy(ctx);
+  bool any = false;
+  for (auto &[goFn, nv] : kFastMath) {
+    Function *f = dev.getFunction(goFn);
+    if (!f || f->isDeclaration())
+      continue;
+    FunctionType *ft = f->getFunctionType();
+    bool shape = ft->getReturnType() == f32 && ft->getNumParams() >= 1 && ft->getNumParams() <= 2;
+    for (Type *p : ft->params())
+      shape = shape && p == f32;
+    if (!shape)
+      continue; // not the float32 function of package gpu: keep its Go body
+    f->deleteBody();
+    FunctionCallee c = dev.getOrInsertFunction(nv, ft);
+    IRBuilder<> b(BasicBlock::Create(ctx, "entry", f));
+    SmallVector<Value *, 2> args;
+    for (Argument &a : f->args())
+      args.push_back(&a);
+    b.CreateRet(b.CreateCall(c, args));
+    any = true;
+  }
+  if (!any)
+    return true;
+  SMDiagnostic diag;
+  std::unique_ptr<Module> lib = parseIRFile(path, diag, ctx);
+  if (!lib) {
+    err = "-gpu=fast cannot read libdevice " + path + ": " + diag.getMessage().str();
+    return false;
+  }
+  lib->setTargetTriple(dev.getTargetTriple());
+  lib->setDataLayout(dev.getDataLayout());
+  if (Linker::linkModules(dev, std::move(lib), Linker::Flags::LinkOnlyNeeded)) {
+    err = "-gpu=fast cannot link libdevice " + path;
+    return false;
+  }
+  // NVVMReflect (in the NVPTX pass pipeline) reads this flag: 0 keeps
+  // denormals in libdevice's code.
+  dev.addModuleFlag(Module::Override, "nvvm-reflect-ftz", uint32_t(0));
+  return true;
+}
+
 KernelResult compileGpuKernel(Module &host, Function *k, StringRef name, std::vector<std::string> table,
-                              const std::string &arch) {
+                              const std::string &arch, const std::string &libdevice) {
   KernelResult r;
   LLVMContext &ctx = host.getContext();
   auto *thread = k->arg_size() ? dyn_cast<StructType>(k->getArg(0)->getType()) : nullptr;
@@ -863,6 +925,11 @@ KernelResult compileGpuKernel(Module &host, Function *k, StringRef name, std::ve
             r.reason += " (" + at + ")";
           return r;
         }
+  // -gpu=fast: the math functions run libdevice's code.
+  if (!libdevice.empty() && !fastMath(*dev, libdevice, err)) {
+    r.reason = err;
+    return r;
+  }
   // Drop what the kernel does not use: host globals, declarations,
   // host attributes.
   for (GlobalVariable &v : make_early_inc_range(dev->globals()))
@@ -966,7 +1033,8 @@ KernelResult compileGpuKernel(Module &host, Function *k, StringRef name, std::ve
 
 } // namespace
 
-bool lowerGpuKernels(Module &m, const std::string &gpuArch, bool strict, std::string &err) {
+bool lowerGpuKernels(Module &m, const std::string &gpuArch, bool strict, const std::string &libdevice,
+                     std::string &err) {
   SmallVector<Function *, 4> kernels;
   for (Function &f : m)
     if (f.hasFnAttribute(kGpuKernel) && !f.isDeclaration())
@@ -989,7 +1057,7 @@ bool lowerGpuKernels(Module &m, const std::string &gpuArch, bool strict, std::st
     else if (!fv)
       reason = "it has no func value in this module";
     else {
-      r = compileGpuKernel(m, k, name, table, gpuArch);
+      r = compileGpuKernel(m, k, name, table, gpuArch, libdevice);
       reason = r.reason;
     }
     if (!reason.empty()) {

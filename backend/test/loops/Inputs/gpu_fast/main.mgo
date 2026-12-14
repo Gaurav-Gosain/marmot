@@ -1,0 +1,78 @@
+// Kernel math for gpu-kernel-fast.mlir: fastk runs the math functions of
+// package gpu on the GPU and on the CPU device over 1M inputs. With
+// -gpu=fast the GPU runs libdevice's code, and each result must stay within
+// libdevice's documented error bound of the CPU device's (plus 1 ulp for the
+// CPU device's own rounding). stdout is the same on every device; stderr
+// counts the results whose bits differ and the largest distance in ulps.
+package main
+
+import (
+	"fmt"
+	"math"
+	"os"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+const funcs = 6
+
+kernel func fastk(t gpu.Thread, x, out []float32) {
+	i := t.Global.X
+	if i < uint32(len(x)) {
+		v := x[i]
+		out[funcs*i] = gpu.Sin(v * 100)
+		out[funcs*i+1] = gpu.Cos(v * 100)
+		out[funcs*i+2] = gpu.Exp(v * 80)
+		out[funcs*i+3] = gpu.Log(gpu.Abs(v)*1e6 + 1e-6)
+		out[funcs*i+4] = gpu.Tanh(v * 10)
+		out[funcs*i+5] = gpu.Pow(gpu.Abs(v)*10+0.01, v*8)
+	}
+}
+
+// ulps is the distance of a and b in float32 steps; NaN is equal to NaN.
+func ulps(a, b float32) int64 {
+	if a == b || a != a && b != b {
+		return 0
+	}
+	ia, ib := int64(int32(math.Float32bits(a))), int64(int32(math.Float32bits(b)))
+	if ia < 0 {
+		ia = math.MinInt32 - ia
+	}
+	if ib < 0 {
+		ib = math.MinInt32 - ib
+	}
+	if ia > ib {
+		return ia - ib
+	}
+	return ib - ia
+}
+
+func main() {
+	fmt.Fprintln(os.Stderr, "device", gpu.Default().Name())
+	const n = 1 << 20
+	x := make([]float32, n)
+	for i := range x {
+		x[i] = float32(i)/(n/2) - 1 // [-1, 1)
+	}
+	g, c := make([]float32, funcs*n), make([]float32, funcs*n)
+	<-gpu.Launch(fastk, gpu.Grid{X: n / 256}, gpu.Block{X: 256}, x, g)
+	<-gpu.LaunchOn(gpu.CPU(), fastk, gpu.Grid{X: n / 256}, gpu.Block{X: 256}, x, c)
+	// libdevice's maximum error in ulps (CUDA Math API, single precision,
+	// no flush to zero), plus 1 for the CPU device's rounding to float32.
+	names := [funcs]string{"sin", "cos", "exp", "log", "tanh", "pow"}
+	bound := [funcs]int64{2 + 1, 2 + 1, 2 + 1, 1 + 1, 2 + 1, 4 + 1}
+	var worst [funcs]int64
+	differ := 0
+	for i := range g {
+		d := ulps(g[i], c[i])
+		if d != 0 {
+			differ++
+		}
+		worst[i%funcs] = max(worst[i%funcs], d)
+	}
+	for f := range funcs {
+		fmt.Printf("%s within bound: %v\n", names[f], worst[f] <= bound[f])
+		fmt.Fprintf(os.Stderr, "%s max ulps: %d\n", names[f], worst[f])
+	}
+	fmt.Fprintln(os.Stderr, "fast differ:", differ)
+}

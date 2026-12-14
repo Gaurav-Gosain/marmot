@@ -192,6 +192,10 @@ static cl::opt<bool> gpuStrict(
     "gpu-strict",
     cl::desc("With -gpu, fail the build when a kernel func cannot compile to PTX (by default it runs on the CPU, with a remark)"),
     cl::cat(cat));
+static cl::opt<std::string> gpuLibdevice(
+    "gpu-libdevice",
+    cl::desc("With -gpu, run the math functions of package gpu with libdevice from this bitcode file (-gpu=fast)"),
+    cl::value_desc("path"), cl::cat(cat));
 static cl::opt<bool> keepTailCalls(
     "keep-tail-calls",
     cl::desc("Allow sibling calls in Go code with -g (frames then go missing from tracebacks)"));
@@ -371,6 +375,7 @@ int main(int argc, char **argv) {
     opts.gpuArch = gpuArch.empty() ? "sm_75" : std::string(gpuArch);
   opts.loops.gpu = !opts.gpuArch.empty();
   opts.gpuStrict = gpuStrict;
+  opts.gpuLibdevice = gpuLibdevice;
 
   if (pgoGen.getNumOccurrences())
     opts.pgoGen = pgoGen.empty() ? "default_%m.profraw" : std::string(pgoGen);

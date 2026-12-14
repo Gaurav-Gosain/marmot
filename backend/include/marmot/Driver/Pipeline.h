@@ -69,6 +69,7 @@ struct CompileOptions {
   std::string tier1Spool;
   bool prepareOnly = false;    // batch: fill the cache (phase 1 for -wpo), write no outputs
   bool gpuStrict = false;      // -gpu-strict: a kernel func that cannot compile to PTX fails the build
+  std::string gpuLibdevice;    // -gpu-libdevice=PATH (-gpu=fast): kernel math runs libdevice's code
   std::string gpuArch;         // -gpu=sm_86: PTX for "marmot-gpu-body" loops
   bool devirt = true;          // go-devirt at -O1 and up
   bool strings = true;         // go-strings at -O1 and up
