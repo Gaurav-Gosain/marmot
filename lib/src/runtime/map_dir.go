@@ -77,13 +77,21 @@ type table struct {
 
 // hmap is the map header. A map value is a *hmap.
 type hmap struct {
-	count     int // number of live entries; must be first (maplen)
-	seed      uintptr
-	tab       table          // the only table while dir is nil
-	dir       unsafe.Pointer // 1<<depth entries of *table, nil while one table
-	depth     uint8
-	clearSeq  uint32
-	iterSeq   uint32 // iterations started, for the random start slot
+	count    int // number of live entries; must be first (maplen)
+	seed     uintptr
+	tab      table          // the only table while dir is nil
+	dir      unsafe.Pointer // 1<<depth entries of *table, nil while one table
+	depth    uint8
+	clearSeq uint32
+	iterSeq  uint32 // iterations started, for the random start slot
+	// iters counts the compiled range loops over the map that have not
+	// reached their end (atomic: concurrent readers may range). pinned is
+	// set by an iteration that is not counted (reflect, linkname pullers):
+	// its iterator may be copied or kept, so it is never known to be done.
+	// Retired arrays are reused or freed only while no iteration is
+	// counted and none is pinned (iterIdle).
+	iters     uint32
+	pinned    bool
 	keyKind   uint8
 	noscan    bool
 	gcbits    *byte // pointer bitmap of one group, nil to scan conservatively
@@ -139,9 +147,12 @@ const (
 const (
 	iterDepthShift = hashBits - 8
 	iterSingle     = uintptr(1) << (hashBits - 9)
-	iterLeftMask   = iterSingle - 1
-	iterHalf       = hashBits / 2
-	iterSlotMask   = uintptr(1)<<iterHalf - 1
+	// iterCounted: the iteration is counted in hmap.iters until its end.
+	iterCounted  = uintptr(1) << (hashBits - 10)
+	iterLeftMask = iterCounted - 1
+	iterFlags    = iterSingle | iterCounted
+	iterHalf     = hashBits / 2
+	iterSlotMask = uintptr(1)<<iterHalf - 1
 )
 
 func alignUp(n, a uintptr) uintptr {
@@ -586,9 +597,9 @@ func (m *hmap) rebuild(t *table, n uintptr) {
 			m.insertNew(t, k, m.slotElem(grp, s), m.hash(k))
 		}
 	}
-	// As map.go: only an iterator can still hold the old array, and a map
-	// that was never iterated has none.
-	if oldGroups != nil && m.iterSeq == 0 {
+	// Only an iterator can still hold the old array: none is running
+	// (iterIdle).
+	if oldGroups != nil && m.iterIdle() {
 		rt_free_idle(oldGroups, oldN*m.groupSize)
 	}
 }
@@ -611,14 +622,14 @@ func (m *hmap) replace(t *table, n uintptr) {
 		setDir(m.dir, uintptr(t.index)+i, nt)
 	}
 	t.index = -1
-	if m.iterSeq == 0 {
+	if m.iterIdle() {
 		m.keepSpare(t)
 	}
 }
 
 // The spare array: in directory mode m.tab holds no entries, and its groups
 // are the array of the table the last split retired, when no iteration
-// ever started (only then is nothing else holding it). The next split takes
+// is running (iterIdle: only then is nothing else holding it). The next split takes
 // it for one of its two tables, so a run of splits allocates one array per
 // split, not two, and leaves no garbage: rt_free_idle frees nothing during
 // a concurrent mark, and splits come in bursts (a uniform hash fills all
@@ -699,7 +710,7 @@ func (m *hmap) split(t *table) {
 		}
 	}
 	t.index = -1
-	if m.iterSeq == 0 {
+	if m.iterIdle() {
 		m.keepSpare(t)
 	}
 }
@@ -1222,7 +1233,10 @@ func mapclear(t *maptype, m *hmap) {
 // mapiterinit starts an iteration over m and advances it to the first
 // entry. it must be zeroed.
 func mapiterinit(t *maptype, m *hmap, it *hiter) {
-	mapiterstart(t, m, it)
+	if m != nil && !m.pinned {
+		m.pinned = true
+	}
+	iterStart(t, m, it, false)
 	mapiternext(it)
 }
 
@@ -1232,6 +1246,15 @@ func mapiterinit(t *maptype, m *hmap, it *hiter) {
 // the body runs with the iterator on the entry it produced (map.go). it
 // must be zeroed.
 func mapiterstart(t *maptype, m *hmap, it *hiter) {
+	iterStart(t, m, it, true)
+}
+
+// iterStart starts it over m. A counted iteration adds itself to m.iters
+// until mapiternext reaches the end. A compiled range is counted: its
+// iterator lives in the loop's frame and is never copied. A loop that
+// breaks, returns or panics stays counted, and the map then keeps its
+// retired arrays for the GC, as with any pinned iteration.
+func iterStart(t *maptype, m *hmap, it *hiter, counted bool) {
 	if raceenabled && m != nil {
 		raceReadAddr(unsafe.Pointer(m))
 	}
@@ -1244,8 +1267,6 @@ func mapiterstart(t *maptype, m *hmap, it *hiter) {
 		it.left = 0
 		return
 	}
-	// iterSeq never returns to 0 (rebuilds free old arrays only while it
-	// is 0).
 	seq := atomicXadd32(&m.iterSeq, 1)
 	if seq == 0 {
 		atomicXadd32(&m.iterSeq, 1)
@@ -1256,6 +1277,16 @@ func mapiterstart(t *maptype, m *hmap, it *hiter) {
 	it.left = n | uintptr(m.depth)<<iterDepthShift
 	it.i = (r & iterSlotMask) << iterHalf
 	it.clearSeq = m.clearSeq
+	if counted {
+		atomicXadd32(&m.iters, 1)
+		it.left |= iterCounted
+	}
+}
+
+// iterIdle reports whether no iteration may hold a retired table or array:
+// none counted is running and none uncounted ever started.
+func (m *hmap) iterIdle() bool {
+	return atomicLoad32(&m.iters) == 0 && !m.pinned
 }
 
 // mapiternext advances it to the next entry; it.key is nil at the end.
@@ -1272,6 +1303,7 @@ func mapiternext(it *hiter) {
 	for {
 		depth := uint8(it.left >> iterDepthShift)
 		single := it.left&iterSingle != 0
+		flags := it.left & iterFlags
 		left := it.left & iterLeftMask
 		// The directory grew since the last call: express the position
 		// at the new depth (each entry became 1<<s entries).
@@ -1282,13 +1314,14 @@ func mapiternext(it *hiter) {
 				it.pos <<= s
 			}
 			left <<= s
-			it.left = left | uintptr(depth)<<iterDepthShift
-			if single {
-				it.left |= iterSingle
-			}
+			it.left = left | uintptr(depth)<<iterDepthShift | flags
 		}
 		if it.tab == nil {
 			if left == 0 {
+				if it.left&iterCounted != 0 {
+					it.left &^= iterCounted
+					atomicXadd32(&m.iters, -1)
+				}
 				it.key = nil
 				it.elem = nil
 				return
@@ -1367,7 +1400,7 @@ func mapiternext(it *hiter) {
 			it.pos = 0
 		}
 		left -= span
-		it.left = left | uintptr(depth)<<iterDepthShift
+		it.left = left | uintptr(depth)<<iterDepthShift | flags&iterCounted
 		it.tab = nil
 	}
 }
