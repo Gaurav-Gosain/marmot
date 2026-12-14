@@ -49,7 +49,25 @@ RT_API uintptr_t rt_set_crash_fd(uintptr_t fd) {
   return old < 0 ? ~(uintptr_t)0 : (uintptr_t)old;
 }
 
-RT_API void rt_crash_begin(void) { atomic_store(&rt_crashing, true); }
+// The first goroutine (or thread without an M) to start a fatal report owns
+// it, as in gc (startpanic_m): any other caller stops here for good, so two
+// reports never interleave their lines, and the owner exits the process. The
+// owner may call again: a report that ends in rt_throw does. The token is the
+// goroutine, not the thread, because a goroutine can move to another M while
+// it prints its report.
+static _Atomic uintptr_t crash_owner;
+static _Thread_local char crash_thread;  // the token of a thread without an M
+
+RT_API void rt_crash_begin(void) {
+  rt_m *m = getm();
+  uintptr_t me = !m ? (uintptr_t)&crash_thread : m->curg ? (uintptr_t)m->curg : (uintptr_t)m;
+  uintptr_t old = 0;
+  if (atomic_compare_exchange_strong(&crash_owner, &old, me) || old == me) {
+    atomic_store(&rt_crashing, true);
+    return;
+  }
+  for (;;) os_usleep(1000000);
+}
 
 const char *rt_getenv(const char *name) {
   char **env = rt_envp();
