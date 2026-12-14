@@ -96,7 +96,7 @@ func (b *build) loaderTags() []string {
 	if b.srcGOOS() == "darwin" && os.Getenv("MARMOT_GPU_METAL") != "0" {
 		tags = append(slices.Clip(tags), "marmot_metal")
 	}
-	return b.msampleTags(b.traceV2Tags(tags))
+	return b.mapdirTags(b.msampleTags(b.traceV2Tags(tags)))
 }
 
 // hostPackages reports whether the program may import marmot's host

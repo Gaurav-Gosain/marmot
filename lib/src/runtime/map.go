@@ -15,13 +15,13 @@
 // the key up in the current table to see whether the entry still exists and
 // to get its current element.
 //
-// Maps with 4, 8 or 16 byte plain memory keys and string keys use fast
-// paths for hashing and key comparison.
+// Maps with 4, 8, 16 byte plain memory keys or string keys use fast paths.
 //
 // An element larger than maxInlineElem bytes is stored outside the table
 // (as gc does): the slot holds a pointer to it, allocated when the key is
 // inserted. Empty slots then cost a pointer, not an element, and growth
-// moves the pointer. Pure file.
+// moves the pointer. Pure file. MARMOT_MAPDIR=1 builds map_dir.go instead.
+//go:build !marmot_mapdir
 
 package runtime
 
