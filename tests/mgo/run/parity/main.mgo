@@ -1,0 +1,256 @@
+// The parity corpus: each kernel exercises one part of the kernel IR, and
+// every device (the CPU device, CUDA, Metal, WebGPU) must print the same
+// lines. Faults print only that the launch failed: the message differs by
+// device. Math results print whether they are within a bound of the CPU
+// device's, since Metal and WebGPU use their own math functions.
+package main
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+const n = 64
+
+// ints: int32 arithmetic wraps, division truncates, MinInt32 / -1 is
+// MinInt32, shifts by any count.
+kernel func ints(t gpu.Thread, a, b []int32, out []int32) {
+	i := t.Global.X
+	x, y := a[i], b[i]
+	out[8*i] = x + y
+	out[8*i+1] = x - y
+	out[8*i+2] = x * y
+	out[8*i+3] = -x
+	if y != 0 {
+		out[8*i+4] = x / y
+		out[8*i+5] = x % y
+	}
+	s := uint32(i) % 40
+	out[8*i+6] = x << s
+	out[8*i+7] = x >> s
+}
+
+// uints: uint32 arithmetic and bit operations, shifts past the width.
+kernel func uints(t gpu.Thread, a, b []uint32, out []uint32) {
+	i := t.Global.X
+	x, y := a[i], b[i]
+	out[8*i] = x + y
+	out[8*i+1] = x - y
+	out[8*i+2] = x * y
+	if y != 0 {
+		out[8*i+3] = x / y
+		out[8*i+4] = x % y
+	}
+	out[8*i+5] = (x &^ y) | (x ^ y)
+	s := i % 40
+	out[8*i+6] = x << s
+	out[8*i+7] = x >> s
+}
+
+// floats: float32 arithmetic, conversions in range, min and max. Go lets
+// an implementation fuse x*y + z into one rounding (gc does on arm64); an
+// explicit float32 conversion rounds and forbids that, so every device
+// must give the same bits.
+kernel func floats(t gpu.Thread, a, b []float32, out []float32) {
+	i := t.Global.X
+	x, y := a[i], b[i]
+	out[8*i] = float32(x*y) + x
+	out[8*i+1] = x / y
+	out[8*i+2] = x - float32(y*y)
+	out[8*i+3] = float32(int32(x * 1000))
+	out[8*i+4] = float32(uint32(gpu.Abs(x) * 1000))
+	out[8*i+5] = float32(int32(i)-32) * 0.1
+	out[8*i+6] = min(x, y)
+	out[8*i+7] = max(x, y, 0.5)
+}
+
+// flow: if, else, for with break and continue, nested loops and a local
+// array with a checked index.
+kernel func flow(t gpu.Thread, out []uint32) {
+	i := t.Global.X
+	var hist [8]uint32
+	for j := uint32(0); j < i; j++ {
+		if j%3 == 0 {
+			continue
+		}
+		if j > 50 {
+			break
+		}
+		for k := range j % 4 {
+			hist[(j+k)%8]++
+		}
+	}
+	var sum uint32
+	for k := range uint32(8) {
+		if hist[k] > 2 {
+			sum += hist[k] * (k + 1)
+		} else {
+			sum ^= k
+		}
+	}
+	out[i] = sum
+}
+
+// grid: the Thread positions of a 3-D launch.
+kernel func grid(t gpu.Thread, out []uint32) {
+	w := t.Grid.X * t.GroupSize.X
+	h := t.Grid.Y * t.GroupSize.Y
+	k := (t.Global.Z*h+t.Global.Y)*w + t.Global.X
+	out[k] = t.Group.X<<24 | t.Group.Y<<16 | t.Local.X<<8 | t.Local.Y<<4 | t.Local.Z
+}
+
+// reduce: shared memory and barriers.
+kernel func reduce(t gpu.Thread, x []uint32, sums []uint32) {
+	shared var part [n]uint32
+	l := t.Local.X
+	part[l] = x[t.Global.X]
+	t.Barrier()
+	for s := uint32(n / 2); s > 0; s /= 2 {
+		if l < s {
+			part[l] += part[l+s]
+		}
+		t.Barrier()
+	}
+	if l == 0 {
+		sums[t.Group.X] = part[0]
+	}
+}
+
+// lens: the length of slice parameters, an empty one included.
+kernel func lens(t gpu.Thread, x []float32, empty []uint32, out []uint32) {
+	out[0] = uint32(len(x))
+	out[1] = uint32(len(empty))
+}
+
+// maths: the math functions of package gpu. Devices compute them with
+// their own code, so main checks each against the CPU device within the
+// device's documented bound.
+kernel func maths(t gpu.Thread, x []float32, out []float32) {
+	i := t.Global.X
+	v := x[i]
+	out[8*i] = gpu.Sin(v)
+	out[8*i+1] = gpu.Cos(v)
+	out[8*i+2] = gpu.Exp(v / 8)
+	out[8*i+3] = gpu.Log(gpu.Abs(v) + 1)
+	out[8*i+4] = gpu.Tanh(v / 4)
+	out[8*i+5] = gpu.Pow(gpu.Abs(v)+1, 0.75)
+	out[8*i+6] = gpu.Sqrt(gpu.Abs(v))
+	out[8*i+7] = gpu.Floor(v) + gpu.Ceil(-v)
+}
+
+// oob indexes past the end of x; divide divides by zero.
+kernel func oob(t gpu.Thread, x []uint32) {
+	x[t.Global.X+1] = 1
+}
+
+kernel func divide(t gpu.Thread, d int32, x []int32) {
+	x[t.Global.X] = 7 / d
+}
+
+kernel func udivide(t gpu.Thread, d uint32, x []uint32) {
+	x[t.Global.X] = 7 % d
+}
+
+// ulps is the distance of a and b in float32 steps; NaN equals NaN.
+func ulps(a, b float32) int64 {
+	if a == b || a != a && b != b {
+		return 0
+	}
+	ia, ib := int64(int32(math.Float32bits(a))), int64(int32(math.Float32bits(b)))
+	if ia < 0 {
+		ia = math.MinInt32 - ia
+	}
+	if ib < 0 {
+		ib = math.MinInt32 - ib
+	}
+	return max(ia-ib, ib-ia)
+}
+
+// fault reports whether the launch of f panics.
+func fault(f func()) (failed bool) {
+	defer func() { failed = recover() != nil }()
+	f()
+	return false
+}
+
+func main() {
+	ia, ib := make([]int32, n), make([]int32, n)
+	ua, ub := make([]uint32, n), make([]uint32, n)
+	fa, fb := make([]float32, n), make([]float32, n)
+	for i := range n {
+		ia[i] = int32(i*i*2654435) - int32(i)*977
+		ib[i] = int32(i%7) - 3
+		ua[i] = uint32(i) * 2654435761
+		ub[i] = uint32(i % 5)
+		fa[i] = float32(i*37-1100) / 100 // one rounding: no fused operation
+		fb[i] = float32(i%9) - 4.5
+	}
+	ia[0], ib[0] = math.MinInt32, -1
+	ia[1], ib[1] = math.MaxInt32, 2
+
+	io := make([]int32, 8*n)
+	<-gpu.Launch(ints, gpu.Grid{X: 1}, gpu.Block{X: n}, ia, ib, io)
+	fmt.Println("ints", io)
+	uo := make([]uint32, 8*n)
+	<-gpu.Launch(uints, gpu.Grid{X: 2}, gpu.Block{X: n / 2}, ua, ub, uo)
+	fmt.Println("uints", uo)
+	fo := make([]float32, 8*n)
+	<-gpu.Launch(floats, gpu.Grid{X: 4}, gpu.Block{X: n / 4}, fa, fb, fo)
+	bits := make([]uint32, len(fo))
+	for i, f := range fo {
+		bits[i] = math.Float32bits(f)
+	}
+	fmt.Println("floats", bits)
+	fl := make([]uint32, n)
+	<-gpu.Launch(flow, gpu.Grid{X: 1}, gpu.Block{X: n}, fl)
+	fmt.Println("flow", fl)
+	gr := make([]uint32, 4*2*2*2*2*2)
+	<-gpu.Launch(grid, gpu.Grid{X: 4, Y: 2, Z: 2}, gpu.Block{X: 2, Y: 2, Z: 2}, gr)
+	fmt.Println("grid", gr)
+	rx := make([]uint32, 4*n)
+	for i := range rx {
+		rx[i] = uint32(i * 3)
+	}
+	sums := make([]uint32, 4)
+	<-gpu.Launch(reduce, gpu.Grid{X: 4}, gpu.Block{X: n}, rx, sums)
+	fmt.Println("reduce", sums)
+	lo := make([]uint32, 2)
+	<-gpu.Launch(lens, gpu.Grid{X: 1}, gpu.Block{X: 1}, fa[:13], nil, lo)
+	fmt.Println("lens", lo)
+
+	mg, mc := make([]float32, 8*n), make([]float32, 8*n)
+	<-gpu.Launch(maths, gpu.Grid{X: 1}, gpu.Block{X: n}, fa, mg)
+	<-gpu.LaunchOn(gpu.CPU(), maths, gpu.Grid{X: 1}, gpu.Block{X: n}, fa, mc)
+	// The bound of each function in ulps against the CPU device: the
+	// device's documented maximum error plus 1 for the CPU device's own
+	// rounding. CUDA: libdevice (-gpu=fast; the default gives the CPU
+	// device's bits). Metal: the precise functions (Metal Shading Language
+	// specification 4.1, table 8.1). Sqrt, Floor and Ceil are exact.
+	names := []string{"sin", "cos", "exp", "log", "tanh", "pow", "sqrt", "floor+ceil"}
+	bounds := map[string][8]int64{
+		"cpu":   {},
+		"cuda":  {3, 3, 3, 2, 3, 5, 0, 0},
+		"metal": {5, 5, 5, 5, 6, 17, 0, 0},
+	}
+	dev := gpu.Default().Name()
+	bound, known := bounds[dev]
+	var worst [8]int64
+	for i := range mg {
+		worst[i%8] = max(worst[i%8], ulps(mg[i], mc[i]))
+	}
+	ok := known
+	for f := range worst {
+		if worst[f] > bound[f] {
+			ok = false
+			fmt.Printf("maths %s on %s: %d ulps, bound %d\n", names[f], dev, worst[f], bound[f])
+		}
+	}
+	fmt.Println("maths within the device's bound:", ok)
+
+	fmt.Println("fault oob:", fault(func() { <-gpu.Launch(oob, gpu.Grid{X: 1}, gpu.Block{X: 4}, make([]uint32, 4)) }))
+	fmt.Println("fault divide:", fault(func() { <-gpu.Launch(divide, gpu.Grid{X: 1}, gpu.Block{X: 4}, 0, make([]int32, 4)) }))
+	fmt.Println("fault udivide:", fault(func() { <-gpu.Launch(udivide, gpu.Grid{X: 1}, gpu.Block{X: 4}, 0, make([]uint32, 4)) }))
+	fmt.Println("fault none:", fault(func() { <-gpu.Launch(oob, gpu.Grid{X: 1}, gpu.Block{X: 3}, make([]uint32, 4)) }))
+}

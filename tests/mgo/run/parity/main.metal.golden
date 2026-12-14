@@ -1,0 +1,417 @@
+// Kernel divide, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+struct MgoParams {
+	int p_d;
+	uint p_x_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+static int mgo_div_i32(int a, int b, uint site, device atomic_uint* mgo_err) {
+	if (b == 0) {
+		mgo_fail(site, mgo_err);
+		return 0;
+	}
+	if (b == -1) {
+		return as_type<int>(0u - as_type<uint>(a));
+	}
+	return a / b;
+}
+kernel void mgo_kernel(device int* p_x [[buffer(0)]], constant MgoParams& mgo_u [[buffer(1)]], device atomic_uint* mgo_err [[buffer(2)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	p_x[mgo_bc(mgo_gid.x, mgo_u.p_x_len, 2u, mgo_err)] = mgo_div_i32(7, mgo_u.p_d, 1u, mgo_err);
+}
+
+// Kernel floats, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+struct MgoParams {
+	uint p_a_len;
+	uint p_b_len;
+	uint p_out_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(const device float* p_a [[buffer(0)]], const device float* p_b [[buffer(1)]], device float* p_out [[buffer(2)]], constant MgoParams& mgo_u [[buffer(3)]], device atomic_uint* mgo_err [[buffer(4)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	uint v1_i = mgo_gid.x;
+	const auto t2 = p_a[mgo_bc(v1_i, mgo_u.p_a_len, 1u, mgo_err)];
+	const auto t3 = p_b[mgo_bc(v1_i, mgo_u.p_b_len, 2u, mgo_err)];
+	float v4_x = t2;
+	float v5_y = t3;
+	p_out[mgo_bc((8u * v1_i), mgo_u.p_out_len, 3u, mgo_err)] = (float((v4_x * v5_y)) + v4_x);
+	p_out[mgo_bc(((8u * v1_i) + 1u), mgo_u.p_out_len, 4u, mgo_err)] = (v4_x / v5_y);
+	p_out[mgo_bc(((8u * v1_i) + 2u), mgo_u.p_out_len, 5u, mgo_err)] = (v4_x - float((v5_y * v5_y)));
+	p_out[mgo_bc(((8u * v1_i) + 3u), mgo_u.p_out_len, 6u, mgo_err)] = float(int((v4_x * 1000.0f)));
+	p_out[mgo_bc(((8u * v1_i) + 4u), mgo_u.p_out_len, 7u, mgo_err)] = float(uint((fabs(v4_x) * 1000.0f)));
+	p_out[mgo_bc(((8u * v1_i) + 5u), mgo_u.p_out_len, 8u, mgo_err)] = (float((as_type<int>(as_type<uint>(int(v1_i)) - as_type<uint>(32)))) * 0.1f);
+	p_out[mgo_bc(((8u * v1_i) + 6u), mgo_u.p_out_len, 9u, mgo_err)] = min(v4_x, v5_y);
+	p_out[mgo_bc(((8u * v1_i) + 7u), mgo_u.p_out_len, 10u, mgo_err)] = max(max(v4_x, v5_y), 0.5f);
+}
+
+// Kernel flow, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+struct MgoParams {
+	uint p_out_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(device uint* p_out [[buffer(0)]], constant MgoParams& mgo_u [[buffer(1)]], device atomic_uint* mgo_err [[buffer(2)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	uint v1_i = mgo_gid.x;
+	array<uint, 8> v2_hist = {};
+	{
+		uint v3_j = 0u;
+		for (;;) {
+			if (!(v3_j < v1_i)) { break; }
+			if ((v3_j % 3u) == 0u) {
+				{
+					v3_j += 1u;
+					continue;
+				}
+			}
+			if (v3_j > 50u) {
+				break;
+			}
+			{
+				const auto n4 = (v3_j % 4u);
+				uint v5_k = uint(0);
+				for (;;) {
+					if (!(v5_k < n4)) { break; }
+					v2_hist[mgo_bc((((v3_j + v5_k)) % 8u), 8u, 1u, mgo_err)] += 1u;
+					v5_k += uint(1);
+				}
+			}
+			v3_j += 1u;
+		}
+	}
+	uint v6_sum = {};
+	{
+		const auto n7 = 8u;
+		uint v8_k = uint(0);
+		for (;;) {
+			if (!(v8_k < n7)) { break; }
+			if (v2_hist[mgo_bc(v8_k, 8u, 2u, mgo_err)] > 2u) {
+				v6_sum += (v2_hist[mgo_bc(v8_k, 8u, 3u, mgo_err)] * ((v8_k + 1u)));
+			} else {
+				{
+					v6_sum ^= v8_k;
+				}
+			}
+			v8_k += uint(1);
+		}
+	}
+	p_out[mgo_bc(v1_i, mgo_u.p_out_len, 4u, mgo_err)] = v6_sum;
+}
+
+// Kernel grid, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+struct MgoParams {
+	uint p_out_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(device uint* p_out [[buffer(0)]], constant MgoParams& mgo_u [[buffer(1)]], device atomic_uint* mgo_err [[buffer(2)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	uint v1_w = (mgo_nwg.x * mgo_wsize.x);
+	uint v2_h = (mgo_nwg.y * mgo_wsize.y);
+	uint v3_k = (((((mgo_gid.z * v2_h) + mgo_gid.y)) * v1_w) + mgo_gid.x);
+	p_out[mgo_bc(v3_k, mgo_u.p_out_len, 1u, mgo_err)] = (((((mgo_wid.x << 24u) | (mgo_wid.y << 16u)) | (mgo_lid.x << 8u)) | (mgo_lid.y << 4u)) | mgo_lid.z);
+}
+
+// Kernel ints, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+struct MgoParams {
+	uint p_a_len;
+	uint p_b_len;
+	uint p_out_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+static int mgo_div_i32(int a, int b, uint site, device atomic_uint* mgo_err) {
+	if (b == 0) {
+		mgo_fail(site, mgo_err);
+		return 0;
+	}
+	if (b == -1) {
+		return as_type<int>(0u - as_type<uint>(a));
+	}
+	return a / b;
+}
+static int mgo_rem_i32(int a, int b, uint site, device atomic_uint* mgo_err) {
+	if (b == 0) {
+		mgo_fail(site, mgo_err);
+		return 0;
+	}
+	if (b == -1) {
+		return 0;
+	}
+	return a % b;
+}
+static int mgo_shl_i32(int a, uint s) {
+	return s >= 32u ? 0 : as_type<int>(as_type<uint>(a) << s);
+}
+static int mgo_shr_i32(int a, uint s) {
+	return a >> min(s, 31u);
+}
+kernel void mgo_kernel(const device int* p_a [[buffer(0)]], const device int* p_b [[buffer(1)]], device int* p_out [[buffer(2)]], constant MgoParams& mgo_u [[buffer(3)]], device atomic_uint* mgo_err [[buffer(4)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	uint v1_i = mgo_gid.x;
+	const auto t2 = p_a[mgo_bc(v1_i, mgo_u.p_a_len, 1u, mgo_err)];
+	const auto t3 = p_b[mgo_bc(v1_i, mgo_u.p_b_len, 2u, mgo_err)];
+	int v4_x = t2;
+	int v5_y = t3;
+	p_out[mgo_bc((8u * v1_i), mgo_u.p_out_len, 3u, mgo_err)] = (as_type<int>(as_type<uint>(v4_x) + as_type<uint>(v5_y)));
+	p_out[mgo_bc(((8u * v1_i) + 1u), mgo_u.p_out_len, 4u, mgo_err)] = (as_type<int>(as_type<uint>(v4_x) - as_type<uint>(v5_y)));
+	p_out[mgo_bc(((8u * v1_i) + 2u), mgo_u.p_out_len, 5u, mgo_err)] = (as_type<int>(as_type<uint>(v4_x) * as_type<uint>(v5_y)));
+	p_out[mgo_bc(((8u * v1_i) + 3u), mgo_u.p_out_len, 6u, mgo_err)] = (as_type<int>(as_type<uint>(0) - as_type<uint>(v4_x)));
+	if (v5_y != 0) {
+		p_out[mgo_bc(((8u * v1_i) + 4u), mgo_u.p_out_len, 8u, mgo_err)] = mgo_div_i32(v4_x, v5_y, 7u, mgo_err);
+		p_out[mgo_bc(((8u * v1_i) + 5u), mgo_u.p_out_len, 10u, mgo_err)] = mgo_rem_i32(v4_x, v5_y, 9u, mgo_err);
+	}
+	uint v6_s = (uint(v1_i) % 40u);
+	p_out[mgo_bc(((8u * v1_i) + 6u), mgo_u.p_out_len, 11u, mgo_err)] = mgo_shl_i32(v4_x, uint(v6_s));
+	p_out[mgo_bc(((8u * v1_i) + 7u), mgo_u.p_out_len, 12u, mgo_err)] = mgo_shr_i32(v4_x, uint(v6_s));
+}
+
+// Kernel lens, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+struct MgoParams {
+	uint p_x_len;
+	uint p_empty_len;
+	uint p_out_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(const device float* p_x [[buffer(0)]], const device uint* p_empty [[buffer(1)]], device uint* p_out [[buffer(2)]], constant MgoParams& mgo_u [[buffer(3)]], device atomic_uint* mgo_err [[buffer(4)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	p_out[mgo_bc(0u, mgo_u.p_out_len, 1u, mgo_err)] = uint(mgo_u.p_x_len);
+	p_out[mgo_bc(1u, mgo_u.p_out_len, 2u, mgo_err)] = uint(mgo_u.p_empty_len);
+}
+
+// Kernel maths, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+struct MgoParams {
+	uint p_x_len;
+	uint p_out_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(const device float* p_x [[buffer(0)]], device float* p_out [[buffer(1)]], constant MgoParams& mgo_u [[buffer(2)]], device atomic_uint* mgo_err [[buffer(3)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	uint v1_i = mgo_gid.x;
+	float v2_v = p_x[mgo_bc(v1_i, mgo_u.p_x_len, 1u, mgo_err)];
+	p_out[mgo_bc((8u * v1_i), mgo_u.p_out_len, 2u, mgo_err)] = sin(v2_v);
+	p_out[mgo_bc(((8u * v1_i) + 1u), mgo_u.p_out_len, 3u, mgo_err)] = cos(v2_v);
+	p_out[mgo_bc(((8u * v1_i) + 2u), mgo_u.p_out_len, 4u, mgo_err)] = exp((v2_v / 8.0f));
+	p_out[mgo_bc(((8u * v1_i) + 3u), mgo_u.p_out_len, 5u, mgo_err)] = log((fabs(v2_v) + 1.0f));
+	p_out[mgo_bc(((8u * v1_i) + 4u), mgo_u.p_out_len, 6u, mgo_err)] = tanh((v2_v / 4.0f));
+	p_out[mgo_bc(((8u * v1_i) + 5u), mgo_u.p_out_len, 7u, mgo_err)] = pow((fabs(v2_v) + 1.0f), 0.75f);
+	p_out[mgo_bc(((8u * v1_i) + 6u), mgo_u.p_out_len, 8u, mgo_err)] = sqrt(fabs(v2_v));
+	p_out[mgo_bc(((8u * v1_i) + 7u), mgo_u.p_out_len, 9u, mgo_err)] = (floor(v2_v) + ceil((-v2_v)));
+}
+
+// Kernel oob, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+struct MgoParams {
+	uint p_x_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(device uint* p_x [[buffer(0)]], constant MgoParams& mgo_u [[buffer(1)]], device atomic_uint* mgo_err [[buffer(2)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	p_x[mgo_bc((mgo_gid.x + 1u), mgo_u.p_x_len, 1u, mgo_err)] = 1u;
+}
+
+// Kernel reduce, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+struct MgoParams {
+	uint p_x_len;
+	uint p_sums_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(const device uint* p_x [[buffer(0)]], device uint* p_sums [[buffer(1)]], constant MgoParams& mgo_u [[buffer(2)]], device atomic_uint* mgo_err [[buffer(3)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	threadgroup array<uint, 64> w_part;
+	{
+		const uint mgo_t = mgo_lid.x + mgo_wsize.x * (mgo_lid.y + mgo_wsize.y * mgo_lid.z);
+		const uint mgo_n = mgo_wsize.x * mgo_wsize.y * mgo_wsize.z;
+		for (uint i = mgo_t; i < sizeof(w_part); i += mgo_n) {
+			((threadgroup uchar*)&w_part)[i] = 0;
+		}
+		threadgroup_barrier(mem_flags::mem_threadgroup);
+	}
+	uint v1_l = mgo_lid.x;
+	w_part[mgo_bc(v1_l, 64u, 2u, mgo_err)] = p_x[mgo_bc(mgo_gid.x, mgo_u.p_x_len, 1u, mgo_err)];
+	threadgroup_barrier(mem_flags::mem_threadgroup | mem_flags::mem_device);
+	{
+		uint v2_s = 32u;
+		for (;;) {
+			if (!(v2_s > 0u)) { break; }
+			if (v1_l < v2_s) {
+				w_part[mgo_bc(v1_l, 64u, 3u, mgo_err)] += w_part[mgo_bc((v1_l + v2_s), 64u, 4u, mgo_err)];
+			}
+			threadgroup_barrier(mem_flags::mem_threadgroup | mem_flags::mem_device);
+			v2_s = (v2_s / 2u);
+		}
+	}
+	if (v1_l == 0u) {
+		p_sums[mgo_bc(mgo_wid.x, mgo_u.p_sums_len, 5u, mgo_err)] = w_part[0];
+	}
+}
+
+// Kernel udivide, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+struct MgoParams {
+	uint p_d;
+	uint p_x_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+static uint mgo_rem_u32(uint a, uint b, uint site, device atomic_uint* mgo_err) {
+	if (b == 0u) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return a % b;
+}
+kernel void mgo_kernel(device uint* p_x [[buffer(0)]], constant MgoParams& mgo_u [[buffer(1)]], device atomic_uint* mgo_err [[buffer(2)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	p_x[mgo_bc(mgo_gid.x, mgo_u.p_x_len, 2u, mgo_err)] = mgo_rem_u32(7u, mgo_u.p_d, 1u, mgo_err);
+}
+
+// Kernel uints, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+struct MgoParams {
+	uint p_a_len;
+	uint p_b_len;
+	uint p_out_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+static uint mgo_div_u32(uint a, uint b, uint site, device atomic_uint* mgo_err) {
+	if (b == 0u) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return a / b;
+}
+static uint mgo_rem_u32(uint a, uint b, uint site, device atomic_uint* mgo_err) {
+	if (b == 0u) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return a % b;
+}
+static uint mgo_shl_u32(uint a, uint s) {
+	return s >= 32u ? 0u : a << s;
+}
+static uint mgo_shr_u32(uint a, uint s) {
+	return s >= 32u ? 0u : a >> s;
+}
+kernel void mgo_kernel(const device uint* p_a [[buffer(0)]], const device uint* p_b [[buffer(1)]], device uint* p_out [[buffer(2)]], constant MgoParams& mgo_u [[buffer(3)]], device atomic_uint* mgo_err [[buffer(4)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	uint v1_i = mgo_gid.x;
+	const auto t2 = p_a[mgo_bc(v1_i, mgo_u.p_a_len, 1u, mgo_err)];
+	const auto t3 = p_b[mgo_bc(v1_i, mgo_u.p_b_len, 2u, mgo_err)];
+	uint v4_x = t2;
+	uint v5_y = t3;
+	p_out[mgo_bc((8u * v1_i), mgo_u.p_out_len, 3u, mgo_err)] = (v4_x + v5_y);
+	p_out[mgo_bc(((8u * v1_i) + 1u), mgo_u.p_out_len, 4u, mgo_err)] = (v4_x - v5_y);
+	p_out[mgo_bc(((8u * v1_i) + 2u), mgo_u.p_out_len, 5u, mgo_err)] = (v4_x * v5_y);
+	if (v5_y != 0u) {
+		p_out[mgo_bc(((8u * v1_i) + 3u), mgo_u.p_out_len, 7u, mgo_err)] = mgo_div_u32(v4_x, v5_y, 6u, mgo_err);
+		p_out[mgo_bc(((8u * v1_i) + 4u), mgo_u.p_out_len, 9u, mgo_err)] = mgo_rem_u32(v4_x, v5_y, 8u, mgo_err);
+	}
+	p_out[mgo_bc(((8u * v1_i) + 5u), mgo_u.p_out_len, 10u, mgo_err)] = (((v4_x & (~v5_y))) | ((v4_x ^ v5_y)));
+	uint v6_s = (v1_i % 40u);
+	p_out[mgo_bc(((8u * v1_i) + 6u), mgo_u.p_out_len, 11u, mgo_err)] = mgo_shl_u32(v4_x, uint(v6_s));
+	p_out[mgo_bc(((8u * v1_i) + 7u), mgo_u.p_out_len, 12u, mgo_err)] = mgo_shr_u32(v4_x, uint(v6_s));
+}
