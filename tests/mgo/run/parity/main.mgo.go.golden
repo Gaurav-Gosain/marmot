@@ -171,6 +171,36 @@ func ulps(a, b float32) int64 {
 	return max(ia-ib, ib-ia)
 }
 
+// webgpuWithin reports whether g, function f of the maths kernel on WebGPU
+// for the input x, is within the accuracy that the WGSL specification
+// (section 15.2, floating point accuracy) gives, against c of the CPU
+// device. sin and cos: an absolute error of 2^-11, and only for x in
+// [-pi, pi]. exp: 3 + 2|x| ulps. log: an absolute error of 2^-21 for an
+// argument in [0.5, 2], else 3 ulps. tanh and pow inherit their accuracy
+// from the formulas of exp and log; for these inputs that is a relative
+// error under 2^-11. sqrt inherits from 1 / inverseSqrt: 2 ulps and 2.5
+// ulps, so 5. floor and ceil are exact. Each ulp bound has 1 more for the
+// CPU device's rounding.
+func webgpuWithin(f int, x, g, c float32) bool {
+	abs := func(v float32) float64 { return math.Abs(float64(v)) }
+	switch f {
+	case 0, 1:
+		return abs(x) > math.Pi || abs(g-c) <= 1.0/2048
+	case 2:
+		return ulps(g, c) <= 4+int64(2*abs(x/8))
+	case 3:
+		if a := abs(x) + 1; a <= 2 {
+			return abs(g-c) <= 1.0/(1<<21)
+		}
+		return ulps(g, c) <= 4
+	case 4, 5:
+		return abs(g-c) <= abs(c)/2048 || abs(g-c) <= 1.0/(1<<24)
+	case 6:
+		return ulps(g, c) <= 6
+	}
+	return ulps(g, c) == 0
+}
+
 // fault reports whether the launch of f panics.
 func fault(f func()) (failed bool) {
 	defer func() { failed = recover() != nil }()
@@ -194,43 +224,44 @@ func main() {
 	ia[1], ib[1] = math.MaxInt32, 2
 
 	io := make([]int32, 8*n)
-	<-_mgoK_ints.Launch(/*line main.mgo:194:21*/gpu.Grid{X: 1}, gpu.Block{X: n}, ia, ib, io)
+	<-_mgoK_ints.Launch(/*line main.mgo:224:21*/gpu.Grid{X: 1}, gpu.Block{X: n}, ia, ib, io)
 	fmt.Println("ints", io)
 	uo := make([]uint32, 8*n)
-	<-_mgoK_uints.Launch(/*line main.mgo:197:22*/gpu.Grid{X: 2}, gpu.Block{X: n / 2}, ua, ub, uo)
+	<-_mgoK_uints.Launch(/*line main.mgo:227:22*/gpu.Grid{X: 2}, gpu.Block{X: n / 2}, ua, ub, uo)
 	fmt.Println("uints", uo)
 	fo := make([]float32, 8*n)
-	<-_mgoK_floats.Launch(/*line main.mgo:200:23*/gpu.Grid{X: 4}, gpu.Block{X: n / 4}, fa, fb, fo)
+	<-_mgoK_floats.Launch(/*line main.mgo:230:23*/gpu.Grid{X: 4}, gpu.Block{X: n / 4}, fa, fb, fo)
 	bits := make([]uint32, len(fo))
 	for i, f := range fo {
 		bits[i] = math.Float32bits(f)
 	}
 	fmt.Println("floats", bits)
 	fl := make([]uint32, n)
-	<-_mgoK_flow.Launch(/*line main.mgo:207:21*/gpu.Grid{X: 1}, gpu.Block{X: n}, fl)
+	<-_mgoK_flow.Launch(/*line main.mgo:237:21*/gpu.Grid{X: 1}, gpu.Block{X: n}, fl)
 	fmt.Println("flow", fl)
 	gr := make([]uint32, 4*2*2*2*2*2)
-	<-_mgoK_grid.Launch(/*line main.mgo:210:21*/gpu.Grid{X: 4, Y: 2, Z: 2}, gpu.Block{X: 2, Y: 2, Z: 2}, gr)
+	<-_mgoK_grid.Launch(/*line main.mgo:240:21*/gpu.Grid{X: 4, Y: 2, Z: 2}, gpu.Block{X: 2, Y: 2, Z: 2}, gr)
 	fmt.Println("grid", gr)
 	rx := make([]uint32, 4*n)
 	for i := range rx {
 		rx[i] = uint32(i * 3)
 	}
 	sums := make([]uint32, 4)
-	<-_mgoK_reduce.Launch(/*line main.mgo:217:23*/gpu.Grid{X: 4}, gpu.Block{X: n}, rx, sums)
+	<-_mgoK_reduce.Launch(/*line main.mgo:247:23*/gpu.Grid{X: 4}, gpu.Block{X: n}, rx, sums)
 	fmt.Println("reduce", sums)
 	lo := make([]uint32, 2)
-	<-_mgoK_lens.Launch(/*line main.mgo:220:21*/gpu.Grid{X: 1}, gpu.Block{X: 1}, fa[:13], nil, lo)
+	<-_mgoK_lens.Launch(/*line main.mgo:250:21*/gpu.Grid{X: 1}, gpu.Block{X: 1}, fa[:13], nil, lo)
 	fmt.Println("lens", lo)
 
 	mg, mc := make([]float32, 8*n), make([]float32, 8*n)
-	<-_mgoK_maths.Launch(/*line main.mgo:224:22*/gpu.Grid{X: 1}, gpu.Block{X: n}, fa, mg)
-	<-_mgoK_maths.LaunchOn(/*line main.mgo:225:17*/gpu.CPU(), /*line main.mgo:225:35*/gpu.Grid{X: 1}, gpu.Block{X: n}, fa, mc)
-	// The bound of each function in ulps against the CPU device: the
-	// device's documented maximum error plus 1 for the CPU device's own
-	// rounding. CUDA: libdevice (-gpu=fast; the default gives the CPU
-	// device's bits). Metal: the precise functions (Metal Shading Language
-	// specification 4.1, table 8.1). Sqrt, Floor and Ceil are exact.
+	<-_mgoK_maths.Launch(/*line main.mgo:254:22*/gpu.Grid{X: 1}, gpu.Block{X: n}, fa, mg)
+	<-_mgoK_maths.LaunchOn(/*line main.mgo:255:17*/gpu.CPU(), /*line main.mgo:255:35*/gpu.Grid{X: 1}, gpu.Block{X: n}, fa, mc)
+	// The bound of each function against the CPU device. CUDA and Metal
+	// document a maximum error in ulps: the bound is that plus 1 for the CPU
+	// device's own rounding. CUDA: libdevice (-gpu=fast; the default gives
+	// the CPU device's bits). Metal: the precise functions (Metal Shading
+	// Language specification 4.1, table 8.1). Sqrt, Floor and Ceil are
+	// exact. WebGPU: the rules of webgpuWithin.
 	names := []string{"sin", "cos", "exp", "log", "tanh", "pow", "sqrt", "floor+ceil"}
 	bounds := map[string][8]int64{
 		"cpu":   {},
@@ -239,21 +270,26 @@ func main() {
 	}
 	dev := gpu.Default().Name()
 	bound, known := bounds[dev]
+	ok := known || dev == "webgpu"
 	var worst [8]int64
 	for i := range mg {
-		worst[i%8] = max(worst[i%8], ulps(mg[i], mc[i]))
+		f := i % 8
+		worst[f] = max(worst[f], ulps(mg[i], mc[i]))
+		if dev == "webgpu" && !webgpuWithin(f, fa[i/8], mg[i], mc[i]) {
+			ok = false
+			fmt.Printf("maths %s on webgpu: x %g: %g, want %g\n", names[f], fa[i/8], mg[i], mc[i])
+		}
 	}
-	ok := known
 	for f := range worst {
-		if worst[f] > bound[f] {
+		if known && worst[f] > bound[f] {
 			ok = false
 			fmt.Printf("maths %s on %s: %d ulps, bound %d\n", names[f], dev, worst[f], bound[f])
 		}
 	}
 	fmt.Println("maths within the device's bound:", ok)
 
-	fmt.Println("fault oob:", fault(func() { <-_mgoK_oob.Launch(/*line main.mgo:252:61*/gpu.Grid{X: 1}, gpu.Block{X: 4}, make([]uint32, 4)) }))
-	fmt.Println("fault divide:", fault(func() { <-_mgoK_divide.Launch(/*line main.mgo:253:67*/gpu.Grid{X: 1}, gpu.Block{X: 4}, 0, make([]int32, 4)) }))
-	fmt.Println("fault udivide:", fault(func() { <-_mgoK_udivide.Launch(/*line main.mgo:254:69*/gpu.Grid{X: 1}, gpu.Block{X: 4}, 0, make([]uint32, 4)) }))
-	fmt.Println("fault none:", fault(func() { <-_mgoK_oob.Launch(/*line main.mgo:255:62*/gpu.Grid{X: 1}, gpu.Block{X: 3}, make([]uint32, 4)) }))
+	fmt.Println("fault oob:", fault(func() { <-_mgoK_oob.Launch(/*line main.mgo:288:61*/gpu.Grid{X: 1}, gpu.Block{X: 4}, make([]uint32, 4)) }))
+	fmt.Println("fault divide:", fault(func() { <-_mgoK_divide.Launch(/*line main.mgo:289:67*/gpu.Grid{X: 1}, gpu.Block{X: 4}, 0, make([]int32, 4)) }))
+	fmt.Println("fault udivide:", fault(func() { <-_mgoK_udivide.Launch(/*line main.mgo:290:69*/gpu.Grid{X: 1}, gpu.Block{X: 4}, 0, make([]uint32, 4)) }))
+	fmt.Println("fault none:", fault(func() { <-_mgoK_oob.Launch(/*line main.mgo:291:62*/gpu.Grid{X: 1}, gpu.Block{X: 3}, make([]uint32, 4)) }))
 }
