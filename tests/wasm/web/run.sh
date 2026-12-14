@@ -6,6 +6,9 @@
 #
 #   sh tests/wasm/web/run.sh [MODE...]   modes: dev, release (default)
 #
+# The parity corpus of package gpu (tests/mgo/run/parity) runs on WebGPU and
+# must give the output of the CPU device.
+#
 # Environment: MARMOT_BIN, NODE, GO (for the gc build), CHROMIUM,
 # WEBGPU_ADAPTER (harness.mjs). A browser without WebGPU makes the compute
 # test exit 3: run.sh reports it as skip, not as a failure.
@@ -64,6 +67,24 @@ for mode in $modes; do
 			cat "$work/compute.out"
 			fail=1
 		fi
+	fi
+	# The parity corpus of package gpu: on WebGPU its output must equal the
+	# output of the CPU device (out.golden).
+	case $mode in release) flags=-release ;; *) flags= ;; esac
+	# shellcheck disable=SC2086
+	if MARMOT_MGO=1 "$MARMOT" build -target web $flags -o "$work/parity-$mode" ./tests/mgo/run/parity > "$work/parity-$mode.log" 2>&1; then
+		"$NODE" $H run "$work/parity-$mode" > "$work/parity.out" 2>&1
+		if "$NODE" tests/wasm/web/parity.cjs "$work/parity.out" tests/mgo/run/parity/out.golden > "$work/parity.check" 2>&1; then
+			echo "ok   parity $mode: same as out.golden, $(tail -1 "$work/parity.check")"
+		else
+			echo "FAIL parity $mode"
+			cat "$work/parity.check"
+			fail=1
+		fi
+	else
+		echo "FAIL parity $mode: build"
+		cat "$work/parity-$mode.log"
+		fail=1
 	fi
 	if build webgl ./tests/wasm/web/webgl "$mode"; then
 		"$NODE" $H run "$work/webgl-$mode" > "$work/webgl.out" 2>&1
