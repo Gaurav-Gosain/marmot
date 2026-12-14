@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"time"
+	"unsafe"
 )
 
 // A D1Database is a D1 binding: Cloudflare's SQLite database.
@@ -208,10 +209,12 @@ func appendValue(b []byte, a any) ([]byte, error) {
 type value struct {
 	tag byte
 	n   uint64 // int64 or float64 bits
-	b   []byte // text or blob
+	s   string // text or blob: a substring of the whole record
 }
 
-func decodeValue(b []byte) (value, []byte, error) {
+// decodeValue decodes the value at the start of b. rec is the whole
+// record as a string, and b is a suffix of it.
+func decodeValue(rec string, b []byte) (value, []byte, error) {
 	if len(b) < 1 {
 		return value{}, nil, errRecord
 	}
@@ -230,7 +233,8 @@ func decodeValue(b []byte) (value, []byte, error) {
 			return value{}, nil, errRecord
 		}
 		n := binary.LittleEndian.Uint32(b)
-		v.b = b[4 : 4+n : 4+n]
+		at := len(rec) - len(b) + 4
+		v.s = rec[at : at+int(n)]
 		b = b[4+n:]
 	default:
 		return value{}, nil, errRecord
@@ -245,10 +249,15 @@ func decodeResult(b []byte) (Result, []byte, error) {
 	return Result{int64(binary.LittleEndian.Uint64(b)), int64(binary.LittleEndian.Uint64(b[8:]))}, b[16:], nil
 }
 
+// decodeRows decodes a rows record. It owns b: b comes fresh from the
+// host and nothing writes to it, so the text values are substrings of b
+// itself, with no copy per value. A string scanned from the rows keeps the
+// whole record alive.
 func decodeRows(b []byte) (*Rows, error) {
 	if len(b) < 4 {
 		return nil, errRecord
 	}
+	rec := unsafe.String(unsafe.SliceData(b), len(b))
 	nc := int(binary.LittleEndian.Uint32(b))
 	b = b[4:]
 	r := &Rows{cols: make([]string, nc), i: -1}
@@ -266,7 +275,7 @@ func decodeRows(b []byte) (*Rows, error) {
 	r.vals = make([]value, 0, nr*nc)
 	for range nr * nc {
 		var v value
-		if v, b, err = decodeValue(b); err != nil {
+		if v, b, err = decodeValue(rec, b); err != nil {
 			return nil, err
 		}
 		r.vals = append(r.vals, v)
@@ -339,9 +348,9 @@ func (v value) any() any {
 	case tagFloat, tagBigint:
 		return math.Float64frombits(v.n)
 	case tagText:
-		return string(v.b)
+		return v.s
 	case tagBlob:
-		return append([]byte(nil), v.b...)
+		return []byte(v.s)
 	}
 	return nil
 }
@@ -361,7 +370,7 @@ func (v value) int() (int64, error) {
 		}
 		return int64(f), nil
 	case tagText:
-		return strconv.ParseInt(string(v.b), 10, 64)
+		return strconv.ParseInt(v.s, 10, 64)
 	case tagNull:
 		return 0, errNull
 	}
@@ -392,7 +401,7 @@ func scanValue(v value, d any) error {
 		case tagFloat, tagBigint:
 			*d = math.Float64frombits(v.n)
 		case tagText:
-			f, err := strconv.ParseFloat(string(v.b), 64)
+			f, err := strconv.ParseFloat(v.s, 64)
 			*d = f
 			return err
 		case tagNull:
@@ -404,7 +413,7 @@ func scanValue(v value, d any) error {
 	case *string:
 		switch v.tag {
 		case tagText, tagBlob:
-			*d = string(v.b)
+			*d = v.s
 		case tagInt:
 			*d = strconv.FormatInt(int64(v.n), 10)
 		case tagFloat, tagBigint:
@@ -416,7 +425,7 @@ func scanValue(v value, d any) error {
 	case *[]byte:
 		switch v.tag {
 		case tagText, tagBlob:
-			*d = append([]byte(nil), v.b...)
+			*d = []byte(v.s)
 		case tagNull:
 			*d = nil
 		default:
@@ -427,7 +436,7 @@ func scanValue(v value, d any) error {
 		if v.tag != tagText {
 			return errors.New("a time is stored as text in RFC 3339")
 		}
-		t, err := time.Parse(time.RFC3339Nano, string(v.b))
+		t, err := time.Parse(time.RFC3339Nano, v.s)
 		*d = t
 		return err
 	}
