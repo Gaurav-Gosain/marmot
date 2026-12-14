@@ -165,6 +165,26 @@ func (p *Program) escapes(v ssa.Value, seen map[ssa.Value]bool, noPhi bool) bool
 
 // escapesF is escapes; with ret, returning v (or a value derived from it)
 // from its function does not count as escaping.
+//
+// Every instruction that can carry a pointer to v's memory in its result
+// must be followed: its result escaping means v escapes. A case that stops
+// without following such a result is a soundness bug (min and max on
+// strings were one, tests in escminmax_test.go and ssacheck's framebuf
+// cases). The classes, by referrer of v:
+//
+//   - followed: FieldAddr, IndexAddr, Slice, ChangeType,
+//     SliceToArrayPointer, Phi (escapes outright with noPhi), string +,
+//     ChangeInterface, TypeAssert to an interface or a pointer shape.
+//   - followed when the result has pointers: Field, Index, Extract, and
+//     Lookup of a string (a string lookup result aliases v's bytes).
+//   - copies: Convert between strings and byte or rune slices; the
+//     read-only views of roconv.go and tempString only read.
+//   - followed through calls (callLeaksF): ssa:wrapnilchk, min and max of
+//     strings, append (the result may share the array), and the unsafe
+//     builtins that return a pointer into v.
+//   - escape outright: MakeInterface of a non-pointer value, Store of v
+//     into memory (except the local-store and capture cases), Go, Send,
+//     Panic, MapUpdate, Select, MultiConvert and any instruction not listed.
 func (p *Program) escapesF(q *escQuery, v ssa.Value, seen map[ssa.Value]bool, noPhi, ret bool) bool {
 	if seen[v] {
 		return false
