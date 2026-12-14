@@ -222,8 +222,13 @@ func mslExpr(e kExpr) string {
 			args[i] = mslExpr(a)
 		}
 		name := e.name
-		if name == "abs" {
+		switch name {
+		case "abs":
 			name = "fabs"
+		case "sin", "cos", "exp", "log", "tanh", "pow", "sqrt":
+			// The precise variants: the module may be compiled with fast
+			// math on, and Metal's fast sqrt is not correctly rounded.
+			name = "precise::" + name
 		}
 		return name + "(" + strings.Join(args, ", ") + ")"
 	}
@@ -358,6 +363,10 @@ func (g *kernelGen) mslModule(r *KernelResult) string {
 	var b strings.Builder
 	b.WriteString("// Kernel " + g.fn.Name.Name + ", written by marmot gen.\n")
 	b.WriteString("#include <metal_stdlib>\nusing namespace metal;\n")
+	// Go rounds each float operation; gc fuses a*b+c only where no explicit
+	// conversion stands between them. Metal contracts by default, so turn
+	// contraction off, as the CUDA path does (strict FP fusion).
+	b.WriteString("#pragma METAL fp contract(off)\n")
 	var uniform []string
 	var params []string
 	for i, p := range g.order {

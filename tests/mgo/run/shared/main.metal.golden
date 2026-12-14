@@ -1,6 +1,7 @@
 // Kernel blockSum, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_x_len;
 	uint p_sums_len;
@@ -54,6 +55,7 @@ kernel void mgo_kernel(const device float* p_x [[buffer(0)]], device float* p_su
 // Kernel matmul, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_n;
 	uint p_a_len;
@@ -117,6 +119,7 @@ kernel void mgo_kernel(const device float* p_a [[buffer(0)]], const device float
 // Kernel rounds, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_cfg_len;
 	uint p_x_len;

@@ -1,6 +1,7 @@
 // Kernel collatz, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	int p_n;
 	uint p_steps_len;
@@ -40,6 +41,7 @@ kernel void mgo_kernel(device uint* p_steps [[buffer(0)]], constant MgoParams& m
 // Kernel negate, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_x_len;
 	uint p_n_len;
@@ -67,6 +69,7 @@ kernel void mgo_kernel(device uint* p_x [[buffer(0)]], const device uint* p_n [[
 // Kernel saxpy, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	float p_a;
 	uint p_x_len;
@@ -92,6 +95,7 @@ kernel void mgo_kernel(const device float* p_x [[buffer(0)]], device float* p_y 
 // Kernel shifts, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_s;
 	uint p_out_len;

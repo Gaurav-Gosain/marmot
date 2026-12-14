@@ -1,6 +1,7 @@
 // Kernel divide, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	int p_d;
 	uint p_x_len;
@@ -32,6 +33,7 @@ kernel void mgo_kernel(device int* p_x [[buffer(0)]], constant MgoParams& mgo_u 
 // Kernel floats, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_a_len;
 	uint p_b_len;
@@ -66,6 +68,7 @@ kernel void mgo_kernel(const device float* p_a [[buffer(0)]], const device float
 // Kernel flow, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_out_len;
 };
@@ -129,6 +132,7 @@ kernel void mgo_kernel(device uint* p_out [[buffer(0)]], constant MgoParams& mgo
 // Kernel grid, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_out_len;
 };
@@ -152,6 +156,7 @@ kernel void mgo_kernel(device uint* p_out [[buffer(0)]], constant MgoParams& mgo
 // Kernel ints, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_a_len;
 	uint p_b_len;
@@ -215,6 +220,7 @@ kernel void mgo_kernel(const device int* p_a [[buffer(0)]], const device int* p_
 // Kernel lens, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_x_len;
 	uint p_empty_len;
@@ -238,6 +244,7 @@ kernel void mgo_kernel(const device float* p_x [[buffer(0)]], const device uint*
 // Kernel maths, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_x_len;
 	uint p_out_len;
@@ -255,19 +262,20 @@ static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
 kernel void mgo_kernel(const device float* p_x [[buffer(0)]], device float* p_out [[buffer(1)]], constant MgoParams& mgo_u [[buffer(2)]], device atomic_uint* mgo_err [[buffer(3)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
 	uint v1_i = mgo_gid.x;
 	float v2_v = p_x[mgo_bc(v1_i, mgo_u.p_x_len, 1u, mgo_err)];
-	p_out[mgo_bc((8u * v1_i), mgo_u.p_out_len, 2u, mgo_err)] = sin(v2_v);
-	p_out[mgo_bc(((8u * v1_i) + 1u), mgo_u.p_out_len, 3u, mgo_err)] = cos(v2_v);
-	p_out[mgo_bc(((8u * v1_i) + 2u), mgo_u.p_out_len, 4u, mgo_err)] = exp((v2_v / 8.0f));
-	p_out[mgo_bc(((8u * v1_i) + 3u), mgo_u.p_out_len, 5u, mgo_err)] = log((fabs(v2_v) + 1.0f));
-	p_out[mgo_bc(((8u * v1_i) + 4u), mgo_u.p_out_len, 6u, mgo_err)] = tanh((v2_v / 4.0f));
-	p_out[mgo_bc(((8u * v1_i) + 5u), mgo_u.p_out_len, 7u, mgo_err)] = pow((fabs(v2_v) + 1.0f), 0.75f);
-	p_out[mgo_bc(((8u * v1_i) + 6u), mgo_u.p_out_len, 8u, mgo_err)] = sqrt(fabs(v2_v));
+	p_out[mgo_bc((8u * v1_i), mgo_u.p_out_len, 2u, mgo_err)] = precise::sin(v2_v);
+	p_out[mgo_bc(((8u * v1_i) + 1u), mgo_u.p_out_len, 3u, mgo_err)] = precise::cos(v2_v);
+	p_out[mgo_bc(((8u * v1_i) + 2u), mgo_u.p_out_len, 4u, mgo_err)] = precise::exp((v2_v / 8.0f));
+	p_out[mgo_bc(((8u * v1_i) + 3u), mgo_u.p_out_len, 5u, mgo_err)] = precise::log((fabs(v2_v) + 1.0f));
+	p_out[mgo_bc(((8u * v1_i) + 4u), mgo_u.p_out_len, 6u, mgo_err)] = precise::tanh((v2_v / 4.0f));
+	p_out[mgo_bc(((8u * v1_i) + 5u), mgo_u.p_out_len, 7u, mgo_err)] = precise::pow((fabs(v2_v) + 1.0f), 0.75f);
+	p_out[mgo_bc(((8u * v1_i) + 6u), mgo_u.p_out_len, 8u, mgo_err)] = precise::sqrt(fabs(v2_v));
 	p_out[mgo_bc(((8u * v1_i) + 7u), mgo_u.p_out_len, 9u, mgo_err)] = (floor(v2_v) + ceil((-v2_v)));
 }
 
 // Kernel oob, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_x_len;
 };
@@ -288,6 +296,7 @@ kernel void mgo_kernel(device uint* p_x [[buffer(0)]], constant MgoParams& mgo_u
 // Kernel reduce, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_x_len;
 	uint p_sums_len;
@@ -334,6 +343,7 @@ kernel void mgo_kernel(const device uint* p_x [[buffer(0)]], device uint* p_sums
 // Kernel udivide, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_d;
 	uint p_x_len;
@@ -362,6 +372,7 @@ kernel void mgo_kernel(device uint* p_x [[buffer(0)]], constant MgoParams& mgo_u
 // Kernel uints, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 struct MgoParams {
 	uint p_a_len;
 	uint p_b_len;
