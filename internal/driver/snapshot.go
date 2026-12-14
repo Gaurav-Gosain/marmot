@@ -32,7 +32,7 @@ import (
 // initSnapshot reports whether this build makes an init snapshot.
 func (b *build) initSnapshot() bool {
 	return os.Getenv("MARMOT_INIT_SNAPSHOT") == "1" && b.cfg.Emit == "exe" && !b.cross() &&
-		b.goarch != "wasm" && !b.cfg.Race && !b.cfg.Static && !b.traceV2() && !b.msample() && (runtime.GOOS == "linux" || runtime.GOOS == "darwin")
+		b.goarch != "wasm" && !b.cfg.Race && !b.cfg.Static && !b.traceV2() && !b.msample() && !b.mapdir() && (runtime.GOOS == "linux" || runtime.GOOS == "darwin")
 }
 
 const snapLinkerScript = `SECTIONS
