@@ -27,6 +27,42 @@ func twoUses(x, y, z float64) (float64, float64) {
 	return p + z, p
 }
 
+// An explicit conversion rounds its value even when it is a variable of
+// the same type: gc does not fuse through float64(p), q := float64(p), or
+// p *= y; float64(p). A use of p itself still fuses (convBoth).
+//
+//go:noinline
+func convVar(x, y, z float64) float64 {
+	p := x * y
+	return float64(p) + z
+}
+
+//go:noinline
+func convAssign(x, y, z float64) float64 {
+	p := x
+	p *= y
+	return z - float64(p)
+}
+
+//go:noinline
+func convName(x, y, z float64) float64 {
+	p := x * y
+	q := float64(p)
+	return q + z
+}
+
+//go:noinline
+func convBoth(x, y, z float64) (float64, float64) {
+	p := x * y
+	return float64(p) + z, p + z
+}
+
+//go:noinline
+func convVar32(x, y, z float32) float32 {
+	p := x * y
+	return float32(p) + z
+}
+
 //go:noinline
 func mulAdd32(x, y, z float32) float32 { return x*y + z }
 
@@ -79,6 +115,8 @@ func main() {
 		p1, p2 := twoUses(x, y, z)
 		println(bits(mulAdd(x, y, z)), bits(mulSub(x, y, z)), bits(subMul(x, y, z)), bits(explicit(x, y, z)), bits(p1), bits(p2), bits(negMul(x, y, z)))
 		println(mulAdd32(float32(x), float32(y), float32(z)), explicit32(float32(x), float32(y), float32(z)))
+		c1, c2 := convBoth(x, y, z)
+		println(bits(convVar(x, y, z)), bits(convAssign(x, y, z)), bits(convName(x, y, z)), bits(c1), bits(c2), convVar32(float32(x), float32(y), float32(z)))
 	}
 	a := make([]float64, 200)
 	b := make([]float64, 200)

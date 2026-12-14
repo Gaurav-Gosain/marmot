@@ -10,7 +10,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func (f *funcGen) binop(op token.Token, X, Y ssa.Value, t types.Type) string {
+// binop emits X op Y. v is the instruction, or nil.
+func (f *funcGen) binop(op token.Token, X, Y ssa.Value, t types.Type, v *ssa.BinOp) string {
 	switch op {
 	case token.EQL, token.NEQ:
 		// Comparison against a nil interface, slice, map, ...: check the
@@ -43,7 +44,7 @@ func (f *funcGen) binop(op token.Token, X, Y ssa.Value, t types.Type) string {
 		Y = uintConst(Y)
 		return f.shift(op, f.value(X), f.value(Y), t, Y)
 	}
-	if r, ok := f.tryFMA(op, X, Y, t); ok {
+	if r, ok := f.tryFMA(op, X, Y, t, f.fmaSides[v]); ok {
 		return r
 	}
 	x, y := f.value(X), f.value(Y)

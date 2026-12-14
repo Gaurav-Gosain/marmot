@@ -20,6 +20,11 @@ import (
 type funcGen struct {
 	m  *moduleGen
 	fn *ssa.Function
+	// fmaSides marks the operands of an add or subtract that are explicit
+	// float conversions, and fmaRounded the values that a conversion
+	// yields elsewhere: neither fuses into a multiply-add (findRounded).
+	fmaSides   map[*ssa.BinOp][2]bool
+	fmaRounded map[ssa.Value]bool
 	// frameUsed counts the bytes of objects and temporaries given a slot in
 	// this frame, against the target's frame total (frameFits).
 	frameUsed int64
@@ -362,6 +367,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 	f.findConstLits()
 	f.sinkAllocs()
 	f.findMapFusions()
+	f.findRounded()
 	f.snapInitSetup()
 	// Phis are block arguments; name them all first because branches
 	// may pass them before their block is emitted.
@@ -830,7 +836,7 @@ func (f *funcGen) instr(instr ssa.Instruction) {
 		_, cx := v.X.(*ssa.Const)
 		_, cy := v.Y.(*ssa.Const)
 		f.constOperands = cx && cy
-		f.vals[v] = f.binop(v.Op, v.X, v.Y, v.X.Type())
+		f.vals[v] = f.binop(v.Op, v.X, v.Y, v.X.Type(), v)
 		f.constOperands = false
 	case *ssa.UnOp:
 		f.vals[v] = f.unop(v)
