@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"os"
 	"sync"
 	"unsafe"
 )
@@ -42,14 +43,17 @@ func platformDevice() *Device {
 	if raceEnabled || rt_metal_available() == 0 {
 		return nil
 	}
-	return &Device{name: "metal", be: &metalBackend{pipes: map[*Info]uintptr{}}}
+	return &Device{name: "metal", be: &metalBackend{pipes: map[*Info]uintptr{}, cpu: map[*Info]bool{}}}
 }
 
 // metalBackend runs kernels as Metal compute pipelines, compiled from the
-// kernel's MSL on first use.
+// kernel's MSL on first use. A kernel whose MSL Metal cannot compile runs
+// on the CPU device, with one "gpu: kernel ... runs on the CPU" line, as a
+// kernel that cannot compile to PTX does in a -gpu build.
 type metalBackend struct {
 	mu    sync.Mutex
 	pipes map[*Info]uintptr
+	cpu   map[*Info]bool // kernels Metal cannot compile
 }
 
 // cString is the NUL-terminated string at the start of b.
@@ -60,17 +64,24 @@ func cString(b []byte) string {
 	return string(b)
 }
 
+// pipeline is the compute pipeline of the kernel, or 0 when Metal cannot
+// compile its MSL (reported once).
 func (m *metalBackend) pipeline(info *Info) uintptr {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if p := m.pipes[info]; p != 0 {
+	if p := m.pipes[info]; p != 0 || m.cpu[info] {
 		return p
 	}
 	src := append([]byte(info.MSL), 0)
+	if os.Getenv("MARMOT_GPU_FAULT") == "badmsl" { // tests: Metal rejects the MSL
+		src = append([]byte("#error MARMOT_GPU_FAULT=badmsl\n"), src...)
+	}
 	msg := make([]byte, 1024)
 	p := rt_metal_pipeline(unsafe.Pointer(&src[0]), unsafe.Pointer(&msg[0]), int32(len(msg)))
 	if p == 0 {
-		panic(fmt.Sprintf("gpu: kernel %s: %s", info.Name, cString(msg)))
+		m.cpu[info] = true
+		fmt.Fprintf(os.Stderr, "gpu: kernel %s runs on the CPU: Metal cannot compile it: %s\n", info.Name, cString(msg))
+		return 0
 	}
 	m.pipes[info] = p
 	return p
@@ -82,6 +93,9 @@ func (m *metalBackend) launch(info *Info, fn any, grid Grid, block Block, args [
 	}
 	g, b := dims(grid, block)
 	pipe := m.pipeline(info)
+	if pipe == 0 {
+		return cpuBackend{}.launch(info, fn, grid, block, args, run)
+	}
 	if n := int64(b.X) * int64(b.Y) * int64(b.Z); n > rt_metal_max_threads(pipe) {
 		panic(fmt.Sprintf("gpu: kernel %s: a block of %d threads; this GPU runs at most %d", info.Name, n, rt_metal_max_threads(pipe)))
 	}
