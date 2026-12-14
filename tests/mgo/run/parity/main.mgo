@@ -118,6 +118,21 @@ kernel func reduce(t gpu.Thread, x []uint32, sums []uint32) {
 	}
 }
 
+// quotients divides pairs over the whole float32 range, with / and /=,
+// and multiplies with *=: WGSL's x / y may be 2.5 ulps off, and a multiply
+// may fuse into the add after it. Each result must have Go's rounding.
+kernel func quotients(t gpu.Thread, a, b, out []float32) {
+	i := t.Global.X
+	x, y := a[i], b[i]
+	out[3*i] = x / y
+	q := x
+	q /= y
+	out[3*i+1] = q
+	p := x
+	p *= y
+	out[3*i+2] = float32(p) + x
+}
+
 // lens: the length of slice parameters, an empty one included.
 kernel func lens(t gpu.Thread, x []float32, empty []uint32, out []uint32) {
 	out[0] = uint32(len(x))
@@ -246,6 +261,46 @@ func main() {
 	sums := make([]uint32, 4)
 	<-gpu.Launch(reduce, gpu.Grid{X: 4}, gpu.Block{X: n}, rx, sums)
 	fmt.Println("reduce", sums)
+	// Pairs with exponents over the whole range whose quotient and product
+	// are normal numbers (a GPU may flush subnormals to 0).
+	const nq = 4096
+	qa, qb, qo := make([]float32, nq), make([]float32, nq), make([]float32, 3*nq)
+	normal := func(v float32) bool {
+		e := math.Float32bits(v) >> 23 & 255
+		return e != 0 && e != 255
+	}
+	seed := uint32(12345)
+	next := func() float32 {
+		for {
+			seed ^= seed << 13
+			seed ^= seed >> 17
+			seed ^= seed << 5
+			if v := math.Float32frombits(seed); normal(v) {
+				return v
+			}
+		}
+	}
+	for i := range nq {
+		for {
+			qa[i], qb[i] = next(), next()
+			if normal(qa[i]/qb[i]) && normal(float32(qa[i]*qb[i])) && normal(float32(qa[i]*qb[i])+qa[i]) {
+				break
+			}
+		}
+	}
+	<-gpu.Launch(quotients, gpu.Grid{X: nq / 256}, gpu.Block{X: 256}, qa, qb, qo)
+	differ := 0
+	for i := range nq {
+		want := [3]float32{qa[i] / qb[i], qa[i] / qb[i], float32(qa[i]*qb[i]) + qa[i]}
+		for j, w := range want {
+			if g := qo[3*i+j]; math.Float32bits(g) != math.Float32bits(w) {
+				if differ++; differ <= 3 {
+					fmt.Printf("quotients %d.%d: %g, %g: %g, want %g\n", i, j, qa[i], qb[i], g, w)
+				}
+			}
+		}
+	}
+	fmt.Println("quotients differ:", differ)
 	lo := make([]uint32, 2)
 	<-gpu.Launch(lens, gpu.Grid{X: 1}, gpu.Block{X: 1}, fa[:13], nil, lo)
 	fmt.Println("lens", lo)

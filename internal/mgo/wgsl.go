@@ -123,6 +123,12 @@ func wgslExpr(e kExpr) string {
 	case kBinary:
 		x, y := wgslExpr(e.x), wgslExpr(e.y)
 		switch {
+		case e.f32 && e.op == token.MUL:
+			// A multiply by the uniform 1 rounds x * y: a fused
+			// multiply-add of the product and 1 gives Go's result.
+			return "(" + x + " * " + y + " * mgo_u.mgo_one)"
+		case e.f32:
+			return "mgo_fdiv(" + x + ", " + y + ")"
 		case e.op == token.AND_NOT:
 			return "(" + x + " & (~" + y + "))"
 		case e.bare:
@@ -267,11 +273,49 @@ var wgslHelpers = map[string]string{
 	"mgo_shl_u32": "fn mgo_shl_u32(a: u32, s: u32) -> u32 {\n\treturn select(a << min(s, 31u), 0u, s >= 32u);\n}\n",
 	"mgo_shr_i32": "fn mgo_shr_i32(a: i32, s: u32) -> i32 {\n\treturn a >> min(s, 31u);\n}\n",
 	"mgo_shr_u32": "fn mgo_shr_u32(a: u32, s: u32) -> u32 {\n\treturn select(a >> min(s, 31u), 0u, s >= 32u);\n}\n",
+	"mgo_fdiv":    mgoFdiv,
 }
+
+// mgo_fdiv is x / y rounded as Go rounds it: WGSL's x / y may be 2.5 ulps
+// off, and its fma need not be fused, so the helper corrects the quotient
+// with integers. q estimates the quotient of the significands of x and y
+// (24-bit integers) scaled to 24 bits. r is the remainder of that division:
+// u32 arithmetic wraps, but r is small, so it is exact. A few steps make
+// q the floor, then q rounds to nearest, ties to even. An operand that is
+// 0, subnormal, infinite or NaN, or a quotient outside the normal range,
+// gives WGSL's x / y.
+const mgoFdiv = `fn mgo_fdiv(x: f32, y: f32) -> f32 {
+	let bx = bitcast<u32>(x);
+	let by = bitcast<u32>(y);
+	let ex = (bx >> 23u) & 255u;
+	let ey = (by >> 23u) & 255u;
+	let mx = (bx & 0x7fffffu) | 0x800000u;
+	let my = (by & 0x7fffffu) | 0x800000u;
+	let s = select(24u, 23u, mx >= my);
+	var q = u32(round(ldexp(f32(mx) / f32(my), i32(s))));
+	var r = bitcast<i32>((mx << s) - q * my);
+	for (var k = 0u; k < 4u; k++) {
+		if (r < 0i) {
+			q -= 1u;
+			r += i32(my);
+		} else if (r >= i32(my)) {
+			q += 1u;
+			r -= i32(my);
+		}
+	}
+	if (2i * r > i32(my) || (2i * r == i32(my) && (q & 1u) == 1u)) {
+		q += 1u;
+	}
+	let e = i32(ex) - i32(ey) - i32(s);
+	let v = bitcast<u32>(ldexp(f32(q), e)) | ((bx ^ by) & 0x80000000u);
+	let ok = ex - 1u < 254u && ey - 1u < 254u && e >= -149i && e <= 104i;
+	return select(x / y, bitcast<f32>(v), ok);
+}
+`
 
 // module assembles the shader: bindings, helpers and the entry point.
 func (g *kernelGen) wgslModule() *KernelResult {
-	r := &KernelResult{Uniform: -1, Err: -1, Shared: len(g.shared) > 0 || g.barrier}
+	r := &KernelResult{Uniform: -1, Err: -1, One: -1, Shared: len(g.shared) > 0 || g.barrier}
 	var b strings.Builder
 	b.WriteString("// Kernel " + g.fn.Name.Name + ", written by marmot gen.\n")
 	binding := 0
@@ -311,6 +355,10 @@ func (g *kernelGen) wgslModule() *KernelResult {
 		}
 		r.Params = append(r.Params, kp)
 	}
+	if g.help["mgo_one"] {
+		r.One = 4 * len(uniform)
+		uniform = append(uniform, "\tmgo_one: f32,\n")
+	}
 	if len(uniform) > 0 {
 		b.WriteString("struct MgoParams {\n" + strings.Join(uniform, "") + "}\n")
 		fmt.Fprintf(&b, "@group(0) @binding(%d) var<uniform> mgo_u: MgoParams;\n", binding)
@@ -326,7 +374,7 @@ func (g *kernelGen) wgslModule() *KernelResult {
 	for _, s := range g.shared {
 		fmt.Fprintf(&b, "var<workgroup> %s: %s;\n", s.name, s.t.wgsl())
 	}
-	for _, name := range []string{"mgo_fail", "mgo_bc", "mgo_div_i32", "mgo_rem_i32", "mgo_div_u32", "mgo_rem_u32", "mgo_shl_i32", "mgo_shl_u32", "mgo_shr_i32", "mgo_shr_u32"} {
+	for _, name := range []string{"mgo_fail", "mgo_bc", "mgo_div_i32", "mgo_rem_i32", "mgo_div_u32", "mgo_rem_u32", "mgo_shl_i32", "mgo_shl_u32", "mgo_shr_i32", "mgo_shr_u32", "mgo_fdiv"} {
 		if g.help[name] {
 			b.WriteString(wgslHelpers[name])
 		}

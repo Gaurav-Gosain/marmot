@@ -43,6 +43,7 @@ type KernelResult struct {
 	Uniform     int
 	UniformSize int
 	Err         int
+	One         int       // the offset of mgo_one (a float32 1) in the uniform buffer, or -1
 	Pos         []string  `json:",omitempty"`
 	Shared      bool      `json:",omitempty"`
 	Errors      ErrorList `json:",omitempty"`
@@ -110,6 +111,10 @@ type (
 		x, y kExpr
 		bare bool    // no parentheses (the condition of a range loop)
 		t    kScalar // the type of x, kNone when untyped
+		// f32 marks a float32 * or /: WGSL may fuse a multiply into an
+		// add and round a division to 2.5 ulps, so its printer keeps Go's
+		// rounding with mgo_u.mgo_one and mgo_fdiv.
+		f32 bool
 	}
 	kDiv struct { // a checked integer x / y or x % y
 		rem   bool
@@ -697,6 +702,11 @@ func (g *kernelGen) assign(out []kStmt, s *ast.AssignStmt) []kStmt {
 	g.markWrite(s.Lhs[0])
 	t := g.info.Types[s.Lhs[0]].Type
 	switch s.Tok {
+	case token.MUL_ASSIGN:
+		if s, _ := scalarType(t); s != kF32 {
+			break
+		}
+		fallthrough
 	case token.QUO_ASSIGN, token.REM_ASSIGN, token.SHL_ASSIGN, token.SHR_ASSIGN, token.AND_NOT_ASSIGN:
 		// Go semantics through the helpers: evaluate the place once.
 		l := g.expr(s.Lhs[0])
@@ -845,6 +855,14 @@ func (g *kernelGen) binary(n ast.Node, op token.Token, x, y kExpr, xt, yt types.
 		// A negative count panics in Go; here it is a count of the width
 		// or more.
 		return kShift{right: op == token.SHR, t: xs, x: x, n: y, k: -1, signed: ys == kI32}
+	}
+	if ys, _ := scalarType(yt); (op == token.MUL || op == token.QUO) && (xs == kF32 || ys == kF32) {
+		if op == token.MUL {
+			g.help["mgo_one"] = true
+		} else {
+			g.help["mgo_fdiv"] = true
+		}
+		return kBinary{op: op, x: x, y: y, t: xs, f32: true}
 	}
 	return kBinary{op: op, x: x, y: y, t: xs}
 }

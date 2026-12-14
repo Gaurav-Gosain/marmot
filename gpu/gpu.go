@@ -147,6 +147,9 @@ type Info struct {
 	// Err is the binding of the error word, or -1. A nonzero word is
 	// 1 + the index in Pos of the check that failed.
 	Err int
+	// One is the offset in the uniform buffer of the float32 1 that the
+	// WGSL of a float32 multiply uses, or -1.
+	One int
 	Pos []string // the source positions of the checks
 	// Shared reports whether the kernel has shared variables or calls
 	// Barrier: the CPU device then runs each thread of a block on a

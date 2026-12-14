@@ -246,7 +246,7 @@ func infoLiteral(name string, r *KernelResult) string {
 		}
 		fmt.Fprintf(&b, "{Binding: %d, Written: %t, Offset: %d, Len: %d}", p.Binding, p.Written, p.Offset, p.Len)
 	}
-	fmt.Fprintf(&b, "}, Uniform: %d, UniformSize: %d, Err: %d", r.Uniform, r.UniformSize, r.Err)
+	fmt.Fprintf(&b, "}, Uniform: %d, UniformSize: %d, Err: %d, One: %d", r.Uniform, r.UniformSize, r.Err, r.One)
 	if len(r.Pos) > 0 {
 		q := make([]string, len(r.Pos))
 		for i, p := range r.Pos {

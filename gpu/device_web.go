@@ -5,6 +5,7 @@ package gpu
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -122,6 +123,9 @@ func (w *webBackend) launch(info *Info, fn any, grid Grid, block Block, args []a
 		return buf
 	}
 	uniform := make([]byte, info.UniformSize)
+	if info.One >= 0 {
+		binary.LittleEndian.PutUint32(uniform[info.One:], math.Float32bits(1))
+	}
 	for i, p := range info.Params {
 		if p.Offset >= 0 {
 			binary.LittleEndian.PutUint32(uniform[p.Offset:], word(args[i]))
