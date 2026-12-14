@@ -56,6 +56,12 @@ package model
 // lies below its own frame, before gc_collect_body. Not a transition: the model follows the
 // host branch, which did not change.
 
+// Re-read for gc_wait_mu (pin of gc_collect_body, findings 39b): an allocation's cycle ('a')
+// tries gc_mu, returns once gc_done moved (a cycle released gc_mu), and else sleeps on gc_done
+// with its P, where SIGURG can stop it. gcconc_test.go and preempt_test.go read the same pin:
+// the wait of runtime.GC and of the concurrent cycle are as before, and the try adds no stop,
+// preemption point or wake that they model.
+//
 // Re-read for the timer wake change (rt_ready): rt_ready now leaves out wakep only for the
 // first goroutine readied by the timers an M runs from the scheduler, or by the timer
 // goroutine's last firing; it left it out for all of them before. The model's rt_ready takes
@@ -92,6 +98,7 @@ const (
 	gRmLock          // rt_lock(&R) of a runtime mutex R (sema root lock): takes it or sleeps
 	gRmHold          // holds R, at an allocation safepoint inside the section (rt_safepoint)
 	gPinLock         // pinned (procPin, m->locks > 0): rt_lock(&R), then rt_unlock and unpin
+	gAllocMu         // an allocation's cycle: gc_wait_mu tries gc_mu, sleeps on gc_done (1 ms)
 	gDone
 )
 
@@ -104,6 +111,7 @@ type sg struct {
 	stop   int    // > 0: stopped in sched_stop_self, waiting for this world generation to end
 	stats  bool   // the stop is rt_gc_stats (no gc_mu)
 	stale  bool   // in a syscall, its P was taken: m->p still names it (only the status CAS decides)
+	seq    int    // gAllocMu: gc_done when the allocation began to wait
 }
 
 type sstate struct {
@@ -126,6 +134,7 @@ type sstate struct {
 	rm     int    // holder of the runtime mutex R; -1 free
 	rtfix  bool   // an M that holds an rt_mutex (m->rtlocks > 0) is not stopped, as m->locks > 0
 	holder bool   // mutant of rtfix: only the holder counts R, a sleeper on it can be stopped
+	done   int    // gc_done: cycles that released gc_mu (the key keeps only each waiter's view)
 }
 
 func (s *sstate) clone() *sstate {
@@ -150,7 +159,7 @@ func (s *sstate) key() string {
 				st = 2
 			}
 		}
-		fmt.Fprint(&b, g.pc, string(g.script), g.p, g.waits, g.sig, st, g.stats, g.stale, ";")
+		fmt.Fprint(&b, g.pc, string(g.script), g.p, g.waits, g.sig, st, g.stats, g.stale, g.pc == gAllocMu && g.seq != s.done, ";")
 	}
 	return b.String()
 }
@@ -296,6 +305,12 @@ func (s *sstate) moves() []move {
 			}
 			a := g.script[0]
 			tg.script = g.script[1:]
+			if a == 'a' { // an allocation past its trigger: gc_collect(false)
+				tg.pc = gAllocMu
+				tg.seq = t.done
+				add(fmt.Sprintf("g%d allocation wants a cycle", i), t)
+				continue
+			}
 			if a == 'g' {
 				tg.pc = gLockMu
 				tg.stats = false
@@ -473,8 +488,28 @@ func (s *sstate) moves() []move {
 		case gUnlockMu:
 			t := s.clone()
 			t.unlock(&t.mu, gLockMu)
+			t.done++ // gc_done: the cycle ended, its waiters wake
 			t.gs[i].pc = gRun
 			add(fmt.Sprintf("g%d unlocks gc_mu", i), t)
+		case gAllocMu:
+			// gc_wait_mu: the try of gc_mu, or the return once gc_done moved; else asleep on
+			// gc_done with its P (stoppable by SIGURG), and the 1 ms timeout retries, which
+			// these moves already cover. After the try, gc_collect_body returns without a
+			// cycle when one ended meanwhile (num_gc moved).
+			t := s.clone()
+			switch {
+			case s.mu == -1 && s.done != g.seq:
+				t.mu = -1
+				t.gs[i].pc = gRun
+				add(fmt.Sprintf("g%d takes gc_mu, a cycle ended: unlocks, no cycle", i), t)
+			case s.mu == -1:
+				t.mu = i
+				t.gs[i].pc = gLockWS
+				add(fmt.Sprintf("g%d takes gc_mu (try)", i), t)
+			case s.done != g.seq:
+				t.gs[i].pc = gRun
+				add(fmt.Sprintf("g%d a cycle ended while it waited: no cycle", i), t)
+			}
 		case gSyscall:
 			t := s.clone()
 			t.gs[i].pc = gExitSys
@@ -843,4 +878,19 @@ func TestSTWPinnedWaiterHolderOnly(t *testing.T) {
 		}
 	}
 	t.Fatal("the deadlock with a stopped sleeper on R is not found")
+}
+
+// An allocation that wants a cycle (gc_wait_mu, findings 39b) beside runtime.GC loops,
+// syscalls and stats stops: it tries gc_mu, returns once a cycle ended, and sleeps on gc_done
+// with its P. No state is stuck.
+func TestSTWAllocWait(t *testing.T) {
+	for _, sc := range [][]string{{"a", "g"}, {"a", "gg"}, {"aa", "g"}, {"a", "a", "g"}, {"ag", "ga"}, {"a", "s", "g"}, {"a", "r"}, {"a", "a"}} {
+		s := newSTW(sc...)
+		s.fix, s.rtfix = true, true
+		trace, n := stwCheck(s)
+		t.Logf("%v: %d states", sc, n)
+		if trace != nil {
+			t.Errorf("%v: stuck after:\n  %s", sc, strings.Join(trace, "\n  "))
+		}
+	}
 }
