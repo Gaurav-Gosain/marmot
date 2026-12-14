@@ -79,6 +79,10 @@ func (m *metalBackend) pipeline(info *Info) uintptr {
 	msg := make([]byte, 1024)
 	p := rt_metal_pipeline(unsafe.Pointer(&src[0]), unsafe.Pointer(&msg[0]), int32(len(msg)))
 	if p == 0 {
+		if strictBuild {
+			fmt.Fprintf(os.Stderr, "gpu: kernel %s cannot run on the GPU: Metal cannot compile it: %s. To run it on the CPU, build without -gpu=strict and MARMOT_GPU_STRICT\n", info.Name, cString(msg))
+			os.Exit(2)
+		}
 		m.cpu[info] = true
 		fmt.Fprintf(os.Stderr, "gpu: kernel %s runs on the CPU: Metal cannot compile it: %s\n", info.Name, cString(msg))
 		return 0
