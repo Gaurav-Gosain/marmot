@@ -225,9 +225,12 @@ func mslExpr(e kExpr) string {
 		switch name {
 		case "abs":
 			name = "fabs"
-		case "sin", "cos", "exp", "log", "tanh", "pow", "sqrt":
+		case "sqrt":
+			// Metal may flush a subnormal input to 0 (mslHelpers).
+			name = "mgo_fsqrt"
+		case "sin", "cos", "exp", "log", "tanh", "pow":
 			// The precise variants: the module may be compiled with fast
-			// math on, and Metal's fast sqrt is not correctly rounded.
+			// math on.
 			name = "precise::" + name
 		}
 		return name + "(" + strings.Join(args, ", ") + ")"
@@ -344,7 +347,53 @@ func (w *mslWriter) stmt(s kStmt) {
 	}
 }
 
+// mgoFsqrtMSL is mgo_fsqrt of the WGSL printer (mgoFsqrt) in MSL: Metal's
+// precise sqrt is correctly rounded, but Metal may flush a subnormal input
+// to 0, where Go gives a normal result.
+const mgoFsqrtMSL = `float mgo_fsqrt(float x) {
+	uint bx = as_type<uint>(x);
+	uint ex = (bx >> 23) & 255u;
+	if ((bx & 0x7fffffffu) == 0u || bx == 0x7f800000u || (ex == 255u && (bx & 0x7fffffu) != 0u)) {
+		return x;
+	}
+	if ((bx >> 31) != 0u) {
+		return as_type<float>((bx & 0x7fffffffu) | 0x7fc00000u);
+	}
+	uint m = bx & 0x7fffffu;
+	int e = int(ex) - 150;
+	if (ex == 0u) {
+		uint s = clz(m) - 8u;
+		m = m << s;
+		e = -149 - int(s);
+	} else {
+		m = m | 0x800000u;
+	}
+	if ((e & 1) != 0) {
+		m = m << 1;
+		e -= 1;
+	}
+	uint k = m >= 0x1000000u ? 22u : 24u;
+	uint q = uint(ldexp(precise::sqrt(float(m)), int(k / 2u)));
+	uint n = m << k;
+	int r = as_type<int>(n - q * q);
+	for (uint i = 0u; i < 4u; i++) {
+		if (r < 0) {
+			q -= 1u;
+			r += int(2u * q + 1u);
+		} else if (r > int(2u * q)) {
+			r -= int(2u * q + 1u);
+			q += 1u;
+		}
+	}
+	if (r > int(q)) {
+		q += 1u;
+	}
+	return ldexp(float(q), (e - int(k)) / 2);
+}
+`
+
 var mslHelpers = map[string]string{
+	"mgo_fsqrt":   mgoFsqrtMSL,
 	"mgo_fail":    "static void mgo_fail(uint site, device atomic_uint* mgo_err) {\n\tatomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);\n}\n",
 	"mgo_bc":      "static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {\n\tif (i >= n) {\n\t\tmgo_fail(site, mgo_err);\n\t\treturn 0u;\n\t}\n\treturn i;\n}\n",
 	"mgo_div_i32": "static int mgo_div_i32(int a, int b, uint site, device atomic_uint* mgo_err) {\n\tif (b == 0) {\n\t\tmgo_fail(site, mgo_err);\n\t\treturn 0;\n\t}\n\tif (b == -1) {\n\t\treturn as_type<int>(0u - as_type<uint>(a));\n\t}\n\treturn a / b;\n}\n",
@@ -396,7 +445,7 @@ func (g *kernelGen) mslModule(r *KernelResult) string {
 	if g.help["mgo_fail"] {
 		params = append(params, fmt.Sprintf("device atomic_uint* mgo_err [[buffer(%d)]]", r.Err))
 	}
-	for _, name := range []string{"mgo_fail", "mgo_bc", "mgo_div_i32", "mgo_rem_i32", "mgo_div_u32", "mgo_rem_u32", "mgo_shl_i32", "mgo_shl_u32", "mgo_shr_i32", "mgo_shr_u32"} {
+	for _, name := range []string{"mgo_fail", "mgo_bc", "mgo_div_i32", "mgo_rem_i32", "mgo_div_u32", "mgo_rem_u32", "mgo_shl_i32", "mgo_shl_u32", "mgo_shr_i32", "mgo_shr_u32", "mgo_fsqrt"} {
 		if g.help[name] {
 			b.WriteString(mslHelpers[name])
 		}

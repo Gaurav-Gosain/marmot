@@ -259,6 +259,46 @@ static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
 	}
 	return i;
 }
+float mgo_fsqrt(float x) {
+	uint bx = as_type<uint>(x);
+	uint ex = (bx >> 23) & 255u;
+	if ((bx & 0x7fffffffu) == 0u || bx == 0x7f800000u || (ex == 255u && (bx & 0x7fffffu) != 0u)) {
+		return x;
+	}
+	if ((bx >> 31) != 0u) {
+		return as_type<float>((bx & 0x7fffffffu) | 0x7fc00000u);
+	}
+	uint m = bx & 0x7fffffu;
+	int e = int(ex) - 150;
+	if (ex == 0u) {
+		uint s = clz(m) - 8u;
+		m = m << s;
+		e = -149 - int(s);
+	} else {
+		m = m | 0x800000u;
+	}
+	if ((e & 1) != 0) {
+		m = m << 1;
+		e -= 1;
+	}
+	uint k = m >= 0x1000000u ? 22u : 24u;
+	uint q = uint(ldexp(precise::sqrt(float(m)), int(k / 2u)));
+	uint n = m << k;
+	int r = as_type<int>(n - q * q);
+	for (uint i = 0u; i < 4u; i++) {
+		if (r < 0) {
+			q -= 1u;
+			r += int(2u * q + 1u);
+		} else if (r > int(2u * q)) {
+			r -= int(2u * q + 1u);
+			q += 1u;
+		}
+	}
+	if (r > int(q)) {
+		q += 1u;
+	}
+	return ldexp(float(q), (e - int(k)) / 2);
+}
 kernel void mgo_kernel(const device float* p_x [[buffer(0)]], device float* p_out [[buffer(1)]], constant MgoParams& mgo_u [[buffer(2)]], device atomic_uint* mgo_err [[buffer(3)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
 	uint v1_i = mgo_gid.x;
 	float v2_v = p_x[mgo_bc(v1_i, mgo_u.p_x_len, 1u, mgo_err)];
@@ -268,7 +308,7 @@ kernel void mgo_kernel(const device float* p_x [[buffer(0)]], device float* p_ou
 	p_out[mgo_bc(((8u * v1_i) + 3u), mgo_u.p_out_len, 5u, mgo_err)] = precise::log((fabs(v2_v) + 1.0f));
 	p_out[mgo_bc(((8u * v1_i) + 4u), mgo_u.p_out_len, 6u, mgo_err)] = precise::tanh((v2_v / 4.0f));
 	p_out[mgo_bc(((8u * v1_i) + 5u), mgo_u.p_out_len, 7u, mgo_err)] = precise::pow((fabs(v2_v) + 1.0f), 0.75f);
-	p_out[mgo_bc(((8u * v1_i) + 6u), mgo_u.p_out_len, 8u, mgo_err)] = precise::sqrt(fabs(v2_v));
+	p_out[mgo_bc(((8u * v1_i) + 6u), mgo_u.p_out_len, 8u, mgo_err)] = mgo_fsqrt(fabs(v2_v));
 	p_out[mgo_bc(((8u * v1_i) + 7u), mgo_u.p_out_len, 9u, mgo_err)] = (floor(v2_v) + ceil((-v2_v)));
 }
 
@@ -392,9 +432,49 @@ static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
 	}
 	return i;
 }
+float mgo_fsqrt(float x) {
+	uint bx = as_type<uint>(x);
+	uint ex = (bx >> 23) & 255u;
+	if ((bx & 0x7fffffffu) == 0u || bx == 0x7f800000u || (ex == 255u && (bx & 0x7fffffu) != 0u)) {
+		return x;
+	}
+	if ((bx >> 31) != 0u) {
+		return as_type<float>((bx & 0x7fffffffu) | 0x7fc00000u);
+	}
+	uint m = bx & 0x7fffffu;
+	int e = int(ex) - 150;
+	if (ex == 0u) {
+		uint s = clz(m) - 8u;
+		m = m << s;
+		e = -149 - int(s);
+	} else {
+		m = m | 0x800000u;
+	}
+	if ((e & 1) != 0) {
+		m = m << 1;
+		e -= 1;
+	}
+	uint k = m >= 0x1000000u ? 22u : 24u;
+	uint q = uint(ldexp(precise::sqrt(float(m)), int(k / 2u)));
+	uint n = m << k;
+	int r = as_type<int>(n - q * q);
+	for (uint i = 0u; i < 4u; i++) {
+		if (r < 0) {
+			q -= 1u;
+			r += int(2u * q + 1u);
+		} else if (r > int(2u * q)) {
+			r -= int(2u * q + 1u);
+			q += 1u;
+		}
+	}
+	if (r > int(q)) {
+		q += 1u;
+	}
+	return ldexp(float(q), (e - int(k)) / 2);
+}
 kernel void mgo_kernel(const device float* p_x [[buffer(0)]], device float* p_out [[buffer(1)]], constant MgoParams& mgo_u [[buffer(2)]], device atomic_uint* mgo_err [[buffer(3)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
 	uint v1_i = mgo_gid.x;
-	p_out[mgo_bc(v1_i, mgo_u.p_out_len, 2u, mgo_err)] = precise::sqrt(p_x[mgo_bc(v1_i, mgo_u.p_x_len, 1u, mgo_err)]);
+	p_out[mgo_bc(v1_i, mgo_u.p_out_len, 2u, mgo_err)] = mgo_fsqrt(p_x[mgo_bc(v1_i, mgo_u.p_x_len, 1u, mgo_err)]);
 }
 
 // Kernel udivide, written by marmot gen.
