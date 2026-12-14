@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -272,6 +273,19 @@ func (g *kernelGen) errorf(n ast.Node, format string, args ...any) {
 	g.errs = append(g.errs, Error{File: p.Filename, Line: p.Line, Col: p.Column, Code: CodeKernel, Msg: fmt.Sprintf(format, args...)})
 }
 
+// typeOf is the type of e. An expression without a type (the program has a
+// type error there) is an error of the kernel, and its type is invalid.
+func (g *kernelGen) typeOf(e ast.Expr) types.Type {
+	if tv, ok := g.info.Types[e]; ok && tv.Type != nil {
+		return tv.Type
+	}
+	p := g.fset.Position(e.Pos())
+	if !slices.ContainsFunc(g.errs, func(x Error) bool { return x.Line == p.Line && x.Col == p.Column }) {
+		g.errorf(e, "a kernel cannot use this expression: it has a type error")
+	}
+	return types.Typ[types.Invalid]
+}
+
 // scalarType is the kernel type of a Go value type t, or kNone with an
 // error message.
 func scalarType(t types.Type) (kScalar, string) {
@@ -344,7 +358,7 @@ func (g *kernelGen) signature() {
 			if id != nil {
 				obj = g.info.Defs[id]
 			}
-			t := g.info.Types[f.Type].Type
+			t := g.typeOf(f.Type)
 			if first {
 				first = false
 				if !g.isThread(t) {
@@ -462,8 +476,8 @@ func (g *kernelGen) stmt(out []kStmt, s ast.Stmt) []kStmt {
 			op = "-"
 		}
 		g.markWrite(s.X)
-		t, _ := scalarType(g.info.Types[s.X].Type)
-		return append(out, kOpAssign{g.expr(s.X), op, g.one(g.info.Types[s.X].Type), t})
+		t, _ := scalarType(g.typeOf(s.X))
+		return append(out, kOpAssign{g.expr(s.X), op, g.one(g.typeOf(s.X)), t})
 	case *ast.IfStmt:
 		var init []kStmt
 		if s.Init != nil {
@@ -494,7 +508,7 @@ func (g *kernelGen) stmt(out []kStmt, s ast.Stmt) []kStmt {
 		}
 		return append(out, kBlock{append(list, loop)})
 	case *ast.RangeStmt:
-		t := g.info.Types[s.X].Type
+		t := g.typeOf(s.X)
 		if b, ok := t.Underlying().(*types.Basic); !ok || b.Info()&types.IsInteger == 0 || s.Value != nil {
 			g.errorf(s, "a kernel ranges only over an int32 or uint32 count")
 			return out
@@ -775,18 +789,18 @@ func (g *kernelGen) expr(e ast.Expr) kExpr {
 		x := g.expr(e.X)
 		switch e.Op {
 		case token.SUB:
-			s, _ := scalarType(g.info.Types[e].Type)
+			s, _ := scalarType(g.typeOf(e))
 			return kUnary{op: e.Op, x: x, u32: s == kU32, t: s}
 		case token.ADD:
 			return x
 		case token.NOT, token.XOR:
-			s, _ := scalarType(g.info.Types[e].Type)
+			s, _ := scalarType(g.typeOf(e))
 			return kUnary{op: e.Op, x: x, t: s}
 		}
 		g.errorf(e, "a kernel cannot use the operator %s here", e.Op)
 		return nil
 	case *ast.BinaryExpr:
-		return g.binary(e, e.Op, g.expr(e.X), g.expr(e.Y), g.info.Types[e.X].Type, g.info.Types[e.Y].Type, e.Y)
+		return g.binary(e, e.Op, g.expr(e.X), g.expr(e.Y), g.typeOf(e.X), g.typeOf(e.Y), e.Y)
 	case *ast.CallExpr:
 		return g.call(e)
 	}
@@ -836,7 +850,7 @@ func (g *kernelGen) binary(n ast.Node, op token.Token, x, y kExpr, xt, yt types.
 }
 
 func (g *kernelGen) index(e *ast.IndexExpr) kExpr {
-	switch t := g.info.Types[e.X].Type.Underlying().(type) {
+	switch t := g.typeOf(e.X).Underlying().(type) {
 	case *types.Slice:
 		id, ok := ast.Unparen(e.X).(*ast.Ident)
 		p := g.params[g.info.Uses[id]]
@@ -886,7 +900,7 @@ func (g *kernelGen) u32(e ast.Expr) kExpr {
 			return kU32Lit{x}
 		}
 	}
-	s, _ := scalarType(g.info.Types[e].Type)
+	s, _ := scalarType(g.typeOf(e))
 	if s == kU32 {
 		return g.expr(e)
 	}
@@ -924,7 +938,7 @@ func (g *kernelGen) call(c *ast.CallExpr) kExpr {
 		g.errorf(c, "a kernel cannot use len as an int: write uint32(len(s)) or int32(len(s))")
 		return nil
 	case g.isBuiltin(c.Fun, "min"), g.isBuiltin(c.Fun, "max"):
-		if _, msg := scalarType(g.info.Types[c].Type); msg != "" {
+		if _, msg := scalarType(g.typeOf(c)); msg != "" {
 			g.errorf(c, "%s", msg)
 			return nil
 		}

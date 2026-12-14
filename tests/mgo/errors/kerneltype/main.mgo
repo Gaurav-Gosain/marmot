@@ -1,0 +1,11 @@
+package main
+
+import "github.com/Gaurav-Gosain/marmot/gpu"
+
+// A kernel with type errors: the checker reports them and does not crash.
+kernel func bad(t gpu.Thread, out []uint32) {
+	out[t.Global.X] = t.Groups.X * 2
+	out[0] = missing + 1
+}
+
+func main() {}

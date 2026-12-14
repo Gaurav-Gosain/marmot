@@ -1,0 +1,2 @@
+main.mgo:7:20: [M0421] a kernel cannot use this selector: it reads t.Global, t.Local, t.Group, t.GroupSize and t.Grid
+main.mgo:8:11: [M0421] a kernel cannot use missing: it uses its parameters and its own variables only
