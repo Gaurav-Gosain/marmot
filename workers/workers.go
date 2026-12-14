@@ -169,7 +169,7 @@ func (Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, errors.New("workers: short fetch result")
 	}
 	status := int(binary.LittleEndian.Uint32(res))
-	h, rest, err := decodeHeaders(res[4:])
+	h, rest, err := decodeHeaders(res[4:], false)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +228,7 @@ func readString(b []byte) (string, []byte, error) {
 	return string(b[4 : 4+n]), b[4+n:], nil
 }
 
-func decodeHeaders(b []byte) (http.Header, []byte, error) {
+func decodeHeaders(b []byte, alias bool) (http.Header, []byte, error) {
 	if len(b) < 4 {
 		return nil, nil, errRecord
 	}
@@ -249,8 +249,9 @@ func decodeHeaders(b []byte) (http.Header, []byte, error) {
 	return h, b, nil
 }
 
-// decodeRequest builds the request of a record and its body.
-func decodeRequest(id int32, rec, body []byte) (*http.Request, error) {
+// decodeRequest builds the request of a record and its body, with
+// context ctx.
+func decodeRequest(ctx context.Context, id int32, rec, body []byte) (*http.Request, error) {
 	method, rest, err := readString(rec)
 	if err != nil {
 		return nil, err
@@ -259,7 +260,7 @@ func decodeRequest(id int32, rec, body []byte) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	h, rest, err := decodeHeaders(rest)
+	h, rest, err := decodeHeaders(rest, true)
 	if err != nil {
 		return nil, err
 	}
@@ -285,6 +286,8 @@ func decodeRequest(id int32, rec, body []byte) (*http.Request, error) {
 			r.ContentLength = -1
 		}
 		r.Body = &bodyReader{id: id}
+		r = r.WithContext(ctx)
+		r.Body.(*bodyReader).ctx = ctx
 		return r, nil
 	}
 	r.Header = h
@@ -295,7 +298,7 @@ func decodeRequest(id int32, rec, body []byte) (*http.Request, error) {
 	if len(body) == 0 {
 		r.Body = http.NoBody
 	}
-	return r, nil
+	return r.WithContext(ctx), nil
 }
 
 // bodyReader reads a streamed request body: each Read that finds no
@@ -396,15 +399,11 @@ func serve(id int32) {
 		}
 		respEnd(id)
 	}()
-	rec, err := hostBytes(func(p *byte, n int32) int32 { return reqRecord(id, p, n) })
+	rec, body, err := readRequest(id)
 	if err != nil {
 		panic(err)
 	}
-	body, err := hostBytes(func(p *byte, n int32) int32 { return reqBody(id, p, n) })
-	if err != nil {
-		panic(err)
-	}
-	r, err := decodeRequest(id, rec, body)
+	r, err := decodeRequest(ctx, id, rec, body)
 	if err != nil {
 		panic(err)
 	}
@@ -412,10 +411,18 @@ func serve(id int32) {
 	if h == nil {
 		h = http.NotFoundHandler()
 	}
-	if b, ok := r.Body.(*bodyReader); ok {
-		b.ctx = ctx
+	h.ServeHTTP(w, r)
+}
+
+// readRequest reads the record and the whole body of request id from the
+// host. Tests replace it.
+var readRequest = func(id int32) (rec, body []byte, err error) {
+	rec, err = hostBytes(func(p *byte, n int32) int32 { return reqRecord(id, p, n) })
+	if err != nil {
+		return nil, nil, err
 	}
-	h.ServeHTTP(w, r.WithContext(ctx))
+	body, err = hostBytes(func(p *byte, n int32) int32 { return reqBody(id, p, n) })
+	return rec, body, err
 }
 
 // cancels holds the cancel function of each request in Go, by id: the host
