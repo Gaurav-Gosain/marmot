@@ -5,10 +5,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/Gaurav-Gosain/marmot/internal/codegen"
 	"github.com/Gaurav-Gosain/marmot/internal/loader"
@@ -17,10 +22,12 @@ import (
 )
 
 // escapeTags gives code generation the escape tags of every package
-// (codegen/esctags.go) in an incremental build with the tags on: computed
-// for the packages loaded from source and cached under their export key,
-// read from the cache for the others (none when absent: their callees then
-// escape). The hashes go into the module keys of importers (packageKeys).
+// (codegen/esctags.go) in an incremental build with the tags on. A
+// package's tags depend on its imports' tags, so they are done in
+// dependency order: computed for the packages loaded from source, read from
+// the cache for the others (none when absent: their callees then escape).
+// The cache key is the package's export key and its imports' tag hashes. The
+// hashes go into the module keys of importers (packageKeys).
 func (b *build) escapeTags(lp *loader.Program, cg *codegen.Program, pkgs []*ssa.Package) {
 	if !b.incr || !codegen.EscTagsOn() {
 		return
@@ -29,39 +36,35 @@ func (b *build) escapeTags(lp *loader.Program, cg *codegen.Program, pkgs []*ssa.
 	for _, p := range lp.All {
 		byPath[p.PkgPath] = p
 	}
+	index := make(map[string]int, len(pkgs))
+	for i, sp := range pkgs {
+		index[sp.Pkg.Path()] = i
+	}
 	tags := make([]codegen.EscTags, len(pkgs))
-	eachParallel(len(pkgs), func(i int) {
-		path := pkgs[i].Pkg.Path()
-		ip := lp.Incremental[path]
-		if ip == nil || ip.Key == "" || byPath[path] == nil {
-			if os.Getenv("MARMOT_DEBUG_TAGS") != "" {
-				debugTags("none %s ip=%v key=%v all=%v", path, ip != nil, ip != nil && ip.Key != "", byPath[path] != nil)
-			}
-			return
-		}
-		file := b.escTagsPath(ip.Key)
-		if !ip.FromSource {
-			data, err := os.ReadFile(file)
-			if err != nil && os.Getenv("MARMOT_DEBUG_TAGS") != "" {
-				debugTags("none %s read %v", path, err)
-			}
-			if err == nil {
-				var t codegen.EscTags
-				if json.Unmarshal(data, &t) == nil {
-					tags[i] = t
+	done := make([]chan struct{}, len(pkgs))
+	for i := range done {
+		done[i] = make(chan struct{})
+	}
+	// A goroutine per package waits for its imports, then for a slot.
+	slots := make(chan struct{}, max(1, maxJobs()))
+	var wg sync.WaitGroup
+	for i := range pkgs {
+		wg.Go(func() {
+			defer close(done[i])
+			var imports []string
+			for _, imp := range pkgs[i].Pkg.Imports() {
+				if j, ok := index[imp.Path()]; ok && j != i {
+					<-done[j]
+					imports = append(imports, imp.Path())
 				}
-				debugTags("read %s key %s: %d tags %s", path, ip.Key, len(t), t.Hash())
 			}
-			return
-		}
-		t := cg.ComputeEscTags(pkgs[i])
-		debugTags("computed %s key %s: %d tags %s", path, ip.Key, len(t), t.Hash())
-		if data, err := json.Marshal(t); err == nil {
-			_ = os.MkdirAll(filepath.Dir(file), 0o755) // a failed write only costs a recomputation
-			_ = loader.WriteAtomic(file, data)
-		}
-		tags[i] = t
-	})
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			tags[i] = b.packageTags(lp, cg, pkgs[i], byPath, depTagsSig(imports, index, tags))
+			cg.AddImportTags(pkgs[i], tags[i])
+		})
+	}
+	wg.Wait()
 	byPkg := make(map[*ssa.Package]codegen.EscTags, len(pkgs))
 	b.escHash = make(map[string]string, len(pkgs))
 	for i, sp := range pkgs {
@@ -69,6 +72,67 @@ func (b *build) escapeTags(lp *loader.Program, cg *codegen.Program, pkgs []*ssa.
 		b.escHash[sp.Pkg.Path()] = tags[i].Hash()
 	}
 	cg.SetImportTags(byPkg)
+}
+
+// depTagsSig is the part of a package's tag cache key that comes from the
+// tags of its imports (tags[index[path]], done).
+func depTagsSig(imports []string, index map[string]int, tags []codegen.EscTags) string {
+	slices.Sort(imports)
+	h := sha256.New()
+	for _, path := range imports {
+		fmt.Fprintf(h, "%s=%s\n", path, tags[index[path]].Hash())
+	}
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
+// packageTags returns the tags of sp: computed when it is loaded from
+// source (and cached), else read from the cache. deps is depTagsSig.
+func (b *build) packageTags(lp *loader.Program, cg *codegen.Program, sp *ssa.Package, byPath map[string]*packages.Package, deps string) codegen.EscTags {
+	path := sp.Pkg.Path()
+	ip := lp.Incremental[path]
+	if ip == nil || ip.Key == "" || byPath[path] == nil {
+		if os.Getenv("MARMOT_DEBUG_TAGS") != "" {
+			debugTags("none %s ip=%v key=%v all=%v", path, ip != nil, ip != nil && ip.Key != "", byPath[path] != nil)
+		}
+		return nil
+	}
+	key := ip.Key + "-" + deps
+	file := b.escTagsPath(key)
+	if !ip.FromSource {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			debugTags("miss %s read %v", path, err)
+			b.tagMu.Lock()
+			b.tagMiss = append(b.tagMiss, path)
+			b.tagMu.Unlock()
+			return nil
+		}
+		var t codegen.EscTags
+		if json.Unmarshal(data, &t) != nil {
+			return nil
+		}
+		debugTags("read %s key %s: %d tags %s", path, key, len(t), t.Hash())
+		return t
+	}
+	t := cg.ComputeEscTags(sp)
+	debugTags("computed %s key %s: %d tags %s", path, key, len(t), t.Hash())
+	if data, err := json.Marshal(t); err == nil {
+		_ = os.MkdirAll(filepath.Dir(file), 0o755) // a failed write only costs a recomputation
+		_ = loader.WriteAtomic(file, data)
+	}
+	return t
+}
+
+// tagSourceNext is tagSource for the next try: this try's and its misses.
+func (b *build) tagSourceNext() map[string]bool {
+	out := maps.Clone(b.tagSource)
+	if out == nil {
+		out = map[string]bool{}
+	}
+	for _, p := range b.tagMiss {
+		out[p] = true
+	}
+	return out
 }
 
 func (b *build) escTagsPath(key string) string {
@@ -159,4 +223,30 @@ func debugTags(format string, args ...any) {
 		fmt.Fprintf(w, format+"\n", args...)
 		w.Close()
 	}
+}
+
+// checkEscTags reports MARMOT_CHECK_ESC_TAGS=1: the build loads every
+// package from source (cached modules are still used) and checks its escape
+// tags (checkTagsSound).
+func checkEscTags() bool { return os.Getenv("MARMOT_CHECK_ESC_TAGS") == "1" }
+
+// checkTagsSound is MARMOT_CHECK_ESC_TAGS=1: it analyses the program again as
+// a whole (every body visible, no tags) and fails when the separate build
+// says that a parameter does not escape where the whole program says it
+// may.
+func checkTagsSound(cg *codegen.Program, lp *loader.Program, pkgs []*ssa.Package, files map[*types.Package][]*ast.File, opts codegen.Options) error {
+	opts.Separate, opts.Facts, opts.AllocReport = false, nil, nil
+	whole, err := codegen.NewProgram(lp.SSA, pkgs, files, opts)
+	if err != nil {
+		return err
+	}
+	bad := cg.CheckTagsSound(whole)
+	if len(bad) == 0 {
+		return nil
+	}
+	n := len(bad)
+	if n > 20 {
+		bad = append(bad[:20], fmt.Sprintf("and %d more", n-20))
+	}
+	return fmt.Errorf("internal error: escape tags say that %d parameters do not escape, but they escape in the whole program. This is a compiler bug. Report it with this list:\n%s", n, strings.Join(bad, "\n"))
 }

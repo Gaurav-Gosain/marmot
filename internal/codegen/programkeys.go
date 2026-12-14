@@ -27,6 +27,8 @@ var programKeys = map[string][2]string{
 	"recMu":      {"neutral: a lock", "neutral: a lock"},
 	"mu":         {"neutral: a lock", "neutral: a lock"},
 	"escMu":      {"neutral: a lock", "neutral: a lock"},
+	"tagAdd":     {"neutral: a lock", "neutral: a lock"},
+	"tagsFinal":  {"neutral: a phase flag of the tag computation", "neutral: a phase flag of the tag computation"},
 	"syms":       {"neutral: a memo of symbol names, from the function and its package", "neutral: a memo of symbol names, from the function and its package"},
 	"locFiles":   {"neutral: a memo of file names, from the file and the trim options (flags)", "neutral: a memo of file names, from the file and the trim options (flags)"},
 	"wrDone":     {"neutral: a memo of paramWritten summaries over code the module may read", "neutral: a memo of paramWritten summaries over code the module may read"},

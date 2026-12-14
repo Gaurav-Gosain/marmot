@@ -134,6 +134,13 @@ type build struct {
 	parts          []codegen.Module // modules after the first of packages split in parts
 	partKeys       []string
 	partIDs        []partID // which package and part each of parts is (linkOrder)
+
+	// tagSource: packages loaded from source because an earlier try had no
+	// escape tags for them (their imports' tags changed). tagMiss collects
+	// such packages in this try (escapeTags).
+	tagSource map[string]bool
+	tagMiss   []string
+	tagMu     sync.Mutex
 }
 
 func (b *build) haveBackend() bool {
@@ -243,7 +250,7 @@ func build1(cfg Config) (*build, error) {
 	if errors.Is(err, errIncrementalMiss) {
 		// The program flags changed, or a cached module was removed.
 		b.logf("%v; building again", err)
-		b = &build{cfg: cfg, try: 1}
+		b = &build{cfg: cfg, try: 1, tagSource: b.tagSourceNext()}
 		out, err = b.run1()
 	}
 	if errors.Is(err, errIncrementalMiss) {
@@ -488,9 +495,10 @@ func (b *build) run1() (string, error) {
 	for _, p := range lp.All {
 		infos[p.Types] = p.TypesInfo
 	}
-	cg, err := codegen.NewProgram(lp.SSA, ssaPkgs, files, codegen.Options{GOOS: goos, TypesInfo: infos, FMABlocked: fmaBlocked, GOARCH: goarch, Sizes: lp.Sizes, FilePkgs: filePkgs, FileNames: fileNames, TrimDirs: trimDirNames, GoDialect: cfg.Dialect == "go", Release: cfg.Release, GoForGoroutines: b.tier0(), LineLocs: !b.tier0() && cfg.OptLevel != "0" && os.Getenv("MARMOT_LOC_COLS") != "1", NoptrSections: b.noptr(), GCVars: b.noptr() && !b.tier0() && os.Getenv("MARMOT_GCVARS") != "0", InitSections: initSections(goos), InitSnapshot: b.initSnapshot(), HomeInstances: b.homeInstances(), MergedGOROOT: lp.GOROOT, StdPkgs: stdPkgs(lp), XDefs: b.xdefs(),
+	opts := codegen.Options{GOOS: goos, TypesInfo: infos, FMABlocked: fmaBlocked, GOARCH: goarch, Sizes: lp.Sizes, FilePkgs: filePkgs, FileNames: fileNames, TrimDirs: trimDirNames, GoDialect: cfg.Dialect == "go", Release: cfg.Release, GoForGoroutines: b.tier0(), LineLocs: !b.tier0() && cfg.OptLevel != "0" && os.Getenv("MARMOT_LOC_COLS") != "1", NoptrSections: b.noptr(), GCVars: b.noptr() && !b.tier0() && os.Getenv("MARMOT_GCVARS") != "0", InitSections: initSections(goos), InitSnapshot: b.initSnapshot(), HomeInstances: b.homeInstances(), MergedGOROOT: lp.GOROOT, StdPkgs: stdPkgs(lp), XDefs: b.xdefs(),
 		Separate: b.incr, Facts: incrementalFacts(lp), KeepExported: keepExported, ReflectCall: reflectCall,
-		AllocReport: b.allocReport(), Race: cfg.Race, GPU: cfg.GPU != "", Reactor: reactorMode(cfg.BuildMode), ReactorMain: cfg.BuildMode == "workers"})
+		AllocReport: b.allocReport(), Race: cfg.Race, GPU: cfg.GPU != "", Reactor: reactorMode(cfg.BuildMode), ReactorMain: cfg.BuildMode == "workers"}
+	cg, err := codegen.NewProgram(lp.SSA, ssaPkgs, files, opts)
 	if err != nil {
 		return "", err
 	}
@@ -506,6 +514,18 @@ func (b *build) run1() (string, error) {
 	}
 	mods := make([]codegen.Module, n)
 	b.escapeTags(lp, cg, pkgs)
+	if len(b.tagMiss) > 0 && !b.allSource {
+		// A package loaded without its body has no cached tags for the
+		// tags of its imports: the next try loads it from source, so the
+		// output is that of a cold build.
+		sort.Strings(b.tagMiss)
+		return "", fmt.Errorf("%w: escape tags of %s", errIncrementalMiss, strings.Join(b.tagMiss, ", "))
+	}
+	if checkEscTags() && b.escHash != nil {
+		if err := checkTagsSound(cg, lp, ssaPkgs, files, opts); err != nil {
+			return "", err
+		}
+	}
 	pkgKeys := b.packageKeys(lp, cg, pkgs)
 	if b.canStream() {
 		st, err := b.startStream(n)

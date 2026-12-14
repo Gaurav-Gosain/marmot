@@ -216,14 +216,15 @@ func (p *Program) callWrites(q *wrQuery, c *ssa.Call, v ssa.Value) bool {
 // importWritten returns the written bits of fn from its package's tags
 // (key "w:" and the symbol; ComputeEscTags with MARMOT_ROCONV).
 func (p *Program) importWritten(fn *ssa.Function) (uint64, bool) {
-	if p.importTags == nil {
-		return 0, false
-	}
 	o := p.owner[fn]
-	if o == nil || p.importTags[o] == nil {
+	if o == nil {
 		return 0, false
 	}
-	t, ok := p.importTags[o]["w:"+p.symbol(fn)]
+	tags, _ := p.tagsOf(o)
+	if tags == nil {
+		return 0, false
+	}
+	t, ok := tags["w:"+p.symbol(fn)]
 	return t, ok
 }
 

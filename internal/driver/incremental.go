@@ -168,13 +168,15 @@ func (b *build) incrementalConfig(cfg *loader.Config) {
 	// Runtime's export data keeps its unexported names (rtexport), which
 	// code generation looks up, so it loads from export data like the rest.
 	cfg.NeedSource = func(p *packages.Package, base string) bool {
-		return !b.moduleCached(p, base)
+		return b.tagSource[p.PkgPath] || !b.moduleCached(p, base)
 	}
 	if b.frontEnd() {
 		// Only the program's own packages from source; std from its export data.
 		cfg.NeedSource = func(p *packages.Package, _ string) bool { return mainModule(p) }
 	}
-	if b.allSource {
+	if b.allSource || checkEscTags() {
+		// MARMOT_CHECK_ESC_TAGS compares with a whole program analysis,
+		// which needs every body.
 		cfg.NeedSource = func(*packages.Package, string) bool { return true }
 	}
 }

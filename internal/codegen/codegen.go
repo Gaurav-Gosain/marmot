@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Gaurav-Gosain/marmot/internal/genapi"
 	"github.com/Gaurav-Gosain/marmot/internal/loader"
@@ -138,11 +139,13 @@ func (e *Error) Error() string {
 // Program holds whole-program state shared by all module generators.
 // After NewProgram it is read only, so modules can be generated in parallel.
 type Program struct {
-	verifyOnce sync.Once                // verifyEnv
-	verifyEnvV *ssacheck.Env            // what the escape checker needs (verifyenv.go)
-	passcheck  ssacheck.Set             // the per-compile checkers this compile runs (MARMOT_PASSCHECK)
-	importTags map[*ssa.Package]EscTags // escape tags of every package (esctags.go)
-	wrDone     map[wrKey]bool           // paramWritten summaries (roconv.go); guarded by escMu
+	verifyOnce sync.Once                                // verifyEnv
+	verifyEnvV *ssacheck.Env                            // what the escape checker needs (verifyenv.go)
+	passcheck  ssacheck.Set                             // the per-compile checkers this compile runs (MARMOT_PASSCHECK)
+	importTags atomic.Pointer[map[*ssa.Package]EscTags] // escape tags of the packages (esctags.go); nil: no tags
+	tagAdd     sync.Mutex                               // serializes AddImportTags
+	tagsFinal  bool                                     // SetImportTags ran
+	wrDone     map[wrKey]bool                           // paramWritten summaries (roconv.go); guarded by escMu
 	opts       Options
 	allocMu    sync.Mutex // serializes writes to opts.AllocReport
 	recMu      sync.Mutex
