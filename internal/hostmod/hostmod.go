@@ -38,7 +38,7 @@ const Module = "github.com/Gaurav-Gosain/marmot"
 // internal/hostcall, which they use). Other lists of host packages derive from
 // this one (deploy/play/playfs.HostPackages); TestPackages checks it against the
 // root's directories.
-var Packages = []string{"web", "web/fetch", "web/webgl", "web/wgpu", "workers", "workers/d1", "vec", "linalg", "cpu", "mgo", "gpu", "internal/hostcall"}
+var Packages = []string{"web", "web/fetch", "web/webgl", "web/wgpu", "workers", "workers/d1", "workers/internal/rowscan", "vec", "linalg", "cpu", "mgo", "gpu", "internal/hostcall"}
 
 // dirs are the directories of the root that the host module holds: the
 // packages of Packages that are not inside another one.

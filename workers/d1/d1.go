@@ -18,6 +18,7 @@ import (
 	"io"
 
 	"github.com/Gaurav-Gosain/marmot/workers"
+	"github.com/Gaurav-Gosain/marmot/workers/internal/rowscan"
 )
 
 func init() { sql.Register("d1", Driver{}) }
@@ -104,6 +105,27 @@ type rows struct{ r *workers.Rows }
 func (r *rows) Columns() []string { return r.r.Columns() }
 func (r *rows) Close() error      { return r.r.Close() }
 
+// NextRow and ScanColumn make rows a driver.RowsColumnScanner: database/sql
+// then scans each column straight into its destination. The common cases
+// copy the value with no allocation. The others go through
+// sql.ConvertAssign, as the values of Next do.
+func (r *rows) NextRow() error {
+	if !r.r.Next() {
+		if err := r.r.Err(); err != nil {
+			return err
+		}
+		return io.EOF
+	}
+	return nil
+}
+
+func (r *rows) ScanColumn(ctx driver.ScanContext, i int, dest any) error {
+	if rowscan.Column(r.r, i, dest) {
+		return nil
+	}
+	return sql.ConvertAssign(ctx, dest, r.r.Value(i))
+}
+
 func (r *rows) Next(dest []driver.Value) error {
 	if !r.r.Next() {
 		if err := r.r.Err(); err != nil {
@@ -118,9 +140,10 @@ func (r *rows) Next(dest []driver.Value) error {
 }
 
 var (
-	_ driver.ExecerContext    = (*conn)(nil)
-	_ driver.QueryerContext   = (*conn)(nil)
-	_ driver.ConnBeginTx      = (*conn)(nil)
-	_ driver.StmtExecContext  = (*stmt)(nil)
-	_ driver.StmtQueryContext = (*stmt)(nil)
+	_ driver.ExecerContext     = (*conn)(nil)
+	_ driver.QueryerContext    = (*conn)(nil)
+	_ driver.ConnBeginTx       = (*conn)(nil)
+	_ driver.StmtExecContext   = (*stmt)(nil)
+	_ driver.StmtQueryContext  = (*stmt)(nil)
+	_ driver.RowsColumnScanner = (*rows)(nil)
 )

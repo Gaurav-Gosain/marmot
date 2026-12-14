@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"time"
 	"unsafe"
+
+	"github.com/Gaurav-Gosain/marmot/workers/internal/rowscan"
 )
 
 // A D1Database is a D1 binding: Cloudflare's SQLite database.
@@ -339,6 +341,46 @@ func (r *Rows) Value(i int) any {
 		return nil
 	}
 	return r.vals[r.i*len(r.cols)+i].any()
+}
+
+func init() { rowscan.Column = scanColumn }
+
+// scanColumn is rowscan.Column: the cases where database/sql assigns the
+// value unchanged.
+func scanColumn(rows any, i int, dest any) bool {
+	r := rows.(*Rows)
+	if r.i < 0 || r.vals == nil || i < 0 || i >= len(r.cols) {
+		return false
+	}
+	v := r.vals[r.i*len(r.cols)+i]
+	switch d := dest.(type) {
+	case *int64:
+		if v.tag == tagInt {
+			*d = int64(v.n)
+			return true
+		}
+	case *int:
+		if v.tag == tagInt {
+			*d = int(int64(v.n))
+			return true
+		}
+	case *bool:
+		if v.tag == tagInt && v.n <= 1 {
+			*d = v.n == 1
+			return true
+		}
+	case *float64:
+		if v.tag == tagFloat {
+			*d = math.Float64frombits(v.n)
+			return true
+		}
+	case *string:
+		if v.tag == tagText {
+			*d = v.s
+			return true
+		}
+	}
+	return false
 }
 
 func (v value) any() any {
