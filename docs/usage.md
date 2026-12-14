@@ -944,6 +944,10 @@ A request body of any size reaches the handler. The Worker does not send status 
 To limit a body, wrap it in the handler: `r.Body = http.MaxBytesReader(w, r.Body, 10<<20)`.
 Cloudflare refuses request bodies larger than 100 MB.
 
+The method, the URL and the header values of a request point into one buffer of a few kilobytes.
+A string from the request that you keep after the response keeps this buffer in memory.
+To keep such a string for a long time, copy it with `strings.Clone`.
+
 A timer that a handler starts, such as `time.AfterFunc`, runs on time if it is due less than 25 seconds after the response.
 A timer that is due later runs at the next request.
 In the Durable Object of `workers.Listen`, a timer runs on time whenever it is due: the object's alarm starts it.

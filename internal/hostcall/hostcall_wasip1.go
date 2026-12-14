@@ -92,16 +92,23 @@ func Take(h int32) ([]byte, bool) {
 // Bytes reads a value from the host: read(p, n) copies at most n bytes to
 // p and returns the value's full length, or a negative number when there
 // is no value.
+//
+// Bytes first asks for the length (n = 0), then reads into a buffer of
+// that size: one allocation, and none for an empty value.
 func Bytes(read func(p *byte, n int32) int32) ([]byte, error) {
-	buf := make([]byte, 512)
+	n := read(nil, 0)
 	for {
-		n := read(&buf[0], int32(len(buf)))
 		if n < 0 {
 			return nil, errors.New("the host has no such value")
 		}
-		if int(n) <= len(buf) {
-			return buf[:n], nil
+		buf := make([]byte, n)
+		if n == 0 {
+			return buf, nil
 		}
-		buf = make([]byte, n)
+		m := read(&buf[0], n)
+		if m == n {
+			return buf, nil
+		}
+		n = m
 	}
 }

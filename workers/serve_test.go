@@ -1,7 +1,6 @@
 package workers
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -187,16 +186,50 @@ func TestServeAllocs(t *testing.T) {
 	defer func(h http.Handler) { handler = h }(handler)
 	handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
 	a0, a8 := serveAllocs(0), serveAllocs(8)
-	t.Logf("serve: %.0f allocations with no request header, %.0f with 8", a0, a8)
-	if a0 > maxServeAllocs || a8-a0 > 8*maxHeaderAllocs {
-		t.Errorf("serve: %.0f allocations with no request header (at most %d), %.1f per header (at most %d)", a0, maxServeAllocs, (a8-a0)/8, maxHeaderAllocs)
+	body := []byte("hello\n")
+	handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(body)
+	})
+	aw := serveAllocs(0)
+	t.Logf("serve: %.0f allocations with no request header, %.0f with 8; a handler that sets a header and writes: %.0f", a0, a8, aw)
+	if a0 > maxServeAllocs || a8-a0 > max8HeaderAllocs || aw-a0 > maxWriteAllocs {
+		t.Errorf("serve: %.0f allocations with no request header (at most %d), %.0f more with 8 (at most %d), %.0f more to set a header and write (at most %d)",
+			a0, maxServeAllocs, a8-a0, max8HeaderAllocs, aw-a0, maxWriteAllocs)
 	}
 }
 
 // The allocation bounds of TestServeAllocs (gc, on the host).
 const (
-	maxServeAllocs  = 15
-	maxHeaderAllocs = 4
+	maxServeAllocs   = 7
+	max8HeaderAllocs = 3
+	maxWriteAllocs   = 3
 )
 
-var _ = bytes.NewReader
+func TestEncodeStart(t *testing.T) {
+	h := http.Header{"Cache-Control": {"no-store"}, "Set-Cookie": {"a=1", "b=2"}}
+	for _, ct := range []string{"", "text/html; charset=utf-8"} {
+		b := encodeStart(appendString(nil, "x"), h, ct)
+		if s, rest, err := readString(b); err != nil || s != "x" {
+			t.Fatalf("prefix: %q %v", s, err)
+		} else {
+			got, rest, err := decodeHeaders(rest, false)
+			if err != nil || len(rest) != 0 {
+				t.Fatalf("decode: %v, %d bytes left", err, len(rest))
+			}
+			want := h.Clone()
+			if ct != "" {
+				want.Set("Content-Type", ct)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("ct %q: %v, want %v", ct, got, want)
+			}
+		}
+	}
+	// The handler's map does not get the Content-Type (as in net/http).
+	w := &responseWriter{id: 1}
+	w.Write([]byte("<html>"))
+	if w.h.Get("Content-Type") != "" {
+		t.Errorf("Write set Content-Type %q in the handler's header", w.h.Get("Content-Type"))
+	}
+}

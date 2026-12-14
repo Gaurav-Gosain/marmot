@@ -67,8 +67,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/textproto"
+	"net/url"
 	"strconv"
+	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/Gaurav-Gosain/marmot/internal/hostcall"
 )
@@ -228,35 +232,119 @@ func readString(b []byte) (string, []byte, error) {
 	return string(b[4 : 4+n]), b[4+n:], nil
 }
 
-func decodeHeaders(b []byte, alias bool) (http.Header, []byte, error) {
+// readSpan is readString without the copy: the bytes stay in b.
+func readSpan(b []byte) ([]byte, []byte, error) {
+	if len(b) < 4 {
+		return nil, nil, errRecord
+	}
+	n := binary.LittleEndian.Uint32(b)
+	if uint32(len(b)-4) < n {
+		return nil, nil, errRecord
+	}
+	return b[4 : 4+n], b[4+n:], nil
+}
+
+// alias is a string of the bytes of b, with no copy. b must not change
+// afterwards: request records are written once, by the host, before Go
+// reads them.
+func alias(b []byte) string { return unsafe.String(unsafe.SliceData(b), len(b)) }
+
+// decodeHeaders decodes a header list. With share, the values are
+// substrings of b, which they keep alive (use it for records, not for a
+// fetch result, whose body follows the headers). All values share one
+// []string.
+func decodeHeaders(b []byte, share bool) (http.Header, []byte, error) {
 	if len(b) < 4 {
 		return nil, nil, errRecord
 	}
 	n := binary.LittleEndian.Uint32(b)
 	b = b[4:]
-	h := http.Header{}
-	for range n {
-		var k, v string
+	if n > uint32(len(b)/8) {
+		return nil, nil, errRecord // each name and value has a 4-byte length
+	}
+	h := make(http.Header, n)
+	vals := make([]string, n)
+	var names []byte // the canonical names that are not in commonNames
+	for i := range vals {
+		var kb, vb []byte
 		var err error
-		if k, b, err = readString(b); err != nil {
+		if kb, b, err = readSpan(b); err != nil {
 			return nil, nil, err
 		}
-		if v, b, err = readString(b); err != nil {
+		if vb, b, err = readSpan(b); err != nil {
 			return nil, nil, err
 		}
-		h.Add(k, v)
+		k := headerName(kb, &names, len(b))
+		if share {
+			vals[i] = alias(vb)
+		} else {
+			vals[i] = string(vb)
+		}
+		if vs, ok := h[k]; ok {
+			h[k] = append(vs, vals[i])
+		} else {
+			h[k] = vals[i : i+1 : i+1]
+		}
 	}
 	return h, b, nil
 }
 
+// headerName returns textproto.CanonicalMIMEHeaderKey of name b. A name
+// in lower case (as Workers gives it) comes from commonNames, or is
+// written into *names, which then holds the canonical names of a record
+// (rest: the bytes left in the record, an upper bound of their size).
+func headerName(b []byte, names *[]byte, rest int) string {
+	if s, ok := commonNames[alias(b)]; ok {
+		return s
+	}
+	for _, c := range b {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+			return textproto.CanonicalMIMEHeaderKey(string(b))
+		}
+	}
+	if cap(*names)-len(*names) < len(b) {
+		*names = make([]byte, 0, len(b)+rest)
+	}
+	start := len(*names)
+	up := true
+	for _, c := range b {
+		if up && 'a' <= c && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		*names = append(*names, c)
+		up = c == '-'
+	}
+	return alias((*names)[start:])
+}
+
+// commonNames maps the lower-case names of common request headers to
+// their canonical form.
+var commonNames = func() map[string]string {
+	m := map[string]string{}
+	for _, k := range []string{
+		"accept", "accept-charset", "accept-encoding", "accept-language", "authorization",
+		"cache-control", "cdn-loop", "cf-connecting-ip", "cf-ipcountry", "cf-ray", "cf-visitor",
+		"cf-worker", "connection", "content-length", "content-type", "cookie", "host",
+		"if-match", "if-modified-since", "if-none-match", "origin", "pragma", "priority", "range",
+		"referer", "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "sec-fetch-dest",
+		"sec-fetch-mode", "sec-fetch-site", "sec-fetch-user", "sec-websocket-extensions",
+		"sec-websocket-key", "sec-websocket-protocol", "sec-websocket-version", "true-client-ip",
+		"upgrade", "upgrade-insecure-requests", "user-agent", "x-forwarded-for",
+		"x-forwarded-proto", "x-real-ip",
+	} {
+		m[k] = textproto.CanonicalMIMEHeaderKey(k)
+	}
+	return m
+}()
+
 // decodeRequest builds the request of a record and its body, with
-// context ctx.
+// context ctx. The method, URL and header values are substrings of rec.
 func decodeRequest(ctx context.Context, id int32, rec, body []byte) (*http.Request, error) {
-	method, rest, err := readString(rec)
+	mb, rest, err := readSpan(rec)
 	if err != nil {
 		return nil, err
 	}
-	url, rest, err := readString(rest)
+	ub, rest, err := readSpan(rest)
 	if err != nil {
 		return nil, err
 	}
@@ -266,40 +354,66 @@ func decodeRequest(ctx context.Context, id int32, rec, body []byte) (*http.Reque
 	}
 	// The record ends with the length of a streamed body ("-1": unknown),
 	// or "" when the body came whole.
-	var stream string
+	var stream []byte
 	if len(rest) > 0 {
-		if stream, _, err = readString(rest); err != nil {
+		if stream, _, err = readSpan(rest); err != nil {
 			return nil, err
 		}
 	}
-	r, err := http.NewRequest(method, url, bytes.NewReader(body))
+	raw := alias(ub)
+	r, err := http.NewRequestWithContext(ctx, alias(mb), raw, nil)
 	if err != nil {
 		return nil, err
 	}
-	if stream != "" {
-		r.Header = h
-		r.Host = r.URL.Host
-		r.RequestURI = r.URL.RequestURI()
-		r.RemoteAddr = h.Get("Cf-Connecting-Ip")
-		r.ContentLength, err = strconv.ParseInt(stream, 10, 64)
+	r.Header = h
+	r.Host = r.URL.Host
+	r.RequestURI = requestURI(raw, r.URL)
+	r.RemoteAddr = h.Get("Cf-Connecting-Ip")
+	switch {
+	case len(stream) > 0:
+		r.ContentLength, err = strconv.ParseInt(alias(stream), 10, 64)
 		if err != nil {
 			r.ContentLength = -1
 		}
-		r.Body = &bodyReader{id: id}
-		r = r.WithContext(ctx)
-		r.Body.(*bodyReader).ctx = ctx
-		return r, nil
-	}
-	r.Header = h
-	r.Host = r.URL.Host
-	r.RequestURI = r.URL.RequestURI()
-	r.RemoteAddr = h.Get("Cf-Connecting-Ip")
-	r.ContentLength = int64(len(body))
-	if len(body) == 0 {
+		r.Body = &bodyReader{id: id, ctx: ctx}
+	case len(body) == 0:
 		r.Body = http.NoBody
+	default:
+		b := &wholeBody{}
+		b.Reset(body)
+		r.Body = b
+		r.ContentLength = int64(len(body))
 	}
-	return r.WithContext(ctx), nil
+	return r, nil
 }
+
+// requestURI returns u.RequestURI(): the part of raw (the URL that u was
+// parsed from) from the path on, when it is the same string.
+func requestURI(raw string, u *url.URL) string {
+	i := strings.Index(raw, "://")
+	if i < 0 || u.Opaque != "" {
+		return u.RequestURI()
+	}
+	j := strings.IndexByte(raw[i+3:], '/')
+	if j < 0 {
+		return u.RequestURI()
+	}
+	t := raw[i+3+j:]
+	p := u.EscapedPath()
+	if p == "" || !strings.HasPrefix(t, p) {
+		return u.RequestURI()
+	}
+	q := t[len(p):]
+	if q == "" && u.RawQuery == "" && !u.ForceQuery || len(q) > 0 && q[0] == '?' && q[1:] == u.RawQuery && (u.ForceQuery || u.RawQuery != "") {
+		return t
+	}
+	return u.RequestURI()
+}
+
+// wholeBody is a request body that came whole.
+type wholeBody struct{ bytes.Reader }
+
+func (*wholeBody) Close() error { return nil }
 
 // bodyReader reads a streamed request body: each Read that finds no
 // buffered bytes asks the host for the next chunk and waits for it. Only
@@ -341,30 +455,63 @@ func (b *bodyReader) Close() error { return nil }
 // the first Write (or WriteHeader), then each Write as it comes.
 type responseWriter struct {
 	id      int32
-	h       http.Header
+	h       http.Header // made at the first call of Header
 	started bool
 }
 
-func (w *responseWriter) Header() http.Header { return w.h }
+func (w *responseWriter) Header() http.Header {
+	if w.h == nil {
+		w.h = http.Header{}
+	}
+	return w.h
+}
 
-func (w *responseWriter) WriteHeader(status int) {
+func (w *responseWriter) WriteHeader(status int) { w.start(status, "text/plain; charset=utf-8") }
+
+// start sends the status and the headers, with Content-Type ct when the
+// handler set none. As in net/http, ct goes only to the client: the
+// handler's header map does not change.
+func (w *responseWriter) start(status int, ct string) {
 	if w.started {
 		return
 	}
 	w.started = true
-	if w.h.Get("Content-Type") == "" {
-		w.h.Set("Content-Type", "text/plain; charset=utf-8")
+	if w.h.Get("Content-Type") != "" {
+		ct = ""
 	}
-	rec := encodeHeaders(nil, w.h)
-	respStart(w.id, int32(status), bytesPtr(rec), int32(len(rec)))
+	hdrBuf.Lock()
+	b := encodeStart(hdrBuf.b[:0], w.h, ct)
+	// The host copies the headers during the call.
+	respStart(w.id, int32(status), bytesPtr(b), int32(len(b)))
+	hdrBuf.b = b[:0]
+	hdrBuf.Unlock()
+}
+
+// encodeStart appends the header list of h to b, with Content-Type ct
+// added when ct is not "".
+func encodeStart(b []byte, h http.Header, ct string) []byte {
+	start := len(b)
+	b = encodeHeaders(b, h)
+	if ct != "" {
+		b = appendString(appendString(b, "Content-Type"), ct)
+		binary.LittleEndian.PutUint32(b[start:], binary.LittleEndian.Uint32(b[start:])+1)
+	}
+	return b
+}
+
+// hdrBuf holds the encoded response headers while respStart runs.
+var hdrBuf struct {
+	sync.Mutex
+	b []byte
 }
 
 func (w *responseWriter) Write(b []byte) (int, error) {
 	if !w.started {
+		ct := ""
 		if w.h.Get("Content-Type") == "" {
-			w.h.Set("Content-Type", http.DetectContentType(b))
+			ct = http.DetectContentType(b)
 		}
-		w.WriteHeader(http.StatusOK)
+		w.start(http.StatusOK, ct)
 	}
 	if len(b) > 0 {
 		respWrite(w.id, bytesPtr(b), int32(len(b)))
@@ -377,7 +524,7 @@ func (w *responseWriter) Flush() {}
 
 // serve runs the handler for request id.
 func serve(id int32) {
-	w := &responseWriter{id: id, h: http.Header{}}
+	w := &responseWriter{id: id}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancels.Lock()
 	cancels.m[id] = cancel
@@ -391,7 +538,7 @@ func serve(id int32) {
 	defer func() {
 		if p := recover(); p != nil {
 			if !w.started {
-				w.h.Set("Content-Type", "text/plain; charset=utf-8")
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 				w.WriteHeader(http.StatusInternalServerError)
 				io.WriteString(w, "internal server error\n")
 			}
