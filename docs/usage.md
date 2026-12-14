@@ -965,6 +965,11 @@ D1 has no interactive transactions. Use `Batch` to run statements as one atomic 
 `BeginTx` returns an error. An integer beyond 2^53 does not go to D1 or come back from it as
 an integer.
 
+A query reads all its rows into one buffer. A scan into `*int64`, `*int`, `*bool`, `*float64` or
+`*string` allocates no memory. A string that you scan points into that buffer. The buffer stays
+in memory while you keep the string. To keep a few strings of a large result, copy them with
+`strings.Clone`.
+
 ## Cached code generation
 
 `marmot generate ./...` runs `//go:generate` directives like `go generate`, and remembers what
