@@ -26,7 +26,7 @@ func platformDevice() *Device {
 	if err != nil || dev == nil {
 		return nil
 	}
-	return &Device{name: "webgpu", be: &webBackend{dev: dev, queue: dev.GetQueue(), pipes: map[pipeKey]*wgpu.ComputePipeline{}}}
+	return &Device{name: "webgpu", be: &webBackend{dev: dev, queue: dev.GetQueue(), pipes: map[pipeKey]webPipe{}}}
 }
 
 type pipeKey struct {
@@ -34,18 +34,27 @@ type pipeKey struct {
 	block Dim
 }
 
+// webPipe is a compute pipeline and the layout of its bind group.
+type webPipe struct {
+	pipe   *wgpu.ComputePipeline
+	layout *wgpu.BindGroupLayout
+}
+
 // webBackend runs kernels as WebGPU compute shaders.
 type webBackend struct {
 	dev   *wgpu.Device
 	queue *wgpu.Queue
-	pipes map[pipeKey]*wgpu.ComputePipeline
+	pipes map[pipeKey]webPipe
 }
 
 // pipeline returns the pipeline of info's shader for blocks of size b: the
-// shader's block size is a constant, set in its text.
-func (w *webBackend) pipeline(info *Info, b Dim) *wgpu.ComputePipeline {
+// shader's block size is a constant, set in its text. The bind group
+// layout comes from info: a layout from the shader ("auto") leaves out the
+// bindings that the shader does not use, such as a slice of which the
+// kernel only takes the length.
+func (w *webBackend) pipeline(info *Info, b Dim) webPipe {
 	k := pipeKey{info, b}
-	if p := w.pipes[k]; p != nil {
+	if p, ok := w.pipes[k]; ok {
 		return p
 	}
 	u := func(v uint32) string { return strconv.FormatUint(uint64(v), 10) + "u" }
@@ -54,12 +63,38 @@ func (w *webBackend) pipeline(info *Info, b Dim) *wgpu.ComputePipeline {
 	if err != nil {
 		panic(fmt.Sprintf("gpu: kernel %s: %v", info.Name, err))
 	}
-	p, err := w.dev.CreateComputePipeline(&wgpu.ComputePipelineDescriptor{Label: info.Name, Compute: wgpu.ProgrammableStageDescriptor{Module: mod, EntryPoint: "main"}})
+	var entries []wgpu.BindGroupLayoutEntry
+	entry := func(binding int, t wgpu.BufferBindingType) {
+		entries = append(entries, wgpu.BindGroupLayoutEntry{Binding: uint32(binding), Visibility: wgpu.ShaderStageCompute, Buffer: wgpu.BufferBindingLayout{Type: t}})
+	}
+	for _, p := range info.Params {
+		switch {
+		case p.Binding >= 0 && p.Written:
+			entry(p.Binding, wgpu.BufferBindingTypeStorage)
+		case p.Binding >= 0:
+			entry(p.Binding, wgpu.BufferBindingTypeReadOnlyStorage)
+		}
+	}
+	if info.Uniform >= 0 {
+		entry(info.Uniform, wgpu.BufferBindingTypeUniform)
+	}
+	if info.Err >= 0 {
+		entry(info.Err, wgpu.BufferBindingTypeStorage)
+	}
+	bl, err := w.dev.CreateBindGroupLayout(&wgpu.BindGroupLayoutDescriptor{Label: info.Name, Entries: entries})
 	if err != nil {
 		panic(fmt.Sprintf("gpu: kernel %s: %v", info.Name, err))
 	}
-	w.pipes[k] = p
-	return p
+	pl, err := w.dev.CreatePipelineLayout(&wgpu.PipelineLayoutDescriptor{Label: info.Name, BindGroupLayouts: []*wgpu.BindGroupLayout{bl}})
+	if err != nil {
+		panic(fmt.Sprintf("gpu: kernel %s: %v", info.Name, err))
+	}
+	p, err := w.dev.CreateComputePipeline(&wgpu.ComputePipelineDescriptor{Label: info.Name, Layout: pl, Compute: wgpu.ProgrammableStageDescriptor{Module: mod, EntryPoint: "main"}})
+	if err != nil {
+		panic(fmt.Sprintf("gpu: kernel %s: %v", info.Name, err))
+	}
+	w.pipes[k] = webPipe{p, bl}
+	return w.pipes[k]
 }
 
 func (w *webBackend) launch(info *Info, fn any, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{} {
@@ -120,7 +155,7 @@ func (w *webBackend) launch(info *Info, fn any, grid Grid, block Block, args []a
 		errWord = make([]byte, 4)
 		reads = append(reads, readback{buf: buf, dst: errWord})
 	}
-	group, err := w.dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Label: info.Name, Layout: pipe.GetBindGroupLayout(0), Entries: entries})
+	group, err := w.dev.CreateBindGroup(&wgpu.BindGroupDescriptor{Label: info.Name, Layout: pipe.layout, Entries: entries})
 	if err != nil {
 		panic(fmt.Sprintf("gpu: kernel %s: %v", info.Name, err))
 	}
@@ -129,7 +164,7 @@ func (w *webBackend) launch(info *Info, fn any, grid Grid, block Block, args []a
 		panic(fmt.Sprintf("gpu: kernel %s: %v", info.Name, err))
 	}
 	pass := enc.BeginComputePass(nil)
-	pass.SetPipeline(pipe)
+	pass.SetPipeline(pipe.pipe)
 	pass.SetBindGroup(0, group, nil)
 	pass.DispatchWorkgroups(g.X, g.Y, g.Z)
 	pass.End()
