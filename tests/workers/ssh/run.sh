@@ -244,6 +244,37 @@ s.on("error", () => {});' "$port"
 		;;
 	esac
 }
+# wsay MSG: one WebSocket to /later (main.go serveLater, in the Durable
+# Object): sends MSG and prints the answer.
+wsay() {
+	"$NODE" -e '
+const ws = new WebSocket(process.argv[1]);
+const t = setTimeout(() => { console.log("no answer"); process.exit(0); }, 10000);
+ws.binaryType = "arraybuffer";
+ws.onopen = () => ws.send(process.argv[2]);
+ws.onmessage = (e) => { console.log(typeof e.data === "string" ? e.data : new TextDecoder().decode(e.data)); clearTimeout(t); ws.close(); process.exit(0); };
+ws.onerror = () => { console.log("websocket error"); process.exit(0); };' "ws://127.0.0.1:$port/later" "$1"
+}
+# objlater: a WebSocket handler in the Durable Object starts a 30 s
+# time.AfterFunc, and the object then gets no event until the check. The
+# timer must run on time, from the object's alarm: with MARMOT_TEST_ALARMS
+# set, worker.mjs logs each alarm that calls Go. (A local workerd keeps the
+# object in memory, so a plain timeout would also run the timer on time.)
+# It runs first in its server: the SSH sessions start a ticker, whose
+# timeouts would run the timer too.
+objlater() {
+	n0=$(wc -l < "$work/wrangler.log")
+	a=$(wsay "set 30000")
+	sleep 33
+	st=$(wsay state)
+	al=$(tail -n +$((n0 + 1)) "$work/wrangler.log" | grep -c 'marmot: an alarm calls Go')
+	if [ "$a" = set ] && [ "$st" = "on time" ] && [ "$al" -gt 0 ]; then
+		echo "ok   a timer due 30 s after the last object event runs on time, from the alarm"
+	else
+		echo "FAIL a timer due 30 s after the last object event runs on time: set: $a, state: $st, alarms that called Go: $al"
+		fail=1
+	fi
+}
 vars=${SSH_VARS:-}
 [ -n "$vars" ] || vars='{}'
 for mode in object plain; do
@@ -254,6 +285,7 @@ for mode in object plain; do
   "main": "dist/worker.mjs",
   "compatibility_date": "2026-11-01",
   "durable_objects": { "bindings": [{ "name": "MARMOT_OBJECT", "class_name": "MarmotObject" }] },
+  "vars": { "MARMOT_TEST_ALARMS": "1" },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MarmotObject"] }]
 }
 EOF
@@ -265,6 +297,7 @@ EOF
 		stop
 		continue
 	fi
+	[ $mode = object ] && objlater
 	sshrun "$mode, mlkem768x25519, whole messages" 0 mlkem768x25519-sha256
 	sshrun "$mode, curve25519, 1-byte messages" 1 curve25519-sha256
 	sshrun "$mode, mlkem768x25519, 7-byte messages" 7 mlkem768x25519-sha256

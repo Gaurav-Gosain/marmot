@@ -1142,6 +1142,9 @@ export class MarmotObject {
     alarmAt = Infinity;
     if (stopped) return;
     env = this.bindings;
+    // A test hook (tests/workers/ssh/run.sh): with the Worker var
+    // MARMOT_TEST_ALARMS set, each alarm that calls Go says so in the log.
+    if (this.bindings["MARMOT_TEST_ALARMS"]) console.error("marmot: an alarm calls Go");
     after(call(() => ex.marmot_host_tick()));
   }
 }

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,6 +29,11 @@ func main() {
 		panic(err)
 	}
 	go serveSSH(l)
+	ll, err := workers.Listen("/later")
+	if err != nil {
+		panic(err)
+	}
+	go serveLater(ll)
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "ssh over a WebSocket at /ssh")
 	})
@@ -224,6 +230,55 @@ func serveSSH(l net.Listener) {
 			go tick()
 		}
 		go handle(c, cfg)
+	}
+}
+
+// serveLater serves the WebSockets of /later (run.sh, object mode). A
+// message "set MS" starts a time.AfterFunc of MS ms, answers "set" and
+// closes. The timer records "on time" or how late it ran under the key
+// "object". A message "state" answers that record. With no event in the
+// object after the "set", only the object's alarm can run the timer on
+// time.
+func serveLater(l net.Listener) {
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			fmt.Println("accept:", err)
+			return
+		}
+		go func() {
+			defer c.Close()
+			b := make([]byte, 64)
+			n, err := c.Read(b)
+			if err != nil {
+				return
+			}
+			msg := string(b[:n])
+			if msg == "state" {
+				gateMu.Lock()
+				s := states["object"]
+				gateMu.Unlock()
+				io.WriteString(c, s)
+				return
+			}
+			ms, err := strconv.Atoi(strings.TrimPrefix(msg, "set "))
+			if err != nil || ms <= 0 {
+				io.WriteString(c, "bad message")
+				return
+			}
+			d := time.Duration(ms) * time.Millisecond
+			set := time.Now()
+			setState("object", "set")
+			time.AfterFunc(d, func() {
+				late := time.Since(set) - d
+				if late < 1500*time.Millisecond {
+					setState("object", "on time")
+				} else {
+					setState("object", "late "+late.Round(100*time.Millisecond).String())
+				}
+			})
+			io.WriteString(c, "set")
+		}()
 	}
 }
 

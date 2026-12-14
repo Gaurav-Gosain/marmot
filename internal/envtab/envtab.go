@@ -214,6 +214,7 @@ var Table = []Var{
 	{Name: "MARMOT_SPEC_DEBUG", Kind: Debug, Default: "off", Area: "codegen", Note: "shows why a specialization rewrite dropped"},
 	{Name: "MARMOT_SPEC_DUMP", Kind: Debug, Default: "off", Area: "codegen", Note: "=DIR dumps specialized sources"},
 	{Name: "MARMOT_SSASTATS", Kind: Debug, Default: "off", Area: "codegen", Note: "=FILE SSA instruction and MLIR size stats"},
+	{Name: "MARMOT_TEST_ALARMS", Kind: Debug, Default: "off", Area: "workers", Note: "Worker var: worker.mjs logs each Durable Object alarm that calls Go (tests/workers/ssh)"},
 	{Name: "MARMOT_CHECK_LINKS", Kind: Debug, Default: "off", Area: "driver", Note: "=1 checks link order records of symbol copies; fails the build"},
 	{Name: "MARMOT_DEBUG_TAGS", Kind: Debug, Default: "off", Area: "driver", Note: "=FILE logs escape tag loading"},
 	{Name: "MARMOT_LINKMAP", Kind: Debug, Default: "off", Area: "driver", Note: "=FILE darwin linker map"},
