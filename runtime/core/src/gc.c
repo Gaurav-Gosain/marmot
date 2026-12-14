@@ -20,7 +20,28 @@ uint32_t gc_mu_state(void) { return __atomic_load_n((uint32_t *)&gc_mu.state, __
 static int gc_trace;  // MARMOT_GCTRACE: 1 a line per cycle, 2 also the heap by size class
 static bool gc_trace_marmot;  // MARMOT_GCTRACE set (gc_trace is also 1 for GODEBUG gctrace)
 static _Atomic uint64_t num_gc;
+// gc_done: bumped after each cycle has released gc_mu, a futex word for the
+// allocations that wait for a cycle (gc_wait_mu).
+static _Atomic uint32_t gc_done;
 static uint64_t pause_total_ns;
+
+// gc_wait_mu takes gc_mu for an allocation that wants a cycle, or returns
+// false once a cycle ended while it waited (gc_done moved from seq): that
+// cycle met the allocation's trigger, as gc's gcStart drops a trigger that a
+// finished cycle met. A plain lock let a goroutine that collects in a loop
+// (runtime.GC) release gc_mu and take it again before a woken waiter did,
+// so the allocations waited through many cycles with their Ps asleep
+// (pinned_lock_gc took over 120 s on a busy host, findings 39b). A release
+// without a cycle wakes no one here: the waiter tries again after 1 ms.
+static bool gc_wait_mu(uint32_t seq) {
+  _Atomic uint32_t *v = (_Atomic uint32_t *)&gc_mu.state;
+  for (;;) {
+    uint32_t s = 0;
+    if (atomic_compare_exchange_strong_explicit(v, &s, 1, memory_order_acquire, memory_order_relaxed)) return true;
+    if (atomic_load(&gc_done) != seq) return false;
+    os_futex_wait(&gc_done, seq, 1000000);
+  }
+}
 
 // Set while marking runs beside the program (MARMOT_GC_CONC=1), from the
 // first stop of a cycle to the second: pointer stores call rt_wb and new
@@ -1965,6 +1986,7 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
   sysmon_start();
 #endif
   uint64_t gen = atomic_load(&num_gc);
+  uint32_t done = atomic_load(&gc_done);
   // An allocation in a pinned section (procPin: m->locks > 0; sync.Pool's
   // poolChain grows there) does not start a cycle, as gc's gcStart returns
   // when mp.locks > 1: a stop of the world waits for an M with locks held.
@@ -2001,11 +2023,15 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
       if (vm && vm->rtlocks > 0) rt_throw("gc: a wait for a concurrent cycle with an rt_mutex held");
     }
     rt_entersyscall();
-    rt_lock_nocount(&gc_mu);
-    rt_exitsyscall();
-  } else {
-    rt_lock_nocount(&gc_mu);
   }
+  bool locked = true;
+  if (forced) {
+    rt_lock_nocount(&gc_mu);
+  } else {
+    locked = gc_wait_mu(done);
+  }
+  if (gc_conc) rt_exitsyscall();
+  if (!locked) return;
   if (!forced && (atomic_load(&num_gc) != gen || atomic_load(&heap_live) < gc_trigger)) {
     rt_unlock_nocount(&gc_mu);
     return;
@@ -2166,6 +2192,8 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
   }
   start_the_world();
   rt_unlock_nocount(&gc_mu);
+  atomic_fetch_add(&gc_done, 1);
+  os_futex_wake(&gc_done, true);
   if (wake) rt_ready(fing);
 }
 
