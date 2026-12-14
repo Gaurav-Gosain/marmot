@@ -914,6 +914,7 @@ On wasm, each goroutine has a 64 KiB stack. About 50,000 goroutines fit in the 4
 A program that starts more goroutines stops with an out of memory error.
 A local variable or buffer of more than 4 KiB goes to the heap, so that one frame does not fill
 the stack. Native builds keep values of up to 64 KiB in the frame.
+On wasm, one function keeps at most 7 KiB of these values in its frame. The rest go to the heap.
 A smaller stack, such as `MARMOT_STACKSIZE=16k`, lets more goroutines start.
 The deep calls of a dev build can then overflow it.
 
