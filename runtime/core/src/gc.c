@@ -2205,6 +2205,13 @@ RT_API void rt_gc_collect(void) {
   atomic_fetch_add(&num_forced_gc, 1);
   gc_collect(true);
   fin_wait();
+#if RT_OS_WASI
+  // One thread and no preemption: a goroutine that calls runtime.GC in a
+  // loop would otherwise never let another goroutine run. gc's GC parks the
+  // caller until the cycle ends, so other goroutines run there.
+  rt_m *m = getm();
+  if (m && m->curg && !m->locks && !m->rtlocks) rt_gosched();
+#endif
 }
 
 // debug.FreeOSMemory: a forced collection, then every free page goes back

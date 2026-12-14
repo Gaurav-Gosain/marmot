@@ -8,7 +8,9 @@ package main
 // gc_mu to the loop again and again and the program ran for minutes on a
 // busy host (pinned_lock_gc). The heap cap (the largest HeapAlloc the
 // loop sees before a collection) catches a heap that grows because the
-// waiters skip their cycles.
+// waiters skip their cycles. On wasm (one thread, no preemption) the loop
+// lets the workers run because runtime.GC yields after its cycle, as gc's
+// GC parks the caller.
 
 import (
 	"fmt"
