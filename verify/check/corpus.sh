@@ -4,6 +4,7 @@
 #   verify/check/corpus.sh [dir ...]
 # For each program: marmot emits go dialect MLIR; marmot-opt runs the go passes in the order
 # of the backend pipeline, so each checked pass sees the input it sees in a -release build:
+#   go-target-layout                      the x86-64 Linux data layout the go passes need
 #   go-strings, go-devirt, go-bool-pack   (not checked yet)
 #   go-escape                             verify/check -escape: every allocation put on the
 #                                         stack and every go.noescape summary
@@ -35,7 +36,7 @@ if [ "${1:-}" = -one ]; then
 		echo "nobuild $name"
 		exit 0
 	fi
-	if ! timeout "$T" "$BIN/marmot-opt" --go-strings --go-devirt --go-bool-pack "$in" >"$s1" 2>>"$W/$name.log"; then
+	if ! timeout "$T" "$BIN/marmot-opt" --go-target-layout --go-strings --go-devirt --go-bool-pack "$in" >"$s1" 2>>"$W/$name.log"; then
 		echo "bad $name: marmot-opt (passes before go-escape) failed"
 		exit 0
 	fi
