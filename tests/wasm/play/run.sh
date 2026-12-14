@@ -11,8 +11,10 @@
 # with modules of its own. OUT gets NAME-MODE.out (standard output),
 # NAME-MODE.err (standard error) and NAME-MODE.status ("build failed",
 # "built" for a web example, or how the run ended: "exit N", "signal NAME",
-# or "cut" after 2 s). cmp.sh compares two OUT directories. Prints one
-# line per example and mode. Exit status 0 unless the setup fails.
+# or "cut" after 2 s). An example in experr must fail to build with its
+# expected message: its status is "build error as expected", or "no build
+# error" when it builds or fails with another message. cmp.sh compares two
+# OUT directories. Prints one line per example and mode. Exit status 0 unless the setup fails.
 #
 # MARMOT_BIN names the marmot binary (default build/bin/marmot). NODE names
 # node (default node on PATH).
@@ -29,6 +31,9 @@ need_marmot; need_node
 ex=$1 out=$2
 shift 2
 modes=${*:-dev}
+# experr: NAME|TEXT per line, the examples that show a compile error and a
+# text their standard error must hold.
+experr="error|method Area has pointer receiver"
 mkdir -p "$out" || exit 2
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -72,6 +77,15 @@ for f in "$ex"/*.go "$ex"/*.mgo; do
 					"$NODE" tests/wasm/run.mjs "$d/$mode.wasm" > "$o.out" 2> "$o.err"
 			else
 				echo "build failed" > "$o.status"
+			fi
+		fi
+		[ -f "$o.out" ] || : > "$o.out"
+		want=$(printf '%s\n' "$experr" | sed -n "s/^$name|//p")
+		if [ -n "$want" ]; then
+			if [ "$(cat "$o.status")" = "build failed" ] && grep -qF "$want" "$o.err"; then
+				echo "build error as expected" > "$o.status"
+			else
+				echo "no build error" > "$o.status"
 			fi
 		fi
 		echo "$name $mode: $(cat "$o.status") ($(wc -c < "$o.out" | tr -d ' ') bytes out)"

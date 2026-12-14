@@ -103,9 +103,9 @@ while read -r n kind <&3; do
 		case " $modes " in *" release "*) MARMOT_FLAGS=-release run "$n-release" sh "tests/wasm/$n/run.sh" -marmot ;; esac ;;
 	play)
 		run "$n" sh "tests/wasm/$n/run.sh" "$play" "$work/play" $modes
-		# play reports how each example ended. A build that fails is a
-		# failure here.
-		if grep -l -x 'build failed' "$work"/play/*.status 2> /dev/null | sed 's|.*/|build failed: |' | grep .; then
+		# play reports how each example ended. A build that fails, or an
+		# example that should fail to build and does not, is a failure here.
+		if grep -l -x -E 'build failed|no build error' "$work"/play/*.status 2> /dev/null | sed 's|.*/|build failed: |' | grep .; then
 			failed="$failed play-build"
 		fi ;;
 	esac
