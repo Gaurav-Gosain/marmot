@@ -6,6 +6,7 @@ package driver
 // change objects, so they stay out of the package keys (noCodeEffect).
 var backendNoKey = []string{
 	"MARMOT_ADMIT_MB",
+	"MARMOT_BCE_REPORT",
 	"MARMOT_CACHE_MAX_MB",
 	"MARMOT_FAST_PARSE",
 	"MARMOT_GPU_REMARKS",

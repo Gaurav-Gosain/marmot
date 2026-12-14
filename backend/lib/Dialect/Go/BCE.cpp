@@ -290,6 +290,8 @@ struct GoBCEPass : marmot::go::impl::GoBCEBase<GoBCEPass> {
         getOperation().emitError("go-bce: cannot write report ") << report << ": " << ec.message();
         return signalPassFailure();
       }
+      // One write: modules compiled at once append to the same file.
+      os.SetUnbuffered();
       os << lines;
     }
   }

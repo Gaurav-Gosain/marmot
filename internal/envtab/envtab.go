@@ -248,6 +248,7 @@ var Table = []Var{
 	{Name: "MARMOT_GPU_FAST", Kind: Config, Default: "off", Area: "driver", Note: "=1 same as -gpu=fast: kernel math runs libdevice from the CUDA toolkit in -gpu builds"},
 	{Name: "MARMOT_GPU_STRICT", Kind: Config, Default: "off", Area: "driver", Note: "=1 makes a kernel func that cannot compile to PTX a build error in -gpu builds"},
 	{Name: "MARMOT_GPU_REMARKS", Kind: Debug, Default: "off", Area: "backend", Note: "prints why a loop did not become a kernel"},
+	{Name: "MARMOT_BCE_REPORT", Kind: Debug, Default: "off", Area: "backend", Note: "=FILE appends the go-bce report of each compiled module"},
 	{Name: "MARMOT_IRSTATS", Kind: Debug, Default: "off", Area: "backend", Note: "=FILE per-pass IR stats"},
 	{Name: "MARMOT_IRSTATS_FNS", Kind: Debug, Default: "off", Area: "backend", Note: "function filter for MARMOT_IRSTATS"},
 	{Name: "MARMOT_LOOPS_DEBUG", Kind: Debug, Default: "off", Area: "backend", Note: "loop pass debug lines"},

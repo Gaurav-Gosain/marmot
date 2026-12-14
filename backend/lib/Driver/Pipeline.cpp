@@ -1189,8 +1189,15 @@ bool runMLIRPasses(ParsedModule &pm, const std::string &input, const CompileOpti
         mpm.addPass(go::createGoBoolPack());
       if (opts.escape)
         mpm.addPass(go::createGoEscape());
-      if (opts.bce)
-        mpm.addPass(go::createGoBCE());
+      if (opts.bce) {
+        // MARMOT_BCE_REPORT=FILE: go-bce appends its report (verify/check
+        // -report) for every module this build compiles. Objects from the
+        // cache add no lines.
+        go::GoBCEOptions bo;
+        if (const char *f = getenv("MARMOT_BCE_REPORT"))
+          bo.report = f;
+        mpm.addPass(go::createGoBCE(bo));
+      }
       if (opts.openDefers)
         mpm.addPass(go::createGoOpenDefers());
     }
