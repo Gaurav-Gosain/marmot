@@ -131,7 +131,12 @@ no LLVM) reads the MLIR before and after the pass and the report, validates the 
 for every removal with its own implementation of the rules and its own dominance
 computation, and confirms that the report names exactly the checks that disappeared.
 `verify/check/corpus.sh` runs it over conformance programs; `go test ./verify/check` has
-negative cases that must be rejected. What this ties: the rule applications BCE.cpp makes on
+negative cases that must be rejected. Without `-modules`, corpus.sh checks only the package of
+each program. With `-modules`, it also checks every package module of a `-release` build: runtime
+and std too. `MARMOT_BCE_REPORT=FILE` makes the backend write its report during that build. The
+reports of the checked modules must give the same lines, so the checked modules are the ones the
+backend compiled. Over tests/run/core and bench/programs this checks 242,029 removals in 3,001
+modules. What this ties: the rule applications BCE.cpp makes on
 those programs are instances of the proved rules. It does not show BCE.cpp is right on other
 inputs.
 

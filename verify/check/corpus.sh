@@ -1,7 +1,13 @@
 #!/bin/sh
 # corpus.sh: re-check go-escape and go-bce on real compiler output for every program in the
 # given directories (default tests/run/core).
-#   verify/check/corpus.sh [dir ...]
+#   verify/check/corpus.sh [-modules] [dir ...]
+# Without -modules each program's own package is checked: the module that -emit mlir gives.
+# With -modules each program is also built -release, and every package module that the builds
+# put in the MLIR cache is checked as well: runtime, std and the program's other packages. The
+# builds run with MARMOT_BCE_REPORT, and the report lines of the checked modules must be the set
+# of lines the backend wrote. This shows that the checked modules are the ones the backend compiled. Start
+# from an empty build/cache: a module that a build takes from the cache is not checked.
 # For each program: marmot emits go dialect MLIR; marmot-opt runs the go passes in the order
 # of the backend pipeline, so each checked pass sees the input it sees in a -release build:
 #   go-target-layout                      the x86-64 Linux data layout the go passes need
@@ -27,12 +33,30 @@ export GOCACHE="$R/.work/gocache" # build cache inside the repo
 BIN=${CORPUS_BIN:-$R/build/bin}
 T=${CORPUS_TIMEOUT:-300}
 
+# -build WORKDIR NAME DIR TARGET: build one program -release with MARMOT_BCE_REPORT (for
+# -modules); prints "built NAME" or "nobuild NAME"
+if [ "${1:-}" = -build ]; then
+	W=$2 name=$3 dir=$4 target=$5
+	if (cd "$dir" && MARMOT_BCE_REPORT="$W/build.lines" timeout "$T" "$BIN/marmot" build -release -o "$W/$name.exe" "$target" >"$W/$name.log" 2>&1); then
+		echo "built $name"
+		rm -f "$W/$name.exe" "$W/$name.log"
+	else
+		echo "nobuild $name"
+	fi
+	exit 0
+fi
+
 # -one WORKDIR NAME DIR TARGET: check one program; prints one result line
 # "ok NAME REMOVALS STACK", "nobuild NAME" or "bad NAME: WHY"
-if [ "${1:-}" = -one ]; then
-	W=$2 name=$3 dir=$4 target=$5
+# -mod WORKDIR NAME FILE: check one cached package module the same way (NAME is m/KEY); its
+# report stays in WORKDIR/NAME.report for the comparison with the build's report
+if [ "${1:-}" = -one ] || [ "${1:-}" = -mod ]; then
+	mode=$1 W=$2 name=$3
 	in="$W/$name.mlir" s1="$W/$name.s1.mlir" pre="$W/$name.pre.mlir" post="$W/$name.bce.mlir" rep="$W/$name.report"
-	if ! (cd "$dir" && timeout "$T" "$BIN/marmot" build -O 2 -nocache -dialect=go -emit mlir -o "$in" "$target" >"$W/$name.log" 2>&1); then
+	if [ "$mode" = -mod ]; then
+		in=$4
+		: >"$W/$name.log"
+	elif ! (cd "$4" && timeout "$T" "$BIN/marmot" build -O 2 -nocache -dialect=go -emit mlir -o "$in" "$5" >"$W/$name.log" 2>&1); then
 		echo "nobuild $name"
 		exit 0
 	fi
@@ -59,12 +83,16 @@ if [ "${1:-}" = -one ]; then
 	case "$out" in
 	*" 0 without justification")
 		echo "ok $name $(wc -l <"$rep") ${stack:-0}"
-		rm -f "$in" "$s1" "$pre" "$post" "$rep" "$W/$name.log" ;;
+		rm -f "$s1" "$pre" "$post" "$W/$name.log"
+		[ "$mode" = -mod ] || rm -f "$in"
+		[ "$mode" = -mod ] || [ "${CORPUS_KEEP_REPORTS:-0}" = 1 ] || rm -f "$rep" ;;
 	*) printf 'bad %s: go-bce: %s\n' "$name" "$(echo "$out" | head -20)" ;;
 	esac
 	exit 0
 fi
 
+modules=0
+if [ "${1:-}" = -modules ]; then modules=1; shift; fi
 [ -x "$BIN/marmot" ] && [ -x "$BIN/marmot-opt" ] || { echo "corpus: no marmot or marmot-opt in $BIN"; exit 2; }
 # one work dir per run, so runs in the same tree do not overwrite each other; it is removed
 # when the run passes and kept (its path printed) for inspection when it fails
@@ -85,7 +113,24 @@ for dir in "${@:-tests/run/core}"; do
 	done
 done >"$W/list"
 # xargs splits on blanks; names and paths in the corpus have none
+# -modules checks each program's own package as without it (that module is not cached), and
+# keeps its report for the comparison with the build's report
+[ $modules = 1 ] && export CORPUS_KEEP_REPORTS=1
 tr '\t' ' ' <"$W/list" | xargs -P "${CORPUS_J:-4}" -n 3 sh "$R/verify/check/corpus.sh" -one "$W" >"$W/results"
+if [ $modules = 1 ]; then
+	# the modules the builds write to the MLIR cache of this tree (a file name is its key)
+	cache=${MARMOT_ROOT:-$R}/build/cache/mlir
+	: >"$W/stamp"
+	: >"$W/build.lines"
+	tr '\t' ' ' <"$W/list" | xargs -P "${CORPUS_J:-4}" -n 3 sh "$R/verify/check/corpus.sh" -build "$W" >"$W/builds"
+	grep '^nobuild ' "$W/builds" | sed 's/^nobuild /nobuild release:/' >>"$W/results"
+	mkdir -p "$W/m"
+	find "$cache" -name '*.mlir' -newer "$W/stamp" 2>/dev/null | sort | while read -r f; do
+		printf 'm/%s %s\n' "$(basename "$f" .mlir)" "$f"
+	done >"$W/modules"
+	echo "corpus: $(grep -c '^built ' "$W/builds") programs built, $(wc -l <"$W/modules") new modules in $cache"
+	xargs -P "${CORPUS_J:-4}" -n 2 sh "$R/verify/check/corpus.sh" -mod "$W" <"$W/modules" >>"$W/results"
+fi
 
 known=" ${CORPUS_SKIP_OK:-} "
 st=0 n=0 rem=0 stk=0 nob=0
@@ -101,10 +146,24 @@ while read -r kind name rest; do
 	*) echo "$name $rest"; st=1 ;;
 	esac
 done <"$W/results"
+if [ $modules = 1 ]; then
+	# the checked modules must be the ones the backend compiled: the same set of report lines
+	# (the builds compile a shared module more than once, so the build's lines repeat)
+	cat "$W"/*.report "$W"/m/*.report 2>/dev/null | sort -u >"$W/modules.lines"
+	sort -u "$W/build.lines" >"$W/build.sorted"
+	if ! cmp -s "$W/modules.lines" "$W/build.sorted"; then
+		echo "corpus: the report lines of the checked modules ($(wc -l <"$W/modules.lines")) differ from the build's ($(wc -l <"$W/build.sorted")):"
+		diff "$W/build.sorted" "$W/modules.lines" | head -20
+		st=1
+	else
+		echo "corpus: the checked modules give the build's $(wc -l <"$W/build.sorted") report lines"
+	fi
+fi
 # a run that checked nothing fails: no program built or none was found
-[ "$n" -gt 0 ] || { echo "corpus: no program checked"; st=2; }
+[ "$n" -gt 0 ] || { echo "corpus: no program or module checked"; st=2; }
 # a checker that checked nothing over the corpus did not run
 [ "$rem" -gt 0 ] || { echo "corpus: the go-bce checker checked no removal"; st=2; }
-echo "corpus: $n programs, $stk stack allocations and $rem check removals checked, $nob not built, status $st"
+[ $modules = 1 ] && what="programs and modules" || what=programs
+echo "corpus: $n $what, $stk stack allocations and $rem check removals checked, $nob not built, status $st"
 if [ "$st" = 0 ]; then rm -rf "$W"; else echo "corpus: work dir kept in $W"; fi
 exit $st
