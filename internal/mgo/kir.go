@@ -51,6 +51,10 @@ type KernelResult struct {
 	// of WGSL (msl.go), for builds whose package gpu has Metal true
 	// (metalBuild).
 	MSL string `json:",omitempty"`
+	// SPIRV is the kernel as a SPIR-V module for Vulkan (spirv_kir.go),
+	// and SPIRVText its instructions as text, for the goldens.
+	SPIRV     []uint32 `json:"-"`
+	SPIRVText string   `json:"-"`
 }
 
 // KernelParam is how one parameter after the Thread binds: a storage
@@ -281,6 +285,9 @@ func emitKernel(fset *token.FileSet, info *types.Info, fn *ast.FuncDecl, msl boo
 	r := g.wgslModule()
 	if msl && len(r.Errors) == 0 {
 		r.MSL = g.mslModule(r)
+	}
+	if emitSPIRV && len(r.Errors) == 0 {
+		r.SPIRV, r.SPIRVText = g.spirvModule(r)
 	}
 	return r
 }
