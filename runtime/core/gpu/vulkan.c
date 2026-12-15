@@ -1107,15 +1107,35 @@ static int memtype(uint32_t bits) {
   return any;
 }
 
-RT_API void rt_vk_release_buffer(void *p) {
-  vk_buf *b = p;
-  if (!b)
-    return;
+static void vk_destroy_buffer(vk_buf *b) {
   if (b->buf)
     vkDestroyBuffer(dev, b->buf, NULL);
   if (b->mem)
     vkFreeMemory(dev, b->mem, NULL); // unmaps
   free(b);
+}
+
+// Released buffers wait here for a request of the same size. A launch
+// takes a buffer for each binding and releases them after it; creating a
+// buffer costs about 180 us on NVIDIA (vkAllocateMemory), ten times the
+// launch. At most VK_CACHE_N buffers and VK_CACHE_BYTES bytes wait; a
+// release over the limit destroys the buffer. Callers serialize the buffer
+// calls with rt_vk_launch.
+enum { VK_CACHE_N = 64, VK_CACHE_BYTES = 16 << 20 };
+static vk_buf *vk_cache[VK_CACHE_N];
+static int vk_ncache;
+static VkDeviceSize vk_cache_bytes;
+
+RT_API void rt_vk_release_buffer(void *p) {
+  vk_buf *b = p;
+  if (!b)
+    return;
+  if (b->map && vk_ncache < VK_CACHE_N && vk_cache_bytes + b->size <= VK_CACHE_BYTES) {
+    vk_cache[vk_ncache++] = b;
+    vk_cache_bytes += b->size;
+    return;
+  }
+  vk_destroy_buffer(b);
 }
 
 // rt_vk_buffer returns a zeroed buffer of at least bytes bytes (4 at
@@ -1126,6 +1146,15 @@ RT_API void *rt_vk_buffer(uintptr_t bytes) {
   if (bytes < 4)
     bytes = 4;
   bytes = (bytes + 15) & ~(uintptr_t)15;
+  for (int i = vk_ncache - 1; i >= 0; i--) {
+    vk_buf *c = vk_cache[i];
+    if (c->size != bytes)
+      continue;
+    vk_cache[i] = vk_cache[--vk_ncache];
+    vk_cache_bytes -= c->size;
+    memset(c->map, 0, bytes);
+    return c;
+  }
   vk_buf *b = calloc(1, sizeof *b);
   if (!b)
     return NULL;
@@ -1152,7 +1181,7 @@ RT_API void *rt_vk_buffer(uintptr_t bytes) {
   memset(b->map, 0, bytes);
   return b;
 fail:
-  rt_vk_release_buffer(b);
+  vk_destroy_buffer(b);
   return NULL;
 }
 
