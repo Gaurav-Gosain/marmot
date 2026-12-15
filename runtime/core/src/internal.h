@@ -686,6 +686,9 @@ RT_API void rt_crash_begin(void);
 // Called by an M that sees gcwaiting set (from a safepoint or signal).
 void sched_stop_self(void *sp, uintptr_t hi, void *fp);
 void wakep(void);
+// Another goroutine is running or waits in a run queue (gc.c: the floor of
+// back-to-back forced cycles).
+bool sched_others_busy(void);
 // Like rt_go for runtime goroutines: not counted, ignored by deadlock checks.
 // Iterate goroutines and Ms for the GC. World must be stopped.
 void sched_scan_roots(void (*scan)(uintptr_t lo, uintptr_t hi));

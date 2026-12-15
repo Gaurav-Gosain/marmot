@@ -326,6 +326,13 @@ static bool runqempty(rt_p *p) {
   }
 }
 
+bool sched_others_busy(void) {
+  if (atomic_load(&sched.runqsize) > 0) return true;
+  rt_m *m = getm();
+  if (m && m->p && !runqempty(m->p)) return true;
+  return atomic_load(&sched.npidle) < atomic_load(&sched.nprocs) - 1;
+}
+
 // Called with sched.lock held.
 static void globrunqput(rt_g *g) {
   g->schedlink = NULL;

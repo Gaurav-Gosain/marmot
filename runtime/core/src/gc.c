@@ -57,6 +57,7 @@ static uint64_t pace_mark_alloc;  // average bytes allocated during a concurrent
 static uint64_t pace_last_alloc;  // bytes allocated during the last concurrent mark
 static int32_t pace_idle, pace_procs;  // idle Ps and GOMAXPROCS before the last first stop
 static int64_t pace_last_end;     // end of the last cycle
+static int64_t last_pause_ns;     // the world stopped this long in the last forced cycle
 static bool pace_adapt = true;
 static int32_t pace_percent;      // the percent the last goal used
 uint64_t gc_pace_waits;           // allocations that reached the goal during a mark (tests, trace)
@@ -2201,9 +2202,32 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
 // MemStats.NumForcedGC.
 static _Atomic uint64_t num_forced_gc;
 
+// A forced cycle that would stop the world again within this long of the
+// end of the last one first waits out the rest, if another goroutine is
+// running or runnable: a runtime.GC loop otherwise restarts the stop a few
+// microseconds after each cycle ends, and the program around it runs about
+// 3% of the time (pinned_lock_gc: 17000 to 26000 cycles a second, 3000 or
+// more per round of its workers; gc marks beside the program and leaves it at
+// least 75%). The wait is at least the last pause, so a GC loop leaves the
+// program at least half the time; a loop with nothing else to run keeps its
+// rate. The floor is 200 us so that parked threads have time to wake.
+#define FORCED_GC_FLOOR_NS 200000
+
 RT_API void rt_gc_collect(void) {
   atomic_fetch_add(&num_forced_gc, 1);
+#if !RT_OS_WASI
+  int64_t end = __atomic_load_n(&pace_last_end, __ATOMIC_RELAXED);  // written under gc_mu
+  if (end) {
+    int64_t p = __atomic_load_n(&last_pause_ns, __ATOMIC_RELAXED);
+    int64_t fl = p > FORCED_GC_FLOOR_NS ? p : FORCED_GC_FLOOR_NS;
+    int64_t since = os_nanotime() - end;
+    rt_m *m = getm();
+    if (since < fl && m && m->curg && !m->locks && !m->rtlocks && sched_others_busy()) rt_sleep(fl - since);
+  }
+#endif
+  uint64_t p0 = __atomic_load_n(&pause_total_ns, __ATOMIC_RELAXED);
   gc_collect(true);
+  __atomic_store_n(&last_pause_ns, (int64_t)(__atomic_load_n(&pause_total_ns, __ATOMIC_RELAXED) - p0), __ATOMIC_RELAXED);
   fin_wait();
 #if RT_OS_WASI
   // One thread and no preemption: a goroutine that calls runtime.GC in a
