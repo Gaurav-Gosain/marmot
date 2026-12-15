@@ -609,6 +609,12 @@ typedef struct VkFenceCreateInfo {
 #define VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT 0x00000001
 #define VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT 0x00000002
 #define VK_MEMORY_PROPERTY_HOST_COHERENT_BIT 0x00000004
+#define VK_MEMORY_PROPERTY_HOST_CACHED_BIT 0x00000008
+#define VK_BUFFER_USAGE_TRANSFER_SRC_BIT 0x00000001
+#define VK_BUFFER_USAGE_TRANSFER_DST_BIT 0x00000002
+#define VK_PIPELINE_STAGE_TRANSFER_BIT 0x00001000
+#define VK_ACCESS_TRANSFER_READ_BIT 0x00000800
+#define VK_ACCESS_TRANSFER_WRITE_BIT 0x00001000
 #define VK_BUFFER_USAGE_STORAGE_BUFFER_BIT 0x00000020
 #define VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT 0x00000010
 #define VK_SHADER_STAGE_COMPUTE_BIT 0x00000020
@@ -634,6 +640,12 @@ typedef struct VkFenceCreateInfo {
 #define VK_ERROR_INCOMPATIBLE_DRIVER -9
 #define VK_ERROR_FEATURE_NOT_PRESENT -8
 #define VK_SHARING_MODE_EXCLUSIVE 0
+
+typedef struct VkBufferCopy {
+    VkDeviceSize    srcOffset;
+    VkDeviceSize    dstOffset;
+    VkDeviceSize    size;
+} VkBufferCopy;
 
 // ---- The device ----
 
@@ -676,6 +688,7 @@ typedef void vkCmdBindPipeline_t(VkCommandBuffer, int32_t, VkPipeline);
 typedef void vkCmdBindDescriptorSets_t(VkCommandBuffer, int32_t, VkPipelineLayout, uint32_t, uint32_t, const VkDescriptorSet *, uint32_t, const uint32_t *);
 typedef void vkCmdDispatch_t(VkCommandBuffer, uint32_t, uint32_t, uint32_t);
 typedef void vkCmdPipelineBarrier_t(VkCommandBuffer, VkPipelineStageFlags, VkPipelineStageFlags, VkFlags, uint32_t, const VkMemoryBarrier *, uint32_t, const void *, uint32_t, const void *);
+typedef void vkCmdCopyBuffer_t(VkCommandBuffer, VkBuffer, VkBuffer, uint32_t, const VkBufferCopy *);
 typedef VkResult vkCreateFence_t(VkDevice, const VkFenceCreateInfo *, const VkAllocationCallbacks *, VkFence *);
 typedef VkResult vkResetFences_t(VkDevice, uint32_t, const VkFence *);
 typedef VkResult vkWaitForFences_t(VkDevice, uint32_t, const VkFence *, VkBool32, uint64_t);
@@ -695,7 +708,7 @@ F(vkCreateDescriptorPool); F(vkDestroyDescriptorPool);
 F(vkAllocateDescriptorSets); F(vkUpdateDescriptorSets);
 F(vkCreateCommandPool); F(vkAllocateCommandBuffers); F(vkResetCommandBuffer);
 F(vkBeginCommandBuffer); F(vkEndCommandBuffer); F(vkCmdBindPipeline);
-F(vkCmdBindDescriptorSets); F(vkCmdDispatch); F(vkCmdPipelineBarrier);
+F(vkCmdBindDescriptorSets); F(vkCmdDispatch); F(vkCmdPipelineBarrier); F(vkCmdCopyBuffer);
 F(vkCreateFence); F(vkResetFences); F(vkWaitForFences); F(vkQueueSubmit);
 #undef F
 
@@ -848,7 +861,7 @@ static bool vk_init(void) {
   D(vkAllocateDescriptorSets) D(vkUpdateDescriptorSets) D(vkCreateCommandPool)
   D(vkAllocateCommandBuffers) D(vkResetCommandBuffer) D(vkBeginCommandBuffer)
   D(vkEndCommandBuffer) D(vkCmdBindPipeline) D(vkCmdBindDescriptorSets)
-  D(vkCmdDispatch) D(vkCmdPipelineBarrier) D(vkCreateFence) D(vkResetFences)
+  D(vkCmdDispatch) D(vkCmdPipelineBarrier) D(vkCmdCopyBuffer) D(vkCreateFence) D(vkResetFences)
   D(vkWaitForFences) D(vkQueueSubmit)
 #undef D
   vkGetDeviceQueue(dev, family, 0, &queue);
@@ -955,12 +968,17 @@ typedef struct vk_pipe {
   uint8_t kinds[32]; // per binding: 0 none, 1 storage buffer, 2 uniform
 } vk_pipe;
 
-// A buffer: host-visible memory mapped at map.
+// A buffer: host-visible memory mapped at map. On a device whose
+// host-visible memory is not its own (a discrete GPU), the kernel uses dbuf
+// in device memory, and a launch copies buf to dbuf before the kernel and
+// back after it. Else dbuf is 0 and the kernel uses buf.
 typedef struct vk_buf {
   VkBuffer buf;
   VkDeviceMemory mem;
   void *map;
   VkDeviceSize size;
+  VkBuffer dbuf;
+  VkDeviceMemory dmem;
 } vk_buf;
 
 RT_API void rt_vk_release_pipeline(void *p) {
@@ -1090,6 +1108,10 @@ fail:
 // memtype is the index of a host-visible, host-coherent memory type in
 // bits, preferring device-local memory of a heap over 1 GiB (resizable
 // BAR), or -1.
+// memtype is the memory type for a buffer that the host maps: host-visible
+// and coherent, cached when the device has such a type (CPU reads from
+// uncached memory, such as a discrete GPU's memory through its PCIe window,
+// take about 30 us per KB). It is -1 when bits allow none.
 static int memtype(uint32_t bits) {
   const uint32_t hv = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                       VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
@@ -1098,8 +1120,7 @@ static int memtype(uint32_t bits) {
     const VkMemoryType *t = &memprops.memoryTypes[i];
     if (!(bits & (1u << i)) || (t->propertyFlags & hv) != hv)
       continue;
-    if ((t->propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) &&
-        memprops.memoryHeaps[t->heapIndex].size > (1ull << 30))
+    if (t->propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)
       return (int)i;
     if (any < 0)
       any = (int)i;
@@ -1107,7 +1128,21 @@ static int memtype(uint32_t bits) {
   return any;
 }
 
+// devtype is the device-local memory type for the kernel's copy of a
+// buffer, or -1 when bits allow none.
+static int devtype(uint32_t bits) {
+  for (uint32_t i = 0; i < memprops.memoryTypeCount; i++)
+    if ((bits & (1u << i)) &&
+        (memprops.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
+      return (int)i;
+  return -1;
+}
+
 static void vk_destroy_buffer(vk_buf *b) {
+  if (b->dbuf)
+    vkDestroyBuffer(dev, b->dbuf, NULL);
+  if (b->dmem)
+    vkFreeMemory(dev, b->dmem, NULL);
   if (b->buf)
     vkDestroyBuffer(dev, b->buf, NULL);
   if (b->mem)
@@ -1159,10 +1194,13 @@ RT_API void *rt_vk_buffer(uintptr_t bytes) {
   if (!b)
     return NULL;
   b->size = bytes;
+  const VkFlags use = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                      VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+                      VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                      VK_BUFFER_USAGE_TRANSFER_DST_BIT;
   VkBufferCreateInfo bci = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
                             .size = bytes,
-                            .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                                     VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                            .usage = use,
                             .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
   if (vkCreateBuffer(dev, &bci, NULL, &b->buf) != VK_SUCCESS)
     goto fail;
@@ -1179,6 +1217,22 @@ RT_API void *rt_vk_buffer(uintptr_t bytes) {
       vkMapMemory(dev, b->mem, 0, req.size, 0, &b->map) != VK_SUCCESS)
     goto fail;
   memset(b->map, 0, bytes);
+  if (memprops.memoryTypes[t].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
+    return b; // the kernel uses this memory directly
+  if (vkCreateBuffer(dev, &bci, NULL, &b->dbuf) != VK_SUCCESS)
+    goto fail;
+  vkGetBufferMemoryRequirements(dev, b->dbuf, &req);
+  int d = devtype(req.memoryTypeBits);
+  if (d < 0) { // no device memory for it: the kernel uses the host memory
+    vkDestroyBuffer(dev, b->dbuf, NULL);
+    b->dbuf = 0;
+    return b;
+  }
+  mai.allocationSize = req.size;
+  mai.memoryTypeIndex = (uint32_t)d;
+  if (vkAllocateMemory(dev, &mai, NULL, &b->dmem) != VK_SUCCESS ||
+      vkBindBufferMemory(dev, b->dbuf, b->dmem, 0) != VK_SUCCESS)
+    goto fail;
   return b;
 fail:
   vk_destroy_buffer(b);
@@ -1209,7 +1263,7 @@ RT_API int32_t rt_vk_launch(void *p, uint32_t gx, uint32_t gy, uint32_t gz,
       say(err, errlen, "a binding has no buffer", VK_SUCCESS);
       return -1;
     }
-    bi[nw] = (VkDescriptorBufferInfo){b->buf, 0, b->size};
+    bi[nw] = (VkDescriptorBufferInfo){b->dbuf ? b->dbuf : b->buf, 0, b->size};
     w[nw] = (VkWriteDescriptorSet){
         .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
         .dstSet = v->set,
@@ -1231,7 +1285,27 @@ RT_API int32_t rt_vk_launch(void *p, uint32_t gx, uint32_t gy, uint32_t gz,
     goto fail;
   // Host writes before the submit are visible to it (the submit is a host
   // memory dependency). The shader's writes become visible to the host
-  // through this barrier and the fence.
+  // through the barriers and the fence. A buffer with a device copy goes
+  // to it before the kernel and comes back after it.
+  int copies = 0;
+  for (int32_t i = 0; i < v->nkinds && i < nbufs; i++) {
+    const vk_buf *b = bufs[i];
+    if (v->kinds[i] && b->dbuf) {
+      VkBufferCopy c = {0, 0, b->size};
+      vkCmdCopyBuffer(cmd, b->buf, b->dbuf, 1, &c);
+      copies++;
+    }
+  }
+  if (copies) {
+    VkMemoryBarrier in = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                          .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+                          .dstAccessMask = VK_ACCESS_SHADER_READ_BIT |
+                                           VK_ACCESS_SHADER_WRITE_BIT |
+                                           VK_ACCESS_UNIFORM_READ_BIT};
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &in, 0,
+                         NULL, 0, NULL);
+  }
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, v->pipe);
   if (v->set)
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, v->layout, 0,
@@ -1239,9 +1313,25 @@ RT_API int32_t rt_vk_launch(void *p, uint32_t gx, uint32_t gy, uint32_t gz,
   vkCmdDispatch(cmd, gx, gy, gz);
   VkMemoryBarrier mb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                         .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
-                        .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
+                        .dstAccessMask = VK_ACCESS_HOST_READ_BIT |
+                                         VK_ACCESS_TRANSFER_READ_BIT};
   vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                       VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+                       VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                       0, 1, &mb, 0, NULL, 0, NULL);
+  if (copies) {
+    for (int32_t i = 0; i < v->nkinds && i < nbufs; i++) {
+      const vk_buf *b = bufs[i];
+      if (v->kinds[i] && b->dbuf) {
+        VkBufferCopy c = {0, 0, b->size};
+        vkCmdCopyBuffer(cmd, b->dbuf, b->buf, 1, &c);
+      }
+    }
+    VkMemoryBarrier out = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                           .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+                           .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &out, 0, NULL, 0, NULL);
+  }
   if ((r = vkEndCommandBuffer(cmd)) != VK_SUCCESS)
     goto fail;
   what = "cannot submit the kernel";
