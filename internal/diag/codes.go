@@ -218,7 +218,7 @@ var codeTable = []CodeInfo{
 	{Code: CodeMgoKernel, Title: "kernel uses what the GPU lacks",
 		Wrong: "kernel func scale(t gpu.Thread, a float64, x []float64) {\n\tx[t.Global.X] *= a\n}",
 		Right: "kernel func scale(t gpu.Thread, a float32, x []float32) {\n\tx[t.Global.X] *= a\n}",
-		Text:  "A kernel runs as a WGSL compute shader. WGSL has 32-bit integers and floats only: int32, uint32, float32 and bool. It has no int, int64, float64, strings, maps, pointers, interfaces or calls to Go functions. A kernel uses its parameters, its own variables, if, for, min, max, len of a parameter slice and the math functions of package gpu.",
+		Text:  "A kernel runs as a WGSL compute shader. WGSL has 32-bit integers and floats only: int32, uint32, float32 and bool. It has no int, int64, float64, strings, maps, pointers, interfaces or calls to Go functions. A kernel uses its parameters, its own variables, if, for, min, max, len of a parameter slice, and the math and atomic functions of package gpu. An atomic function takes &s[i] of an int32 or uint32 slice parameter s. A kernel that uses atomic functions on a slice reads and writes that slice only with them.",
 		Fix:   "Use int32, uint32 or float32. Move other work out of the kernel into the Go code that launches it.",
 		match: lazy(`^(a kernel |an atomic function |a shared variable is an array|the first parameter of a kernel|call t\.Barrier|the constant \S+ overflows float32)`)},
 	{Code: CodeMgoTryCall, Title: "? on something other than a call with an error result",
