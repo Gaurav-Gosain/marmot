@@ -950,6 +950,10 @@ The method, the URL and the header values of a request point into one buffer of 
 A string from the request that you keep after the response keeps this buffer in memory.
 To keep such a string for a long time, copy it with `strings.Clone`.
 
+A response that the handler writes and ends without a wait goes out whole, with a `Content-Length` header.
+A response streams to the client when the handler calls `Flush`, sets `Transfer-Encoding`, or waits before its end.
+A wait is, for example, a sleep, a KV call or a read of a streamed body.
+
 A timer that a handler starts, such as `time.AfterFunc`, runs on time if it is due less than 25 seconds after the response.
 A timer that is due later runs at the next request.
 In the Durable Object of `workers.Listen`, a timer runs on time whenever it is due: the object's alarm starts it.

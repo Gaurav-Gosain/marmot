@@ -38,6 +38,8 @@ func reqRead(id int32) int32
 //go:wasmimport workers resp_start
 func respStart(id, status int32, hdr *byte, n int32)
 
+// resp_write with n 0 is the handler's Flush: the response streams.
+//
 //go:wasmimport workers resp_write
 func respWrite(id int32, p *byte, n int32)
 

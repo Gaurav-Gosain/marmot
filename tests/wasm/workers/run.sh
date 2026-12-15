@@ -22,8 +22,8 @@ else
 	cat "$work/output.log"
 	fail=1
 fi
-for ex in hello kv d1 todo runes; do
-	case $ex in d1) src=./tests/wasm/workers/d1 ;; runes) src=./tests/wasm/workers/runes ;; *) src=./workers/examples/$ex ;; esac
+for ex in hello kv d1 todo runes resp; do
+	case $ex in d1 | runes | resp) src=./tests/wasm/workers/$ex ;; *) src=./workers/examples/$ex ;; esac
 	for mode in $modes; do
 		case $mode in dev) flags= ;; O2) flags="-O 2" ;; release) flags=-release ;; *) setup_fail "unknown mode $mode" ;; esac
 		out=$work/$ex-$mode

@@ -519,8 +519,13 @@ func (w *responseWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// Flush implements http.Flusher: every Write already goes to the host.
-func (w *responseWriter) Flush() {}
+// Flush implements http.Flusher. It sends the status and the headers if
+// they have not gone yet. The response then streams: the host does not
+// wait for the handler's end to send it whole with a Content-Length.
+func (w *responseWriter) Flush() {
+	w.WriteHeader(http.StatusOK)
+	respWrite(w.id, nil, 0)
+}
 
 // serve runs the handler for request id.
 func serve(id int32) {

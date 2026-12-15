@@ -388,7 +388,24 @@ function flush(r) {
   if (r.reads.length > 0) pump(r);
   if (r.ops.length === 0) return;
   r.wait = POLL_MIN_MS;
+  if (whole(r)) {
+    // The status, the body and the end in one queue: one Response with
+    // the bytes, no stream. The client gets a Content-Length, as from
+    // net/http for a handler that returns before its buffer fills.
+    const op = r.ops[0];
+    let body = null;
+    if (r.ops.length > 2 && !(op.status === 204 || op.status === 304 || r.method === "HEAD")) {
+      const chunks = [];
+      for (let i = 1; i < r.ops.length - 1; i++) chunks.push(r.ops[i].chunk);
+      body = chunks.length === 1 ? chunks[0] : concat(chunks);
+    }
+    r.ops.length = 0;
+    r.resolve(new Response(body, { status: op.status, headers: op.headers }));
+    finish(r);
+    return;
+  }
   for (const op of r.ops) {
+    if (op.flush) continue;
     if (op.status !== undefined) {
       const { readable, writable } = new TransformStream();
       r.writer = writable.getWriter();
@@ -403,6 +420,16 @@ function flush(r) {
     }
   }
   r.ops.length = 0;
+}
+
+// whole reports whether r's queue holds its whole response: the status
+// first, the end last, and no Flush or Transfer-Encoding of the handler's,
+// which ask for a stream.
+function whole(r) {
+  const ops = r.ops;
+  if (r.writer || ops[0].status === undefined || !ops[ops.length - 1].end || ops[0].headers.has("Transfer-Encoding")) return false;
+  for (let i = 1; i < ops.length - 1; i++) if (ops[i].flush) return false;
+  return true;
 }
 
 function finish(r) {
@@ -767,21 +794,19 @@ const workers = {
     else arm(r);
     return h;
   },
+  // The response calls only queue: run() delivers the queue when Go
+  // returns, so a response that Go starts and ends in one call goes out
+  // whole (flush).
   resp_start(id, status, hp, hn) {
-    const r = requests.get(id);
     const [headers] = readHeaders(bytes(hp, hn));
-    r.ops.push({ status, headers });
-    if (current === id) flush(r);
+    requests.get(id).ops.push({ status, headers });
   },
+  // n 0 is the handler's Flush: the response streams from there.
   resp_write(id, p, n) {
-    const r = requests.get(id);
-    r.ops.push({ chunk: bytes(p, n) });
-    if (current === id) flush(r);
+    requests.get(id).ops.push(n === 0 ? { flush: true } : { chunk: bytes(p, n) });
   },
   resp_end(id) {
-    const r = requests.get(id);
-    r.ops.push({ end: true });
-    if (current === id) flush(r);
+    requests.get(id).ops.push({ end: true });
   },
   env_get(np, nn, p, n) {
     const v = env[str(np, nn)];

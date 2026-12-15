@@ -1,0 +1,15 @@
+resp GET /whole 200 whole content-length null "hello\n"
+resp GET /writes 200 whole content-length null "abc\n"
+resp GET /big 200 whole content-length null 2097152 bytes, all x true
+resp GET /status 201 whole content-length null "made\n"
+resp GET /length 200 whole content-length 6 "hello\n"
+resp GET /chunked 200 stream content-length null "hello\n"
+resp GET /flush 200 stream content-length null "ab\n"
+resp GET /flush-only 200 stream content-length null ""
+resp GET /sleep 200 stream content-length null "ab\n"
+resp GET /204 204 whole content-length null ""
+resp GET /304 304 whole content-length null ""
+resp GET /nothing 200 whole content-length null ""
+resp HEAD /whole 200 whole content-length null ""
+resp HEAD /flush 200 stream content-length null ""
+idle 1.5 s after the last request: 0 timeouts set, 0 fired, 0 calls into Go

@@ -3,7 +3,7 @@
 // timer, so concurrent requests interleave), variables, and a fetch that
 // answers for one upstream URL. Prints one line per check.
 //
-//   node tests/wasm/workers/harness.mjs DIR hello|kv|d1|todo|runes
+//   node tests/wasm/workers/harness.mjs DIR hello|kv|d1|todo|runes|resp
 //   HARNESS_URL=http://127.0.0.1:PORT node tests/wasm/workers/harness.mjs DIR EXAMPLE
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -33,6 +33,15 @@ WebAssembly.Instance = function (mod, imports) {
     ex[k] = typeof v === "function" ? (...a) => (wakes.calls++, v(...a)) : v;
   }
   return { exports: ex };
+};
+// Streams: the TransformStreams that the Worker makes, one for each
+// response that it streams (the resp check).
+let streams = 0;
+globalThis.TransformStream = class extends TransformStream {
+  constructor(...a) {
+    super(...a);
+    streams++;
+  }
 };
 // Worker vars that go into the program's environment (worker.mjs reads
 // them when it loads): the d1 check prints GOGC.
@@ -198,8 +207,23 @@ if (which === "hello") {
   }
 } else if (which === "runes") {
   await show("runes", "/");
+} else if (which === "resp") {
+  // How each response goes out: whole, or as a stream (after a Flush, a
+  // Transfer-Encoding of the handler's, or a wait inside the handler).
+  const paths = ["/whole", "/writes", "/big", "/status", "/length", "/chunked", "/flush", "/flush-only", "/sleep", "/204", "/304", "/nothing"];
+  const one = async (method, path) => {
+    const s0 = streams;
+    const r = await req(path, { method });
+    const b = await r.text();
+    const how = base ? "" : streams > s0 ? " stream" : " whole";
+    const shown = b.length > 64 ? b.length + " bytes, all x " + /^x*$/.test(b) : JSON.stringify(b);
+    line("resp " + method + " " + path + " " + r.status + how + " content-length " + r.headers.get("content-length") + " " + shown);
+  };
+  for (const p of paths) await one("GET", p);
+  await one("HEAD", "/whole");
+  await one("HEAD", "/flush");
 } else {
-  line("usage: harness.mjs DIR hello|kv|d1|todo|runes");
+  line("usage: harness.mjs DIR hello|kv|d1|todo|runes|resp");
   process.exit(2);
 }
 if (!base) {
