@@ -42,6 +42,7 @@
 #include "llvm/Passes/StandardInstrumentations.h"
 #include "llvm/Transforms/Instrumentation/ThreadSanitizer.h"
 #include "llvm/Analysis/CaptureTracking.h"
+#include "llvm/Analysis/InlineAdvisor.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Support/PGOOptions.h"
 #include "llvm/Support/FileSystem.h"
@@ -383,6 +384,59 @@ void keepRecoverFramesUnmerged(llvm::Module &m) {
   }
 }
 
+// wasm32 goroutine stacks leave about 28 KiB for frames, and codegen and
+// go-escape keep the frame objects of each function under the module's
+// go.stack_frame_max (internal/codegen/stacklimit.go). The LLVM inliner moves
+// the static allocas of a callee into its caller, and its own limit
+// (inline-max-stacksize) looks at one callee at a time: in a release build
+// crypto/internal/fips140 had frames of 49 KB (mldsa.fips140CAST) built from
+// callees of a few KiB each. With the limit as a module flag, this advisor
+// refuses a call site whose callee's allocas would take the caller's
+// over it, and asks the default advisor otherwise. Always-inline and
+// noinline call sites never reach it. The count is taken at the time of the
+// decision; later passes mostly remove allocas (SROA), and the frame scan of
+// linked wasm in the gate checks the result.
+constexpr const char *frameMaxFlag = "marmot.stack_frame_max";
+
+// Bytes of the constant-size allocas of f, in any block: an alloca outside
+// the entry block (an object go-escape put on the stack there) is still in
+// the frame, and it stays where it is when f is inlined.
+uint64_t allocaBytes(const llvm::Function &f) {
+  const llvm::DataLayout &dl = f.getDataLayout();
+  uint64_t size = 0;
+  for (const llvm::BasicBlock &bb : f)
+    for (const llvm::Instruction &inst : bb)
+      if (auto *a = llvm::dyn_cast<llvm::AllocaInst>(&inst))
+        if (std::optional<llvm::TypeSize> s = a->getAllocationSize(dl); s && !s->isScalable())
+          size += s->getFixedValue();
+  return size;
+}
+
+class FrameInlineAdvisor : public llvm::InlineAdvisor {
+public:
+  FrameInlineAdvisor(llvm::Module &m, llvm::FunctionAnalysisManager &fam, llvm::InlineParams params,
+                     llvm::InlineContext ic, uint64_t max)
+      : InlineAdvisor(m, fam, ic), def(m, fam, params, ic), max(max) {}
+
+private:
+  std::unique_ptr<llvm::InlineAdvice> getAdviceImpl(llvm::CallBase &cb) override {
+    if (llvm::Function *callee = cb.getCalledFunction(); callee && !callee->isDeclaration())
+      if (uint64_t add = allocaBytes(*callee); add && allocaBytes(*cb.getCaller()) + add > max)
+        return std::make_unique<llvm::InlineAdvice>(this, cb, getCallerORE(cb), false);
+    return def.getAdvice(cb);
+  }
+
+  llvm::DefaultInlineAdvisor def;
+  uint64_t max;
+};
+
+llvm::InlineAdvisor *frameAdvisorFactory(llvm::Module &m, llvm::FunctionAnalysisManager &fam,
+                                         llvm::InlineParams params, llvm::InlineContext ic) {
+  if (auto *max = llvm::mdconst::extract_or_null<llvm::ConstantInt>(m.getModuleFlag(frameMaxFlag)))
+    return new FrameInlineAdvisor(m, fam, params, ic, max->getZExtValue());
+  return new llvm::DefaultInlineAdvisor(m, fam, params, ic);
+}
+
 struct GpuLoopsPass : llvm::PassInfoMixin<GpuLoopsPass> {
   std::string arch;
   explicit GpuLoopsPass(std::string a) : arch(std::move(a)) {}
@@ -451,6 +505,8 @@ void runLLVMPipeline(llvm::Module &m, llvm::TargetMachine &tm, char level,
   pb.registerFunctionAnalyses(fam);
   pb.registerLoopAnalyses(lam);
   pb.crossRegisterProxies(lam, fam, cgam, mam);
+  if (m.getModuleFlag(frameMaxFlag))
+    mam.registerPass([] { return llvm::PluginInlineAdvisorAnalysis(frameAdvisorFactory); });
   llvm::ModulePassManager mpm;
   llvm::OptimizationLevel ol = passLevel(level);
   // -race: ThreadSanitizer at the start of the pipeline, before any
@@ -1323,6 +1379,7 @@ std::unique_ptr<llvm::Module> translateLowered(ParsedModule &pm, const std::stri
   // LLVM never sees a module that was not verified.
   if (!verifyParsed(pm, input, errs))
     return nullptr;
+  mlir::IntegerAttr frameMax = (*pm.module)->getAttrOfType<mlir::IntegerAttr>("go.stack_frame_max");
   std::unique_ptr<llvm::Module> lmod = mlir::translateModuleToLLVMIR(*pm.module, lctx, input);
   if (!lmod) {
     errs << pm.diagText;
@@ -1332,6 +1389,10 @@ std::unique_ptr<llvm::Module> translateLowered(ParsedModule &pm, const std::stri
   }
   lmod->setTargetTriple(tm.getTargetTriple());
   lmod->setDataLayout(tm.createDataLayout());
+  // The frame limit of codegen and go-escape bounds the inliner too
+  // (FrameInlineAdvisor). go-escape has checked that it is non-negative.
+  if (frameMax)
+    lmod->addModuleFlag(llvm::Module::Max, frameMaxFlag, frameMax.getInt());
   // The source file name goes into the object (the ELF FILE symbol, and the
   // PGO names of local functions), so it must not depend on where the input
   // is or what it is called: the same module under another path must give
