@@ -33,6 +33,7 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/LegacyPassManager.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Verifier.h"
@@ -398,17 +399,24 @@ void keepRecoverFramesUnmerged(llvm::Module &m) {
 // linked wasm in the gate checks the result.
 constexpr const char *frameMaxFlag = "marmot.stack_frame_max";
 
-// Bytes of the constant-size allocas of f, in any block: an alloca outside
-// the entry block (an object go-escape put on the stack there) is still in
-// the frame, and it stays where it is when f is inlined.
+// Bytes of the frame of f that its IR shows: the constant-size allocas in
+// any block (an alloca outside the entry block, an object go-escape put on
+// the stack there, is still in the frame and stays where it is when f is
+// inlined), and the slot of each call that returns a struct or an array,
+// which code generation adds on wasm32 (no multivalue). Each is rounded up
+// to 16 bytes, as the wasm frame lays them out.
 uint64_t allocaBytes(const llvm::Function &f) {
   const llvm::DataLayout &dl = f.getDataLayout();
   uint64_t size = 0;
   for (const llvm::BasicBlock &bb : f)
     for (const llvm::Instruction &inst : bb)
-      if (auto *a = llvm::dyn_cast<llvm::AllocaInst>(&inst))
+      if (auto *a = llvm::dyn_cast<llvm::AllocaInst>(&inst)) {
         if (std::optional<llvm::TypeSize> s = a->getAllocationSize(dl); s && !s->isScalable())
-          size += s->getFixedValue();
+          size += llvm::alignTo(s->getFixedValue(), 16);
+      } else if (auto *cb = llvm::dyn_cast<llvm::CallBase>(&inst)) {
+        if (llvm::Type *t = cb->getType(); !llvm::isa<llvm::IntrinsicInst>(cb) && (t->isStructTy() || t->isArrayTy()))
+          size += llvm::alignTo(dl.getTypeAllocSize(t).getFixedValue(), 16);
+      }
   return size;
 }
 

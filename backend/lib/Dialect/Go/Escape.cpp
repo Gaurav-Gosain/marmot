@@ -260,6 +260,14 @@ struct GoEscapePass : marmot::go::impl::GoEscapeBase<GoEscapePass> {
           if (matchPattern(a.getArraySize(), m_ConstantInt(&n)))
             frame += dl.getTypeSize(a.getElemType()) * n.getZExtValue();
         });
+      // A call that returns a struct or an array returns it through a slot
+      // in the caller's frame on wasm32 (no multivalue), which code
+      // generation adds: mldsa.signInternal had four, 568 bytes.
+      if (shared)
+        fn.walk([&](LLVM::CallOp c) {
+          if (c.getNumResults() == 1 && isa<LLVM::LLVMStructType, LLVM::LLVMArrayType>(c.getResult().getType()))
+            frame += dl.getTypeSize(c.getResult().getType());
+        });
       fn.walk([&](Operation *op) {
         std::optional<uint64_t> size = stackSize(op, dl);
         if (!size || *size > objectMax || frame + *size > frameMax)

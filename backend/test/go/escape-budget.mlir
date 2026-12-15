@@ -43,4 +43,21 @@ module attributes {go.stack_object_max = 4096 : i64, go.stack_frame_max = 7168 :
     %s = llvm.add %s1, %vb : i8
     llvm.return %s : i8
   }
+
+  // So do the return slots of calls that return a struct or an array.
+  // CHECK-LABEL: llvm.func @retslot
+  // CHECK: go.new @"type:buf", !llvm.array<1000 x i8> stack
+  // CHECK: go.new @"type:buf", !llvm.array<3000 x i8>{{$}}
+  llvm.func @big6000() -> !llvm.array<6000 x i8>
+  llvm.func @retslot() -> i8 {
+    %r = llvm.call @big6000() : () -> !llvm.array<6000 x i8>
+    %a = go.new @"type:buf", !llvm.array<1000 x i8>
+    %b = go.new @"type:buf", !llvm.array<3000 x i8>
+    %v0 = llvm.extractvalue %r[0] : !llvm.array<6000 x i8>
+    %va = llvm.load %a : !llvm.ptr -> i8
+    %vb = llvm.load %b : !llvm.ptr -> i8
+    %s1 = llvm.add %v0, %va : i8
+    %s = llvm.add %s1, %vb : i8
+    llvm.return %s : i8
+  }
 }
