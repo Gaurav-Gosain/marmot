@@ -220,7 +220,7 @@ var codeTable = []CodeInfo{
 		Right: "kernel func scale(t gpu.Thread, a float32, x []float32) {\n\tx[t.Global.X] *= a\n}",
 		Text:  "A kernel runs as a WGSL compute shader. WGSL has 32-bit integers and floats only: int32, uint32, float32 and bool. It has no int, int64, float64, strings, maps, pointers, interfaces or calls to Go functions. A kernel uses its parameters, its own variables, if, for, min, max, len of a parameter slice and the math functions of package gpu.",
 		Fix:   "Use int32, uint32 or float32. Move other work out of the kernel into the Go code that launches it.",
-		match: lazy(`^(a kernel |a shared variable is an array|the first parameter of a kernel|call t\.Barrier|the constant \S+ overflows float32)`)},
+		match: lazy(`^(a kernel |an atomic function |a shared variable is an array|the first parameter of a kernel|call t\.Barrier|the constant \S+ overflows float32)`)},
 	{Code: CodeMgoTryCall, Title: "? on something other than a call with an error result",
 		Wrong: "n := strconv.Itoa(1)?",
 		Right: "n := strconv.Atoi(s)?",
