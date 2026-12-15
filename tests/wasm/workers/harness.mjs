@@ -222,6 +222,23 @@ if (which === "hello") {
   for (const p of paths) await one("GET", p);
   await one("HEAD", "/whole");
   await one("HEAD", "/flush");
+  // The request as Go sees it. Header values are byte strings: "\xe9" is
+  // é in Latin-1, which goes to Go as UTF-8. A 100 KB header needs a larger
+  // record buffer; the request after it, the usual one.
+  const many = {};
+  for (let i = 0; i < 16; i++) many["x-h" + String(i).padStart(2, "0")] = "v" + i;
+  const shown = async (name, path, init) => {
+    const r = await req(path, init);
+    for (const l of (await r.text()).trimEnd().split("\n")) line(name + " " + l);
+  };
+  await shown("req", "/req?q=%C3%A9&r=1", { headers: { "x-latin": "caf\xe9", "x-two": "a" } });
+  await shown("req big", "/req", { headers: { "x-big": "y".repeat(100 << 10) } });
+  await shown("req many", "/req", { headers: many });
+  // Two requests at once whose bodies arrive late: each record must hold
+  // only its own request.
+  const late = (s) => new ReadableStream({ async start(c) { await new Promise((r) => realSetTimeout(r, 5)); c.enqueue(new TextEncoder().encode(s)); c.close(); } });
+  const both = await Promise.all(["one", "two"].map((s) => req("/req?" + s, { method: "POST", body: late(s), duplex: "half", headers: { "x-who": s } }).then((r) => r.text())));
+  for (const t of both) for (const l of t.trimEnd().split("\n")) line("req at once " + l);
 } else {
   line("usage: harness.mjs DIR hello|kv|d1|todo|runes|resp");
   process.exit(2);

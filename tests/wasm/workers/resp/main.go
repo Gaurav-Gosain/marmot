@@ -6,7 +6,10 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/Gaurav-Gosain/marmot/workers"
@@ -55,5 +58,23 @@ func main() {
 	h("/204", func(w http.ResponseWriter) { w.WriteHeader(http.StatusNoContent) })
 	h("/304", func(w http.ResponseWriter) { w.WriteHeader(http.StatusNotModified) })
 	h("/nothing", func(w http.ResponseWriter) {})
+	// /req shows the request as the handler sees it: the record that the
+	// host builds for each request.
+	http.HandleFunc("/req", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		fmt.Fprintf(w, "%s %s host %s body %q\n", r.Method, r.RequestURI, r.Host, b)
+		var keys []string
+		for k := range r.Header {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			v := strings.Join(r.Header[k], ",")
+			if len(v) > 40 {
+				v = fmt.Sprintf("%d bytes, starts %s", len(v), v[:8])
+			}
+			fmt.Fprintf(w, "%s: %s\n", k, v)
+		}
+	})
 	workers.Serve(nil)
 }

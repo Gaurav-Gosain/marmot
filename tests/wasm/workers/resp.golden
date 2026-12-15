@@ -12,4 +12,30 @@ resp GET /304 304 whole content-length null ""
 resp GET /nothing 200 whole content-length null ""
 resp HEAD /whole 200 whole content-length null ""
 resp HEAD /flush 200 stream content-length null ""
+req GET /req?q=%C3%A9&r=1 host w.example body ""
+req X-Latin: café
+req X-Two: a
+req big GET /req host w.example body ""
+req big X-Big: 102400 bytes, starts yyyyyyyy
+req many GET /req host w.example body ""
+req many X-H00: v0
+req many X-H01: v1
+req many X-H02: v2
+req many X-H03: v3
+req many X-H04: v4
+req many X-H05: v5
+req many X-H06: v6
+req many X-H07: v7
+req many X-H08: v8
+req many X-H09: v9
+req many X-H10: v10
+req many X-H11: v11
+req many X-H12: v12
+req many X-H13: v13
+req many X-H14: v14
+req many X-H15: v15
+req at once POST /req?one host w.example body "one"
+req at once X-Who: one
+req at once POST /req?two host w.example body "two"
+req at once X-Who: two
 idle 1.5 s after the last request: 0 timeouts set, 0 fired, 0 calls into Go

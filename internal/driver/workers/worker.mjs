@@ -231,23 +231,66 @@ const wasi = {
 };
 
 // ---- the records Go and this file exchange (workers/workers.go) ----
+//
+// A record holds little-endian uint32s and strings, each string a uint32
+// length and then its UTF-8 bytes. A header list is a uint32 count and then
+// a name and a value for each header. The put functions append to one
+// buffer that the module reuses, and recEnd copies the record out. Code
+// between the first put and recEnd must not wait: another request would
+// write into the same buffer.
+let recBuf = new Uint8Array(4096);
+let recView = new DataView(recBuf.buffer);
+let recLen = 0;
 
-function putString(parts, s) {
-  const b = typeof s === "string" ? enc.encode(s) : s;
-  const n = new Uint8Array(4);
-  new DataView(n.buffer).setUint32(0, b.length, true);
-  parts.push(n, b);
+// recRoom makes room for n more bytes.
+function recRoom(n) {
+  if (recLen + n <= recBuf.length) return;
+  let size = recBuf.length * 2;
+  while (size < recLen + n) size *= 2;
+  const b = new Uint8Array(size);
+  b.set(recBuf.subarray(0, recLen));
+  recBuf = b;
+  recView = new DataView(b.buffer);
 }
 
-function putHeaders(parts, headers) {
-  const list = [...headers];
-  const n = new Uint8Array(4);
-  new DataView(n.buffer).setUint32(0, list.length, true);
-  parts.push(n);
-  for (const [k, v] of list) {
-    putString(parts, k);
-    putString(parts, v);
+function putU32(n) {
+  recRoom(4);
+  recView.setUint32(recLen, n, true);
+  recLen += 4;
+}
+
+function putString(s) {
+  // UTF-8 takes at most 3 bytes for one UTF-16 code unit.
+  recRoom(4 + 3 * s.length);
+  const n = enc.encodeInto(s, recBuf.subarray(recLen + 4)).written;
+  recView.setUint32(recLen, n, true);
+  recLen += 4 + n;
+}
+
+function putHeaders(headers) {
+  const at = recLen;
+  putU32(0);
+  let n = 0;
+  headers.forEach((v, k) => {
+    putString(k);
+    putString(v);
+    n++;
+  });
+  recView.setUint32(at, n, true);
+}
+
+// recEnd returns a copy of the record, with the bytes of tail after it.
+function recEnd(tail) {
+  const out = new Uint8Array(recLen + (tail ? tail.length : 0));
+  out.set(recBuf.subarray(0, recLen));
+  if (tail) out.set(tail, recLen);
+  recLen = 0;
+  // A record of large headers does not keep its buffer.
+  if (recBuf.length > 65536) {
+    recBuf = new Uint8Array(4096);
+    recView = new DataView(recBuf.buffer);
   }
+  return out;
 }
 
 function concat(parts) {
@@ -271,10 +314,12 @@ function readHeaders(b) {
   };
   const count = v.getUint32(0, true);
   o = 4;
-  const h = new Headers();
+  // A list of pairs: Response and fetch take it as it is, and a Headers
+  // object would cost a call for each header.
+  const h = new Array(count);
   for (let i = 0; i < count; i++) {
     const k = next();
-    h.append(k, next());
+    h[i] = [k, next()];
   }
   return [h, o];
 }
@@ -427,7 +472,7 @@ function flush(r) {
 // which ask for a stream.
 function whole(r) {
   const ops = r.ops;
-  if (r.writer || ops[0].status === undefined || !ops[ops.length - 1].end || ops[0].headers.has("Transfer-Encoding")) return false;
+  if (r.writer || ops[0].status === undefined || !ops[ops.length - 1].end || ops[0].te) return false;
   for (let i = 1; i < ops.length - 1; i++) if (ops[i].flush) return false;
   return true;
 }
@@ -799,7 +844,9 @@ const workers = {
   // whole (flush).
   resp_start(id, status, hp, hn) {
     const [headers] = readHeaders(bytes(hp, hn));
-    requests.get(id).ops.push({ status, headers });
+    let te = false;
+    for (const [k] of headers) if (k.length === 17 && k.toLowerCase() === "transfer-encoding") te = true;
+    requests.get(id).ops.push({ status, headers, te });
   },
   // n 0 is the handler's Flush: the response streams from there.
   resp_write(id, p, n) {
@@ -841,13 +888,10 @@ const workers = {
     const body = bn > 0 ? bytes(bp, bn) : undefined;
     return track(
       fetch(url, { method, headers, body }).then(async (res) => {
-        const parts = [];
-        const s = new Uint8Array(4);
-        new DataView(s.buffer).setUint32(0, res.status, true);
-        parts.push(s);
-        putHeaders(parts, res.headers);
-        parts.push(new Uint8Array(await res.arrayBuffer()));
-        return value(concat(parts));
+        const b = new Uint8Array(await res.arrayBuffer());
+        putU32(res.status);
+        putHeaders(res.headers);
+        return value(recEnd(b));
       }),
     );
   },
@@ -864,10 +908,9 @@ const workers = {
     return park(l, l.queue.length > 0, () => {
       if (!l.queue.length) return { status: 1, bytes: new Uint8Array() };
       const { id, remote } = l.queue.shift();
-      const parts = [new Uint8Array(4)];
-      new DataView(parts[0].buffer).setUint32(0, id, true);
-      putString(parts, remote);
-      return value(concat(parts));
+      putU32(id);
+      putString(remote);
+      return value(recEnd());
     });
   },
   ws_recv(id) {
@@ -1045,10 +1088,7 @@ async function handle(request, bindings, ctx) {
     after(call(() => ex.marmot_host_tick()));
   }
   if (isUpgrade(request) && listening.has(new URL(request.url).pathname)) return upgrade(request);
-  const parts = [];
-  putString(parts, request.method);
-  putString(parts, request.url);
-  putHeaders(parts, request.headers);
+  // The body first: the record is built with no wait (recEnd).
   let body = await readBody(request);
   let reader = null;
   if (body === null) {
@@ -1056,10 +1096,13 @@ async function handle(request, bindings, ctx) {
     reader = request.body.getReader();
     body = new Uint8Array();
   }
+  putString(request.method);
+  putString(request.url);
+  putHeaders(request.headers);
   // The record ends with the length of a streamed body ("-1": unknown), or
   // "" when the body is read whole.
-  putString(parts, reader === null ? "" : request.headers.get("Content-Length") || "-1");
-  return dispatch(concat(parts), body, request.method, ctx, reader, request.signal, (id) => ex.marmot_workers_request(id));
+  putString(reader === null ? "" : request.headers.get("Content-Length") || "-1");
+  return dispatch(recEnd(), body, request.method, ctx, reader, request.signal, (id) => ex.marmot_workers_request(id));
 }
 
 // dispatch starts one event of Go's: a request, or a cron run (as a
@@ -1117,10 +1160,9 @@ function dispatch(record, body, method, ctx, reader, signal, enter) {
 async function scheduled(controller, bindings, ctx) {
   if (stopped) throw stopped;
   env = bindings;
-  const parts = [];
-  putString(parts, controller.cron || "");
-  putString(parts, String(controller.scheduledTime || Date.now()));
-  const res = await dispatch(concat(parts), new Uint8Array(), "SCHEDULED", ctx, null, null, (id) => ex.marmot_workers_scheduled(id));
+  putString(controller.cron || "");
+  putString(String(controller.scheduledTime || Date.now()));
+  const res = await dispatch(recEnd(), new Uint8Array(), "SCHEDULED", ctx, null, null, (id) => ex.marmot_workers_scheduled(id));
   if (res.status !== 200) throw new Error(await res.text());
 }
 
