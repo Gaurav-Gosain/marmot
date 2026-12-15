@@ -267,13 +267,34 @@ function putString(s) {
   recLen += 4 + n;
 }
 
+// putLatin1 puts s, a byte string (no code unit above 0xff, as in a
+// method, a URL or a header), as UTF-8 with a JavaScript loop: encodeInto
+// is a call out of JavaScript for each string. Another string goes to
+// putString.
+function putLatin1(s) {
+  const n = s.length;
+  recRoom(4 + 2 * n);
+  const b = recBuf;
+  let o = recLen + 4;
+  for (let i = 0; i < n; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) b[o++] = c;
+    else if (c < 0x100) {
+      b[o++] = 0xc0 | (c >> 6);
+      b[o++] = 0x80 | (c & 0x3f);
+    } else return putString(s);
+  }
+  recView.setUint32(recLen, o - recLen - 4, true);
+  recLen = o;
+}
+
 function putHeaders(headers) {
   const at = recLen;
   putU32(0);
   let n = 0;
   headers.forEach((v, k) => {
-    putString(k);
-    putString(v);
+    putLatin1(k);
+    putLatin1(v);
     n++;
   });
   recView.setUint32(at, n, true);
@@ -1096,12 +1117,12 @@ async function handle(request, bindings, ctx) {
     reader = request.body.getReader();
     body = new Uint8Array();
   }
-  putString(request.method);
-  putString(request.url);
+  putLatin1(request.method);
+  putLatin1(request.url);
   putHeaders(request.headers);
   // The record ends with the length of a streamed body ("-1": unknown), or
   // "" when the body is read whole.
-  putString(reader === null ? "" : request.headers.get("Content-Length") || "-1");
+  putLatin1(reader === null ? "" : request.headers.get("Content-Length") || "-1");
   return dispatch(recEnd(), body, request.method, ctx, reader, request.signal, (id) => ex.marmot_workers_request(id));
 }
 
