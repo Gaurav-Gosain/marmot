@@ -1680,6 +1680,48 @@ void Builder::intrinsic(LL::CallIntrinsicOp c) {
     Cls fc = rt.isF64() ? Cls::F64 : Cls::F32;
     unsigned w = rt.isF64() ? 64 : 32;
     set(res, unary(Op::FSqrt, val(args[0]), fc, w));
+  } else if (name == "llvm.floor.f64" || name == "llvm.ceil.f64" || name == "llvm.trunc.f64" ||
+             name == "llvm.roundeven.f64") {
+    // math.Floor, Ceil, Trunc and RoundToEven: the exact expansion of the
+    // backend's RoundExpandPass (CpuOps.cpp), as x86-64 v1 has no rounding
+    // instruction. Magnitudes of 2^52 and more (and NaN) are integers or
+    // stay as they are; below that, the conversion through i64 truncates,
+    // and adding and subtracting 2^52 rounds ties to even. The result
+    // takes the sign of x, so a zero result keeps it.
+    const uint64_t sign = uint64_t(1) << 63, two52 = 0x4330000000000000, one = 0x3FF0000000000000;
+    auto f64 = [&](VId i) { return unary(Op::Bits, i, Cls::F64, 64); };
+    auto fop = [&](Op k, VId a, VId b) {
+      Inst in{k};
+      in.a = a;
+      in.b = b;
+      return emit(in, Cls::F64, 64);
+    };
+    auto fcmp = [&](LL::FCmpPredicate p, VId a, VId b) {
+      Inst in{Op::FCmp};
+      in.aux = uint16_t(p);
+      in.a = a;
+      in.b = b;
+      in.w = 64;
+      return emit(in, Cls::Int, 1);
+    };
+    VId x = val(args[0]);
+    VId xb = unary(Op::Bits, x, Cls::Int, 64);
+    VId ax = f64(bin(Op::And, 64, xb, konst(sign - 1, 64)));
+    VId big = f64(konst(two52, 64));
+    VId small = fcmp(LL::FCmpPredicate::olt, ax, big);
+    VId r;
+    if (name == "llvm.roundeven.f64") {
+      r = fop(Op::FSub, fop(Op::FAdd, ax, big), big);
+    } else {
+      r = unary(Op::SIToFP, unary(Op::FPToSI, x, Cls::Int, 64, 64), Cls::F64, 64, 64);
+      if (name == "llvm.floor.f64")
+        r = fop(Op::FSub, r, select(fcmp(LL::FCmpPredicate::ogt, r, x), f64(konst(one, 64)), f64(konst(0, 64))));
+      else if (name == "llvm.ceil.f64")
+        r = fop(Op::FAdd, r, select(fcmp(LL::FCmpPredicate::olt, r, x), f64(konst(one, 64)), f64(konst(0, 64))));
+    }
+    VId rb = unary(Op::Bits, r, Cls::Int, 64);
+    r = f64(bin(Op::Or, 64, bin(Op::And, 64, rb, konst(sign - 1, 64)), bin(Op::And, 64, xb, konst(sign, 64))));
+    set(res, select(small, r, x));
   } else if (name == "llvm.fabs.f64" || name == "llvm.fabs.f32" || name == "llvm.copysign.f64" ||
              name == "llvm.copysign.f32") {
     // Integer operations on the bits: |x| clears the sign bit, copysign(x, y)

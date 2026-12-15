@@ -497,6 +497,13 @@ level or a higher one (`GOAMD64=v3`) makes no copies. Other architectures
 ignore the directive. Tracebacks, `runtime.Callers` and profiles show the
 function's own name.
 
+An x86-64 build for the default level (`GOAMD64=v1`) makes these copies
+without a directive for each function that uses `bits.OnesCount`,
+`math.Floor`, `math.Ceil`, `math.Trunc` or `math.RoundToEven`. gc
+uses a CPU check for the same functions. The `x86-64-v2` copy uses the
+POPCNT and ROUNDSD instructions. Set `MARMOT_X86_LEVEL=1` when you run a
+program to use the baseline copies on any CPU.
+
 ```go
 //marmot:fastmath contract,reassoc
 //marmot:target x86-64-v3

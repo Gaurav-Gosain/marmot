@@ -43,10 +43,15 @@ static int32_t compute(void) {
   return v4 ? 4 : 3;
 }
 
+// MARMOT_X86_LEVEL=N (1 to 3) caps the level, so tests run the baseline
+// and v2 copies (loop and CPU-op versions, //marmot:target) on any machine.
 RT_API int32_t rt_x86_level(void) {
   int32_t l = __atomic_load_n(&x86_level, __ATOMIC_RELAXED);
   if (UNLIKELY(l < 0)) {
     l = compute();
+    bool ok = false;
+    int64_t cap = rt_atoi(rt_getenv("MARMOT_X86_LEVEL"), &ok);
+    if (ok && cap >= 1 && cap < l) l = (int32_t)cap;
     __atomic_store_n(&x86_level, l, __ATOMIC_RELAXED);
   }
   return l;

@@ -616,16 +616,23 @@ func (f *funcGen) mathBitCast(fn *ssa.Function, args []string) (string, bool) {
 // mathIntrinsics are the functions of package math that become one
 // instruction on every target (amd64 sqrtsd, andpd and orpd; arm64 fsqrt,
 // fabs and bsl; wasm f64.sqrt, f64.abs and f64.copysign), as the LLVM
-// intrinsic of the same meaning. gc expands the same calls (its ssagen
+// intrinsic of the same meaning. Floor, Ceil, Trunc and RoundToEven are
+// one instruction on arm64 (frintm, frintp, frintz, frintn), wasm and
+// x86-64 v2 (roundsd); x86-64 v1 functions get a v2 copy and an exact
+// expansion without libm (backend CpuOps.cpp), as gc checks for SSE4.1. gc expands the same calls (its ssagen
 // intrinsics; sqrt is the body of Sqrt). Before, math.Sqrt ran Go's
 // bit-by-bit software loop: 60 to 120 times slower than gc on numgo's
 // ufunc.Sqrt. The Go bodies stay for function values. gcIntrinsicClass
 // lists the math functions gc expands that are not here, and why.
 var mathIntrinsics = map[string]string{
-	"Sqrt":     "llvm.sqrt.f64",
-	"sqrt":     "llvm.sqrt.f64",
-	"Abs":      "llvm.fabs.f64",
-	"Copysign": "llvm.copysign.f64",
+	"Sqrt":        "llvm.sqrt.f64",
+	"sqrt":        "llvm.sqrt.f64",
+	"Abs":         "llvm.fabs.f64",
+	"Copysign":    "llvm.copysign.f64",
+	"Floor":       "llvm.floor.f64",
+	"Ceil":        "llvm.ceil.f64",
+	"Trunc":       "llvm.trunc.f64",
+	"RoundToEven": "llvm.roundeven.f64",
 }
 
 // mathIntrinsic expands a call of a mathIntrinsics function into its LLVM

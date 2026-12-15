@@ -9,6 +9,7 @@
 #include "marmot/Driver/RuntimeBitcode.h"
 #include "marmot/Driver/Targets.h"
 #include "marmot/Driver/Gpu.h"
+#include "marmot/Driver/CpuOps.h"
 #include "marmot/Driver/Directives.h"
 #include "marmot/Driver/VecForm.h"
 #include "marmot/Dialect/Go/Passes.h"
@@ -472,6 +473,8 @@ void runLLVMPipeline(llvm::Module &m, llvm::TargetMachine &tm, char level,
     });
   if (ol == llvm::OptimizationLevel::O0) {
     mpm = pb.buildO0DefaultPipeline(ol);
+    // No SSE4.1 at x86-64 v1: floor and its kin without a libm call.
+    mpm.addPass(llvm::createModuleToFunctionPassAdaptor(RoundExpandPass()));
   } else {
     // //marmot:target copies first, so each copy is optimized for its CPU;
     // //marmot:fastmath flags on inlined code before the vectorizers.
@@ -487,6 +490,19 @@ void runLLVMPipeline(llvm::Module &m, llvm::TargetMachine &tm, char level,
     pb.registerOptimizerEarlyEPCallback(
         [gpuArch](llvm::ModulePassManager &mpm, llvm::OptimizationLevel,
                   llvm::ThinOrFullLTOPhase) { mpm.addPass(GpuLoopsPass(gpuArch)); });
+    // POPCNT and ROUNDSD users on x86-64 v1 get a v2 copy (CpuOps.h),
+    // after the inliner so the dispatch is at calls that stay calls, and
+    // before the vectorizers so the copy is vectorized for v2. The baseline
+    // rounding operations are expanded last.
+    pb.registerOptimizerEarlyEPCallback(
+        [](llvm::ModulePassManager &mpm, llvm::OptimizationLevel, llvm::ThinOrFullLTOPhase) {
+          mpm.addPass(CpuOpsMarkPass());
+          mpm.addPass(TargetCopiesPass());
+        });
+    pb.registerOptimizerLastEPCallback(
+        [](llvm::ModulePassManager &mpm, llvm::OptimizationLevel, llvm::ThinOrFullLTOPhase) {
+          mpm.addPass(llvm::createModuleToFunctionPassAdaptor(RoundExpandPass()));
+        });
     // MARMOT_VECFORM=1: small float arrays become vectors across direct
     // calls, after the inliner and before the vectorizers (VecForm.h).
     if (vecFormEnabled())
