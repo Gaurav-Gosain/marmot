@@ -233,3 +233,23 @@ func TestEncodeStart(t *testing.T) {
 		t.Errorf("Write set Content-Type %q in the handler's header", w.h.Get("Content-Type"))
 	}
 }
+
+// TestWarm checks that warm decodes its request and calls no handler: not
+// one of a ServeMux, and not a Handler of the program's own.
+func TestWarm(t *testing.T) {
+	old := handler
+	defer func() { handler = old }()
+	calls := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(http.ResponseWriter, *http.Request) { calls++ })
+	mux.HandleFunc("/a/b", func(http.ResponseWriter, *http.Request) { calls++ })
+	for _, h := range []http.Handler{mux, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }), nil} {
+		handler = h
+		if err := warm(); err != nil {
+			t.Fatalf("warm: %v", err)
+		}
+	}
+	if calls != 0 {
+		t.Fatalf("warm called a handler %d times", calls)
+	}
+}

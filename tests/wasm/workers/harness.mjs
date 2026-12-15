@@ -30,7 +30,7 @@ const RealInstance = WebAssembly.Instance;
 WebAssembly.Instance = function (mod, imports) {
   const ex = {};
   for (const [k, v] of Object.entries(new RealInstance(mod, imports).exports)) {
-    ex[k] = typeof v === "function" ? (...a) => (wakes.calls++, v(...a)) : v;
+    ex[k] = typeof v === "function" ? (...a) => (wakes.calls++, starting && startup.calls.push(k), v(...a)) : v;
   }
   return { exports: ex };
 };
@@ -46,7 +46,15 @@ globalThis.TransformStream = class extends TransformStream {
 // Worker vars that go into the program's environment (worker.mjs reads
 // them when it loads): the d1 check prints GOGC.
 globalThis.__workerEnv = which === "d1" ? { GOGC: "400", OTHER: "not passed" } : undefined;
+// Startup: the exports that the Worker calls while it loads, and what it
+// logs and the timeouts it sets then (the resp check prints them).
+const startup = { calls: [], logs: 0 };
+let starting = true;
+const [realLog, realError] = [console.log, console.error];
+console.log = console.error = () => startup.logs++;
 const worker = (await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"))).default;
+[console.log, console.error, starting] = [realLog, realError, false];
+startup.set = wakes.set;
 
 const line = (s) => process.stdout.write(s + "\n");
 // What the program logs (fmt to stdout, workers' own messages) is part of
@@ -208,6 +216,8 @@ if (which === "hello") {
 } else if (which === "runes") {
   await show("runes", "/");
 } else if (which === "resp") {
+  // Startup runs main and the warm export, and logs nothing.
+  if (!base) line("startup: calls " + startup.calls.join(", ") + "; " + startup.logs + " log lines, " + startup.set + " timeouts set");
   // How each response goes out: whole, or as a stream (after a Flush, a
   // Transfer-Encoding of the handler's, or a wait inside the handler).
   const paths = ["/whole", "/writes", "/big", "/status", "/length", "/chunked", "/flush", "/flush-only", "/sleep", "/204", "/304", "/nothing"];

@@ -1089,6 +1089,9 @@ let atStartup = true;
   const imports = { wasi_snapshot_preview1: new Proxy(wasi, { get: (t, k) => t[k] || (() => ENOSYS) }), workers, marmot_host };
   ex = new WebAssembly.Instance(wasm, imports).exports;
   call(() => ex._initialize());
+  // Go runs the request code once on a made-up request (no handler, no
+  // host call), so that the first request does not pay to compile it.
+  if (ex.marmot_workers_warm) call(() => ex.marmot_workers_warm());
 }
 atStartup = false;
 

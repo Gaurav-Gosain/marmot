@@ -566,6 +566,31 @@ func serve(id int32) {
 	h.ServeHTTP(w, r)
 }
 
+// warm runs, on a made-up request, the code that each request runs around
+// its handler: decoding the record into an *http.Request, the ServeMux
+// lookup, and encoding the response headers. The host compiles each wasm
+// function at its first call, so this moves that cost from the first
+// request (which has a small CPU limit) to startup. warm calls no handler
+// and no host function, and starts no goroutine.
+func warm() error {
+	h := http.Header{"Accept": {"*/*"}, "User-Agent": {"marmot"}}
+	rec := appendString(appendString(nil, "GET"), "https://warm.invalid/a/b?c=d")
+	rec = appendString(encodeHeaders(rec, h), "")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r, err := decodeRequest(ctx, 0, rec, nil)
+	if err != nil {
+		return err
+	}
+	if m, ok := handler.(*http.ServeMux); ok {
+		m.Handler(r)
+	}
+	w := &responseWriter{id: 0}
+	w.Header().Set("Cache-Control", "no-store")
+	encodeStart(nil, w.Header(), http.DetectContentType([]byte("warm")))
+	return nil
+}
+
 // readRequest reads the record and the whole body of request id from the
 // host. Tests replace it.
 var readRequest = func(id int32) (rec, body []byte, err error) {

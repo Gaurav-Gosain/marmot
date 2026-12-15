@@ -121,6 +121,13 @@ func exportScheduled(id int32) int64 {
 	return hostcall.RunIdle()
 }
 
+// marmot_workers_warm runs warm at startup, after main. It does not run
+// the scheduler: the goroutines that main started wait for the first event,
+// as they do without warm.
+//
+//go:wasmexport marmot_workers_warm
+func exportWarm() { warm() }
+
 // marmot_workers_cancel: the client of request id went away. Its
 // context is cancelled; the handler sees ctx.Done.
 //

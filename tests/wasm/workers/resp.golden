@@ -1,3 +1,4 @@
+startup: calls _initialize, marmot_workers_warm; 0 log lines, 0 timeouts set
 resp GET /whole 200 whole content-length null "hello\n"
 resp GET /writes 200 whole content-length null "abc\n"
 resp GET /big 200 whole content-length null 2097152 bytes, all x true
