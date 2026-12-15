@@ -13,6 +13,9 @@ atomic claims: 64 true
 atomic loads and stores: true
 lens [13 0]
 maths within the device's bound: true
+zeroed shared and local variables: true
+launches from 8 goroutines: true
+block sizes 1, 7, 32, 64 and 256: true
 fault oob: true
 fault divide: true
 fault udivide: true

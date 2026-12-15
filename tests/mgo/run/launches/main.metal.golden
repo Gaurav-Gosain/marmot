@@ -1,0 +1,23 @@
+// Kernel bump, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+struct MgoParams {
+	uint p_x_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(device uint* p_x [[buffer(0)]], constant MgoParams& mgo_u [[buffer(1)]], device atomic_uint* mgo_err [[buffer(2)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	uint v1_i = mgo_gid.x;
+	if (v1_i < uint(mgo_u.p_x_len)) {
+		p_x[mgo_bc(v1_i, mgo_u.p_x_len, 1u, mgo_err)] += 1u;
+	}
+}

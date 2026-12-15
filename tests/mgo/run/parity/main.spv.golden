@@ -1942,6 +1942,140 @@ OpFunctionEnd
   OpCapability 4467
   %glsl = OpExtInstImport "GLSL.std.450"
   OpMemoryModel 0 1
+  OpEntryPoint 5 %main "main" %p_out %mgo_u %mgo_err %w_s %mgo_Local %mgo_Global
+  OpExecutionMode %main 17 1 1 1
+  OpExecutionMode %main 4461 32
+  OpExecutionMode %main 4462 32
+  OpName %p_out "p_out"
+  OpName %mgo_u "mgo_u"
+  OpName %mgo_err "mgo_err"
+  OpName %w_s "w_s"
+  OpName %main "main"
+  OpName %v1_a "v1_a"
+  OpName %v2_l "v2_l"
+  OpName %mgo_Local "mgo_Local"
+  OpName %mgo_Global "mgo_Global"
+  OpDecorate %7 6 4
+  OpDecorate %8 2
+  OpMemberDecorate %8 0 35 0
+  OpDecorate %p_out 34 0
+  OpDecorate %p_out 33 0
+  OpMemberDecorate %11 0 35 0
+  OpDecorate %11 2
+  OpDecorate %mgo_u 34 0
+  OpDecorate %mgo_u 33 1
+  OpDecorate %14 2
+  OpMemberDecorate %14 0 35 0
+  OpDecorate %mgo_err 34 0
+  OpDecorate %mgo_err 33 2
+  OpDecorate %17 1 0
+  OpDecorate %18 1 1
+  OpDecorate %19 1 2
+  OpDecorate %mgo_wsize 11 25
+  OpDecorate %mgo_Local 11 27
+  OpDecorate %mgo_Global 11 28
+  %void = OpTypeVoid
+  %bool = OpTypeBool
+  %int = OpTypeInt 32 1
+  %uint = OpTypeInt 32 0
+  %float = OpTypeFloat 32
+  %7 = OpTypeRuntimeArray %uint
+  %8 = OpTypeStruct %7
+  %10 = OpTypePointer 12 %8
+  %p_out = OpVariable %10 12
+  %11 = OpTypeStruct %uint
+  %13 = OpTypePointer 2 %11
+  %mgo_u = OpVariable %13 2
+  %14 = OpTypeStruct %uint
+  %16 = OpTypePointer 12 %14
+  %mgo_err = OpVariable %16 12
+  %17 = OpSpecConstant %uint 1
+  %18 = OpSpecConstant %uint 1
+  %19 = OpSpecConstant %uint 1
+  %21 = OpTypeVector %uint 3
+  %mgo_wsize = OpSpecConstantComposite %21 %17 %18 %19
+  %22 = OpConstant %uint 64
+  %23 = OpTypeArray %uint %22
+  %25 = OpTypePointer 4 %23
+  %26 = OpConstantNull %23
+  %w_s = OpVariable %25 4 %26
+  %30 = OpConstant %uint 4
+  %31 = OpTypeArray %uint %30
+  %32 = OpTypePointer 7 %31
+  %33 = OpConstantNull %31
+  %34 = OpConstant %uint 2
+  %35 = OpConstant %uint 264
+  %37 = OpTypePointer 7 %uint
+  %39 = OpTypePointer 1 %21
+  %mgo_Local = OpVariable %39 1
+  %mgo_Global = OpVariable %39 1
+  %45 = OpTypePointer 2 %uint
+  %46 = OpConstant %uint 0
+  %52 = OpTypePointer 12 %uint
+  %54 = OpConstant %uint 1
+  %55 = OpConstant %uint 3
+  %59 = OpConstant %uint 63
+  %68 = OpTypePointer 4 %uint
+  %82 = OpTypeFunction %void
+%main = OpFunction %void 0 %82
+%28 = OpLabel
+  %v1_a = OpVariable %32 7
+  %v2_l = OpVariable %37 7
+  OpStore %v1_a %33
+  OpControlBarrier %34 %34 %35
+  %40 = OpLoad %21 %mgo_Local
+  %41 = OpCompositeExtract %uint %40 0
+  OpStore %v2_l %41
+  %43 = OpLoad %21 %mgo_Global
+  %44 = OpCompositeExtract %uint %43 0
+  %47 = OpAccessChain %45 %mgo_u %46
+  %48 = OpLoad %uint %47
+  %49 = OpULessThan %bool %44 %48
+  OpSelectionMerge %51 0
+  OpBranchConditional %49 %51 %50
+%50 = OpLabel
+  %53 = OpAccessChain %52 %mgo_err %46
+  %56 = OpAtomicUMax %uint %53 %54 %46 %55
+  OpBranch %51
+%51 = OpLabel
+  %57 = OpSelect %uint %49 %44 %46
+  %58 = OpAccessChain %52 %p_out %46 %57
+  %60 = OpLoad %uint %v2_l
+  %61 = OpISub %uint %59 %60
+  %62 = OpULessThan %bool %61 %22
+  OpSelectionMerge %64 0
+  OpBranchConditional %62 %64 %63
+%63 = OpLabel
+  %65 = OpAccessChain %52 %mgo_err %46
+  %66 = OpAtomicUMax %uint %65 %54 %46 %54
+  OpBranch %64
+%64 = OpLabel
+  %67 = OpSelect %uint %62 %61 %46
+  %69 = OpAccessChain %68 %w_s %67
+  %70 = OpLoad %uint %69
+  %71 = OpLoad %uint %v2_l
+  %72 = OpUMod %uint %71 %30
+  %73 = OpULessThan %bool %72 %30
+  OpSelectionMerge %75 0
+  OpBranchConditional %73 %75 %74
+%74 = OpLabel
+  %76 = OpAccessChain %52 %mgo_err %46
+  %77 = OpAtomicUMax %uint %76 %54 %46 %34
+  OpBranch %75
+%75 = OpLabel
+  %78 = OpSelect %uint %73 %72 %46
+  %79 = OpAccessChain %37 %v1_a %78
+  %80 = OpLoad %uint %79
+  %81 = OpIAdd %uint %70 %80
+  OpStore %58 %81
+  OpReturn
+OpFunctionEnd
+
+  OpCapability 1
+  OpCapability 4466
+  OpCapability 4467
+  %glsl = OpExtInstImport "GLSL.std.450"
+  OpMemoryModel 0 1
   OpEntryPoint 5 %main "main" %p_slots %p_won %mgo_u %mgo_err %mgo_Global
   OpExecutionMode %main 17 1 1 1
   OpExecutionMode %main 4461 32
@@ -2457,6 +2591,120 @@ OpFunctionEnd
   %60 = OpBitcast %int %59
   %61 = OpISub %int %58 %60
   OpAtomicStore %44 %40 %32 %61
+  OpReturn
+OpFunctionEnd
+
+  OpCapability 1
+  OpCapability 4466
+  OpCapability 4467
+  %glsl = OpExtInstImport "GLSL.std.450"
+  OpMemoryModel 0 1
+  OpEntryPoint 5 %main "main" %p_x %mgo_u %mgo_err %mgo_Global
+  OpExecutionMode %main 17 1 1 1
+  OpExecutionMode %main 4461 32
+  OpExecutionMode %main 4462 32
+  OpName %p_x "p_x"
+  OpName %mgo_u "mgo_u"
+  OpName %mgo_err "mgo_err"
+  OpName %main "main"
+  OpName %v1_i "v1_i"
+  OpName %mgo_Global "mgo_Global"
+  OpDecorate %7 6 4
+  OpDecorate %8 2
+  OpMemberDecorate %8 0 35 0
+  OpDecorate %p_x 34 0
+  OpDecorate %p_x 33 0
+  OpMemberDecorate %11 0 35 0
+  OpMemberDecorate %11 1 35 4
+  OpDecorate %11 2
+  OpDecorate %mgo_u 34 0
+  OpDecorate %mgo_u 33 1
+  OpDecorate %14 2
+  OpMemberDecorate %14 0 35 0
+  OpDecorate %mgo_err 34 0
+  OpDecorate %mgo_err 33 2
+  OpDecorate %17 1 0
+  OpDecorate %18 1 1
+  OpDecorate %19 1 2
+  OpDecorate %mgo_wsize 11 25
+  OpDecorate %mgo_Global 11 28
+  %void = OpTypeVoid
+  %bool = OpTypeBool
+  %int = OpTypeInt 32 1
+  %uint = OpTypeInt 32 0
+  %float = OpTypeFloat 32
+  %7 = OpTypeRuntimeArray %uint
+  %8 = OpTypeStruct %7
+  %10 = OpTypePointer 12 %8
+  %p_x = OpVariable %10 12
+  %11 = OpTypeStruct %uint %uint
+  %13 = OpTypePointer 2 %11
+  %mgo_u = OpVariable %13 2
+  %14 = OpTypeStruct %uint
+  %16 = OpTypePointer 12 %14
+  %mgo_err = OpVariable %16 12
+  %17 = OpSpecConstant %uint 1
+  %18 = OpSpecConstant %uint 1
+  %19 = OpSpecConstant %uint 1
+  %21 = OpTypeVector %uint 3
+  %mgo_wsize = OpSpecConstantComposite %21 %17 %18 %19
+  %25 = OpTypePointer 7 %uint
+  %27 = OpTypePointer 1 %21
+  %mgo_Global = OpVariable %27 1
+  %31 = OpTypePointer 2 %uint
+  %32 = OpConstant %uint 1
+  %44 = OpTypePointer 12 %uint
+  %45 = OpConstant %uint 0
+  %47 = OpConstant %uint 2
+  %67 = OpTypeFunction %void
+%main = OpFunction %void 0 %67
+%23 = OpLabel
+  %v1_i = OpVariable %25 7
+  %28 = OpLoad %21 %mgo_Global
+  %29 = OpCompositeExtract %uint %28 0
+  OpStore %v1_i %29
+  %30 = OpLoad %uint %v1_i
+  %33 = OpAccessChain %31 %mgo_u %32
+  %34 = OpLoad %uint %33
+  %35 = OpULessThan %bool %30 %34
+  OpSelectionMerge %37 0
+  OpBranchConditional %35 %36 %37
+%36 = OpLabel
+  %38 = OpLoad %uint %v1_i
+  %39 = OpAccessChain %31 %mgo_u %32
+  %40 = OpLoad %uint %39
+  %41 = OpULessThan %bool %38 %40
+  OpSelectionMerge %43 0
+  OpBranchConditional %41 %43 %42
+%42 = OpLabel
+  %46 = OpAccessChain %44 %mgo_err %45
+  %48 = OpAtomicUMax %uint %46 %32 %45 %47
+  OpBranch %43
+%43 = OpLabel
+  %49 = OpSelect %uint %41 %38 %45
+  %50 = OpAccessChain %44 %p_x %45 %49
+  %51 = OpLoad %uint %v1_i
+  %52 = OpAccessChain %31 %mgo_u %32
+  %53 = OpLoad %uint %52
+  %54 = OpULessThan %bool %51 %53
+  OpSelectionMerge %56 0
+  OpBranchConditional %54 %56 %55
+%55 = OpLabel
+  %57 = OpAccessChain %44 %mgo_err %45
+  %58 = OpAtomicUMax %uint %57 %32 %45 %32
+  OpBranch %56
+%56 = OpLabel
+  %59 = OpSelect %uint %54 %51 %45
+  %60 = OpAccessChain %44 %p_x %45 %59
+  %61 = OpLoad %uint %60
+  %62 = OpAccessChain %31 %mgo_u %45
+  %63 = OpLoad %uint %62
+  %64 = OpIMul %uint %61 %63
+  %65 = OpLoad %uint %v1_i
+  %66 = OpIAdd %uint %64 %65
+  OpStore %50 %66
+  OpBranch %37
+%37 = OpLabel
   OpReturn
 OpFunctionEnd
 

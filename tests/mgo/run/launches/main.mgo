@@ -1,0 +1,50 @@
+// launches: many launches of one small kernel with three block sizes, so
+// a device test can watch the device's memory and time per launch.
+// LAUNCHES sets the count (default 100). BIGBLOCK=1 then launches a block
+// of 4096 threads, over the limit of package gpu, and prints the panic.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+kernel func bump(t gpu.Thread, x []uint32) {
+	i := t.Global.X
+	if i < uint32(len(x)) {
+		x[i] += 1
+	}
+}
+
+func main() {
+	n := 100
+	if s := os.Getenv("LAUNCHES"); s != "" {
+		n, _ = strconv.Atoi(s)
+	}
+	x := make([]uint32, 4096)
+	for k := range n {
+		b := []uint32{32, 64, 128}[k%3]
+		<-gpu.Launch(bump, gpu.Grid{X: 4096 / b}, gpu.Block{X: b}, x)
+	}
+	ok := true
+	for _, v := range x {
+		ok = ok && v == uint32(n)
+	}
+	fmt.Println("launches, every element counted once per launch:", ok)
+	if os.Getenv("BIGBLOCK") == "1" {
+		failed := func() (failed bool) {
+			defer func() {
+				if r := recover(); r != nil {
+					fmt.Println("block of 4096:", r)
+					failed = true
+				}
+			}()
+			<-gpu.Launch(bump, gpu.Grid{X: 1}, gpu.Block{X: 4096}, x)
+			return false
+		}()
+		fmt.Println("block of 4096 failed:", failed)
+	}
+}

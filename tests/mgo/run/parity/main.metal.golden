@@ -599,6 +599,31 @@ kernel void mgo_kernel(const device float* p_x [[buffer(0)]], device float* p_ou
 	p_out[mgo_bc(v1_i, mgo_u.p_out_len, 2u, mgo_err)] = mgo_fsqrt(p_x[mgo_bc(v1_i, mgo_u.p_x_len, 1u, mgo_err)]);
 }
 
+// Kernel scale, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+struct MgoParams {
+	uint p_k;
+	uint p_x_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(device uint* p_x [[buffer(0)]], constant MgoParams& mgo_u [[buffer(1)]], device atomic_uint* mgo_err [[buffer(2)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	uint v1_i = mgo_gid.x;
+	if (v1_i < uint(mgo_u.p_x_len)) {
+		p_x[mgo_bc(v1_i, mgo_u.p_x_len, 2u, mgo_err)] = ((p_x[mgo_bc(v1_i, mgo_u.p_x_len, 1u, mgo_err)] * mgo_u.p_k) + v1_i);
+	}
+}
+
 // Kernel tickets, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
@@ -709,4 +734,37 @@ kernel void mgo_kernel(const device uint* p_a [[buffer(0)]], const device uint* 
 	uint v6_s = (v1_i % 40u);
 	p_out[mgo_bc(((8u * v1_i) + 6u), mgo_u.p_out_len, 11u, mgo_err)] = mgo_shl_u32(v4_x, uint(v6_s));
 	p_out[mgo_bc(((8u * v1_i) + 7u), mgo_u.p_out_len, 12u, mgo_err)] = mgo_shr_u32(v4_x, uint(v6_s));
+}
+
+// Kernel zeroed, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+struct MgoParams {
+	uint p_out_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(device uint* p_out [[buffer(0)]], constant MgoParams& mgo_u [[buffer(1)]], device atomic_uint* mgo_err [[buffer(2)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	threadgroup array<uint, 64> w_s;
+	{
+		const uint mgo_t = mgo_lid.x + mgo_wsize.x * (mgo_lid.y + mgo_wsize.y * mgo_lid.z);
+		const uint mgo_n = mgo_wsize.x * mgo_wsize.y * mgo_wsize.z;
+		for (uint i = mgo_t; i < sizeof(w_s); i += mgo_n) {
+			((threadgroup uchar*)&w_s)[i] = 0;
+		}
+		threadgroup_barrier(mem_flags::mem_threadgroup);
+	}
+	array<uint, 4> v1_a = {};
+	threadgroup_barrier(mem_flags::mem_threadgroup | mem_flags::mem_device);
+	uint v2_l = mgo_lid.x;
+	p_out[mgo_bc(mgo_gid.x, mgo_u.p_out_len, 3u, mgo_err)] = (w_s[mgo_bc((63u - v2_l), 64u, 1u, mgo_err)] + v1_a[mgo_bc((v2_l % 4u), 4u, 2u, mgo_err)]);
 }

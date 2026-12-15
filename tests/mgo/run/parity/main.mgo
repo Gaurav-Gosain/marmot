@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sync"
 
 	"github.com/Gaurav-Gosain/marmot/gpu"
 )
@@ -200,6 +201,25 @@ kernel func maths(t gpu.Thread, x []float32, out []float32) {
 	out[8*i+5] = gpu.Pow(gpu.Abs(v)+1, 0.75)
 	out[8*i+6] = gpu.Sqrt(gpu.Abs(v))
 	out[8*i+7] = gpu.Floor(v) + gpu.Ceil(-v)
+}
+
+// zeroed reads shared and local variables before any write: every device
+// starts them at zero, as Go does.
+kernel func zeroed(t gpu.Thread, out []uint32) {
+	shared var s [64]uint32
+	var a [4]uint32
+	t.Barrier()
+	l := t.Local.X
+	out[t.Global.X] = s[63-l] + a[l%4]
+}
+
+// scale is x[i] = x[i]*k + i, for the launches from goroutines and with
+// each block size.
+kernel func scale(t gpu.Thread, k uint32, x []uint32) {
+	i := t.Global.X
+	if i < uint32(len(x)) {
+		x[i] = x[i]*k + i
+	}
 }
 
 // oob indexes past the end of x; divide divides by zero.
@@ -463,6 +483,49 @@ func main() {
 		}
 	}
 	fmt.Println("maths within the device's bound:", ok)
+
+	// Shared memory that reduce wrote in an earlier launch reads as zero.
+	zs := make([]uint32, 128)
+	for i := range zs {
+		zs[i] = 7
+	}
+	<-gpu.Launch(reduce, gpu.Grid{X: 4}, gpu.Block{X: n}, rx, sums)
+	<-gpu.Launch(zeroed, gpu.Grid{X: 2}, gpu.Block{X: 64}, zs)
+	fmt.Println("zeroed shared and local variables:", !slices.ContainsFunc(zs, func(v uint32) bool { return v != 0 }))
+
+	// Eight goroutines launch at the same time, each on its own slice.
+	var wg sync.WaitGroup
+	gs := make([][]uint32, 8)
+	for g := range gs {
+		gs[g] = make([]uint32, 1000)
+		for i := range gs[g] {
+			gs[g][i] = uint32(i)
+		}
+		wg.Go(func() { <-gpu.Launch(scale, gpu.Grid{X: 16}, gpu.Block{X: 64}, uint32(g+2), gs[g]) })
+	}
+	wg.Wait()
+	cok := true
+	for g := range gs {
+		for i, v := range gs[g] {
+			cok = cok && v == uint32(i*(g+2)+i)
+		}
+	}
+	fmt.Println("launches from 8 goroutines:", cok)
+
+	// Each block size runs the same kernel: 1 and 7 do not divide the
+	// length, and each size is a separate pipeline on Vulkan.
+	bok := true
+	for _, b := range []uint32{1, 7, 32, 64, 256} {
+		bx := make([]uint32, 1000)
+		for i := range bx {
+			bx[i] = uint32(i)
+		}
+		<-gpu.Launch(scale, gpu.Grid{X: (1000 + b - 1) / b}, gpu.Block{X: b}, 3, bx)
+		for i, v := range bx {
+			bok = bok && v == uint32(4*i)
+		}
+	}
+	fmt.Println("block sizes 1, 7, 32, 64 and 256:", bok)
 
 	fmt.Println("fault oob:", fault(func() { <-gpu.Launch(oob, gpu.Grid{X: 1}, gpu.Block{X: 4}, make([]uint32, 4)) }))
 	fmt.Println("fault divide:", fault(func() { <-gpu.Launch(divide, gpu.Grid{X: 1}, gpu.Block{X: 4}, 0, make([]int32, 4)) }))
