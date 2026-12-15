@@ -1022,7 +1022,52 @@ KernelResult compileGpuKernel(Module &host, Function *k, StringRef name, std::ve
       args.push_back(b.CreateBitCast(b.CreateTrunc(e->getArg(s++), i32), t));
     }
   }
-  b.CreateCall(dk, args);
+  // Shared variables start at zero, as in Go and on the CPU device. CUDA
+  // keeps shared memory from an earlier launch, so the threads of the block
+  // clear each one together (thread i clears words i, i+n, ...; thread 0
+  // the bytes after the last word) and wait at a barrier before the kernel.
+  SmallVector<GlobalVariable *, 4> sharedVars;
+  for (GlobalVariable &v : dev->globals())
+    if (v.getAddressSpace() == 3 && v.getName().starts_with("marmot.shared."))
+      sharedVars.push_back(&v);
+  if (!sharedVars.empty()) {
+    Value *tx = sreg("tid", 'x'), *ty = sreg("tid", 'y'), *tz = sreg("tid", 'z');
+    Value *nx = sreg("ntid", 'x'), *ny = sreg("ntid", 'y'), *nz = sreg("ntid", 'z');
+    Value *flat = b.CreateAdd(tx, b.CreateMul(nx, b.CreateAdd(ty, b.CreateMul(ny, tz))));
+    Value *nthreads = b.CreateMul(nx, b.CreateMul(ny, nz));
+    Type *i8 = Type::getInt8Ty(ctx);
+    for (GlobalVariable *g : sharedVars) {
+      uint64_t bytes = dev->getDataLayout().getTypeAllocSize(g->getValueType());
+      uint64_t words = bytes / 4;
+      BasicBlock *pre = b.GetInsertBlock();
+      BasicBlock *head = BasicBlock::Create(ctx, "zero.head", e);
+      BasicBlock *body = BasicBlock::Create(ctx, "zero.body", e);
+      BasicBlock *done = BasicBlock::Create(ctx, "zero.done", e);
+      b.CreateBr(head);
+      b.SetInsertPoint(head);
+      PHINode *i = b.CreatePHI(i32, 2);
+      i->addIncoming(flat, pre);
+      b.CreateCondBr(b.CreateICmpULT(i, b.getInt32(uint32_t(words))), body, done);
+      b.SetInsertPoint(body);
+      b.CreateStore(b.getInt32(0), b.CreateGEP(i32, g, i));
+      i->addIncoming(b.CreateAdd(i, nthreads), body);
+      b.CreateBr(head);
+      b.SetInsertPoint(done);
+      if (bytes % 4 != 0) {
+        BasicBlock *tail = BasicBlock::Create(ctx, "zero.tail", e);
+        BasicBlock *next = BasicBlock::Create(ctx, "zero.next", e);
+        b.CreateCondBr(b.CreateICmpEQ(flat, b.getInt32(0)), tail, next);
+        b.SetInsertPoint(tail);
+        for (uint64_t t = words * 4; t < bytes; t++)
+          b.CreateStore(b.getInt8(0), b.CreateConstGEP1_64(i8, g, t));
+        b.CreateBr(next);
+        b.SetInsertPoint(next);
+      }
+    }
+  }
+  CallInst *call = b.CreateCall(dk, args);
+  if (!sharedVars.empty())
+    emitBarrier(*dev, call);
   b.CreateRetVoid();
   r.ptx = optimizeAndEmit(*dev, *tm, err);
   if (r.ptx.empty())
