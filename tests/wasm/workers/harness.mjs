@@ -13,6 +13,27 @@ const wasm = await WebAssembly.compile(await readFile(join(dir, "app.wasm")));
 let src = await readFile(join(dir, "worker.mjs"), "utf8");
 src = src.replace('import wasm from "./app.wasm";', "const wasm = globalThis.__appWasm;").replace('import { env as workerEnv } from "cloudflare:workers";', "const workerEnv = globalThis.__workerEnv || {};");
 globalThis.__appWasm = wasm;
+// Wakes: the timeouts that the Worker sets and that fire, and the calls
+// into Go. After the last request, an idle Worker has none (the idle line
+// at the end); a timer or a call into Go there costs CPU in every isolate
+// that has served a request.
+const wakes = { set: 0, fired: 0, calls: 0 };
+const realSetTimeout = globalThis.setTimeout;
+globalThis.setTimeout = (f, ms, ...a) => {
+  wakes.set++;
+  return realSetTimeout(() => {
+    wakes.fired++;
+    f(...a);
+  }, ms);
+};
+const RealInstance = WebAssembly.Instance;
+WebAssembly.Instance = function (mod, imports) {
+  const ex = {};
+  for (const [k, v] of Object.entries(new RealInstance(mod, imports).exports)) {
+    ex[k] = typeof v === "function" ? (...a) => (wakes.calls++, v(...a)) : v;
+  }
+  return { exports: ex };
+};
 // Worker vars that go into the program's environment (worker.mjs reads
 // them when it loads): the d1 check prints GOGC.
 globalThis.__workerEnv = which === "d1" ? { GOGC: "400", OTHER: "not passed" } : undefined;
@@ -23,7 +44,7 @@ const line = (s) => process.stdout.write(s + "\n");
 // the output.
 console.log = (...a) => line("log: " + a.join(" "));
 console.error = (...a) => line("err: " + a.join(" "));
-const tick = () => new Promise((r) => setTimeout(r, 1));
+const tick = () => new Promise((r) => realSetTimeout(r, 1));
 
 const store = new Map();
 const kvOps = { n: 0 };
@@ -181,3 +202,13 @@ if (which === "hello") {
   line("usage: harness.mjs DIR hello|kv|d1|todo|runes");
   process.exit(2);
 }
+if (!base) {
+  await Promise.all(waits);
+  await new Promise((r) => realSetTimeout(r, 50));
+  const w0 = { ...wakes };
+  await new Promise((r) => realSetTimeout(r, 1500));
+  line("idle 1.5 s after the last request: " + (wakes.set - w0.set) + " timeouts set, " + (wakes.fired - w0.fired) + " fired, " + (wakes.calls - w0.calls) + " calls into Go");
+}
+// Exit: a Worker that keeps a timer going would keep Node alive, and the
+// idle line has already reported it.
+process.exit(0);

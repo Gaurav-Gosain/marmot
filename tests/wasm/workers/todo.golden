@@ -10,3 +10,4 @@ timing true
 add empty 400
 toggle no id 400
 debug off 404
+idle 1.5 s after the last request: 0 timeouts set, 0 fired, 0 calls into Go

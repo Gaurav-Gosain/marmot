@@ -25,3 +25,4 @@ sql no rows: true
 missing binding: workers: no D1 binding MISSING
 cancelled: true
 done
+idle 1.5 s after the last request: 0 timeouts set, 0 fired, 0 calls into Go

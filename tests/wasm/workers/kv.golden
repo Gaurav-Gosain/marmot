@@ -12,3 +12,4 @@ big stream 201 x-len 2097152 same true
 after big 200 "{\"hits\":3,\"stage\":\"test\"}\n"
 concurrent: 50 answered true, kv ops 100, interleaved true
 waitUntil promises settled 178
+idle 1.5 s after the last request: 0 timeouts set, 0 fired, 0 calls into Go
