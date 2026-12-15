@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/constant"
 	"go/token"
+	"go/types"
 	"math"
 	"slices"
 	"strconv"
@@ -23,9 +24,21 @@ import (
 // record the check in the error word, as in WGSL. Shared variables start at
 // zero (a null initializer: Vulkan 1.3's zero-initialized workgroup memory).
 
-// emitSPIRV makes emitKernel write the SPIR-V of each kernel (tests, until
-// a Vulkan build selects it).
-var emitSPIRV = false
+// vulkanBuild reports whether pkg's build runs kernels with Vulkan: the
+// package gpu it imports has Vulkan true (gpu/vulkan_on.go, selected by the
+// build tags), as metalBuild does for Metal.
+func vulkanBuild(pkg *types.Package) bool {
+	if pkg == nil {
+		return false
+	}
+	for _, imp := range pkg.Imports() {
+		if imp.Path() == GPUPath {
+			c, ok := imp.Scope().Lookup("Vulkan").(*types.Const)
+			return ok && c.Val().Kind() == constant.Bool && constant.BoolVal(c.Val())
+		}
+	}
+	return false
+}
 
 const (
 	spvFunction     = 7
@@ -656,7 +669,7 @@ func (s *spvGen) binop(op token.Token, t kScalar, x, y spvID) (spvID, kType) {
 		return s.op(opUDiv, ty, x, y), kType{scalar: t}
 	case token.REM:
 		if signed {
-			return s.op(opSRem, ty, x, y), kType{scalar: t}
+			return s.srem(ty, x, y), kType{scalar: t}
 		}
 		return s.op(opUMod, ty, x, y), kType{scalar: t}
 	case token.EQL:
@@ -691,7 +704,7 @@ func (s *spvGen) div(e kDiv) (spvID, kType) {
 		m1 := s.op(opIEqual, m.tBool(), y, m.constI(-1))
 		safe := s.op(opSelect, t, s.op(opLogicalOr, m.tBool(), isZero, m1), one, y)
 		if e.rem {
-			r = s.op(opSelect, t, m1, zero, s.op(opSRem, t, x, safe))
+			r = s.op(opSelect, t, m1, zero, s.srem(t, x, safe))
 		} else {
 			r = s.op(opSelect, t, m1, s.op(opSNegate, t, x), s.op(opSDiv, t, x, safe))
 		}
@@ -704,6 +717,15 @@ func (s *spvGen) div(e kDiv) (spvID, kType) {
 		r = s.op(o, t, x, safe)
 	}
 	return s.op(opSelect, t, isZero, zero, r), kType{scalar: e.t}
+}
+
+// srem is the int32 remainder x % y for y not 0 and not -1: x - (x/y)*y,
+// which is Go's definition. OpSRem gives the same in the specification, but
+// NVIDIA's Vulkan driver returns wrong results for it when an operand is
+// negative (the parity corpus catches this on NVIDIA).
+func (s *spvGen) srem(t, x, y spvID) spvID {
+	q := s.op(opSDiv, t, x, y)
+	return s.op(opISub, t, x, s.op(opIMul, t, q, y))
 }
 
 // shift is x << n or x >> n with Go's result for counts of 32 or more.

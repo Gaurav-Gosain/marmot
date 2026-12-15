@@ -4,7 +4,6 @@ package gpu
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"unsafe"
@@ -63,16 +62,6 @@ func platformDevice() *Device {
 		return nil
 	}
 	return &Device{name: "cuda", be: &cudaBackend{kernels: map[unsafe.Pointer]*cudaKernel{}}}
-}
-
-// gpuTrace: MARMOT_GPUTRACE=1 prints one line per launch, as the runtime
-// does for loops: "gpu: kernel NAME on the GPU" or "... on the CPU: why".
-var gpuTrace = os.Getenv("MARMOT_GPUTRACE") == "1"
-
-func trace(name, where string) {
-	if gpuTrace {
-		fmt.Fprintf(os.Stderr, "gpu: kernel %s on the %s\n", name, where)
-	}
 }
 
 type cudaBackend struct {

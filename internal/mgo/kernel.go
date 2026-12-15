@@ -1,6 +1,7 @@
 package mgo
 
 import (
+	"encoding/binary"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -238,6 +239,13 @@ func infoLiteral(name string, r *KernelResult) string {
 	fmt.Fprintf(&b, "&%s.Info{Name: %q, WGSL: %s, ", gpuName, name, strconv.Quote(r.WGSL))
 	if r.MSL != "" {
 		fmt.Fprintf(&b, "MSL: %s, ", strconv.Quote(r.MSL))
+	}
+	if len(r.SPIRV) > 0 {
+		code := make([]byte, 4*len(r.SPIRV))
+		for i, w := range r.SPIRV {
+			binary.LittleEndian.PutUint32(code[4*i:], w)
+		}
+		fmt.Fprintf(&b, "SPIRV: %s, ", strconv.Quote(string(code)))
 	}
 	fmt.Fprintf(&b, "Params: []%s.Param{", gpuName)
 	for i, p := range r.Params {

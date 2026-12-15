@@ -220,13 +220,13 @@ OpFunctionEnd
   %42 = OpTypePointer 7 %uint
   %43 = OpConstantNull %uint
   %52 = OpConstant %int 2
-  %54 = OpConstant %int 0
-  %61 = OpConstant %int 3
-  %66 = OpConstant %uint 1
-  %75 = OpTypePointer 2 %uint
-  %81 = OpTypePointer 12 %uint
-  %87 = OpTypeFunction %void
-%main = OpFunction %void 0 %87
+  %56 = OpConstant %int 0
+  %63 = OpConstant %int 3
+  %68 = OpConstant %uint 1
+  %77 = OpTypePointer 2 %uint
+  %83 = OpTypePointer 12 %uint
+  %89 = OpTypeFunction %void
+%main = OpFunction %void 0 %89
 %23 = OpLabel
   %v1_v = OpVariable %25 7
   %v2_k = OpVariable %42 7
@@ -255,50 +255,52 @@ OpFunctionEnd
   OpBranchConditional %50 %45 %47
 %45 = OpLabel
   %51 = OpLoad %int %v1_v
-  %53 = OpSRem %int %51 %52
-  %55 = OpIEqual %bool %53 %54
-  OpSelectionMerge %57 0
-  OpBranchConditional %55 %56 %58
-%56 = OpLabel
-  %59 = OpLoad %int %v1_v
-  %60 = OpSDiv %int %59 %52
-  OpStore %v1_v %60
-  OpBranch %57
+  %53 = OpSDiv %int %51 %52
+  %54 = OpIMul %int %53 %52
+  %55 = OpISub %int %51 %54
+  %57 = OpIEqual %bool %55 %56
+  OpSelectionMerge %59 0
+  OpBranchConditional %57 %58 %60
 %58 = OpLabel
-  %62 = OpLoad %int %v1_v
-  %63 = OpIMul %int %61 %62
-  %64 = OpIAdd %int %63 %31
-  OpStore %v1_v %64
-  OpBranch %57
-%57 = OpLabel
-  %65 = OpLoad %uint %v2_k
-  %67 = OpIAdd %uint %65 %66
-  OpStore %v2_k %67
+  %61 = OpLoad %int %v1_v
+  %62 = OpSDiv %int %61 %52
+  OpStore %v1_v %62
+  OpBranch %59
+%60 = OpLabel
+  %64 = OpLoad %int %v1_v
+  %65 = OpIMul %int %63 %64
+  %66 = OpIAdd %int %65 %31
+  OpStore %v1_v %66
+  OpBranch %59
+%59 = OpLabel
+  %67 = OpLoad %uint %v2_k
+  %69 = OpIAdd %uint %67 %68
+  OpStore %v2_k %69
   OpBranch %46
 %46 = OpLabel
   OpBranch %44
 %47 = OpLabel
-  %68 = OpLoad %int %v1_v
-  %69 = OpISub %int %68 %31
-  %70 = OpLoad %21 %mgo_Global
-  %71 = OpCompositeExtract %uint %70 0
-  %72 = OpBitcast %int %71
-  %73 = OpIAdd %int %69 %72
-  %74 = OpBitcast %uint %73
-  %76 = OpAccessChain %75 %mgo_u %66
-  %77 = OpLoad %uint %76
-  %78 = OpULessThan %bool %74 %77
-  OpSelectionMerge %80 0
-  OpBranchConditional %78 %80 %79
-%79 = OpLabel
-  %82 = OpAccessChain %81 %mgo_err %35
-  %83 = OpAtomicUMax %uint %82 %66 %35 %66
-  OpBranch %80
-%80 = OpLabel
-  %84 = OpSelect %uint %78 %74 %35
-  %85 = OpAccessChain %81 %p_steps %35 %84
-  %86 = OpLoad %uint %v2_k
-  OpStore %85 %86
+  %70 = OpLoad %int %v1_v
+  %71 = OpISub %int %70 %31
+  %72 = OpLoad %21 %mgo_Global
+  %73 = OpCompositeExtract %uint %72 0
+  %74 = OpBitcast %int %73
+  %75 = OpIAdd %int %71 %74
+  %76 = OpBitcast %uint %75
+  %78 = OpAccessChain %77 %mgo_u %68
+  %79 = OpLoad %uint %78
+  %80 = OpULessThan %bool %76 %79
+  OpSelectionMerge %82 0
+  OpBranchConditional %80 %82 %81
+%81 = OpLabel
+  %84 = OpAccessChain %83 %mgo_err %35
+  %85 = OpAtomicUMax %uint %84 %68 %35 %68
+  OpBranch %82
+%82 = OpLabel
+  %86 = OpSelect %uint %80 %76 %35
+  %87 = OpAccessChain %83 %p_steps %35 %86
+  %88 = OpLoad %uint %v2_k
+  OpStore %87 %88
   OpReturn
 OpFunctionEnd
 

@@ -140,7 +140,7 @@ ifeq ($(findstring -DRT_SNAP=1,$(CFLAGS)),)
 C_SRCS  := $(filter-out src/snap.c,$(C_SRCS))
 endif
 # Cold code (startup, signals, timers, I/O, OS glue) is built for size.
-COLD    := cpu entry io libcall netpoll os_darwin os_linux pcln gcpar poison signal timer util par gpu watchdog
+COLD    := cpu entry io libcall netpoll os_darwin os_linux pcln gcpar poison signal timer util par gpu vulkan watchdog
 COLD_OBJS := $(patsubst %,$(OBJ)/%.o,$(COLD))
 COLD_BCS  := $(patsubst %,$(OBJ)/%.bc,$(COLD))
 S_SRCS  := $(if $(WASM),,$(wildcard src/*.S))

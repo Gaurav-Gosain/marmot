@@ -231,9 +231,10 @@ func ulps(a, b float32) int64 {
 }
 
 // webgpuWithin reports whether g, function f of the maths kernel on WebGPU
-// for the input x, is within the accuracy that the WGSL specification
-// (section 15.2, floating point accuracy) gives, against c of the CPU
-// device. sin and cos: an absolute error of 2^-11, and only for x in
+// or Vulkan for the input x, is within the accuracy that the WGSL
+// specification (section 15.2, floating point accuracy) gives, against c of
+// the CPU device. The Vulkan specification gives the same bounds for the
+// GLSL.std.450 functions (precision of SPIR-V instructions). sin and cos: an absolute error of 2^-11, and only for x in
 // [-pi, pi]. exp: 3 + 2|x| ulps. log: an absolute error of 2^-21 for an
 // argument in [0.5, 2], else 3 ulps. tanh and pow inherit their accuracy
 // from the formulas of exp and log; for these inputs that is a relative
@@ -435,7 +436,7 @@ func main() {
 	// device's own rounding. CUDA: libdevice (-gpu=fast; the default gives
 	// the CPU device's bits). Metal: the precise functions (Metal Shading
 	// Language specification 4.1, table 8.1). Sqrt, Floor and Ceil are
-	// exact. WebGPU: the rules of webgpuWithin.
+	// exact. WebGPU and Vulkan: the rules of webgpuWithin.
 	names := []string{"sin", "cos", "exp", "log", "tanh", "pow", "sqrt", "floor+ceil"}
 	bounds := map[string][8]int64{
 		"cpu":   {},
@@ -444,14 +445,15 @@ func main() {
 	}
 	dev := gpu.Default().Name()
 	bound, known := bounds[dev]
-	ok := known || dev == "webgpu"
+	spec := dev == "webgpu" || dev == "vulkan"
+	ok := known || spec
 	var worst [8]int64
 	for i := range mg {
 		f := i % 8
 		worst[f] = max(worst[f], ulps(mg[i], mc[i]))
-		if dev == "webgpu" && !webgpuWithin(f, fa[i/8], mg[i], mc[i]) {
+		if spec && !webgpuWithin(f, fa[i/8], mg[i], mc[i]) {
 			ok = false
-			fmt.Printf("maths %s on webgpu: x %g: %g, want %g\n", names[f], fa[i/8], mg[i], mc[i])
+			fmt.Printf("maths %s on %s: x %g: %g, want %g\n", names[f], dev, fa[i/8], mg[i], mc[i])
 		}
 	}
 	for f := range worst {

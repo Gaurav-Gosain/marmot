@@ -10,12 +10,12 @@ import (
 	"testing"
 )
 
-// TestSPIRVGolden compares the SPIR-V of each kernel in tests/mgo/run with
+// TestSPIRVGolden lowers each program in tests/mgo/run for linux with
+// MARMOT_GPU_VULKAN's tag, compares the SPIR-V of each kernel with
 // main.spv.golden, and checks each module with spirv-val when it is on the
-// PATH.
+// PATH. The type pass then loads gpu/vulkan_on.go, so the test also checks
+// that the tag alone turns SPIR-V on.
 func TestSPIRVGolden(t *testing.T) {
-	emitSPIRV = true
-	defer func() { emitSPIRV = false }()
 	val, _ := exec.LookPath("spirv-val")
 	dirs, _ := filepath.Glob(filepath.Join(testdata, "run", "*"))
 	n, checked := 0, 0
@@ -33,7 +33,8 @@ func TestSPIRVGolden(t *testing.T) {
 			}
 			files = append(files, File{Name: name, Src: src})
 		}
-		arity := PackagesArity(abs, goEnv(), files)
+		env := append(goEnv(), "GOOS=linux", "GOARCH=amd64", "GOFLAGS=-tags=marmot_vulkan")
+		arity := PackagesArity(abs, env, files)
 		var text []string
 		var mods [][]uint32
 		_, err = Gen(files, func(sites []Site) (map[Site]Result, error) {

@@ -3,7 +3,6 @@
 package gpu
 
 import (
-	"bytes"
 	"encoding/binary"
 	"fmt"
 	"os"
@@ -56,14 +55,6 @@ type metalBackend struct {
 	cpu   map[*Info]bool // kernels Metal cannot compile
 }
 
-// cString is the NUL-terminated string at the start of b.
-func cString(b []byte) string {
-	if i := bytes.IndexByte(b, 0); i >= 0 {
-		b = b[:i]
-	}
-	return string(b)
-}
-
 // pipeline is the compute pipeline of the kernel, or 0 when Metal cannot
 // compile its MSL (reported once).
 func (m *metalBackend) pipeline(info *Info) uintptr {
@@ -103,11 +94,7 @@ func (m *metalBackend) launch(info *Info, fn any, grid Grid, block Block, args [
 	if n := int64(b.X) * int64(b.Y) * int64(b.Z); n > rt_metal_max_threads(pipe) {
 		panic(fmt.Sprintf("gpu: kernel %s: a block of %d threads; this GPU runs at most %d", info.Name, n, rt_metal_max_threads(pipe)))
 	}
-	nbind := max(info.Uniform, info.Err) + 1
-	for _, p := range info.Params {
-		nbind = max(nbind, p.Binding+1)
-	}
-	bufs := make([]uintptr, nbind)
+	bufs := make([]uintptr, info.bindings())
 	defer func() {
 		for _, buf := range bufs {
 			rt_metal_release(buf)

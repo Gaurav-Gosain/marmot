@@ -139,7 +139,10 @@ type Info struct {
 	WGSL string // the compute shader; "" when the kernel has none
 	// MSL is the kernel in the Metal Shading Language, with the bindings of
 	// WGSL; marmot gen writes it only when Metal is true.
-	MSL    string
+	MSL string
+	// SPIRV is the kernel as a SPIR-V module (little-endian words), with
+	// the bindings of WGSL; marmot gen writes it only when Vulkan is true.
+	SPIRV  string
 	Params []Param // one for each parameter after the Thread
 	// Uniform is the binding of the uniform buffer that holds the
 	// parameters that are not slices, or -1. UniformSize is its size.

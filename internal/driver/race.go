@@ -96,6 +96,13 @@ func (b *build) loaderTags() []string {
 	if b.srcGOOS() == "darwin" && os.Getenv("MARMOT_GPU_METAL") != "0" {
 		tags = append(slices.Clip(tags), "marmot_metal")
 	}
+	// MARMOT_GPU_VULKAN=1 on linux: package gpu runs kernels with Vulkan
+	// (gpu/device_vulkan.go), and marmot gen writes their SPIR-V. With -gpu
+	// the CUDA device stays (device_vulkan.go needs !marmot_gpu), but the
+	// tag still selects the SPIR-V. Only package gpu has files under it.
+	if b.srcGOOS() == "linux" && os.Getenv("MARMOT_GPU_VULKAN") == "1" {
+		tags = append(slices.Clip(tags), "marmot_vulkan")
+	}
 	return b.mapdirTags(b.msampleTags(b.traceV2Tags(tags)))
 }
 

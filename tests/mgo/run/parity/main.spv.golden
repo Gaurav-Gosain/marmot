@@ -840,13 +840,13 @@ OpFunctionEnd
   %157 = OpConstant %int -1
   %174 = OpConstant %uint 10
   %185 = OpConstant %uint 9
-  %195 = OpConstant %uint 40
-  %206 = OpConstant %uint 11
-  %212 = OpConstant %uint 31
-  %215 = OpConstant %uint 32
-  %227 = OpConstant %uint 12
-  %235 = OpTypeFunction %void
-%main = OpFunction %void 0 %235
+  %197 = OpConstant %uint 40
+  %208 = OpConstant %uint 11
+  %214 = OpConstant %uint 31
+  %217 = OpConstant %uint 32
+  %229 = OpConstant %uint 12
+  %237 = OpTypeFunction %void
+%main = OpFunction %void 0 %237
 %29 = OpLabel
   %v1_i = OpVariable %31 7
   %v4_x = OpVariable %65 7
@@ -1027,57 +1027,59 @@ OpFunctionEnd
   %187 = OpIEqual %bool %179 %157
   %188 = OpLogicalOr %bool %180 %187
   %189 = OpSelect %int %188 %149 %179
-  %190 = OpSRem %int %178 %189
-  %191 = OpSelect %int %187 %131 %190
-  %192 = OpSelect %int %180 %131 %191
-  OpStore %177 %192
+  %190 = OpSDiv %int %178 %189
+  %191 = OpIMul %int %190 %189
+  %192 = OpISub %int %178 %191
+  %193 = OpSelect %int %187 %131 %192
+  %194 = OpSelect %int %180 %131 %193
+  OpStore %177 %194
   OpBranch %134
 %134 = OpLabel
-  %194 = OpLoad %uint %v1_i
-  %196 = OpUMod %uint %194 %195
-  OpStore %v6_s %196
-  %197 = OpLoad %uint %v1_i
-  %198 = OpIMul %uint %67 %197
-  %199 = OpIAdd %uint %198 %124
-  %200 = OpAccessChain %37 %mgo_u %59
-  %201 = OpLoad %uint %200
-  %202 = OpULessThan %bool %199 %201
-  OpSelectionMerge %204 0
-  OpBranchConditional %202 %204 %203
-%203 = OpLabel
-  %205 = OpAccessChain %44 %mgo_err %38
-  %207 = OpAtomicUMax %uint %205 %46 %38 %206
-  OpBranch %204
-%204 = OpLabel
-  %208 = OpSelect %uint %202 %199 %38
-  %209 = OpAccessChain %49 %p_out %38 %208
-  %210 = OpLoad %int %v4_x
-  %211 = OpLoad %uint %v6_s
-  %213 = OpExtInst %uint %glsl 38 %211 %212
-  %214 = OpShiftLeftLogical %int %210 %213
-  %216 = OpUGreaterThanEqual %bool %211 %215
-  %217 = OpSelect %int %216 %131 %214
-  OpStore %209 %217
-  %218 = OpLoad %uint %v1_i
-  %219 = OpIMul %uint %67 %218
-  %220 = OpIAdd %uint %219 %155
-  %221 = OpAccessChain %37 %mgo_u %59
-  %222 = OpLoad %uint %221
-  %223 = OpULessThan %bool %220 %222
-  OpSelectionMerge %225 0
-  OpBranchConditional %223 %225 %224
-%224 = OpLabel
-  %226 = OpAccessChain %44 %mgo_err %38
-  %228 = OpAtomicUMax %uint %226 %46 %38 %227
-  OpBranch %225
-%225 = OpLabel
-  %229 = OpSelect %uint %223 %220 %38
-  %230 = OpAccessChain %49 %p_out %38 %229
-  %231 = OpLoad %int %v4_x
-  %232 = OpLoad %uint %v6_s
-  %233 = OpExtInst %uint %glsl 38 %232 %212
-  %234 = OpShiftRightArithmetic %int %231 %233
-  OpStore %230 %234
+  %196 = OpLoad %uint %v1_i
+  %198 = OpUMod %uint %196 %197
+  OpStore %v6_s %198
+  %199 = OpLoad %uint %v1_i
+  %200 = OpIMul %uint %67 %199
+  %201 = OpIAdd %uint %200 %124
+  %202 = OpAccessChain %37 %mgo_u %59
+  %203 = OpLoad %uint %202
+  %204 = OpULessThan %bool %201 %203
+  OpSelectionMerge %206 0
+  OpBranchConditional %204 %206 %205
+%205 = OpLabel
+  %207 = OpAccessChain %44 %mgo_err %38
+  %209 = OpAtomicUMax %uint %207 %46 %38 %208
+  OpBranch %206
+%206 = OpLabel
+  %210 = OpSelect %uint %204 %201 %38
+  %211 = OpAccessChain %49 %p_out %38 %210
+  %212 = OpLoad %int %v4_x
+  %213 = OpLoad %uint %v6_s
+  %215 = OpExtInst %uint %glsl 38 %213 %214
+  %216 = OpShiftLeftLogical %int %212 %215
+  %218 = OpUGreaterThanEqual %bool %213 %217
+  %219 = OpSelect %int %218 %131 %216
+  OpStore %211 %219
+  %220 = OpLoad %uint %v1_i
+  %221 = OpIMul %uint %67 %220
+  %222 = OpIAdd %uint %221 %155
+  %223 = OpAccessChain %37 %mgo_u %59
+  %224 = OpLoad %uint %223
+  %225 = OpULessThan %bool %222 %224
+  OpSelectionMerge %227 0
+  OpBranchConditional %225 %227 %226
+%226 = OpLabel
+  %228 = OpAccessChain %44 %mgo_err %38
+  %230 = OpAtomicUMax %uint %228 %46 %38 %229
+  OpBranch %227
+%227 = OpLabel
+  %231 = OpSelect %uint %225 %222 %38
+  %232 = OpAccessChain %49 %p_out %38 %231
+  %233 = OpLoad %int %v4_x
+  %234 = OpLoad %uint %v6_s
+  %235 = OpExtInst %uint %glsl 38 %234 %214
+  %236 = OpShiftRightArithmetic %int %233 %235
+  OpStore %232 %236
   OpReturn
 OpFunctionEnd
 

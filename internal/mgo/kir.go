@@ -52,7 +52,8 @@ type KernelResult struct {
 	// (metalBuild).
 	MSL string `json:",omitempty"`
 	// SPIRV is the kernel as a SPIR-V module for Vulkan (spirv_kir.go),
-	// and SPIRVText its instructions as text, for the goldens.
+	// for builds whose package gpu has Vulkan true (vulkanBuild), and
+	// SPIRVText its instructions as text, for the goldens.
 	SPIRV     []uint32 `json:"-"`
 	SPIRVText string   `json:"-"`
 }
@@ -263,9 +264,9 @@ type kparam struct {
 	cas     bool     // the kernel calls AtomicCompareAndSwap on the slice
 }
 
-// emitKernel checks the kernel fn and returns its WGSL and bindings, and
-// with msl its MSL.
-func emitKernel(fset *token.FileSet, info *types.Info, fn *ast.FuncDecl, msl bool) *KernelResult {
+// emitKernel checks the kernel fn and returns its WGSL and bindings, with
+// msl its MSL, and with spv its SPIR-V.
+func emitKernel(fset *token.FileSet, info *types.Info, fn *ast.FuncDecl, msl, spv bool) *KernelResult {
 	g := &kernelGen{fset: fset, info: info, fn: fn, params: map[types.Object]*kparam{}, names: map[types.Object]string{}, help: map[string]bool{}}
 	g.signature()
 	if len(g.errs) == 0 {
@@ -286,7 +287,7 @@ func emitKernel(fset *token.FileSet, info *types.Info, fn *ast.FuncDecl, msl boo
 	if msl && len(r.Errors) == 0 {
 		r.MSL = g.mslModule(r)
 	}
-	if emitSPIRV && len(r.Errors) == 0 {
+	if spv && len(r.Errors) == 0 {
 		r.SPIRV, r.SPIRVText = g.spirvModule(r)
 	}
 	return r
