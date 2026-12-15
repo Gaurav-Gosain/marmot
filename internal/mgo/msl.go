@@ -139,6 +139,15 @@ func mslExpr(e kExpr) string {
 		return wgslThread[e.which] + "." + e.c
 	case kParen:
 		return "(" + mslExpr(e.x) + ")"
+	case kAtomic:
+		args := []string{"&" + mslExpr(e.x)}
+		for _, a := range e.args {
+			args = append(args, mslExpr(a))
+		}
+		if e.op != "cas" {
+			args = append(args, "memory_order_relaxed")
+		}
+		return mslAtomic[e.op] + "(" + strings.Join(args, ", ") + ")"
 	case kIndex:
 		if e.konst != "" {
 			return fmt.Sprintf("%s[%s]", mslExpr(e.x), e.konst)
@@ -392,7 +401,43 @@ const mgoFsqrtMSL = `float mgo_fsqrt(float x) {
 }
 `
 
+// mslAtomic is the MSL function of each kAtomic op. All but cas take the
+// memory order last: relaxed, as in WGSL.
+var mslAtomic = map[string]string{
+	"load": "atomic_load_explicit", "store": "atomic_store_explicit", "add": "atomic_fetch_add_explicit",
+	"swap": "atomic_exchange_explicit", "and": "atomic_fetch_and_explicit", "or": "atomic_fetch_or_explicit",
+	"xor": "atomic_fetch_xor_explicit", "min": "atomic_fetch_min_explicit", "max": "atomic_fetch_max_explicit",
+	"cas": "mgo_cas",
+}
+
+// mgoCasMSL is Go's CompareAndSwap: Metal's compare and exchange is weak
+// and may fail spuriously, so it tries again while the old value is o.
+const mgoCasMSL = `bool mgo_cas(device atomic_int* p, int o, int n) {
+	for (;;) {
+		int e = o;
+		if (atomic_compare_exchange_weak_explicit(p, &e, n, memory_order_relaxed, memory_order_relaxed)) {
+			return true;
+		}
+		if (e != o) {
+			return false;
+		}
+	}
+}
+bool mgo_cas(device atomic_uint* p, uint o, uint n) {
+	for (;;) {
+		uint e = o;
+		if (atomic_compare_exchange_weak_explicit(p, &e, n, memory_order_relaxed, memory_order_relaxed)) {
+			return true;
+		}
+		if (e != o) {
+			return false;
+		}
+	}
+}
+`
+
 var mslHelpers = map[string]string{
+	"mgo_cas":     mgoCasMSL,
 	"mgo_fsqrt":   mgoFsqrtMSL,
 	"mgo_fail":    "static void mgo_fail(uint site, device atomic_uint* mgo_err) {\n\tatomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);\n}\n",
 	"mgo_bc":      "static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {\n\tif (i >= n) {\n\t\tmgo_fail(site, mgo_err);\n\t\treturn 0u;\n\t}\n\treturn i;\n}\n",
@@ -426,7 +471,11 @@ func (g *kernelGen) mslModule(r *KernelResult) string {
 			if p.written {
 				q = "device"
 			}
-			params = append(params, fmt.Sprintf("%s %s* %s [[buffer(%d)]]", q, p.t.msl(), p.name, kp.Binding))
+			t := p.t.msl()
+			if p.atomic {
+				t = "atomic_" + t
+			}
+			params = append(params, fmt.Sprintf("%s %s* %s [[buffer(%d)]]", q, t, p.name, kp.Binding))
 			if p.lenUsed {
 				uniform = append(uniform, fmt.Sprintf("\tuint %s_len;\n", p.name))
 			}
@@ -445,7 +494,7 @@ func (g *kernelGen) mslModule(r *KernelResult) string {
 	if g.help["mgo_fail"] {
 		params = append(params, fmt.Sprintf("device atomic_uint* mgo_err [[buffer(%d)]]", r.Err))
 	}
-	for _, name := range []string{"mgo_fail", "mgo_bc", "mgo_div_i32", "mgo_rem_i32", "mgo_div_u32", "mgo_rem_u32", "mgo_shl_i32", "mgo_shl_u32", "mgo_shr_i32", "mgo_shr_u32", "mgo_fsqrt"} {
+	for _, name := range []string{"mgo_fail", "mgo_bc", "mgo_div_i32", "mgo_rem_i32", "mgo_div_u32", "mgo_rem_u32", "mgo_shl_i32", "mgo_shl_u32", "mgo_shr_i32", "mgo_shr_u32", "mgo_fsqrt", "mgo_cas"} {
 		if g.help[name] {
 			b.WriteString(mslHelpers[name])
 		}

@@ -1,0 +1,2 @@
+main.mgo:11:2: [M0421] a kernel that uses atomic functions on s reads and writes it only with them: use gpu.AtomicLoad and gpu.AtomicStore
+main.mgo:17:16: [M0421] an atomic function takes &s[i] of a slice parameter s

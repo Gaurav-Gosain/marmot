@@ -99,6 +99,17 @@ func wgslExpr(e kExpr) string {
 		return wgslThread[e.which] + "." + e.c
 	case kParen:
 		return "(" + wgslExpr(e.x) + ")"
+	case kAtomic:
+		args := []string{"&" + wgslExpr(e.x)}
+		if e.op == "cas" {
+			// atomicCompareExchangeWeak may fail spuriously: the helper
+			// tries again while the old value is the one asked for.
+			args = []string{wgslCheckedIndex(e.x)}
+		}
+		for _, a := range e.args {
+			args = append(args, wgslExpr(a))
+		}
+		return wgslAtomic[e.op] + e.p.nameIf(e.op == "cas") + "(" + strings.Join(args, ", ") + ")"
 	case kIndex:
 		if e.konst != "" {
 			return fmt.Sprintf("%s[%s]", wgslExpr(e.x), e.konst)
@@ -212,6 +223,10 @@ func (w *wgslWriter) stmt(s kStmt) {
 		}
 		w.line("var %s: %s = %s;", s.name, s.t.wgsl(), wgslExpr(s.init))
 	case kDiscard:
+		if _, ok := s.x.(kAtomic); ok {
+			w.line("%s;", wgslExpr(s.x)) // atomicStore has no result for _ =
+			break
+		}
 		w.line("_ = %s;", wgslExpr(s.x))
 	case kAssign:
 		w.line("%s = %s;", wgslExpr(s.l), wgslExpr(s.r))
@@ -391,7 +406,11 @@ func (g *kernelGen) wgslModule() *KernelResult {
 			if p.written {
 				access = "read_write"
 			}
-			fmt.Fprintf(&b, "@group(0) @binding(%d) var<storage, %s> %s: array<%s>;\n", binding, access, p.name, p.t.wgsl())
+			t := p.t.wgsl()
+			if p.atomic {
+				t = "atomic<" + t + ">"
+			}
+			fmt.Fprintf(&b, "@group(0) @binding(%d) var<storage, %s> %s: array<%s>;\n", binding, access, p.name, t)
 			kp.Binding, kp.Written = binding, p.written
 			binding++
 			if p.lenUsed {
@@ -432,6 +451,11 @@ func (g *kernelGen) wgslModule() *KernelResult {
 			b.WriteString(wgslHelpers[name])
 		}
 	}
+	for _, p := range g.order {
+		if p.cas {
+			b.WriteString(wgslCas(p))
+		}
+	}
 	b.WriteString("@compute @workgroup_size(MGO_WX, MGO_WY, MGO_WZ)\n")
 	b.WriteString("fn main(@builtin(global_invocation_id) mgo_gid: vec3<u32>, @builtin(local_invocation_id) mgo_lid: vec3<u32>, @builtin(workgroup_id) mgo_wid: vec3<u32>, @builtin(num_workgroups) mgo_nwg: vec3<u32>) {\n")
 	w := &wgslWriter{}
@@ -440,4 +464,42 @@ func (g *kernelGen) wgslModule() *KernelResult {
 	b.WriteString("}\n")
 	r.WGSL = b.String()
 	return r
+}
+
+// wgslAtomic is the WGSL function of each kAtomic op. The helper of cas
+// takes the name of its slice after it.
+var wgslAtomic = map[string]string{
+	"load": "atomicLoad", "store": "atomicStore", "add": "atomicAdd", "swap": "atomicExchange", "and": "atomicAnd",
+	"or": "atomicOr", "xor": "atomicXor", "min": "atomicMin", "max": "atomicMax", "cas": "mgo_cas_",
+}
+
+// nameIf is the name of p when ok, else "".
+func (p *kparam) nameIf(ok bool) string {
+	if ok {
+		return p.name
+	}
+	return ""
+}
+
+// wgslCheckedIndex is the checked index of x, an element of a slice.
+func wgslCheckedIndex(x kIndex) string {
+	return fmt.Sprintf("mgo_bc(%s, %s, %du)", wgslExpr(x.i), wgslExpr(x.n), x.check)
+}
+
+// wgslCas is the compare and swap helper of slice p: Go's
+// CompareAndSwap does not fail spuriously.
+func wgslCas(p *kparam) string {
+	t := p.t.wgsl()
+	return "fn mgo_cas_" + p.name + "(i: u32, o: " + t + ", n: " + t + `) -> bool {
+	loop {
+		let r = atomicCompareExchangeWeak(&` + p.name + `[i], o, n);
+		if (r.exchanged) {
+			return true;
+		}
+		if (r.old_value != o) {
+			return false;
+		}
+	}
+}
+`
 }

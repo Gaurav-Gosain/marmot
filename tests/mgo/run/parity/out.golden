@@ -6,6 +6,11 @@ grid [0 256 16777216 16777472 33554432 33554688 50331648 50331904 16 272 1677723
 reduce [6048 18336 30624 42912]
 quotients differ: 0
 roots differ: 0
+atomic histogram [271 236 259 297 250 276 241 232 239 265 256 245 262 268 252 247]
+atomic extremes [-2147483648 2146337958 3855 -256 1083757186] [0 4291511126]
+atomic tickets and swaps: true
+atomic claims: 64 true
+atomic loads and stores: true
 lens [13 0]
 maths within the device's bound: true
 fault oob: true

@@ -1,3 +1,51 @@
+// Kernel claim, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+struct MgoParams {
+	uint p_slots_len;
+	uint p_won_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+bool mgo_cas(device atomic_int* p, int o, int n) {
+	for (;;) {
+		int e = o;
+		if (atomic_compare_exchange_weak_explicit(p, &e, n, memory_order_relaxed, memory_order_relaxed)) {
+			return true;
+		}
+		if (e != o) {
+			return false;
+		}
+	}
+}
+bool mgo_cas(device atomic_uint* p, uint o, uint n) {
+	for (;;) {
+		uint e = o;
+		if (atomic_compare_exchange_weak_explicit(p, &e, n, memory_order_relaxed, memory_order_relaxed)) {
+			return true;
+		}
+		if (e != o) {
+			return false;
+		}
+	}
+}
+kernel void mgo_kernel(device atomic_int* p_slots [[buffer(0)]], device uint* p_won [[buffer(1)]], constant MgoParams& mgo_u [[buffer(2)]], device atomic_uint* mgo_err [[buffer(3)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	uint v1_i = mgo_gid.x;
+	p_won[mgo_bc(v1_i, mgo_u.p_won_len, 1u, mgo_err)] = 0u;
+	if (mgo_cas(&p_slots[mgo_bc((v1_i % 64u), mgo_u.p_slots_len, 2u, mgo_err)], -1, int(v1_i))) {
+		p_won[mgo_bc(v1_i, mgo_u.p_won_len, 3u, mgo_err)] = 1u;
+	}
+}
+
 // Kernel divide, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
@@ -28,6 +76,36 @@ static int mgo_div_i32(int a, int b, uint site, device atomic_uint* mgo_err) {
 }
 kernel void mgo_kernel(device int* p_x [[buffer(0)]], constant MgoParams& mgo_u [[buffer(1)]], device atomic_uint* mgo_err [[buffer(2)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
 	p_x[mgo_bc(mgo_gid.x, mgo_u.p_x_len, 2u, mgo_err)] = mgo_div_i32(7, mgo_u.p_d, 1u, mgo_err);
+}
+
+// Kernel extremes, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+struct MgoParams {
+	uint p_x_len;
+	uint p_m_len;
+	uint p_u_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(const device int* p_x [[buffer(0)]], device atomic_int* p_m [[buffer(1)]], device atomic_uint* p_u [[buffer(2)]], constant MgoParams& mgo_u [[buffer(3)]], device atomic_uint* mgo_err [[buffer(4)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	int v1_v = p_x[mgo_bc(mgo_gid.x, mgo_u.p_x_len, 1u, mgo_err)];
+	(void)(atomic_fetch_min_explicit(&p_m[mgo_bc(0u, mgo_u.p_m_len, 2u, mgo_err)], v1_v, memory_order_relaxed));
+	(void)(atomic_fetch_max_explicit(&p_m[mgo_bc(1u, mgo_u.p_m_len, 3u, mgo_err)], v1_v, memory_order_relaxed));
+	(void)(atomic_fetch_or_explicit(&p_m[mgo_bc(2u, mgo_u.p_m_len, 4u, mgo_err)], (v1_v & 3855), memory_order_relaxed));
+	(void)(atomic_fetch_and_explicit(&p_m[mgo_bc(3u, mgo_u.p_m_len, 5u, mgo_err)], (v1_v | -256), memory_order_relaxed));
+	(void)(atomic_fetch_xor_explicit(&p_m[mgo_bc(4u, mgo_u.p_m_len, 6u, mgo_err)], v1_v, memory_order_relaxed));
+	(void)(atomic_fetch_min_explicit(&p_u[mgo_bc(0u, mgo_u.p_u_len, 7u, mgo_err)], uint(v1_v), memory_order_relaxed));
+	(void)(atomic_fetch_max_explicit(&p_u[mgo_bc(1u, mgo_u.p_u_len, 8u, mgo_err)], uint(v1_v), memory_order_relaxed));
 }
 
 // Kernel floats, written by marmot gen.
@@ -153,6 +231,28 @@ kernel void mgo_kernel(device uint* p_out [[buffer(0)]], constant MgoParams& mgo
 	p_out[mgo_bc(v3_k, mgo_u.p_out_len, 1u, mgo_err)] = (((((mgo_wid.x << 24u) | (mgo_wid.y << 16u)) | (mgo_lid.x << 8u)) | (mgo_lid.y << 4u)) | mgo_lid.z);
 }
 
+// Kernel histo, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+struct MgoParams {
+	uint p_x_len;
+	uint p_bins_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(const device uint* p_x [[buffer(0)]], device atomic_uint* p_bins [[buffer(1)]], constant MgoParams& mgo_u [[buffer(2)]], device atomic_uint* mgo_err [[buffer(3)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	(void)(atomic_fetch_add_explicit(&p_bins[mgo_bc((p_x[mgo_bc(mgo_gid.x, mgo_u.p_x_len, 1u, mgo_err)] % 16u), mgo_u.p_bins_len, 2u, mgo_err)], 1u, memory_order_relaxed));
+}
+
 // Kernel ints, written by marmot gen.
 #include <metal_stdlib>
 using namespace metal;
@@ -239,6 +339,28 @@ static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
 kernel void mgo_kernel(const device float* p_x [[buffer(0)]], const device uint* p_empty [[buffer(1)]], device uint* p_out [[buffer(2)]], constant MgoParams& mgo_u [[buffer(3)]], device atomic_uint* mgo_err [[buffer(4)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
 	p_out[mgo_bc(0u, mgo_u.p_out_len, 1u, mgo_err)] = uint(mgo_u.p_x_len);
 	p_out[mgo_bc(1u, mgo_u.p_out_len, 2u, mgo_err)] = uint(mgo_u.p_empty_len);
+}
+
+// Kernel loadstore, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+struct MgoParams {
+	uint p_x_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(device atomic_int* p_x [[buffer(0)]], constant MgoParams& mgo_u [[buffer(1)]], device atomic_uint* mgo_err [[buffer(2)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	uint v1_i = mgo_gid.x;
+	(void)(atomic_store_explicit(&p_x[mgo_bc(v1_i, mgo_u.p_x_len, 1u, mgo_err)], (as_type<int>(as_type<uint>((as_type<int>(as_type<uint>(atomic_load_explicit(&p_x[mgo_bc(v1_i, mgo_u.p_x_len, 2u, mgo_err)], memory_order_relaxed)) * as_type<uint>(3)))) - as_type<uint>(int(v1_i)))), memory_order_relaxed));
 }
 
 // Kernel maths, written by marmot gen.
@@ -475,6 +597,31 @@ float mgo_fsqrt(float x) {
 kernel void mgo_kernel(const device float* p_x [[buffer(0)]], device float* p_out [[buffer(1)]], constant MgoParams& mgo_u [[buffer(2)]], device atomic_uint* mgo_err [[buffer(3)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
 	uint v1_i = mgo_gid.x;
 	p_out[mgo_bc(v1_i, mgo_u.p_out_len, 2u, mgo_err)] = mgo_fsqrt(p_x[mgo_bc(v1_i, mgo_u.p_x_len, 1u, mgo_err)]);
+}
+
+// Kernel tickets, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+struct MgoParams {
+	uint p_next_len;
+	uint p_got_len;
+	uint p_old_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(device atomic_uint* p_next [[buffer(0)]], device uint* p_got [[buffer(1)]], device uint* p_old [[buffer(2)]], constant MgoParams& mgo_u [[buffer(3)]], device atomic_uint* mgo_err [[buffer(4)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	uint v1_i = mgo_gid.x;
+	p_got[mgo_bc(v1_i, mgo_u.p_got_len, 2u, mgo_err)] = atomic_fetch_add_explicit(&p_next[mgo_bc(0u, mgo_u.p_next_len, 1u, mgo_err)], 1u, memory_order_relaxed);
+	p_old[mgo_bc(v1_i, mgo_u.p_old_len, 4u, mgo_err)] = atomic_exchange_explicit(&p_next[mgo_bc(1u, mgo_u.p_next_len, 3u, mgo_err)], (v1_i + 1u), memory_order_relaxed);
 }
 
 // Kernel udivide, written by marmot gen.

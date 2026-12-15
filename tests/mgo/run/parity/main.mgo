@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/Gaurav-Gosain/marmot/gpu"
 )
@@ -141,6 +142,44 @@ kernel func roots(t gpu.Thread, x, out []float32) {
 	out[i] = gpu.Sqrt(x[i])
 }
 
+// The atomic kernels: a histogram, extremes over the grid, tickets, a swap
+// chain, a claim of slots by compare and swap, and loads and stores. Each
+// result is one that holds for every order of the threads: an atomic
+// function is relaxed within a launch.
+kernel func histo(t gpu.Thread, x, bins []uint32) {
+	gpu.AtomicAdd(&bins[x[t.Global.X]%16], 1)
+}
+
+kernel func extremes(t gpu.Thread, x, m []int32, u []uint32) {
+	v := x[t.Global.X]
+	gpu.AtomicMin(&m[0], v)
+	gpu.AtomicMax(&m[1], v)
+	gpu.AtomicOr(&m[2], v&0x0f0f)
+	gpu.AtomicAnd(&m[3], v|^0xff)
+	gpu.AtomicXor(&m[4], v)
+	gpu.AtomicMin(&u[0], uint32(v))
+	gpu.AtomicMax(&u[1], uint32(v))
+}
+
+kernel func tickets(t gpu.Thread, next, got, old []uint32) {
+	i := t.Global.X
+	got[i] = gpu.AtomicAdd(&next[0], 1)
+	old[i] = gpu.AtomicSwap(&next[1], i+1)
+}
+
+kernel func claim(t gpu.Thread, slots []int32, won []uint32) {
+	i := t.Global.X
+	won[i] = 0
+	if gpu.AtomicCompareAndSwap(&slots[i%64], -1, int32(i)) {
+		won[i] = 1
+	}
+}
+
+kernel func loadstore(t gpu.Thread, x []int32) {
+	i := t.Global.X
+	gpu.AtomicStore(&x[i], gpu.AtomicLoad(&x[i])*3-int32(i))
+}
+
 // lens: the length of slice parameters, an empty one included.
 kernel func lens(t gpu.Thread, x []float32, empty []uint32, out []uint32) {
 	out[0] = uint32(len(x))
@@ -223,6 +262,59 @@ func fault(f func()) (failed bool) {
 	defer func() { failed = recover() != nil }()
 	f()
 	return false
+}
+
+// atomics launches the atomic kernels on the bits of x and prints what
+// holds for every order of the threads.
+func atomics(x []float32) {
+	const n = 4096
+	ux, ix := make([]uint32, n), make([]int32, n)
+	for i, v := range x {
+		ux[i] = math.Float32bits(v)
+		ix[i] = int32(ux[i])
+	}
+	bins := make([]uint32, 16)
+	<-gpu.Launch(histo, gpu.Grid{X: n / 256}, gpu.Block{X: 256}, ux, bins)
+	fmt.Println("atomic histogram", bins)
+	m := []int32{math.MaxInt32, math.MinInt32, 0, -1, 0}
+	u := []uint32{math.MaxUint32, 0}
+	<-gpu.Launch(extremes, gpu.Grid{X: n / 256}, gpu.Block{X: 256}, ix, m, u)
+	fmt.Println("atomic extremes", m, u)
+	next, got, old := make([]uint32, 2), make([]uint32, n), make([]uint32, n)
+	<-gpu.Launch(tickets, gpu.Grid{X: n / 256}, gpu.Block{X: 256}, next, got, old)
+	// The tickets are 0 to n-1 once each. The swap chain: the old values
+	// and the last value are 0 to n once each.
+	seen := make([]bool, n+1)
+	ok := next[0] == n
+	for i := range n {
+		ok = ok && !seen[got[i]]
+		seen[got[i]] = true
+	}
+	clear(seen)
+	for _, v := range append(old, next[1]) {
+		ok = ok && v <= n && !seen[v]
+		seen[v] = true
+	}
+	fmt.Println("atomic tickets and swaps:", ok)
+	slots, won := make([]int32, 64), make([]uint32, n)
+	for i := range slots {
+		slots[i] = -1
+	}
+	<-gpu.Launch(claim, gpu.Grid{X: n / 256}, gpu.Block{X: 256}, slots, won)
+	wins := 0
+	ok = true
+	for i, w := range won {
+		wins += int(w)
+		ok = ok && (w == 1) == (slots[i%64] == int32(i))
+	}
+	fmt.Println("atomic claims:", wins, ok)
+	ls := slices.Clone(ix)
+	<-gpu.Launch(loadstore, gpu.Grid{X: n / 256}, gpu.Block{X: 256}, ls)
+	ok = true
+	for i, v := range ls {
+		ok = ok && v == ix[i]*3-int32(i)
+	}
+	fmt.Println("atomic loads and stores:", ok)
 }
 
 func main() {
@@ -330,6 +422,7 @@ func main() {
 		}
 	}
 	fmt.Println("roots differ:", differ)
+	atomics(sx)
 	lo := make([]uint32, 2)
 	<-gpu.Launch(lens, gpu.Grid{X: 1}, gpu.Block{X: 1}, fa[:13], nil, lo)
 	fmt.Println("lens", lo)

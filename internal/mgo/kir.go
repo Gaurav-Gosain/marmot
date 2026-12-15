@@ -141,6 +141,12 @@ type (
 		name string
 		args []kExpr
 	}
+	kAtomic struct { // an atomic function of package gpu on x, an element of slice p
+		op   string // load, store, add, swap, and, or, xor, min, max or cas
+		p    *kparam
+		x    kIndex
+		args []kExpr
+	}
 )
 
 func (kLit) isExpr()        {}
@@ -160,6 +166,7 @@ func (kShift) isExpr()      {}
 func (kConvert) isExpr()    {}
 func (kMinMax) isExpr()     {}
 func (kMath) isExpr()       {}
+func (kAtomic) isExpr()     {}
 
 // The statements of the kernel IR.
 type (
@@ -234,6 +241,9 @@ type kernelGen struct {
 	help    map[string]bool
 	shared  []kShared // shared variables (rank 6)
 	barrier bool
+	// atomicAt is the index expression of the atomic call being built: an
+	// index of an atomic slice anywhere else is an error.
+	atomicAt *ast.IndexExpr
 }
 
 type kparam struct {
@@ -243,7 +253,10 @@ type kparam struct {
 	t       kScalar
 	used    bool
 	written bool
-	lenUsed bool // the kernel reads len of the slice
+	lenUsed bool     // the kernel reads len of the slice
+	atomic  bool     // the kernel uses atomic functions on the slice
+	plain   ast.Node // the first index of the slice outside an atomic function, or nil
+	cas     bool     // the kernel calls AtomicCompareAndSwap on the slice
 }
 
 // emitKernel checks the kernel fn and returns its WGSL and bindings, and
@@ -253,6 +266,11 @@ func emitKernel(fset *token.FileSet, info *types.Info, fn *ast.FuncDecl, msl boo
 	g.signature()
 	if len(g.errs) == 0 {
 		g.body = g.block(fn.Body.List)
+	}
+	for _, p := range g.order {
+		if p.atomic && p.plain != nil {
+			g.errorf(p.plain, "a kernel that uses atomic functions on %s reads and writes it only with them: use gpu.AtomicLoad and gpu.AtomicStore", p.obj.Name())
+		}
 	}
 	if len(g.errs) == 0 {
 		g.checkUniform(fn.Body.List)
@@ -559,7 +577,10 @@ func (g *kernelGen) stmt(out []kStmt, s ast.Stmt) []kStmt {
 			return append(out, kBarrier{})
 		}
 		n := len(g.errs)
-		g.expr(s.X)
+		x := g.expr(s.X)
+		if a, ok := x.(kAtomic); ok {
+			return append(out, kDiscard{a})
+		}
 		if len(g.errs) == n {
 			g.errorf(s, "a kernel uses the result of each call")
 		}
@@ -877,6 +898,9 @@ func (g *kernelGen) index(e *ast.IndexExpr) kExpr {
 			return nil
 		}
 		p.used = true
+		if e != g.atomicAt && p.plain == nil {
+			p.plain = e
+		}
 		g.help["mgo_bc"] = true
 		g.help["mgo_fail"] = true
 		i := g.u32(e.Index)
@@ -929,6 +953,49 @@ var gpuMath = map[string]int{
 	"Sqrt": 1, "Abs": 1, "Floor": 1, "Ceil": 1, "Sin": 1, "Cos": 1, "Exp": 1, "Log": 1, "Tanh": 1, "Pow": 2,
 }
 
+// gpuAtomic maps the atomic functions of package gpu onto their kAtomic op.
+var gpuAtomic = map[string]string{
+	"AtomicLoad": "load", "AtomicStore": "store", "AtomicAdd": "add", "AtomicSwap": "swap", "AtomicAnd": "and",
+	"AtomicOr": "or", "AtomicXor": "xor", "AtomicMin": "min", "AtomicMax": "max", "AtomicCompareAndSwap": "cas",
+}
+
+// atomic is the call c of an atomic function of package gpu. Its first
+// argument is &s[i] of an int32 or uint32 slice parameter s.
+func (g *kernelGen) atomic(c *ast.CallExpr, op string) kExpr {
+	u, ok := ast.Unparen(c.Args[0]).(*ast.UnaryExpr)
+	var ie *ast.IndexExpr
+	if ok && u.Op == token.AND {
+		ie, _ = ast.Unparen(u.X).(*ast.IndexExpr)
+	}
+	var p *kparam
+	if ie != nil {
+		if id, ok := ast.Unparen(ie.X).(*ast.Ident); ok {
+			p = g.params[g.info.Uses[id]]
+		}
+	}
+	if p == nil || !p.slice {
+		g.errorf(c.Args[0], "an atomic function takes &s[i] of a slice parameter s")
+		return nil
+	}
+	if p.t != kI32 && p.t != kU32 {
+		g.errorf(c.Args[0], "an atomic function takes an element of an int32 or uint32 slice")
+		return nil
+	}
+	g.atomicAt = ie
+	x, _ := g.index(ie).(kIndex)
+	g.atomicAt = nil
+	p.atomic, p.written = true, true
+	if op == "cas" {
+		p.cas = true
+		g.help["mgo_cas"] = true
+	}
+	a := kAtomic{op: op, p: p, x: x}
+	for _, e := range c.Args[1:] {
+		a.args = append(a.args, g.expr(e))
+	}
+	return a
+}
+
 func (g *kernelGen) call(c *ast.CallExpr) kExpr {
 	if tv := g.info.Types[c.Fun]; tv.IsType() {
 		if len(c.Args) != 1 {
@@ -977,6 +1044,11 @@ func (g *kernelGen) call(c *ast.CallExpr) kExpr {
 					m.args = append(m.args, g.expr(a))
 				}
 				return m
+			}
+		}
+		if f, ok := g.info.Uses[sel.Sel].(*types.Func); ok && f.Pkg() != nil && f.Pkg().Path() == GPUPath {
+			if op, ok := gpuAtomic[f.Name()]; ok {
+				return g.atomic(c, op)
 			}
 		}
 		if g.isBarrier(c) {

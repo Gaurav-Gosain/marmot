@@ -1,0 +1,22 @@
+package main
+
+import (
+	"fmt"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+kernel func mixed(t gpu.Thread, s []uint32) {
+	gpu.AtomicAdd(&s[0], 1)
+	s[t.Global.X] = 2
+}
+
+kernel func local(t gpu.Thread, n []int32) {
+	var v int32
+	gpu.AtomicAdd(&n[0], 1)
+	gpu.AtomicAdd(&v, 1)
+}
+
+func main() {
+	fmt.Println(mixed, local)
+}
