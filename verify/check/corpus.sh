@@ -4,10 +4,11 @@
 #   verify/check/corpus.sh [-modules] [dir ...]
 # Without -modules each program's own package is checked: the module that -emit mlir gives.
 # With -modules each program is also built -release, and every package module that the builds
-# put in the MLIR cache is checked as well: runtime, std and the program's other packages. The
+# compile is checked as well: runtime, std and the program's other packages, from the MLIR cache
+# or, for a module that is not cached, from the build's work directory (-work). The
 # builds run with MARMOT_BCE_REPORT, and the report lines of the checked modules must be the set
-# of lines the backend wrote. This shows that the checked modules are the ones the backend compiled. Start
-# from an empty build/cache: a module that a build takes from the cache is not checked.
+# of lines the backend wrote. This shows that the checked modules are the ones the backend compiled.
+# The builds use a private root (a copy of build/bin, build/lib and lib) with an empty cache.
 # For each program: marmot emits go dialect MLIR; marmot-opt runs the go passes in the order
 # of the backend pipeline, so each checked pass sees the input it sees in a -release build:
 #   go-target-layout                      the x86-64 Linux data layout the go passes need
@@ -37,10 +38,18 @@ T=${CORPUS_TIMEOUT:-300}
 # -modules); prints "built NAME" or "nobuild NAME"
 if [ "${1:-}" = -build ]; then
 	W=$2 name=$3 dir=$4 target=$5
-	if (cd "$dir" && MARMOT_BCE_REPORT="$W/build.lines" timeout "$T" "$BIN/marmot" build -release -o "$W/$name.exe" "$target" >"$W/$name.log" 2>&1); then
+	# -work keeps the modules that do not go to the MLIR cache; the cache is not trimmed
+	if (cd "$dir" && MARMOT_ROOT="$W/root" MARMOT_CACHE_MAX_MB=1048576 MARMOT_BCE_REPORT="$W/build.lines" timeout "$T" "$BIN/marmot" build -release -work -o "$W/$name.exe" "$target" >"$W/$name.log" 2>&1); then
+		wd=$(sed -n 's/^WORK=//p' "$W/$name.log" | head -1)
+		for f in "$wd"/m[0-9]*.mlir; do
+			[ -f "$f" ] && mv "$f" "$W/w/$name-$(basename "$f")"
+		done
+		[ -n "$wd" ] && rm -rf "$wd"
 		echo "built $name"
 		rm -f "$W/$name.exe" "$W/$name.log"
 	else
+		wd=$(sed -n 's/^WORK=//p' "$W/$name.log" | head -1)
+		[ -n "$wd" ] && rm -rf "$wd"
 		echo "nobuild $name"
 	fi
 	exit 0
@@ -85,7 +94,7 @@ if [ "${1:-}" = -one ] || [ "${1:-}" = -mod ]; then
 		echo "ok $name $(wc -l <"$rep") ${stack:-0}"
 		rm -f "$s1" "$pre" "$post" "$W/$name.log"
 		[ "$mode" = -mod ] || rm -f "$in"
-		[ "$mode" = -mod ] || [ "${CORPUS_KEEP_REPORTS:-0}" = 1 ] || rm -f "$rep" ;;
+		[ "$mode" = -mod ] || rm -f "$rep" ;;
 	*) printf 'bad %s: go-bce: %s\n' "$name" "$(echo "$out" | head -20)" ;;
 	esac
 	exit 0
@@ -113,22 +122,24 @@ for dir in "${@:-tests/run/core}"; do
 	done
 done >"$W/list"
 # xargs splits on blanks; names and paths in the corpus have none
-# -modules checks each program's own package as without it (that module is not cached), and
-# keeps its report for the comparison with the build's report
-[ $modules = 1 ] && export CORPUS_KEEP_REPORTS=1
+# -modules also checks each program's own package at -O 2, as without it; the comparison below
+# uses the -release modules only (the build's work dir holds the program's own package)
 tr '\t' ' ' <"$W/list" | xargs -P "${CORPUS_J:-4}" -n 3 sh "$R/verify/check/corpus.sh" -one "$W" >"$W/results"
 if [ $modules = 1 ]; then
-	# the modules the builds write to the MLIR cache of this tree (a file name is its key)
-	cache=${MARMOT_ROOT:-$R}/build/cache/mlir
-	: >"$W/stamp"
+	# the builds use a private root with an empty cache, so every module they compile is in
+	# its MLIR cache afterwards (a file name is its key)
+	src=${MARMOT_ROOT:-$R}
+	mkdir -p "$W/root/build" && cp -R "$src/build/bin" "$src/build/lib" "$W/root/build/" && cp -R "$src/lib" "$W/root/" || exit 2
+	cache=$W/root/build/cache/mlir
 	: >"$W/build.lines"
+	mkdir -p "$W/w"
 	tr '\t' ' ' <"$W/list" | xargs -P "${CORPUS_J:-4}" -n 3 sh "$R/verify/check/corpus.sh" -build "$W" >"$W/builds"
 	grep '^nobuild ' "$W/builds" | sed 's/^nobuild /nobuild release:/' >>"$W/results"
 	mkdir -p "$W/m"
-	find "$cache" -name '*.mlir' -newer "$W/stamp" 2>/dev/null | sort | while read -r f; do
+	find "$cache" "$W/w" -name '*.mlir' 2>/dev/null | sort | while read -r f; do
 		printf 'm/%s %s\n' "$(basename "$f" .mlir)" "$f"
 	done >"$W/modules"
-	echo "corpus: $(grep -c '^built ' "$W/builds") programs built, $(wc -l <"$W/modules") new modules in $cache"
+	echo "corpus: $(grep -c '^built ' "$W/builds") programs built -release, $(wc -l <"$W/modules") package modules"
 	xargs -P "${CORPUS_J:-4}" -n 2 sh "$R/verify/check/corpus.sh" -mod "$W" <"$W/modules" >>"$W/results"
 fi
 
@@ -149,7 +160,8 @@ done <"$W/results"
 if [ $modules = 1 ]; then
 	# the checked modules must be the ones the backend compiled: the same set of report lines
 	# (the builds compile a shared module more than once, so the build's lines repeat)
-	cat "$W"/*.report "$W"/m/*.report 2>/dev/null | sort -u >"$W/modules.lines"
+	# find, not a glob: a large corpus has more report files than one command line holds
+	find "$W/m" -name '*.report' -exec cat {} + | sort -u >"$W/modules.lines"
 	sort -u "$W/build.lines" >"$W/build.sorted"
 	if ! cmp -s "$W/modules.lines" "$W/build.sorted"; then
 		echo "corpus: the report lines of the checked modules ($(wc -l <"$W/modules.lines")) differ from the build's ($(wc -l <"$W/build.sorted")):"
