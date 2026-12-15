@@ -76,6 +76,7 @@ var Table = []Var{
 	{Name: "MARMOT_WB", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "write barrier: 1 flag, cards, cardflag, cardstub"},
 	{Name: "MARMOT_APPENDMAKE", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "append(s, make([]T, n)...) without the temporary"},
 	{Name: "MARMOT_CTORSLOT", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "constructor results built in a caller frame slot"},
+	{Name: "MARMOT_BIGREAD", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "a big value load that nothing can write while the value is live reads in place, without a copy"},
 	{Name: "MARMOT_DEFERELIDE", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "open-coded defers without the _defer record when nothing may panic"},
 	{Name: "MARMOT_DEVIRT1", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "one-dynamic-type interface calls use the method summaries"},
 	{Name: "MARMOT_ESCAPE_EXT", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "escape rules added 2026-11-12 (results, variadic, append, ...)"},

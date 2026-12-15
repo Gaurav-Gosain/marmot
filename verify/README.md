@@ -107,7 +107,7 @@ pass is right on other inputs.
 | go-escape | `verify/check -escape` (corpus.sh) | Escape.lean `no_escape`; the cycle rule is checked, not proved | the stack attribute and go.noescape, input against output; the summaries as a self-consistent claim set |
 | frontend escape analysis (escape.go, with the default switches) | `verify/ssacheck`, MARMOT_PASSCHECK=escape | Escape.lean, use table for SSA | every stack decision of a function |
 | pointer-free sections (noptr.go) | `verify/ssacheck`, MARMOT_PASSCHECK=noptr | gc layout | every variable put in such a section |
-| big values (bigval.go) | `verify/ssacheck`, MARMOT_PASSCHECK=bigval | none needed | every copy the load path makes, and every big parameter |
+| big values (bigval.go, bigread.go) | `verify/ssacheck`, MARMOT_PASSCHECK=bigval | none needed | every copy the load path makes, every big parameter, and every load read in place without a copy (no write can run between the load and a use) |
 | tier0 branch decisions (backend/tier0/MirBuild.cpp decideByDominators: DOMCHECKS, RANGES, RANGELOOP; on by default in dev builds) | `verify/check -tier0decide` (tier0decide.sh), report from MARMOT_TIER0_DECIDE_REPORT=FILE | go-bce B2 (Bend) for dominating facts, RangeLoop.lean for the nonnegative and counter rules | every decided branch, re-derived on the MIR it was decided on, in the order of the walk |
 
 The frontend checkers run inside the compiler, on by default in -release builds
@@ -119,7 +119,8 @@ frontend knows about code it does not analyze: which body links for a function, 
 tags of packages compiled elsewhere, and `//go:noescape` on body-less functions.
 
 `verify/check/gate.sh` runs all of them over tests/run and tests/world (the host gate:
-`at.sh REV vcheck`). Cost on the Linux host, -j 4: go-escape and go-bce about 13 minutes,
+`at.sh REV vcheck`). Cost on the Linux host, -j 4: go-escape and go-bce about 13 minutes
+without -modules and about 78 minutes with it (CORPUS_J=2, 824 programs, 20,465 modules),
 the frontend checkers (dev and release builds) about 40 minutes, the tier0 decisions about 28 minutes (tests/run: 735 programs, 670,034 functions, 2,479,857 decided branches; 4.5 GB peak). The run passes 4 GB of anonymous memory at -j 4 (tests/world release builds), so it runs as a job that is not freezable, or with CORPUS_J=2.
 
 ## Certificate checking (go-bce)

@@ -65,7 +65,7 @@ done <"$W/results"
 sums=$(awk '{for (i = 3; i <= NF; i++) { split($i, a, "="); s[a[1]] += a[2] }} END {for (k in s) printf "%s=%d ", k, s[k]}' "$W/vlog" 2>/dev/null)
 # A checker that checked nothing over the whole corpus did not run (MARMOT_PASSCHECK lost on the
 # way, or a hook removed): that is a failure, not "0 rejects".
-for k in escape noptr bigval; do
+for k in escape noptr bigval bigread; do
 	case " $sums" in *" $k="[1-9]*) ;; *) echo "ssacheck: the $k checker checked nothing"; st=2 ;; esac
 done
 echo "ssacheck: $n builds checked ($sums), $nob not built, status $st"

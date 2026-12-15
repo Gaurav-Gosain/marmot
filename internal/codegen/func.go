@@ -61,6 +61,8 @@ type funcGen struct {
 	open              *openDefers                     // open-coded defers, nil if not used
 	stackOK           map[ssa.Value]bool
 	bigTemps          []string                          // copies made by tempFor (MARMOT_PASSCHECK=bigval)
+	bigReads          []*ssa.UnOp                       // big-value loads read in place (bigread.go; MARMOT_PASSCHECK=bigval)
+	inPlace           map[ssa.Value]bool                // big values that point into memory read in place, with their big elements and fields
 	frameDefers       []*ssa.Defer                      // defers whose record is in this frame (MARMOT_PASSCHECK=escape)
 	frameBufs         []ssa.Value                       // conversions and makes with a frame buffer (stackconv.go)
 	roConvs           []*ssa.Convert                    // []byte(s) conversions that alias the string (readOnlyBytes)
@@ -471,6 +473,11 @@ func (f *funcGen) gen(sym string, shared bool) {
 		if len(bad) > 0 {
 			f.fail(fn.Pos(), "%s", ssacheck.Reject("bigval", "a big value copy: "+strings.Join(bad, "; ")))
 		}
+		n, bad = ssacheck.BigRead(fn, f.bigReads, f.tm.isBig)
+		f.m.vc.BigRead.Add(int64(n))
+		if len(bad) > 0 {
+			f.fail(fn.Pos(), "%s", ssacheck.Reject("bigval", "a big value read in place: "+strings.Join(bad, "; ")))
+		}
 	}
 	out := &f.m.defs
 	if f.gpuKernel != nil {
@@ -878,7 +885,12 @@ func (f *funcGen) instr(instr ssa.Instruction) {
 		ft := st.Field(v.Field).Type()
 		if f.tm.isBig(v.X.Type()) {
 			p := f.gep(f.value(v.X), f.tm.memType(v.X.Type()), 0, v.Field)
-			f.vals[v] = f.load(p, ft)
+			if f.inPlace[v.X] && f.tm.isBig(ft) {
+				f.markInPlace(v) // a part of memory read in place (bigread.go)
+				f.vals[v] = p
+			} else {
+				f.vals[v] = f.load(p, ft)
+			}
 		} else {
 			f.vals[v] = f.extract(f.value(v.X), f.tm.memType(v.X.Type()), v.Field, ft)
 		}
@@ -1226,6 +1238,14 @@ func (f *funcGen) unop(v *ssa.UnOp) string {
 		}
 		if needsNilCheck(v.X) && !f.envPointer(v.X) {
 			f.nilCheckOf(v.X, x)
+		}
+		if f.tm.isBig(v.Type()) && f.readInPlace(v) {
+			// Nothing writes *v.X while the value is live (bigread.go).
+			if f.m.p.passcheck.On("bigval") {
+				f.bigReads = append(f.bigReads, v)
+			}
+			f.markInPlace(v)
+			return x
 		}
 		f.forceUnsafe = f.m.p.localPun[v.X]
 		r := f.load(x, v.Type(), f.volatile[v.X])

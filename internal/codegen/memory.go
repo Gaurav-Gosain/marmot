@@ -105,7 +105,13 @@ func (f *funcGen) index(v *ssa.Index) {
 		at := f.tm.memType(v.X.Type())
 		if f.tm.isBig(v.X.Type()) {
 			n := f.constInt(u.Len(), mlir.I64)
-			f.vals[v] = f.load(f.elemAddr(x, n, u.Len(), u.Elem(), v.Index), u.Elem())
+			p := f.elemAddr(x, n, u.Len(), u.Elem(), v.Index)
+			if f.inPlace[v.X] && f.tm.isBig(u.Elem()) {
+				f.markInPlace(v) // a part of memory read in place (bigread.go)
+				f.vals[v] = p
+				return
+			}
+			f.vals[v] = f.load(p, u.Elem())
 			return
 		}
 		if c, ok := v.Index.(*ssa.Const); ok && c.Value != nil {

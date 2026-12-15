@@ -1,0 +1,5 @@
+1.572315e+06 1.5561e+06 134209536
+allocs indexOnly: 0
+allocs values: 0
+allocs nested: 0
+writes sees the copy: true true
