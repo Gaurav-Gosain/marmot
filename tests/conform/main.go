@@ -31,6 +31,9 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/Gaurav-Gosain/marmot/internal/target"
+	"github.com/Gaurav-Gosain/marmot/internal/wasmfile"
 )
 
 type result struct {
@@ -586,6 +589,12 @@ func runOne(root, testsDir, work, marmot, name string, cfg config) result {
 		r.Detail = firstLines(bo.stdout+bo.stderr, 12)
 		return r
 	}
+	if strings.HasPrefix(*flTarget, "wasip1/") {
+		if d := framesOver(exe); d != "" {
+			r.Reason, r.Detail = "frame over the limit", d
+			return r
+		}
+	}
 	runEnv, rto := gcstressEnv(cfg.env, gbase), *flTimeout
 	if hasGCStress(runEnv) {
 		rto *= 10 // collections at slow-path allocations
@@ -995,4 +1004,27 @@ func golden(base, ext string) string {
 func fileExists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+// framesOver lists the functions of a linked wasm module whose stack frame
+// is larger than a wasm32 goroutine stack allows (target.WasmFrameMax), or
+// returns "" when there are none. Such a frame overflows the stack of a
+// goroutine that calls a few of them in a chain. A module that the reader
+// cannot decode is a failure too.
+func framesOver(exe string) string {
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		return err.Error()
+	}
+	fs, err := wasmfile.Frames(b)
+	if err != nil {
+		return "read frames: " + err.Error()
+	}
+	var over []string
+	for _, f := range fs {
+		if f.Bytes > target.WasmFrameMax() {
+			over = append(over, fmt.Sprintf("%s: %d bytes, limit %d", f.Name, f.Bytes, target.WasmFrameMax()))
+		}
+	}
+	return strings.Join(over, "\n")
 }

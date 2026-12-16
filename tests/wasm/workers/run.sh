@@ -14,6 +14,9 @@ modes=${*:-dev}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fail=0
+# The frame check: no function's stack frame may be larger than a wasm32
+# goroutine stack allows (tests/wasm/frames).
+"$GO" build -o "$work/frames" ./tests/wasm/frames || setup_fail "cannot build tests/wasm/frames"
 # The output module that the workers and web glue share.
 if "$NODE" --test internal/driver/glue/output.test.mjs > "$work/output.log" 2>&1; then
 	echo "ok   glue output.mjs"
@@ -34,6 +37,10 @@ for ex in hello kv d1 todo runes resp; do
 			cat "$out/build.log"
 			fail=1
 			continue
+		fi
+		if ! "$work/frames" -top 0 "$out/dist/app.wasm"; then
+			echo "FAIL $ex $mode: frame over the limit"
+			fail=1
 		fi
 		"$NODE" tests/wasm/workers/harness.mjs "$out/dist" $ex > "$out/out" 2>&1
 		if diff -u tests/wasm/workers/$ex.golden "$out/out"; then

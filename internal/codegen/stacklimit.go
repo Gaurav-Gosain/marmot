@@ -1,6 +1,10 @@
 package codegen
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/Gaurav-Gosain/marmot/internal/target"
+)
 
 // Stack limits by target. A value kept in a stack frame must fit the stack
 // of every goroutine that may run the function, and the compiler cannot
@@ -39,15 +43,15 @@ type stackLimits struct {
 
 const (
 	nativeStackLimitObj = 64 << 10
-	wasmGoroutineStack  = 64 << 10 // sched.c, RT_ARCH_WASM32
-	wasmStackMargin     = 4 << 10  // arch_wasm32.c, RT_WASM_STACK_MARGIN
+	wasmGoroutineStack  = target.WasmGoroutineStack
+	wasmStackMargin     = target.WasmStackMargin
 	wasmStackObjMax     = 4 << 10
 )
 
 func stackLimitsFor(goarch string) stackLimits {
 	if goarch == "wasm" {
 		usable := int64(wasmGoroutineStack/2 - wasmStackMargin)
-		return stackLimits{goroutineUsable: usable, objMax: wasmStackObjMax, frameMax: usable / 4, frameTotal: usable / 4}
+		return stackLimits{goroutineUsable: usable, objMax: wasmStackObjMax, frameMax: target.WasmFrameMax(), frameTotal: target.WasmFrameMax()}
 	}
 	return stackLimits{goroutineUsable: 64 << 20, objMax: nativeStackLimitObj, frameMax: backendFrameMax}
 }
