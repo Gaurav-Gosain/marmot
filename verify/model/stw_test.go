@@ -48,6 +48,13 @@ package model
 // gc_collect_body starts no cycle while the M counts an rt_mutex in every mode: the 'L'
 // sections run no 'g', a cycle not started.
 
+// Re-read for the deferred sweep (gc_collect_body, rt_gc_stats): the two stops and the
+// retries are unchanged. After the second stop of a concurrent cycle the program did not force,
+// the world starts, gc_done moves (gAllocMu returns), and the cycle sweeps in a syscall
+// bracket with gc_mu held, unlocking it before rt_exitsyscall; gcconc_test.go models that
+// bracket (bg). rt_gc_stats waits for gc_mu in a syscall bracket only while that sweep runs, the
+// same shape as gc_collect's wait; its stop is as modeled (stats).
+
 // Re-read for the finalizer order change (gc_collect_body): the finalizer marking is split
 // around the clear of weak pointers (referents first, queueing after); none of it stops, starts
 // or waits for an M.

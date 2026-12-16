@@ -338,12 +338,16 @@ static mspan *page_alloc(uintptr_t npages) {
         if (x->npages >= npages && (!s || x->npages < s->npages || (x->npages == s->npages && x->base < s->base))) s = x;
     }
     if (s) break;
+    // Garbage waits unswept (gc.c, sweep_defer): sweep it all before the
+    // heap grows.
+    if (atomic_load_explicit(&sweep_deferred, memory_order_relaxed) && sweep_unswept_all()) continue;
     arena_grow(npages);
   }
   freelist_remove(s);
   // Published as SPAN_INUSE by the caller once its fields and bits are set:
   // a concurrent mark reads spans without the heap lock.
   s->state = SPAN_DEAD;
+  s->unswept = 0;
   if (s->npages > npages) {
     mspan *rest = fixalloc_alloc(&span_alloc);
     rest->base = s->base + npages * PAGE_SIZE;
@@ -431,7 +435,7 @@ uintptr_t heap_scavenge_partial(void) {
   uintptr_t ps = rt_pagesize, total = 0;
   for (int32_t i = 0; i < nallspans; i++) {
     mspan *s = allspans[i];
-    if (!s->cls || s->cached || s->state != SPAN_INUSE || s->partrel) continue;
+    if (!s->cls || s->cached || s->unswept || s->state != SPAN_INUSE || s->partrel) continue;
     uintptr_t lo = (s->base + ps - 1) & ~(ps - 1), end = s->base + s->npages * PAGE_SIZE;
     uintptr_t got = 0;
     for (uintptr_t pg = lo; pg + ps <= end; pg += ps) {
@@ -617,6 +621,15 @@ static void mcache_refill(mcache *c, uint32_t spc) {
     c->e[spc].freed = NULL;
   }
   mspan *s = central_partial[spc];
+  // After a concurrent cycle, spans of this class may wait unswept
+  // (gc.c, sweep_defer): sweep them until one has a free object.
+  while (!s && unswept[spc]) {
+    mspan *u = unswept[spc];
+    unswept[spc] = u->next;
+    u->next = NULL;
+    sweep_unswept(u);
+    s = central_partial[spc];
+  }
   if (s) {
     central_partial[spc] = s->next;
     s->next = NULL;
@@ -1135,7 +1148,7 @@ RT_API void rt_free(void *ptr, uintptr_t size) {
     if (UNLIKELY(rt_poison) && s->state == SPAN_INUSE && !s->poisoned && s->allocbits[0]) {
       poison_free_large(s);
       atomic_fetch_add(&stat_frees, 1);
-    } else if (s->state == SPAN_INUSE && !s->cached && s->allocbits[0] && !s->poisoned) {
+    } else if (s->state == SPAN_INUSE && !s->cached && !s->unswept && s->allocbits[0] && !s->poisoned) {
       s->allocbits[0] = 0;
       atomic_fetch_sub(&heap_live, s->elemsize);
       atomic_fetch_add(&stat_frees, 1);

@@ -35,6 +35,7 @@ struct mspan {
   uint8_t released;        // free span returned to the OS
   uint8_t finalizers;      // some object in the span has a finalizer
   uint8_t poisoned;        // MARMOT_POISON: large object freed with rt_free (pages inaccessible)
+  uint8_t unswept;         // on an unswept list: marked by the last cycle, not yet swept (gc.c)
   uintptr_t limit;         // base + npages*PAGE_SIZE
   uintptr_t npages;
   mspan *next, *prev;      // central or free list links
@@ -120,6 +121,12 @@ void span_free(mspan *s);   // heap_lock held
 void central_reset(void);   // heap_lock held
 void central_put(mspan *s); // heap_lock held, swept span with free or full
 void heap_scavenge(uint64_t retain);   // heap_lock held
+// The sweep a concurrent cycle leaves for after its second stop (gc.c): the
+// unswept spans by span class, large spans last, all with heap_lock held.
+extern mspan *unswept[NUM_SPANCLASS + 1];
+extern _Atomic bool sweep_deferred;  // some span may be unswept
+void sweep_unswept(mspan *s);        // heap_lock held; s off its list
+bool sweep_unswept_all(void);        // heap_lock held; false if none was left
 // memprof.c: allocation sampling (runtime.MemProfile).
 extern uintptr_t memprof_cap;
 void memprof_maybe(void *p, uintptr_t size, void *fp);

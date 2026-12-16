@@ -1612,6 +1612,120 @@ static void sweep_worker(void) {
   atomic_fetch_add(&sweep_freed_objs, fo);
 }
 
+// ---- deferred sweep (MARMOT_GC_CONC, cycles the program did not force) ----
+//
+// The second stop of such a cycle sweeps nothing: it links every span into
+// the unswept list of its class (sweep_defer), and the cycle's goroutine
+// sweeps them after the world starts, off its P (sweep_background). An
+// allocation that finds no free span of its class sweeps unswept spans of
+// that class first (mcache_refill), and one that would grow the heap sweeps
+// everything left (page_alloc): the heap does not grow while garbage waits.
+// gc_mu stays held until the sweep ends, so no cycle starts with spans
+// unswept (marking needs clear mark bits), and runtime.GC, ReadMemStats and
+// SetMemoryLimit see the swept heap.
+mspan *unswept[NUM_SPANCLASS + 1];
+_Atomic bool sweep_deferred;
+static int64_t bgsweep_ns;  // the last background sweep (trace)
+_Atomic int32_t gc_sweep_hold;  // tests: the background sweep waits while set
+
+// sweep_span for a span swept while the program runs: the new allocation
+// bits are written over the old ones in place, a word at a time, so a
+// lock-free reader (rt_heap_object) finds a live object's bit set in
+// whichever word it reads. Swapping the arrays and clearing the old one, as
+// sweep_span does with the world stopped, could show it a cleared word.
+static void sweep_span_running(mspan *s, uint64_t *fb, uint64_t *fo) {
+  uint32_t nw = (s->nelems + 63) / 64;
+  uintptr_t freed = 0, live = 0;
+  for (uint32_t w = 0; w < nw; w++) {
+    uint64_t a = s->allocbits[w], mk = s->markbits[w];
+    freed += popcount64(a & ~mk);
+    live += popcount64(mk);
+#if RT_RACE
+    for (uint64_t f = a & ~mk; f; f &= f - 1) {
+      uintptr_t i = (uintptr_t)w * 64 + (uintptr_t)__builtin_ctzll(f);
+      race_free((void *)(s->base + i * s->elemsize), s->elemsize);
+    }
+#endif
+    __atomic_store_n(&s->allocbits[w], mk, __ATOMIC_RELAXED);
+    s->markbits[w] = 0;
+  }
+  *fb += freed * s->elemsize;
+  *fo += freed;
+  s->freeindex = 0;
+  s->alloc_cache = 0;
+  s->swept_live = (uint32_t)live;
+}
+
+void sweep_unswept(mspan *s) {
+  uint64_t fb = 0, fo = 0;
+  sweep_span_running(s, &fb, &fo);
+  s->unswept = 0;
+  if (s->swept_live == 0) {
+    span_free(s);
+  } else if (s->cls) {
+    s->needzero = 1;
+    central_put(s);
+  }
+  if (fb) atomic_fetch_sub(&heap_live, fb);
+  if (fo) atomic_fetch_add(&stat_frees, fo);
+}
+
+// Sweep up to n unswept spans; true if some are left.
+static bool sweep_unswept_some(int32_t n) {
+  for (int32_t k = 0; k <= NUM_SPANCLASS; k++) {
+    mspan *s;
+    while ((s = unswept[k]) != NULL) {
+      if (n-- == 0) return true;
+      unswept[k] = s->next;
+      s->next = NULL;
+      sweep_unswept(s);
+    }
+  }
+  return false;
+}
+
+bool sweep_unswept_all(void) {
+  bool any = false;
+  for (int32_t k = 0; k <= NUM_SPANCLASS && !any; k++) any = unswept[k] != NULL;
+  if (any) sweep_unswept_some(INT32_MAX);
+  return any;
+}
+
+// World stopped: every span goes on its unswept list.
+static void sweep_defer(void) {
+  spin_lock(&heap_lock);
+  central_reset();
+  for (int32_t k = 0; k <= NUM_SPANCLASS; k++) unswept[k] = NULL;
+  for (int32_t i = 0; i < nallspans; i++) {
+    mspan *s = allspans[i];
+    int32_t k = s->cls ? s->cls * NUM_KINDS + s->kind : NUM_SPANCLASS;
+    s->unswept = 1;
+    s->next = unswept[k];
+    unswept[k] = s;
+  }
+  atomic_store(&sweep_deferred, true);
+  spin_unlock(&heap_lock);
+}
+
+// The cycle's goroutine, off its P, gc_mu held: sweep what allocations
+// have not, in batches that leave the heap lock to them in between, then
+// return memory as sweep_all does (against the goal the cycle started with).
+static void sweep_background(void) {
+  while (UNLIKELY(atomic_load(&gc_sweep_hold))) os_usleep(200);
+  int64_t t = os_nanotime();
+  for (;;) {
+    spin_lock(&heap_lock);
+    bool more = sweep_unswept_some(SWEEP_BATCH);
+    if (!more) {
+      atomic_store(&sweep_deferred, false);
+      heap_scavenge(next_gc == UINT64_MAX ? atomic_load(&heap_live) : next_gc);
+    }
+    spin_unlock(&heap_lock);
+    if (!more) break;
+  }
+  bgsweep_ns = os_nanotime() - t;
+}
+
 static void sweep_all(void) {
   spin_lock(&heap_lock);
   central_reset();
@@ -1830,6 +1944,10 @@ NOINLINE static void gc_print_trace(uint64_t before, uint64_t live, int64_t t0, 
   rt_printu((uint64_t)(t3 - t2) / 1000);
   rt_print(" us, total ");
   rt_printu((uint64_t)(t4 - t0) / 1000);
+  if (bgsweep_ns) {  // after the stop (sweep_background)
+    rt_print(" us, background sweep ");
+    rt_printu((uint64_t)bgsweep_ns / 1000);
+  }
   rt_print(" us, ");
   rt_printu((uint64_t)gc_nhelpers + 1);
   rt_print(" workers, scanned");
@@ -2177,15 +2295,28 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
   }
   memprof_sweep(is_marked);
   int64_t t2 = os_nanotime();
-  sweep_all();
+  // A concurrent cycle the program did not force sweeps after the world
+  // starts (sweep_background); until then heap_live still counts the
+  // garbage, and no allocation starts a cycle.
+  bool defer = conc && !forced;
+  if (defer) {
+    sweep_defer();
+  } else {
+    sweep_all();
+    bgsweep_ns = 0;
+  }
   regions_trim();
   int64_t t3 = os_nanotime();
   uint64_t live = atomic_load(&heap_live);
-  last_live = live;
+  if (defer) {
+    gc_trigger = UINT64_MAX;
+  } else {
+    last_live = live;
+    set_goal(live);
+  }
   atomic_store(&gc_alloc_mark, atomic_load(&stat_total_alloc));
   atomic_store(&idle_done, false);
-  set_goal(live);
-  pace_last_end = os_nanotime();
+  if (!defer) pace_last_end = os_nanotime();  // set_goal reads the previous cycle's end
   for (int32_t i = 0; i <= gc_nhelpers; i++) {
     gcw *w = &workers[i];
     if (w->cap > (1 << 20)) {  // drop a large mark stack
@@ -2199,8 +2330,10 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
   atomic_fetch_add(&num_gc, 1);
   int64_t t4 = os_nanotime();
   pause_total_ns += (uint64_t)(t4 - t0 + pause1);
-  if (UNLIKELY(gc_trace)) gc_print_trace(before, live, t0, t1, t2, t3, t4, pause1, tconc);
-  if (UNLIKELY(gc_trace >= 2)) gc_print_classes();
+  if (UNLIKELY(gc_trace) && !defer) {
+    gc_print_trace(before, live, t0, t1, t2, t3, t4, pause1, tconc);
+    if (gc_trace >= 2) gc_print_classes();
+  }
   if (UNLIKELY(gc_trace >= 3)) print_roots();
   bool wake = false;
   if (queued) {
@@ -2212,6 +2345,28 @@ static NOINLINE void gc_collect_body(bool forced, void *sp, void *fp) {
     spin_unlock(&fin_lock);
   }
   start_the_world();
+  if (defer) {
+    // Allocations that waited for this cycle go on (gc_wait_mu sees
+    // gc_done move); gc_mu stays held until the sweep ends. It is released
+    // before this goroutine takes a P again: a goroutine that blocks on
+    // gc_mu with its P (SetMemoryLimit) cannot hold up the sweep's end.
+    atomic_fetch_add(&gc_done, 1);
+    os_futex_wake(&gc_done, true);
+    if (wake) rt_ready(fing);
+    rt_entersyscall();
+    sweep_background();
+    live = atomic_load(&heap_live);
+    last_live = live;
+    set_goal(live);
+    pace_last_end = os_nanotime();
+    if (UNLIKELY(gc_trace)) {
+      gc_print_trace(before, live, t0, t1, t2, t3, t4, pause1, tconc);
+      if (gc_trace >= 2) gc_print_classes();
+    }
+    rt_unlock_nocount(&gc_mu);
+    rt_exitsyscall();
+    return;
+  }
   rt_unlock_nocount(&gc_mu);
   atomic_fetch_add(&gc_done, 1);
   os_futex_wake(&gc_done, true);
@@ -2279,6 +2434,14 @@ void gc_parallel_enable(void) {
 // the world stopped (like Go's ReadMemStats).
 RT_API void rt_gc_stats(rt_memstats *out) {
   uint64_t pm = 0, pb = 0, pf = 0;
+  if (getm() && getm()->p && atomic_load(&sweep_deferred)) {
+    // A background sweep is under way (sweep_background): the counts are
+    // read once it ends, as gc's ReadMemStats finishes the sweep first.
+    rt_entersyscall();
+    rt_lock_nocount(&gc_mu);
+    rt_unlock_nocount(&gc_mu);
+    rt_exitsyscall();
+  }
   if (getm() && getm()->p) {
     TV2_STW_KIND(TV2_STR_STW_MEMSTATS);
     stop_the_world();

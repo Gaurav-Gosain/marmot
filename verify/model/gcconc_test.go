@@ -34,6 +34,12 @@ package model
 // before the clear of weak pointers and finalizers queued after it, inside the same mark phase;
 // no lock, stop or syscall bracket moved.
 
+// Re-read for the deferred sweep (gc_collect_body, sweep_background; bg): a cycle the program
+// did not force ends its second stop without sweeping, starts the world, moves gc_done (a
+// waiter in gc_wait_mu gives up and leaves its syscall bracket without gc_mu), then sweeps in a
+// syscall bracket while it still holds gc_mu, unlocks gc_mu, and only then takes a P again
+// (rt_exitsyscall). The sweep takes only the heap's spin lock, no rt_mutex and no stop.
+
 import (
 	"fmt"
 	"strings"
@@ -41,14 +47,17 @@ import (
 )
 
 const (
-	cRun      = iota // between actions
-	cLockR           // rt_lock(R): takes it or sleeps with its P
-	cMuWait          // in a syscall bracket: waiting for gc_mu
-	cMuExit          // has gc_mu: rt_exitsyscall
-	cCheck           // num_gc moved: unlock and return; else stop 1
-	cMark            // in a syscall bracket: the mark beside the program
-	cMarkExit        // rt_exitsyscall after the mark
-	cStop2           // the second stop, then unlock gc_mu
+	cRun       = iota // between actions
+	cLockR            // rt_lock(R): takes it or sleeps with its P
+	cMuWait           // in a syscall bracket: waiting for gc_mu
+	cMuExit           // has gc_mu: rt_exitsyscall
+	cCheck            // num_gc moved: unlock and return; else stop 1
+	cMark             // in a syscall bracket: the mark beside the program
+	cMarkExit         // rt_exitsyscall after the mark
+	cStop2            // the second stop, then unlock gc_mu
+	cSweep            // bg: in a syscall bracket after the second stop, gc_mu held: the sweep
+	cSweepExit        // bg: gc_mu unlocked: rt_exitsyscall
+	cGiveUp           // bg: gc_wait_mu saw gc_done move: rt_exitsyscall without gc_mu
 	cDone
 )
 
@@ -71,6 +80,7 @@ type cstate struct {
 	numgc int
 	fix   bool
 	rtfix bool // a stop waits for every M that counts R (m->rtlocks > 0): its holder and sleepers
+	bg    bool // the deferred sweep after the second stop (gc_mu held through it)
 }
 
 // rtBusy: with rtfix, an M other than i counts R (it holds R or sleeps on it), so a stop of
@@ -189,7 +199,21 @@ func (s *cstate) moves() []move2 {
 				t.mu = i
 				tg.pc = cMuExit
 				add(fmt.Sprintf("g%d takes gc_mu", i), t)
+			} else if s.bg && s.numgc != g.gen {
+				tg.pc = cGiveUp
+				add(fmt.Sprintf("g%d gc_wait_mu: gc_done moved, gives up gc_mu", i), t)
 			}
+		case cGiveUp, cSweepExit:
+			tg.pc = cRun
+			if t.exit(i) {
+				add(fmt.Sprintf("g%d exitsyscall with P%d", i, tg.p), t)
+			} else {
+				add(fmt.Sprintf("g%d exitsyscall: no P, queued", i), t)
+			}
+		case cSweep:
+			t.mu = -1
+			tg.pc = cSweepExit
+			add(fmt.Sprintf("g%d sweep done, unlocks gc_mu", i), t)
 		case cMuExit:
 			tg.pc = cCheck
 			if t.exit(i) {
@@ -230,6 +254,12 @@ func (s *cstate) moves() []move2 {
 			}
 			t.cycle = false
 			t.numgc++
+			if s.bg {
+				t.enter(i)
+				tg.pc = cSweep
+				add(fmt.Sprintf("g%d second stop: the cycle ends; sweeps in a syscall holding gc_mu", i), t)
+				continue
+			}
 			t.mu = -1
 			tg.pc = cRun
 			add(fmt.Sprintf("g%d second stop: the cycle ends, unlocks gc_mu", i), t)
@@ -266,7 +296,7 @@ func (s *cstate) moves() []move2 {
 	}
 	if s.fix {
 		for i, g := range s.gs {
-			if (g.pc == cMuWait || g.pc == cMark) && g.locks > 0 {
+			if (g.pc == cMuWait || g.pc == cMark || g.pc == cSweep) && g.locks > 0 {
 				panic(fmt.Sprintf("g%d waits for a cycle with R held", i))
 			}
 		}
@@ -399,6 +429,23 @@ func TestGCConcLockFixed(t *testing.T) {
 		for _, c := range gcScripts {
 			s := newGC(c.nps, true, c.scripts...)
 			s.rtfix = rtfix
+			trace, n := gcCheck(s)
+			t.Logf("rtfix %v, %d Ps %v: %d states", rtfix, c.nps, c.scripts, n)
+			if trace != nil {
+				t.Errorf("rtfix %v, %d Ps %v: stuck after:\n  %s", rtfix, c.nps, c.scripts, strings.Join(trace, "\n  "))
+			}
+		}
+	}
+}
+
+// The deferred sweep: no state is stuck, with and without the stop rule of rt_lock's count.
+// The sweeper holds gc_mu with its P free, and unlocks gc_mu before it needs a P again.
+func TestGCConcBgSweep(t *testing.T) {
+	for _, rtfix := range []bool{false, true} {
+		for _, c := range gcScripts {
+			s := newGC(c.nps, true, c.scripts...)
+			s.rtfix = rtfix
+			s.bg = true
 			trace, n := gcCheck(s)
 			t.Logf("rtfix %v, %d Ps %v: %d states", rtfix, c.nps, c.scripts, n)
 			if trace != nil {

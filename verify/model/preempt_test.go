@@ -47,6 +47,10 @@ package model
 // Re-read for the finalizer order change (gc_collect_body): as in gcconc_test.go, only the
 // finalizer marking moved, inside the mark phase; no stop or card step changed.
 
+// Re-read for the deferred sweep (gc_collect_body): the first stop, its signal-stop retries and
+// the fallback for an asynchronously parked goroutine are unchanged; the sweep after the
+// second stop has no stop of its own.
+
 import (
 	"fmt"
 	"strings"

@@ -46,14 +46,17 @@ model/stw_test.go runtime/core/src/sched.c retake d666b0c20c28aade pp
 model/stw_test.go runtime/core/src/sched.c rt_ready 9e6a66ba758b7453 pp
 model/stw_test.go runtime/core/src/signal.c sigurg ae23cbaf5dbe6a93
 model/stw_test.go runtime/core/src/gc.c gc_collect daeea9857b7d7630 pp
-model/stw_test.go runtime/core/src/gc.c gc_collect_body ccf4487c4d4766f9 pp
+model/stw_test.go runtime/core/src/gc.c gc_collect_body efa0304489e43ebc pp
 model/stw_test.go runtime/core/src/gc.c gc_wait_mu 99c48ccc3b868e6d
+model/stw_test.go runtime/core/src/gc.c rt_gc_stats 2e39340a7420eb01
 model/stw_test.go runtime/core/src/lock.c rt_lock 163c11f6ddf4d1cd
 model/stw_test.go runtime/core/src/lock.c rt_unlock d552103d1ec8a796
 model/stw_test.go runtime/core/src/lock.c rt_lock_nocount ce74c0c4945712f0
 model/stw_test.go runtime/core/src/lock.c rt_unlock_nocount 34f1add44a1a03d4
 
-model/gcconc_test.go runtime/core/src/gc.c gc_collect_body ccf4487c4d4766f9 pp
+model/gcconc_test.go runtime/core/src/gc.c gc_collect_body efa0304489e43ebc pp
+model/gcconc_test.go runtime/core/src/gc.c gc_wait_mu 99c48ccc3b868e6d
+model/gcconc_test.go runtime/core/src/gc.c sweep_background 792e31bf063c9516
 model/gcconc_test.go runtime/core/src/lock.c rt_lock 163c11f6ddf4d1cd
 model/gcconc_test.go runtime/core/src/lock.c rt_unlock d552103d1ec8a796
 model/gcconc_test.go runtime/core/src/lock.c rt_lock_nocount ce74c0c4945712f0
@@ -73,7 +76,7 @@ model/preempt_test.go runtime/core/src/sched.c sched_any_async_parked 3889d9c225
 model/preempt_test.go runtime/core/src/sched.c sched_any_sigstop 35a66b66f0bc43f8
 model/preempt_test.go runtime/core/src/sched.c rt_gosched 420e488d3f6bcecd
 model/preempt_test.go runtime/core/src/signal.c sigurg ae23cbaf5dbe6a93
-model/preempt_test.go runtime/core/src/gc.c gc_collect_body ccf4487c4d4766f9 pp
+model/preempt_test.go runtime/core/src/gc.c gc_collect_body efa0304489e43ebc pp
 model/preempt_test.go runtime/core/src/preempt.c preempt_kept 094f6df7bec5d048 pp
 model/preempt_test.go runtime/core/src/preempt.c refuse 6fdd45a8b258bb9d
 
