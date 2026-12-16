@@ -12,14 +12,15 @@ import (
 // unsafe.Pointer parameter but that are not in readOnlyRuntime, each with the
 // reason a big value copy never reaches them, or why it must stay rejected.
 var bigValNotReadOnly = map[string]string{
-	"chanrecv1":    "writes *elem: a copy as the destination is a bug",
-	"chanrecv2":    "writes *elem: a copy as the destination is a bug",
-	"growslice":    "a slice's backing array, not a big value",
-	"slicecopy":    "slice backing arrays, not big values",
-	"unsafeslice":  "unsafe.Slice's pointer operand, not a big value",
-	"unsafestring": "unsafe.String's pointer operand, not a big value",
-	"printslice":   "a slice's backing array, not a big value",
-	"printpointer": "prints the address, never a big value",
+	"chanrecv1":      "writes *elem: a copy as the destination is a bug",
+	"chanrecv2":      "writes *elem: a copy as the destination is a bug",
+	"growslice":      "a slice's backing array, not a big value",
+	"slicecopy":      "slice backing arrays, not big values",
+	"typedslicecopy": "slice backing arrays, not big values",
+	"unsafeslice":    "unsafe.Slice's pointer operand, not a big value",
+	"unsafestring":   "unsafe.String's pointer operand, not a big value",
+	"printslice":     "a slice's backing array, not a big value",
+	"printpointer":   "prints the address, never a big value",
 }
 
 // TestBigValRuntimeList catches the class of a runtime call that only reads a

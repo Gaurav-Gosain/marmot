@@ -50,6 +50,12 @@ func TestBigVal(t *testing.T) {
 		{"a big map key looked up, comma ok", "%8 = llvm.call @runtime.mapaccess2(%a1, %a2, %6) : (!llvm.ptr, !llvm.ptr, !llvm.ptr) -> !llvm.struct<(ptr, i1)>", nil, false},
 		{"a big map key deleted", "llvm.call @runtime.mapdelete(%a1, %a2, %6) : (!llvm.ptr, !llvm.ptr, !llvm.ptr) -> ()", nil, false},
 		{"a big value sent on a channel", "llvm.call @runtime.chansend1(%a1, %6) : (!llvm.ptr, !llvm.ptr) -> ()", nil, false},
+		// Barrier calls read a big value that is the source of a copy (wasm: no calling convention).
+		{"the source of a range barrier", "llvm.call @rt_wb_range(%a1, %6, %3) : (!llvm.ptr, !llvm.ptr, i32) -> ()", nil, false},
+		{"the source of a range barrier, preserve_all", "llvm.call preserve_allcc @rt_wb_range(%a1, %6, %3) : (!llvm.ptr, !llvm.ptr, i64) -> ()", nil, false},
+		{"the source of a barrier copy", "llvm.call @rt_wbmove(%a1, %6, %3) : (!llvm.ptr, !llvm.ptr, i64) -> ()", nil, false},
+		{"the destination of a range barrier, preserve_all", "llvm.call preserve_allcc @rt_wb_range(%6, %a1, %3) : (!llvm.ptr, !llvm.ptr, i64) -> ()", nil, true},
+		{"an unlisted runtime function, preserve_all", "llvm.call preserve_allcc @rt_card_range(%6, %3) : (!llvm.ptr, i64) -> ()", nil, true},
 		{"the copy as the map operand", "%8 = llvm.call @runtime.mapassign(%a1, %6, %a2) : (!llvm.ptr, !llvm.ptr, !llvm.ptr) -> !llvm.ptr", nil, true},
 		{"the copy as a receive destination", "llvm.call @runtime.chanrecv1(%a1, %6) : (!llvm.ptr, !llvm.ptr) -> ()", nil, true},
 		{"a big map key, the copy also stored to a global", "%8 = llvm.call @runtime.mapassign(%a1, %a2, %6) : (!llvm.ptr, !llvm.ptr, !llvm.ptr) -> !llvm.ptr\n    %9 = llvm.mlir.addressof @main.g : !llvm.ptr\n    llvm.store %6, %9 {alignment = 8 : i64} : !llvm.ptr, !llvm.ptr", nil, true},

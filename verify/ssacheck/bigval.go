@@ -41,6 +41,11 @@ var readOnlyRuntime = map[string][]int{
 	// (typedmemmove from it); a blocked sender's elem is read by the receiver
 	// while the sender waits. chanrecv1 and chanrecv2 write their elem: not listed.
 	"runtime.chansend1": {1},
+	// The barrier calls (runtime/core/src/gc.c) read the old and new pointer
+	// words of a copy: rt_wb_range(dst, src, n) shades them, rt_wbmove copies
+	// src over dst. A big value is a source (wb.go wbCopy, wbMove).
+	"rt_wb_range": {1},
+	"rt_wbmove":   {1},
 }
 
 var (
@@ -54,7 +59,8 @@ var (
 	reBVLabel = regexp.MustCompile(`^\s*\^([\w.$-]+)(?:\((.*)\))?:`)
 	reBVArg   = regexp.MustCompile(`(%[\w.$-]+)\s*:`)
 	reBVIndex = regexp.MustCompile(`\[([0-9, ]+)\]\s*$`)
-	reBVCall  = regexp.MustCompile(`^\s*@("(?:[^"\\]|\\.)*"|[\w.$-]+)\(`)
+	// A direct call may name a calling convention first (preserve_allcc @rt_wb_range).
+	reBVCall = regexp.MustCompile(`^\s*(?:[a-z_]+cc\s+)?@("(?:[^"\\]|\\.)*"|[\w.$-]+)\(`)
 )
 
 type bvOp struct {
