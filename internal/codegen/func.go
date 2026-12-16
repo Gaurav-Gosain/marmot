@@ -303,6 +303,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 		f.wrapClaim = f.wasmClaim(sym)
 	}
 
+	f.frameUsed = f.callResultSlots(fn)
 	f.findAppendElems()
 	f.findAppendMake()
 	f.stackOK = f.m.p.stackAllocs(fn)

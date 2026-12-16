@@ -12,6 +12,7 @@
 #include "marmot/Driver/CpuOps.h"
 #include "marmot/Driver/Directives.h"
 #include "marmot/Driver/VecForm.h"
+#include "marmot/Driver/WasmSret.h"
 #include "marmot/Dialect/Go/Passes.h"
 
 #include "mlir/Bytecode/BytecodeWriter.h"
@@ -1600,6 +1601,10 @@ bool optimizeAndEmit(llvm::Module &lmod, llvm::TargetMachine &tm, const std::str
     errs << err << "\n";
     return false;
   }
+  // wasm32: results over 256 bytes through a caller slot (WasmSret.h),
+  // before the optimizer so that the inliner and SROA see the slots.
+  if (lmod.getTargetTriple().getArch() == llvm::Triple::wasm32)
+    sretBigResults(lmod);
   runLLVMPipeline(lmod, tm, opts.optLevel, opts.loops, opts);
   currentPassClock = nullptr;
   double optMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - optStart).count();

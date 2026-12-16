@@ -2,6 +2,11 @@ package codegen
 
 import (
 	"fmt"
+	"go/token"
+	"go/types"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
 
 	"github.com/Gaurav-Gosain/marmot/internal/target"
 )
@@ -96,6 +101,69 @@ func (f *funcGen) frameFull(size int64) string {
 // gives every stack object a 16-byte aligned place there (wasm frames read
 // back as the sum of the slots rounded up to 16, tests/wasm/frames).
 func frameSlot(size int64) int64 { return (size + 15) &^ 15 }
+
+// callResultSlots is the bytes of frame that calls in fn take for their
+// results on a target with a frame total. A call whose result is an
+// aggregate in registers (a string, a slice, an interface, several results,
+// a struct or array that is not big) returns it through a slot in the
+// caller's frame (wasm32 has no multivalue in marmot's output), one slot
+// per call site at -O0. Results over 256 bytes share one slot per type
+// (the backend's sretBigResults). The calls are those of fn's SSA and the
+// runtime calls that codegen makes for other instructions (concatstring2,
+// intstring, growslice, mapaccess2 and the rest): any instruction with an
+// aggregate value that is not a plain extract, field, index, phi, load or
+// conversion of a value in hand counts as one. They are counted before any
+// object, so the objects go to the heap when calls leave too little room.
+// eq_matrix's eq_string_63 took 128 bytes over the limit with eight
+// uncounted runtime string results.
+func (f *funcGen) callResultSlots(fn *ssa.Function) int64 {
+	if stackLimitsFor(f.m.p.opts.GOARCH).frameTotal == 0 {
+		return 0
+	}
+	var n int64
+	shared := map[string]bool{}
+	slot := func(t types.Type) {
+		vt := f.tm.valType(t)
+		if !strings.HasPrefix(vt, "!llvm.struct") && !strings.HasPrefix(vt, "!llvm.array") {
+			return
+		}
+		var size int64
+		if tup, ok := t.(*types.Tuple); ok {
+			vars := make([]*types.Var, tup.Len())
+			for i := range vars {
+				vars[i] = types.NewVar(token.NoPos, nil, fmt.Sprintf("r%d", i), tup.At(i).Type()) // results may share a name ("")
+			}
+			size = f.m.p.opts.Sizes.Sizeof(types.NewStruct(vars, nil)) // Sizeof of a tuple is not its layout
+		} else {
+			size = f.m.p.opts.Sizes.Sizeof(t)
+		}
+		if size > bigValueSize {
+			if shared[vt] {
+				return
+			}
+			shared[vt] = true
+		}
+		n += frameSlot(size)
+	}
+	for _, b := range fn.Blocks {
+		for _, in := range b.Instrs {
+			switch x := in.(type) {
+			case *ssa.Call:
+				if sig := x.Call.Signature(); sig != nil && sig.Results().Len() > 0 {
+					slot(sig.Results())
+				}
+			case *ssa.Extract, *ssa.Field, *ssa.Index, *ssa.Phi, *ssa.ChangeType, *ssa.Slice, *ssa.MakeInterface:
+			case *ssa.UnOp:
+				if x.Op == token.ARROW { // chanrecv, chanrecv2
+					slot(x.Type())
+				}
+			case ssa.Value:
+				slot(x.Type())
+			}
+		}
+	}
+	return n
+}
 
 // maxStackVar is the largest local variable, temporary or frame buffer
 // kept on the stack on the target; larger ones go to the heap.
