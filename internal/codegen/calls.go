@@ -273,6 +273,10 @@ func (f *funcGen) builtin(b *ssa.Builtin, args []ssa.Value, instr ssa.Instructio
 		st := f.tm.valType(args[1].Type())
 		dp, dl := f.extractRaw(dst, tSlice, 0), f.extractRaw(dst, tSlice, 1)
 		sp, sl := f.extractRaw(src, st, 0), f.extractRaw(src, st, 1)
+		if et := args[0].Type().Underlying().(*types.Slice).Elem(); optWB && hasPointers(et) {
+			// The runtime's copy marks the cards of dst (rt_wbmove).
+			return f.rtcall("typedslicecopy", f.typeDesc(et), dp, dl, sp, sl)
+		}
 		es := f.constInt(f.elemSize(args[0].Type()), mlir.I64)
 		return f.rtcall("slicecopy", dp, dl, sp, sl, es)
 	case "ssa:wrapnilchk":

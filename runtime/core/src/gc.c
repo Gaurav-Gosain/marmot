@@ -522,6 +522,26 @@ RT_API RT_PRESERVE_ALL void rt_wb_range(void *dst, const void *src, uintptr_t n)
   }
 }
 
+// A memmove marks no card. A value with pointers moved by one into an object
+// the mark has scanned, or into one allocated during the mark (marked, not
+// scanned), was left unmarked when its source was overwritten before the
+// second stop. No stop comes between the copy and its cards, as between a
+// compiled store and its card (a thread stopped there by signal is retried,
+// gc_collect_body).
+// The program's barrier kind (rt_wb_kind), for the Go runtime's fast paths.
+RT_API int32_t rt_wb_kind_get(void) { return *(const volatile uint8_t *)&rt_wb_kind; }
+
+RT_API void rt_wbmove(void *dst, const void *src, uintptr_t n) {
+  if (!n) return;
+  if (*(const volatile uint8_t *)&rt_wb_kind == RT_WB_NONE) {
+    __builtin_memmove(dst, src, n);
+    return;
+  }
+  if (rt_gc_marking) rt_wb_range(dst, src, n);
+  __builtin_memmove(dst, src, n);
+  rt_card_range(dst, n);
+}
+
 void gc_mark_new(void *p) {
   uintptr_t idx;
   mspan *s = find_object((uintptr_t)p, &idx);

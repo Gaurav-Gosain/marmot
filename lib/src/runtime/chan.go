@@ -458,11 +458,20 @@ func releaseSudog(gp *g, s *sudog) {
 	gp.sudogcache = s
 }
 
+// wbCopies is set when the program is built with a write barrier: typed
+// copies of pointers then mark cards (rt_wbmove). Without one they keep the
+// plain copies below.
+var wbCopies = rt_wb_kind_get() != 0
+
 // typedmemmove copies a value of type t from src to dst. Small values
 // aligned to their size are copied with one load and store instead of a
 // memmove call (channel elements, map elements, reflect values).
 func typedmemmove(t *_type, dst, src unsafe.Pointer) {
 	if dst == src || t.size == 0 {
+		return
+	}
+	if t.ptrdata != 0 && wbCopies {
+		rt_wbmove(dst, src, t.size)
 		return
 	}
 	switch {

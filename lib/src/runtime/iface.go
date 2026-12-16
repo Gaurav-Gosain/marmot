@@ -249,7 +249,7 @@ func panicTypeAssert(have, want, iface *_type) {
 // convT returns a pointer to a new copy of the value of type t at v.
 func convT(t *_type, v unsafe.Pointer) unsafe.Pointer {
 	x := mallocgc(t.size, t)
-	memmove(x, v, t.size)
+	rt_wbmove(x, v, t.size)
 	return x
 }
 

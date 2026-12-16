@@ -94,6 +94,10 @@ func unsafe_NewArray(t *rtabi.Type, n int) unsafe.Pointer
 //go:linkname typedmemmove runtime.typedmemmove
 func typedmemmove(t *rtabi.Type, dst, src unsafe.Pointer)
 
+// typedslicecopy copies elements that may hold pointers (runtime
+// reflect_typedslicecopy): the copy marks the cards of dst.
+func typedslicecopy(t *rtabi.Type, dst, src sliceHeader) int
+
 //go:linkname typedmemclr runtime.typedmemclr
 func typedmemclr(t *rtabi.Type, p unsafe.Pointer)
 
@@ -1651,7 +1655,11 @@ func Copy(dst, src Value) int {
 		sp = (*stringHeader)(src.ptr).Data
 	}
 	if n > 0 {
-		memmove(dp, sp, uintptr(n)*de.Size())
+		if de.Pointers() {
+			typedslicecopy(de, sliceHeader{dp, n, n}, sliceHeader{sp, n, n})
+		} else {
+			memmove(dp, sp, uintptr(n)*de.Size())
+		}
 	}
 	return n
 }

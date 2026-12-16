@@ -332,6 +332,16 @@ func rt_signal_recv() int32
 // C library functions. LLVM knows these by name and expands small constant
 // sized calls inline.
 
+// rt_wbmove is memmove for memory that may hold pointers: it marks the
+// cards of dst for the concurrent collector (runtime/core/include/rt.h).
+//
+//go:linkname rt_wbmove rt_wbmove
+//go:noescape
+func rt_wbmove(dst, src unsafe.Pointer, n uintptr)
+
+//go:linkname rt_wb_kind_get rt_wb_kind_get
+func rt_wb_kind_get() int32
+
 //go:linkname libc_memmove memmove
 //go:noescape
 func libc_memmove(dst, src unsafe.Pointer, n uintptr) unsafe.Pointer

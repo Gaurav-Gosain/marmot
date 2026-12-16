@@ -77,7 +77,9 @@ func (f *funcGen) escapeBig(v string, t types.Type) string {
 		return v
 	}
 	p := f.newObject(t)
-	f.memmove(p, v, f.m.p.opts.Sizes.Sizeof(t))
+	n := f.m.p.opts.Sizes.Sizeof(t)
+	f.memmove(p, v, n)
+	f.wbCopy(p, v, t, n) // p is new: allocated during a mark, it is not scanned
 	return p
 }
 

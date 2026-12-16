@@ -187,6 +187,13 @@ void rt_atomicwb(void **slot, void *new_value);
 #define RT_CARD_MASK ((((uintptr_t)1) << RT_CARD_BITS) - 1)
 extern uint8_t *rt_card_table __attribute__((visibility("hidden")));
 RT_PRESERVE_ALL void rt_card_range(void *dst, uintptr_t n);
+// memmove for memory that may hold pointers, when the copy itself is not
+// compiled with a barrier: the runtime's typed copies (typedmemmove, copy,
+// append, growslice, convT, reflect.Copy) and compiled copies whose size is
+// known only at run time. It copies, then marks the cards of dst, and while
+// a cycle marks it shades the old and new words first (MARMOT_WB=1).
+void rt_wbmove(void *dst, const void *src, uintptr_t n);
+int32_t rt_wb_kind_get(void);
 // GOGC style pacing percent. Negative disables collection. Returns the old value.
 int32_t rt_gc_set_percent(int32_t percent);
 int64_t rt_gc_set_memory_limit(int64_t limit);

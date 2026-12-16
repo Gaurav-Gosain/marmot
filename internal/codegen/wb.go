@@ -403,6 +403,23 @@ func (f *funcGen) cardRange(dst string, n int64) {
 	f.emit("llvm.call preserve_allcc @rt_card_range(%s, %s) : (%s, i64) -> ()", f.gcv(dst), f.constInt(n, mlir.I64), tP)
 }
 
+// wbMove copies size bytes (an i64 known at run time) of elements of type t
+// from src to dst. In a build with a barrier, a copy of pointers into memory
+// that may be the heap goes through rt_wbmove, which marks the cards of dst
+// (a memmove marks none).
+func (f *funcGen) wbMove(dst, src, size string, t types.Type) {
+	if !optWB || f.onStack(dst) || !hasPointers(t) {
+		f.emit("\"llvm.intr.memmove\"(%s, %s, %s) <{isVolatile = false}> : (%s, %s, i64) -> ()", dst, src, size, f.pty(dst), f.pty(src))
+		return
+	}
+	w := f.m.wbWord()
+	if w != mlir.I64 {
+		size = f.op("llvm.trunc %s : i64 to %s", size, w)
+	}
+	f.m.decls["rt_wbmove"] = "  llvm.func @rt_wbmove(" + tP + ", " + tP + ", " + w + ")\n"
+	f.emit("llvm.call @rt_wbmove(%s, %s, %s) : (%s, %s, %s) -> ()", f.gcv(dst), f.gcv(src), size, tP, tP, w)
+}
+
 // declareCards declares the card table and rt_card_range.
 func (m *moduleGen) declareCards() {
 	if _, ok := m.decls["rt_card_table"]; ok {

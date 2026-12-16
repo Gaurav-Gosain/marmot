@@ -103,7 +103,11 @@ func growslice(et *_type, oldPtr unsafe.Pointer, oldLen, oldCap, newLen int) sli
 	} else {
 		p = mallocgc(capmem, et)
 	}
-	memmove(p, oldPtr, lenmem)
+	if !noscan {
+		rt_wbmove(p, oldPtr, lenmem) // p is new: allocated during a mark, it is not scanned
+	} else {
+		memmove(p, oldPtr, lenmem)
+	}
 	return slice{p, newLen, newcap}
 }
 
@@ -155,9 +159,26 @@ func slicecopy(dst unsafe.Pointer, dstLen int, src unsafe.Pointer, srcLen int, e
 	return n
 }
 
-// typedslicecopy is slicecopy with the element type, for symmetry with gc.
+// typedslicecopy is slicecopy for elements that may hold pointers: the copy
+// marks the cards of dst. Compiled copy() calls it for such elements.
 func typedslicecopy(et *_type, dst unsafe.Pointer, dstLen int, src unsafe.Pointer, srcLen int) int {
-	return slicecopy(dst, dstLen, src, srcLen, et.size)
+	if et.ptrdata == 0 {
+		return slicecopy(dst, dstLen, src, srcLen, et.size)
+	}
+	n := srcLen
+	if dstLen < n {
+		n = dstLen
+	}
+	if n == 0 || et.size == 0 {
+		return n
+	}
+	size := uintptr(n) * et.size
+	if raceenabled {
+		raceReadRange(src, size)
+		raceWriteRange(dst, size)
+	}
+	rt_wbmove(dst, src, size)
+	return n
 }
 
 // mulUintptr returns a * b and whether the product overflowed.

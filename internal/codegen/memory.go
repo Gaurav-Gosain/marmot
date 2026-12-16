@@ -398,7 +398,7 @@ func (f *funcGen) append(sv, tv ssa.Value) string {
 	f.b.WriteString("  " + done + "(" + np + ": " + tP + ", " + nc + ": i64):\n")
 	dst := f.gepDyn(np, f.tm.memType(et), l)
 	size := f.op("llvm.mul %s, %s : i64", tl, f.constInt(es, mlir.I64))
-	f.emit("\"llvm.intr.memmove\"(%s, %s, %s) <{isVolatile = false}> : (%s, %s, i64) -> ()", dst, tp, size, f.pty(dst), f.pty(tp))
+	f.wbMove(dst, tp, size, et)
 	return f.build(tSlice, np, newLen, nc)
 }
 
