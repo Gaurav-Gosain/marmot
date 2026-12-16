@@ -624,6 +624,12 @@ func (f *funcGen) mathBitCast(fn *ssa.Function, args []string) (string, bool) {
 // bit-by-bit software loop: 60 to 120 times slower than gc on numgo's
 // ufunc.Sqrt. The Go bodies stay for function values. gcIntrinsicClass
 // lists the math functions gc expands that are not here, and why.
+//
+// math.FMA is llvm.fma on amd64 and arm64 (mathIntrinsic). arm64 has
+// FMADD. On amd64, a function that uses it gets an x86-64 v3 copy with
+// VFMADD, and code without FMA calls the runtime's rt_fma, a port of Go's
+// software FMA (backend CpuOps.cpp), as gc checks x86HasFMA. wasm has no
+// fused multiply-add and keeps the Go body.
 var mathIntrinsics = map[string]string{
 	"Sqrt":        "llvm.sqrt.f64",
 	"sqrt":        "llvm.sqrt.f64",
@@ -636,10 +642,14 @@ var mathIntrinsics = map[string]string{
 }
 
 // mathIntrinsic expands a call of a mathIntrinsics function into its LLVM
-// intrinsic, in every build mode (tier 0 compiles the three).
+// intrinsic, in every build mode (tier 0 compiles them).
 func (f *funcGen) mathIntrinsic(fn *ssa.Function, args []string) (string, bool) {
 	if fn.Pkg == nil || fn.Pkg.Pkg.Path() != "math" || fn.Signature.Recv() != nil {
 		return "", false
+	}
+	if fn.Name() == "FMA" && len(args) == 3 && (f.m.p.opts.GOARCH == "amd64" || f.m.p.opts.GOARCH == "arm64") {
+		// The op form, which tier 0 compiles (FMADD on arm64, rt_fma on x86-64).
+		return f.op("llvm.intr.fma(%s, %s, %s) : (f64, f64, f64) -> f64", args[0], args[1], args[2]), true
 	}
 	intr, ok := mathIntrinsics[fn.Name()]
 	if !ok || len(args) != fn.Signature.Params().Len() {

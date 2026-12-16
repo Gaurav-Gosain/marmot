@@ -537,8 +537,10 @@ void runLLVMPipeline(llvm::Module &m, llvm::TargetMachine &tm, char level,
     });
   if (ol == llvm::OptimizationLevel::O0) {
     mpm = pb.buildO0DefaultPipeline(ol);
-    // No SSE4.1 at x86-64 v1: floor and its kin without a libm call.
+    // No SSE4.1 at x86-64 v1: floor and its kin without a libm call; no
+    // FMA before v3: rt_fma.
     mpm.addPass(llvm::createModuleToFunctionPassAdaptor(RoundExpandPass()));
+    mpm.addPass(llvm::createModuleToFunctionPassAdaptor(FmaCallPass()));
   } else {
     // //marmot:target copies first, so each copy is optimized for its CPU;
     // //marmot:fastmath flags on inlined code before the vectorizers.
@@ -554,10 +556,11 @@ void runLLVMPipeline(llvm::Module &m, llvm::TargetMachine &tm, char level,
     pb.registerOptimizerEarlyEPCallback(
         [gpuArch](llvm::ModulePassManager &mpm, llvm::OptimizationLevel,
                   llvm::ThinOrFullLTOPhase) { mpm.addPass(GpuLoopsPass(gpuArch)); });
-    // POPCNT and ROUNDSD users on x86-64 v1 get a v2 copy (CpuOps.h),
-    // after the inliner so the dispatch is at calls that stay calls, and
-    // before the vectorizers so the copy is vectorized for v2. The baseline
-    // rounding operations are expanded last.
+    // POPCNT and ROUNDSD users on x86-64 v1 get a v2 copy and FMA users a
+    // v3 copy (CpuOps.h), after the inliner so the dispatch is at calls
+    // that stay calls, and before the vectorizers so each copy is
+    // vectorized for its CPU. The baseline rounding operations are expanded
+    // last, and fma becomes rt_fma where the CPU has no FMA.
     pb.registerOptimizerEarlyEPCallback(
         [](llvm::ModulePassManager &mpm, llvm::OptimizationLevel, llvm::ThinOrFullLTOPhase) {
           mpm.addPass(CpuOpsMarkPass());
@@ -566,6 +569,7 @@ void runLLVMPipeline(llvm::Module &m, llvm::TargetMachine &tm, char level,
     pb.registerOptimizerLastEPCallback(
         [](llvm::ModulePassManager &mpm, llvm::OptimizationLevel, llvm::ThinOrFullLTOPhase) {
           mpm.addPass(llvm::createModuleToFunctionPassAdaptor(RoundExpandPass()));
+          mpm.addPass(llvm::createModuleToFunctionPassAdaptor(FmaCallPass()));
         });
     // MARMOT_VECFORM=1: small float arrays become vectors across direct
     // calls, after the inliner and before the vectorizers (VecForm.h).

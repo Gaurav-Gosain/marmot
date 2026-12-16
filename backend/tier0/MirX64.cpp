@@ -1138,12 +1138,13 @@ void Emitter::emit(uint32_t i) {
     return;
   }
   case Op::FMA: {
-    // No FMA instruction at x86-64-v2: the C library's fma.
+    // No FMA instruction at x86-64-v2: the runtime's rt_fma (fma.c; builds
+    // do not link libm). The front end emits only the f64 form.
     std::vector<Move> moves{{Place::reg_(0, true), place(in.a)},
                             {Place::reg_(1, true), place(in.b)},
                             {Place::reg_(2, true), place(in.c)}};
     parallelMove(moves, *this);
-    callSym(symName(dbl(in.dst) ? "fma" : "fmaf"));
+    callSym(symName(dbl(in.dst) ? "rt_fma" : "fmaf"));
     finF(in.dst, 0);
     return;
   }

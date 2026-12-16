@@ -222,7 +222,7 @@ private:
 // Values in registers: the callee saved rbx and r12-r15, and first the
 // argument registers rsi, rdi, r8 and r9 (no operation uses them as
 // scratch) for values that no call meets: calls, memory intrinsics,
-// returns, and fma (a call to the C library at x86-64-v2).
+// returns, and fma (a call of rt_fma at x86-64-v2).
 void FuncGenX64::allocate() {
   static const unsigned regs[] = {X::RBX, X::R12, X::R13, X::R14, X::R15};
   static const unsigned low[] = {X::RSI, X::RDI, X::R8, X::R9};
@@ -960,12 +960,13 @@ void FuncGenX64::emitOp(Operation &op) {
         callSym(symName("memset"));
       })
       .Case<LL::FMAOp>([&](auto f) {
-        // No FMA instruction at x86-64-v2: the C library's fma.
+        // No FMA instruction at x86-64-v2: the runtime's rt_fma (fma.c;
+        // builds do not link libm). The front end emits only the f64 form.
         bool dbl = f.getType().isF64();
         getF(0, f.getA());
         getF(1, f.getB());
         getF(2, f.getC());
-        callSym(symName(dbl ? "fma" : "fmaf"));
+        callSym(symName(dbl ? "rt_fma" : "fmaf"));
         putF(0, f.getResult());
       })
       .Case<LL::FMulAddOp>([&](auto f) {

@@ -25,7 +25,7 @@ func gcIntrinsicClass(pkg, name string) (class, why string) {
 		case "Round":
 			return "missing", "half away from zero: roundsd has no such mode, and gc expands it only on arm64"
 		case "FMA":
-			return "missing", "x86-64 v1 has no FMA: the LLVM intrinsic becomes a libm call, and wasm has no fused multiply-add; needs a CPU check as in gc"
+			return "codegen", "" // amd64 and arm64 (mathIntrinsic); wasm keeps the Go body
 		}
 	case "math/bits":
 		switch {

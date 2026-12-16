@@ -10,6 +10,13 @@
 // for x86-64-v2 then emits POPCNT and ROUNDSD, and nothing blocks
 // scheduling or vectorization. All these operations are exact, so the
 // copies give the same results.
+//
+// math.FMA is llvm.fma. gc emits VFMADD231SD behind x86HasFMA and calls
+// its software FMA otherwise. Here a function that uses llvm.fma gets an
+// x86-64 v3 copy, and in every function without the FMA instruction
+// (baseline, v2, and all of -O0) llvm.fma becomes a call of rt_fma, the
+// runtime's port of Go's software FMA: LLVM would call the C library's
+// fma. Both give x*y+z with one rounding.
 
 #include "marmot/Driver/CpuOps.h"
 
@@ -50,6 +57,28 @@ static bool powerOfTwoTest(IntrinsicInst *ii) {
   return true;
 }
 
+// cpuLevel is the x86-64 psABI level of a target-cpu name: 1 for the
+// baseline names, 0 for a name that is not a level.
+static unsigned cpuLevel(StringRef cpu) {
+  if (cpu.empty() || cpu == "x86-64" || cpu == "generic")
+    return 1;
+  unsigned n = 0;
+  if (cpu.consume_front("x86-64-v") && !cpu.getAsInteger(10, n) && n >= 1 && n <= 4)
+    return n;
+  return 0;
+}
+
+// hasFMA reports whether f is compiled for a CPU with the FMA instruction.
+static bool hasFMA(const Function &f) {
+  StringRef cpu = f.getFnAttribute("target-cpu").getValueAsString();
+  StringRef feat = f.getFnAttribute("target-features").getValueAsString();
+  return cpuLevel(cpu) >= 3 || feat.contains("+fma");
+}
+
+static bool fmaOp(IntrinsicInst *ii) {
+  return ii->getIntrinsicID() == Intrinsic::fma && ii->getType()->getScalarType()->isDoubleTy();
+}
+
 static bool roundOp(Intrinsic::ID id) {
   return id == Intrinsic::floor || id == Intrinsic::ceil || id == Intrinsic::trunc ||
          id == Intrinsic::roundeven;
@@ -64,16 +93,18 @@ PreservedAnalyses CpuOpsMarkPass::run(Module &m, ModuleAnalysisManager &) {
         f.hasFnAttribute("marmot-dispatch") || f.hasFnAttribute(Attribute::OptimizeNone) ||
         f.getName().contains('%'))
       continue;
-    bool use = false;
+    bool v2 = false, v3 = false;
     for (Instruction &i : instructions(f))
-      if (auto *ii = dyn_cast<IntrinsicInst>(&i))
+      if (auto *ii = dyn_cast<IntrinsicInst>(&i)) {
         if ((ii->getIntrinsicID() == Intrinsic::ctpop && !powerOfTwoTest(ii)) ||
-            roundOp(ii->getIntrinsicID())) {
-          use = true;
-          break;
-        }
-    if (use) {
-      f.addFnAttr("marmot-target", "x86-64-v2");
+            roundOp(ii->getIntrinsicID()))
+          v2 = true;
+        else if (fmaOp(ii))
+          v3 = true;
+      }
+    // A function with both gets a v2 and a v3 copy: the v2 copy calls rt_fma.
+    if (v2 || v3) {
+      f.addFnAttr("marmot-target", v2 && v3 ? "x86-64-v2,x86-64-v3" : v3 ? "x86-64-v3" : "x86-64-v2");
       changed = true;
     }
   }
@@ -123,6 +154,48 @@ PreservedAnalyses RoundExpandPass::run(Function &f, FunctionAnalysisManager &) {
     IRBuilder<> b(ii);
     b.setFastMathFlags(FastMathFlags()); // no flag may fold the 2^52 steps away
     Value *r = expand(b, ii->getIntrinsicID(), ii->getArgOperand(0));
+    ii->replaceAllUsesWith(r);
+    ii->eraseFromParent();
+  }
+  PreservedAnalyses pa;
+  pa.preserveSet<CFGAnalyses>();
+  return pa;
+}
+
+PreservedAnalyses FmaCallPass::run(Function &f, FunctionAnalysisManager &) {
+  Module *m = f.getParent();
+  if (f.isDeclaration() || !Triple(m->getTargetTriple()).isX86_64() || hasFMA(f))
+    return PreservedAnalyses::all();
+  SmallVector<IntrinsicInst *, 4> ops;
+  for (Instruction &i : instructions(f))
+    if (auto *ii = dyn_cast<IntrinsicInst>(&i))
+      if (fmaOp(ii))
+        ops.push_back(ii);
+  if (ops.empty())
+    return PreservedAnalyses::all();
+  LLVMContext &c = m->getContext();
+  Type *d = Type::getDoubleTy(c);
+  FunctionCallee fn = m->getOrInsertFunction("rt_fma", FunctionType::get(d, {d, d, d}, false));
+  if (auto *rf = dyn_cast<Function>(fn.getCallee())) {
+    rf->setDoesNotThrow();
+    rf->setWillReturn();
+    rf->setMemoryEffects(MemoryEffects::none());
+  }
+  for (IntrinsicInst *ii : ops) {
+    IRBuilder<> b(ii);
+    Value *x = ii->getArgOperand(0), *y = ii->getArgOperand(1), *z = ii->getArgOperand(2);
+    Value *r;
+    if (auto *vt = dyn_cast<FixedVectorType>(ii->getType())) {
+      // A vectorized loop: one call per lane.
+      r = PoisonValue::get(vt);
+      for (unsigned l = 0; l < vt->getNumElements(); l++) {
+        Value *e = b.CreateCall(fn, {b.CreateExtractElement(x, l), b.CreateExtractElement(y, l),
+                                     b.CreateExtractElement(z, l)});
+        r = b.CreateInsertElement(r, e, l);
+      }
+    } else {
+      r = b.CreateCall(fn, {x, y, z});
+    }
     ii->replaceAllUsesWith(r);
     ii->eraseFromParent();
   }

@@ -501,8 +501,11 @@ An x86-64 build for the default level (`GOAMD64=v1`) makes these copies
 without a directive for each function that uses `bits.OnesCount`,
 `math.Floor`, `math.Ceil`, `math.Trunc` or `math.RoundToEven`. gc
 uses a CPU check for the same functions. The `x86-64-v2` copy uses the
-POPCNT and ROUNDSD instructions. Set `MARMOT_X86_LEVEL=1` when you run a
-program to use the baseline copies on any CPU.
+POPCNT and ROUNDSD instructions. A function that uses `math.FMA` gets an
+`x86-64-v3` copy, which uses the FMA instruction. The other copies compute
+`math.FMA` in software, as gc does on a CPU without FMA. The result is the
+same. Set `MARMOT_X86_LEVEL=1` when you run a program to use the baseline
+copies on any CPU.
 
 ```go
 //marmot:fastmath contract,reassoc
