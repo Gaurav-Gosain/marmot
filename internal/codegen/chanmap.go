@@ -50,7 +50,7 @@ func (f *funcGen) zeroSlot(t types.Type) string {
 	if size := f.m.p.opts.Sizes.Sizeof(t); size > f.m.p.maxStackVar() || f.frameFull(size) != "" {
 		return f.newObject(t)
 	}
-	p := f.alloca(mt, a)
+	p := f.alloca(mt, a, f.m.p.opts.Sizes.Sizeof(t))
 	if f.tm.isBig(t) {
 		f.memset(p, f.m.p.opts.Sizes.Sizeof(t))
 		return p
@@ -69,7 +69,7 @@ func (f *funcGen) selectStmt(v *ssa.Select) {
 		f.vals[v] = f.build(f.tm.valType(v.Type()), f.extractRaw(r, f.selectRet(), 0), f.extractRaw(r, f.selectRet(), 1))
 		return
 	}
-	cases := f.alloca(mlir.Array(int64(n), tScase), 8)
+	cases := f.alloca(mlir.Array(int64(n), tScase), 8, int64(n)*3*8)
 	var recvSlots []string
 	var recvTypes []types.Type
 	for i, st := range v.States {
@@ -235,7 +235,7 @@ func (f *funcGen) rangeStmt(v *ssa.Range) {
 	switch u := v.X.Type().Underlying().(type) {
 	case *types.Basic:
 		st := mlir.Struct(tString, mlir.I64)
-		slot := f.alloca(st, 8)
+		slot := f.alloca(st, 8, 3*8)
 		f.emit("llvm.store %s, %s {alignment = 8 : i64} : %s, %s", f.build(st, x, f.constInt(0, mlir.I64)), slot, st, f.pty(slot))
 		f.vals[v] = slot
 	case *types.Map:

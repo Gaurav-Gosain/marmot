@@ -175,7 +175,7 @@ func (f *funcGen) inlineCtor(v *ssa.Call, c *closureCtor) string {
 			btypes[i], bvals[i] = et, arg
 			continue
 		}
-		slot := f.alloca(f.tm.memType(et), f.m.p.opts.Sizes.Alignof(et))
+		slot := f.alloca(f.tm.memType(et), f.m.p.opts.Sizes.Alignof(et), f.m.p.opts.Sizes.Sizeof(et))
 		f.store(arg, slot, et)
 		btypes[i], bvals[i] = bnd.Type(), slot
 	}
@@ -186,7 +186,7 @@ func (f *funcGen) inlineCtor(v *ssa.Call, c *closureCtor) string {
 	st := types.NewStruct(fields, nil)
 	f.reportAlloc(v, "closure", st, "stack")
 	mt := f.tm.memType(st)
-	obj := f.alloca(mt, 8)
+	obj := f.alloca(mt, 8, f.m.p.opts.Sizes.Sizeof(st))
 	f.emit("llvm.store %s, %s {alignment = 8 : i64} : !llvm.ptr, %s", f.addressOf(sym), obj, f.pty(obj))
 	for i := range c.mc.Bindings {
 		f.store(bvals[i], f.gep(obj, mt, 0, i+1), btypes[i])

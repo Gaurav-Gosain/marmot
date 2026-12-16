@@ -25,8 +25,8 @@ type funcGen struct {
 	// yields elsewhere: neither fuses into a multiply-add (findRounded).
 	fmaSides   map[*ssa.BinOp][2]bool
 	fmaRounded map[ssa.Value]bool
-	// frameUsed counts the bytes of objects and temporaries given a slot in
-	// this frame, against the target's frame total (frameFits).
+	// frameUsed counts the bytes of every slot of this frame (alloca), each
+	// rounded up to 16, against the target's frame total (frameFull).
 	frameUsed int64
 	// goForLatch is the block that closes an iteration of the go for loop
 	// when fn is a go for body (gofor.go); goForSeen is set once it is known.
@@ -684,7 +684,8 @@ func (f *funcGen) build(at string, vs ...string) string {
 func (f *funcGen) makeString(ptr, n string) string { return f.build(tString, ptr, n) }
 
 // alloca reserves stack space for a value of LLVM type t in the entry block.
-func (f *funcGen) alloca(t string, align int64) string {
+func (f *funcGen) alloca(t string, align, size int64) string {
+	f.frameUsed += frameSlot(size)
 	v := f.newVal()
 	one := f.newVal()
 	fmt.Fprintf(&f.pro, "    %s = llvm.mlir.constant(1 : i64) : i64\n", one)
@@ -706,7 +707,12 @@ func (f *funcGen) spill(v string, t types.Type) string {
 	if f.tm.isBig(t) {
 		return v
 	}
-	p := f.alloca(f.tm.memType(t), f.m.p.opts.Sizes.Alignof(t))
+	var p string
+	if f.frameFull(f.m.p.opts.Sizes.Sizeof(t)) != "" {
+		p = f.newObject(t)
+	} else {
+		p = f.alloca(f.tm.memType(t), f.m.p.opts.Sizes.Alignof(t), f.m.p.opts.Sizes.Sizeof(t))
+	}
 	f.store(v, p, t)
 	return p
 }
@@ -1152,7 +1158,7 @@ func (f *funcGen) allocObj(v *ssa.Alloc) {
 	if v.Heap {
 		f.reportAlloc(v, allocKind(v), et, "stack")
 	}
-	p := f.alloca(mt, f.m.p.opts.Sizes.Alignof(et))
+	p := f.alloca(mt, f.m.p.opts.Sizes.Alignof(et), f.m.p.opts.Sizes.Sizeof(et))
 	if f.tm.isBig(et) && !f.volatile[v] {
 		f.memset(p, f.m.p.opts.Sizes.Sizeof(et))
 		f.vals[v] = p

@@ -63,7 +63,7 @@ func callsRecover(fn *ssa.Function) bool {
 
 // setupFrame allocates the defer frame.
 func (f *funcGen) setupFrame() {
-	f.frame = f.alloca(tDeferFrame, 16)
+	f.frame = f.alloca(tDeferFrame, 16, jmpbufWords*8)
 }
 
 // setjmp saves the context in the defer frame. A nonzero return means a
@@ -148,7 +148,7 @@ func (f *funcGen) deferStmt(v *ssa.Defer) {
 		// The record must outlive this frame (or this iteration).
 		rec = f.newObject(deferRecordType)
 	} else {
-		rec = f.alloca(tDefer, 8)
+		rec = f.alloca(tDefer, 8, f.m.p.opts.Sizes.Sizeof(deferRecordType))
 		f.frameDefers = append(f.frameDefers, v)
 	}
 	frame := f.frame

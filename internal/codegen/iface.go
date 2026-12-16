@@ -47,7 +47,7 @@ func (f *funcGen) makeInterface(v *ssa.MakeInterface) {
 	if f.stackOK[v] && f.frameFull(f.m.p.opts.Sizes.Sizeof(t)) == "" {
 		// The interface value does not escape (MARMOT_STACKBOX): its box
 		// is a frame slot.
-		data = f.alloca(f.tm.memType(t), f.m.p.opts.Sizes.Alignof(t))
+		data = f.alloca(f.tm.memType(t), f.m.p.opts.Sizes.Alignof(t), f.m.p.opts.Sizes.Sizeof(t))
 		f.store(f.value(v.X), data, t)
 	} else {
 		data = f.boxValue(v.X)
@@ -136,7 +136,7 @@ func (f *funcGen) fromDataWord(data string, t types.Type) string {
 		if f.tm.valType(t) == tP {
 			return data
 		}
-		slot := f.alloca(tP, 8)
+		slot := f.alloca(tP, 8, 8)
 		f.emit("llvm.store %s, %s {alignment = 8 : i64} : %s, %s", f.gcv(data), slot, tP, f.pty(slot))
 		return f.load(slot, t)
 	}

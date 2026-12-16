@@ -141,7 +141,7 @@ func (f *funcGen) cpuDot(name string, args []string, res types.Type) string {
 	f.nilCheckOf(f.curArgs[0], args[0])
 	f.nilCheckOf(f.curArgs[1], args[1])
 	r := f.dotLanes(name, args[0], args[1])
-	slot := f.alloca("vector<8xi32>", 32)
+	slot := f.alloca("vector<8xi32>", 32, 32)
 	f.emit("llvm.store %s, %s {alignment = 4 : i64} : vector<8xi32>, %s", r, slot, f.pty(slot))
 	return f.load(slot, res)
 }

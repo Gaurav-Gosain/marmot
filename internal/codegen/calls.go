@@ -33,7 +33,7 @@ func (f *funcGen) call(c *ssa.CallCommon, instr ssa.Instruction) string {
 		}
 		if cs := f.m.p.ctorSlotCall(f.fn, call); cs != nil && f.stackOK[call] && f.frameFull(f.m.p.opts.Sizes.Sizeof(cs.elem)) == "" {
 			f.reportAlloc(call, "new", cs.elem, "stack")
-			slot := f.alloca(f.tm.memType(cs.elem), f.m.p.opts.Sizes.Alignof(cs.elem))
+			slot := f.alloca(f.tm.memType(cs.elem), f.m.p.opts.Sizes.Alignof(cs.elem), f.m.p.opts.Sizes.Sizeof(cs.elem))
 			f.zeroObjAt(slot, cs.elem) // before every call, not once at entry
 			return f.callSlotClone(c, c.StaticCallee(), slot)
 		}
@@ -214,11 +214,11 @@ func (f *funcGen) makeClosure(v *ssa.MakeClosure) {
 		fields = append(fields, types.NewField(token.NoPos, nil, fmt.Sprintf("X%d", i), btypes[i], false))
 	}
 	st := types.NewStruct(fields, nil)
-	if f.stackOK[v] {
+	if f.stackOK[v] && f.frameFull(f.m.p.opts.Sizes.Sizeof(st)) == "" {
 		f.reportAlloc(v, "closure", st, "stack")
 		// The closure does not escape: build it in the frame.
 		mt := f.tm.memType(st)
-		obj := f.alloca(mt, 8)
+		obj := f.alloca(mt, 8, f.m.p.opts.Sizes.Sizeof(st))
 		f.emit("llvm.store %s, %s {alignment = 8 : i64} : !llvm.ptr, %s", f.addressOf(sym), obj, f.pty(obj))
 		for i := range v.Bindings {
 			f.store(bvals[i], f.gep(obj, mt, 0, i+1), btypes[i])

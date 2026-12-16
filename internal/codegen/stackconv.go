@@ -63,7 +63,7 @@ func (f *funcGen) stackConvert(v *ssa.Convert) (bool, string) {
 			if why := f.frameFull(int64(len(s))); why != "" {
 				return false, why
 			}
-			buf := f.alloca(fmt.Sprintf("!llvm.array<%d x i8>", len(s)), 1)
+			buf := f.alloca(fmt.Sprintf("!llvm.array<%d x i8>", len(s)), 1, int64(len(s)))
 			x := f.value(v.X)
 			f.memmove(buf, f.extractRaw(x, tString, 0), int64(len(s)))
 			n := f.constInt(int64(len(s)), mlir.I64)
@@ -79,7 +79,7 @@ func (f *funcGen) stackConvert(v *ssa.Convert) (bool, string) {
 	}
 	src := f.extractRaw(x, at, 0)
 	n := f.extractRaw(x, at, 1)
-	buf := f.alloca(fmt.Sprintf("!llvm.array<%d x i8>", tmpBufSize), 1)
+	buf := f.alloca(fmt.Sprintf("!llvm.array<%d x i8>", tmpBufSize), 1, tmpBufSize)
 	small := f.op("llvm.icmp \"ule\" %s, %s : i64", n, f.constInt(tmpBufSize, mlir.I64))
 	yes, no, join := f.newBlock(), f.newBlock(), f.newBlock()
 	f.emit("llvm.cond_br %s, %s, %s", small, yes, no)
@@ -126,7 +126,7 @@ func (f *funcGen) stackMakeSlice(v *ssa.MakeSlice, l, c string) (bool, string) {
 	}
 	maxCap := int64(tmpBufSize) / es
 	align := max(f.m.p.opts.Sizes.Alignof(st.Elem()), 8)
-	buf := f.alloca(fmt.Sprintf("!llvm.array<%d x i8>", tmpBufSize), align)
+	buf := f.alloca(fmt.Sprintf("!llvm.array<%d x i8>", tmpBufSize), align, tmpBufSize)
 	capOK := f.op("llvm.icmp \"ule\" %s, %s : i64", c, f.constInt(maxCap, mlir.I64))
 	lenOK := f.op("llvm.icmp \"ule\" %s, %s : i64", l, c) // unsigned: also rejects l < 0
 	ok := f.op("llvm.and %s, %s : i1", capOK, lenOK)

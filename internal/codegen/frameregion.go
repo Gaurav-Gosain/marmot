@@ -520,7 +520,7 @@ func (f *funcGen) findFrameRegionCalls() {
 	}
 	if len(f.frameCalls) > 0 {
 		f.m.declareRegionAPI()
-		f.frameSlot = f.alloca(tP, 8)
+		f.frameSlot = f.alloca(tP, 8, 8)
 		f.emit("llvm.store %s, %s {alignment = 8 : i64} : %s, %s", f.gcv(f.null()), f.frameSlot, tP, f.pty(f.frameSlot))
 	}
 }

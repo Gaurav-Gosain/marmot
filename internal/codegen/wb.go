@@ -243,7 +243,7 @@ func (f *funcGen) wbStore(v, p string, t types.Type) {
 	f.wbCheck(func() {
 		src := v
 		if !f.tm.isBig(t) {
-			src = f.alloca(f.tm.memType(t), f.m.p.opts.Sizes.Alignof(t))
+			src = f.alloca(f.tm.memType(t), f.m.p.opts.Sizes.Alignof(t), size)
 			mt := f.tm.memType(t)
 			if isBool(t) {
 				v = f.op("llvm.zext %s : i1 to i8", v)

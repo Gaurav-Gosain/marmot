@@ -40,7 +40,7 @@ func (f *funcGen) tempFor1(t types.Type) string {
 	if f.frameFull(size) != "" {
 		return f.newObject(t)
 	}
-	return f.alloca(f.tm.memType(t), f.m.p.opts.Sizes.Alignof(t))
+	return f.alloca(f.tm.memType(t), f.m.p.opts.Sizes.Alignof(t), size)
 }
 
 // iterationLocal reports whether the big value v (a pointer to its copy)

@@ -77,20 +77,25 @@ func (p *Program) moduleAttrs() string {
 }
 
 // frameFull returns why an object or temporary of size bytes does not get a
-// slot in this frame ("" when it does, and then counts it): on a target with
-// a frame total, the frame already holds too much. Slots of a few words
-// (spills, defer records, call argument copies) are not counted.
+// slot in this frame ("" when it does): on a target with a frame total, the
+// slots made so far and this one do not fit. It only checks: alloca counts
+// every slot it makes, so the count holds the slots of a few words too
+// (spills, defer records, call argument copies).
 func (f *funcGen) frameFull(size int64) string {
 	max := stackLimitsFor(f.m.p.opts.GOARCH).frameTotal
 	if max == 0 {
 		return ""
 	}
-	if f.frameUsed+size > max {
-		return fmt.Sprintf("the frame is full (%d bytes of objects already, the limit is %d)", f.frameUsed, max)
+	if f.frameUsed+frameSlot(size) > max {
+		return fmt.Sprintf("the frame is full (%d bytes of slots already, the limit is %d)", f.frameUsed, max)
 	}
-	f.frameUsed += size
 	return ""
 }
+
+// frameSlot is the bytes a slot of size bytes takes in a wasm32 frame: LLVM
+// gives every stack object a 16-byte aligned place there (wasm frames read
+// back as the sum of the slots rounded up to 16, tests/wasm/frames).
+func frameSlot(size int64) int64 { return (size + 15) &^ 15 }
 
 // maxStackVar is the largest local variable, temporary or frame buffer
 // kept on the stack on the target; larger ones go to the heap.

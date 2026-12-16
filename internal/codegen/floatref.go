@@ -134,7 +134,12 @@ func (f *funcGen) refArgs(ts []types.Type, args []string, off int) []string {
 		if !f.m.byRef(t) {
 			continue
 		}
-		slot := f.alloca(f.tm.memType(t), f.m.p.opts.Sizes.Alignof(t))
+		var slot string
+		if f.frameFull(f.m.p.opts.Sizes.Sizeof(t)) != "" {
+			slot = f.newObject(t)
+		} else {
+			slot = f.alloca(f.tm.memType(t), f.m.p.opts.Sizes.Alignof(t), f.m.p.opts.Sizes.Sizeof(t))
+		}
 		if src, ok := f.refPtr[args[off+i]]; ok {
 			// A parameter of this function passed on (the $fv and $tfn
 			// wrappers): a memcpy from the incoming pointer, which

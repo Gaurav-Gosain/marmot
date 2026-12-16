@@ -82,7 +82,7 @@ func (f *funcGen) findAppendStack() {
 			if f.appendStack == nil {
 				f.appendStack = map[ssa.Instruction]string{}
 			}
-			buf := f.alloca(fmt.Sprintf("!llvm.array<%d x i8>", tmpBufSize), align)
+			buf := f.alloca(fmt.Sprintf("!llvm.array<%d x i8>", tmpBufSize), align, tmpBufSize)
 			for _, s := range g.sites {
 				f.appendStack[s] = buf
 			}

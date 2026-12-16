@@ -147,10 +147,10 @@ func reversePostorder(fn *ssa.Function) []*ssa.BasicBlock {
 func (f *funcGen) setupOpenDefers() {
 	od := f.open
 	od.slotMT = f.tm.memType(od.slotT)
-	od.slots = f.alloca(od.slotMT, 8)
-	od.rec = f.alloca(tDefer, 8)
-	od.clo = f.alloca(mlir.Struct(mlir.Ptr, tP, tP), 8)
-	od.gslot = f.alloca(tP, 8)
+	od.slots = f.alloca(od.slotMT, 8, f.m.p.opts.Sizes.Sizeof(od.slotT))
+	od.rec = f.alloca(tDefer, 8, f.m.p.opts.Sizes.Sizeof(deferRecordType))
+	od.clo = f.alloca(mlir.Struct(mlir.Ptr, tP, tP), 8, 3*8)
+	od.gslot = f.alloca(tP, 8, 8)
 	od.noRec = !f.m.p.deferRecordNeeded(f.fn, od)
 	od.runner = f.m.openDeferRunner(f, od)
 	f.emit("llvm.store %s, %s {alignment = 8 : i64} : i8, %s", f.constInt(0, mlir.I8), od.slots, f.pty(od.slots))
