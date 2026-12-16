@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -46,6 +47,9 @@ func (p *Program) computeUsedMethods() {
 			if p.isReflectMethodLookup(fn) {
 				p.keepExported = true
 			}
+			if isReflectSigOp(fn) {
+				p.sigOps = true
+			}
 		}
 	}
 	// Roots: main, package initializers, the runtime (called by generated
@@ -68,8 +72,21 @@ func (p *Program) computeUsedMethods() {
 			}
 		}
 	}
+	// With MARMOT_CLOSURE_SIGS=1 the closure leaves out the parameter and
+	// result types of func types until reflect can take a func type apart
+	// or call through one (sigWalk); then the deferred signatures go in.
+	lazySigs := os.Getenv("MARMOT_CLOSURE_SIGS") == "1"
+	var deferred []*types.Signature
+	sigWalk := func() bool { return !lazySigs || p.reflectCall || p.sigOps }
+	deferSig := func(s *types.Signature) bool {
+		if sigWalk() {
+			return false
+		}
+		deferred = append(deferred, s)
+		return true
+	}
 	addIface := func(t types.Type) {
-		ifaceList = append(ifaceList, p.typeClosure(t, ifaceTypes)...)
+		ifaceList = append(ifaceList, p.typeClosure(t, ifaceTypes, deferSig)...)
 	}
 	var ops []*ssa.Value
 	var converted []types.Type
@@ -83,6 +100,9 @@ func (p *Program) computeUsedMethods() {
 					cc := c.Common()
 					if cc.IsInvoke() {
 						used[p.methodKey(cc.Method)] = true
+						if m := cc.Method; (m.Name() == "In" || m.Name() == "Out") && m.Pkg() != nil && m.Pkg().Path() == "reflect" {
+							p.sigOps = true // reflect.Type.In or Out
+						}
 					}
 					if callee := cc.StaticCallee(); callee != nil {
 						if callee.Pkg != nil && callee.Pkg.Pkg.Path() == "reflect" && callee.Name() == "NewAt" {
@@ -152,6 +172,20 @@ func (p *Program) computeUsedMethods() {
 				}
 			}
 		}
+		if len(deferred) > 0 && sigWalk() {
+			// reflect became able to take func types apart: the signatures
+			// left out so far go into the closure.
+			for _, s := range deferred {
+				for v := range s.Params().Variables() {
+					addIface(v.Type())
+				}
+				for v := range s.Results().Variables() {
+					addIface(v.Type())
+				}
+			}
+			deferred = nil
+			continue
+		}
 		if len(queue) == 0 {
 			// New used names may enable methods of types already processed.
 			before := len(seen)
@@ -195,6 +229,9 @@ func (p *Program) computeUsedMethods() {
 	if p.reflectCall {
 		h.Write([]byte("reflectCall"))
 	}
+	if p.sigOps {
+		h.Write([]byte("sigOps"))
+	}
 	if p.hasReflect {
 		// Modules list their type descriptors for reflect only then
 		// (emitTypelinks).
@@ -231,10 +268,29 @@ func (p *Program) isReflectMethodLookup(fn *ssa.Function) bool {
 	return false
 }
 
+// isReflectSigOp reports whether fn takes a func type apart (reflect's
+// Type.In and Out) or makes values of a func type's parameter types
+// (MakeFunc). Only then can reflect make a value whose type it found
+// through a func signature (Value.Call is reflectCall).
+func isReflectSigOp(fn *ssa.Function) bool {
+	if fn.Pkg == nil || fn.Pkg.Pkg.Path() != "reflect" {
+		return false
+	}
+	switch fn.Name() {
+	case "In", "Out":
+		return fn.Signature.Recv() != nil
+	case "MakeFunc":
+		return fn.Signature.Recv() == nil
+	}
+	return false
+}
+
 // typeClosure adds t and every type reflect can reach from it (elements,
 // fields, pointers, signatures) to set, returning the newly added types.
 // Like gc's UsedInIface marking, only these types need method code.
-func (p *Program) typeClosure(root types.Type, set map[string]bool) []types.Type {
+// deferSig(s) true leaves out the parameter and result types of the func
+// type s: the caller adds them later (MARMOT_CLOSURE_SIGS).
+func (p *Program) typeClosure(root types.Type, set map[string]bool, deferSig func(*types.Signature) bool) []types.Type {
 	var added, stack []types.Type
 	add := func(t types.Type) {
 		t = types.Unalias(t)
@@ -272,6 +328,9 @@ func (p *Program) typeClosure(root types.Type, set map[string]bool) []types.Type
 				add(field.Type())
 			}
 		case *types.Signature:
+			if deferSig(u) {
+				break
+			}
 			for v := range u.Params().Variables() {
 				add(v.Type())
 			}

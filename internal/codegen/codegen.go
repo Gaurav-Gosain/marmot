@@ -211,6 +211,7 @@ type Program struct {
 	droppedPushes map[*ssa.Package][]string
 	keepExported  bool // reflect method lookups: keep all exported methods
 	reflectCall   bool // reflect.Value.Call reachable: emit call adapters
+	sigOps        bool // reflect Type.In, Out or MakeFunc reachable (typeClosure, MARMOT_CLOSURE_SIGS)
 
 	ifaceTypes map[string]bool    // canonical names of types that can be in interfaces
 	fmaBlocked map[token.Pos]bool // float multiplications under an explicit conversion

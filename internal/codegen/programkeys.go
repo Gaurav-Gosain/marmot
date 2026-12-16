@@ -83,6 +83,7 @@ var programKeys = map[string][2]string{
 	"hasReflect":      {"key: hr", "key: usedMethodsHash"},
 	"keepExported":    {"key: ke", "key: usedMethodsHash"},
 	"reflectCall":     {"key: rc", "key: usedMethodsHash"},
+	"sigOps":          {"neutral: not computed in separate builds", "key: usedMethodsHash"},
 	"usedMethods":     {"neutral: not computed in separate builds (keepExported instead)", "key: usedMethodsHash"},
 	"usedMethodsHash": {"neutral: not computed in separate builds", "key: PackageKey"},
 	"pruneFacts":      {"neutral: MARMOT_PRUNE_METHODS (key base)", "neutral: false in whole-program builds"},
