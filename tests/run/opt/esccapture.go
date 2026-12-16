@@ -161,12 +161,14 @@ func main() {
 	goes(func(b []byte) bool { return g.insert(uint(len(b))) }, done)
 	fmt.Println("go", <-done, g.lo)
 
-	// Many goroutines run the json shape at once.
+	// Many goroutines run the json shape at once. Each call collects once
+	// per name, so 200 calls each still overlap many collections (2000 took
+	// about 10 s, half the conform run timeout, and timed out under load).
 	res := make(chan int)
 	for w := 0; w < 8; w++ {
 		go func(w int) {
 			total := 0
-			for i := 0; i < 2000; i++ {
+			for i := 0; i < 200; i++ {
 				n, _ := structs(names[:1+(i+w)%len(names)], true)
 				total += n
 			}
