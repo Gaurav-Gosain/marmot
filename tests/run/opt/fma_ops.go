@@ -4,6 +4,13 @@
 // functions an x86-64 v3 copy, and code without FMA calls the runtime's
 // rt_fma. The program runs itself again with MARMOT_X86_LEVEL=1 and 2
 // (code without FMA) and checks that the output is the same.
+//
+// A NaN that an invalid operation makes (0*Inf, Inf-Inf) with no NaN
+// operand has bits that the hardware picks: x86-64 makes 0xFFF8000000000000
+// and arm64 makes 0x7FF8000000000000. For 0*Inf plus a NaN z, x86-64
+// returns z and arm64 returns its default NaN. Go does not specify NaN
+// bits, so the test prints these NaNs as one value. In all other cases a
+// NaN operand keeps its bits.
 package main
 
 import (
@@ -52,6 +59,15 @@ func next() uint64 {
 	return seed
 }
 
+// bits gives the bits of r = FMA(x, y, z). A NaN made from operands that
+// are not NaN, or from 0*Inf plus a NaN, is one value.
+func bits(r, x, y, z float64) uint64 {
+	if r != r && x == x && y == y && (z == z || x*y != x*y) {
+		return 0x7FF8000000000000
+	}
+	return math.Float64bits(r)
+}
+
 func pick() float64 {
 	r := next()
 	switch r % 6 {
@@ -74,7 +90,7 @@ func report() string {
 		for _, y := range edges {
 			h := uint64(0)
 			for _, z := range edges {
-				h = h*31 + math.Float64bits(one(x, y, z))
+				h = h*31 + bits(one(x, y, z), x, y, z)
 			}
 			fmt.Fprintf(&b, "%x ", h)
 		}
@@ -94,8 +110,8 @@ func report() string {
 		h = h*1000003 ^ math.Float64bits(r)
 	}
 	fmt.Fprintf(&b, "random %x nan %d\n", h, nan)
-	// One NaN operand (payload, sign, signaling) with 0*Inf and other
-	// values: the result is that NaN, made quiet. With two NaN operands the
+	// One NaN operand (payload, sign, signaling) with other values: the
+	// result is that NaN, made quiet. With two NaN operands the
 	// result depends on the operand order the compiler picks for VFMADD, as
 	// for an add or a multiply, so the test does not use two.
 	nans := []float64{math.Float64frombits(0x7FF8000000000002), math.Float64frombits(0xFFF8000000000003),
@@ -105,9 +121,9 @@ func report() string {
 	for _, n := range nans {
 		for _, u := range others {
 			for _, v := range others {
-				h = h*31 + math.Float64bits(one(n, u, v))
-				h = h*31 + math.Float64bits(one(u, n, v))
-				h = h*31 + math.Float64bits(one(u, v, n))
+				h = h*31 + bits(one(n, u, v), n, u, v)
+				h = h*31 + bits(one(u, n, v), u, n, v)
+				h = h*31 + bits(one(u, v, n), u, v, n)
 			}
 		}
 	}
