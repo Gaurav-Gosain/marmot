@@ -1112,8 +1112,14 @@ func (f *funcGen) nilCheck(p string) {
 	})
 }
 
-// maxAllocSize is the runtime maxAlloc (1<<47).
-const maxAllocSize = 1 << 47
+// maxAllocSize is the runtime maxAlloc for goarch (lib/src/runtime/maxalloc*.go):
+// 1<<32 on wasm, whose linear memory holds at most 4 GiB, 1<<47 elsewhere.
+func maxAllocSize(goarch string) int64 {
+	if goarch == "wasm" {
+		return 1 << 32
+	}
+	return 1 << 47
+}
 
 func (f *funcGen) alloc(v *ssa.Alloc) {
 	f.allocObj(v)
@@ -1126,7 +1132,7 @@ func (f *funcGen) alloc(v *ssa.Alloc) {
 // allocObj allocates the (zeroed) object of v.
 func (f *funcGen) allocObj(v *ssa.Alloc) {
 	et := v.Type().(*types.Pointer).Elem()
-	if v.Comment == "makeslice" && f.m.p.opts.Sizes.Sizeof(et) > maxAllocSize {
+	if v.Comment == "makeslice" && f.m.p.opts.Sizes.Sizeof(et) > maxAllocSize(f.m.p.opts.GOARCH) {
 		// make([]T, n) with a constant n that x/tools turned into an array
 		// too large to allocate: gc panics (recoverable) in makeslice.
 		f.rtcall("panicmakeslicelen")

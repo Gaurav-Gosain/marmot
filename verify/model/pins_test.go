@@ -750,13 +750,14 @@ func TestPinsDetect(t *testing.T) {
 }
 
 // TestSliceGrowTables: the size class tables and constants that lean/SliceGrow.lean transcribes
-// are the ones of lib/src/runtime/msize.go and string.go. The pins cover the functions; this
-// test covers the data they read, which a pin hash does not see.
+// are the ones of lib/src/runtime/msize.go and maxalloc.go (64-bit targets: the model does not
+// cover wasm, whose maxAlloc is in maxalloc_wasm.go). The pins cover the functions; this test
+// covers the data they read, which a pin hash does not see.
 func TestSliceGrowTables(t *testing.T) {
 	root := repoRoot(t)
 	fset := token.NewFileSet()
 	vals := map[string]string{} // const and var name to its value or element list
-	for _, f := range []string{"msize.go", "string.go"} {
+	for _, f := range []string{"msize.go", "maxalloc.go"} {
 		af, err := parser.ParseFile(fset, filepath.Join(root, "lib/src/runtime", f), nil, 0)
 		if err != nil {
 			t.Fatal(err)
