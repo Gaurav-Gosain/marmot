@@ -122,6 +122,8 @@ static uint8_t *persist_cur, *persist_end;
 void *persistent_alloc(uintptr_t size, uintptr_t align) {
   if (align == 0) align = 8;
   if (size >= (64 << 10)) {
+    // Rounded up near UINTPTR_MAX, size wraps to a few bytes.
+    if (size > UINTPTR_MAX - rt_pagesize) rt_throw("out of memory: allocation size overflows");
     void *p = os_map((size + rt_pagesize - 1) & ~(rt_pagesize - 1));
     if (!p) rt_throw("out of memory (persistent)");
     return p;

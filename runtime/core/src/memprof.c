@@ -202,7 +202,7 @@ static uintptr_t slot_of(uintptr_t obj) { return (obj >> 4) * 0x9E3779B97F4A7C15
 static void obj_insert(uintptr_t obj, mp_bucket *b) {
   if ((mp_used + 1) * 2 > mp_cap) {
     uintptr_t ncap = mp_cap ? mp_cap * 2 : 1024;
-    mp_obj *n = persistent_alloc(ncap * sizeof *n, 8);
+    mp_obj *n = persistent_alloc(rt_mulsize(ncap, sizeof *n), 8);
     __builtin_memset(n, 0, ncap * sizeof *n);
     uintptr_t used = 0;
     for (uintptr_t i = 0; i < mp_cap; i++)

@@ -105,7 +105,7 @@ static void heap_add(rt_timer *t) {
   if (t->when == INT64_MAX) t->when = INT64_MAX - 1;
   if (tlen == tcap) {
     int32_t ncap = tcap ? tcap * 2 : 64;
-    rt_timer **n = persistent_alloc((uintptr_t)ncap * sizeof *n, 8);
+    rt_timer **n = persistent_alloc(rt_mulsize(ncap, sizeof *n), 8);
     if (tlen) __builtin_memcpy(n, theap, (uintptr_t)tlen * sizeof *n);
     theap = n;  // old array is leaked; it is small and growth is rare
     tcap = ncap;

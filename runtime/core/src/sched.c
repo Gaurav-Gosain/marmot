@@ -2687,7 +2687,7 @@ static void cgo_dropm(rt_m *m) {
 // code recurse through each other).
 static void cb_grow(rt_m *m) {
   int32_t cap = m->cb_cap ? m->cb_cap * 2 : 16;
-  uintptr_t *n = cap <= 16 ? m->cb_inline : os_map((uintptr_t)cap * sizeof(uintptr_t));
+  uintptr_t *n = cap <= 16 ? m->cb_inline : os_map(rt_mulsize(cap, sizeof(uintptr_t)));
   if (!n) rt_throw("cgo callback: out of memory");
   if (m->cb_sp && m->cb_sp != n) __builtin_memcpy(n, m->cb_sp, (size_t)m->cb_cap * sizeof(uintptr_t));
   if (m->cb_sp && m->cb_sp != m->cb_inline) os_unmap(m->cb_sp, (uintptr_t)m->cb_cap * sizeof(uintptr_t));

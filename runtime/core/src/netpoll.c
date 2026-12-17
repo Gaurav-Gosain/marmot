@@ -174,8 +174,8 @@ static int32_t wasi_netpoll(int64_t ns) {
     // persistent memory: the old arrays stay (they are small and few).
     uint32_t c = wcap ? 2 * wcap : 16;
     while (c < k + 1) c *= 2;
-    wsubs = persistent_alloc(c * sizeof *wsubs, 8);
-    wevs = persistent_alloc(c * sizeof *wevs, 8);
+    wsubs = persistent_alloc(rt_mulsize(c, sizeof *wsubs), 8);
+    wevs = persistent_alloc(rt_mulsize(c, sizeof *wevs), 8);
     wcap = c;
   }
   k = 0;

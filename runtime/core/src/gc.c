@@ -76,7 +76,7 @@ RT_API void rt_gc_add_roots(void *start, void *end) {
   spin_lock(&roots_lock);
   if (nroots == caproots) {
     int32_t ncap = caproots ? caproots * 2 : 64;
-    range *n = persistent_alloc((uintptr_t)ncap * sizeof *n, 8);
+    range *n = persistent_alloc(rt_mulsize(ncap, sizeof *n), 8);
     if (nroots) __builtin_memcpy(n, roots, (uintptr_t)nroots * sizeof *n);
     roots = n;
     caproots = ncap;
@@ -117,7 +117,7 @@ static void fintab_grow(void) {
   finrec *old = fintab;
   uintptr_t oldcap = fincap;
   fincap = fincap ? fincap * 2 : 64;
-  fintab = os_map(fincap * sizeof(finrec));
+  fintab = os_map(rt_mulsize(fincap, sizeof(finrec)));
   if (!fintab) rt_throw("out of memory (finalizers)");
   finlen = finused = 0;
   for (uintptr_t i = 0; i < oldcap; i++)
@@ -166,7 +166,7 @@ static void fintab_remove(uintptr_t obj) {
 static void finq_push(uintptr_t obj, void (*fn)(void *), uintptr_t cleanup) {
   if (finqlen == finqcap) {
     uintptr_t ncap = finqcap ? finqcap * 2 : 64;
-    finrec *n = os_map(ncap * sizeof *n);
+    finrec *n = os_map(rt_mulsize(ncap, sizeof *n));
     if (!n) rt_throw("out of memory (finalizer queue)");
     if (finqlen) __builtin_memcpy(n, finq, finqlen * sizeof *n);
     if (finq) os_unmap(finq, finqcap * sizeof *n);
@@ -374,7 +374,7 @@ static _Atomic int32_t phase_joined; // helpers inside the current phase
 
 static void gcw_grow(gcw *w) {
   uintptr_t ncap = w->cap ? w->cap * 2 : 65536;
-  uintptr_t *n = os_map(ncap * sizeof *n);
+  uintptr_t *n = os_map(rt_mulsize(ncap, sizeof *n));
   if (!n) rt_throw("out of memory (mark stack)");
   if (w->len) __builtin_memcpy(n, w->stk, w->len * sizeof *n);
   if (w->stk) os_unmap(w->stk, w->cap * sizeof *n);
@@ -1006,7 +1006,7 @@ static void weak_grow(void) {
   uintptr_t c = 1;
   while (c < weak_cap) c <<= 1;
   weak_cap = c;
-  weak_tab = os_map(weak_cap * sizeof *weak_tab);
+  weak_tab = os_map(rt_mulsize(weak_cap, sizeof *weak_tab));
   if (!weak_tab) rt_throw("out of memory (weak pointer table)");
   weak_used = weak_live = 0;
   for (uintptr_t i = 0; i < ocap; i++)
@@ -1525,7 +1525,7 @@ static void verify_mark(void) {
   uintptr_t nw = 0;
   for (int32_t i = 0; i < nallspans; i++) nw += (allspans[i]->nelems + 63) / 64;
   if (!nw) return;
-  uint64_t *saved = os_map(nw * 8);
+  uint64_t *saved = os_map(rt_mulsize(nw, 8));
   uint64_t *q = saved;
   for (int32_t i = 0; i < nallspans; i++) {
     mspan *s = allspans[i];

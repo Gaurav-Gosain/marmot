@@ -292,7 +292,7 @@ static void apply(const snap_data *d) {
   // from run to run, as in gc; it is never 0, so resize never frees a
   // snapshot group array.
   nsmaps = (int64_t)d->nmaps;
-  smaps = nsmaps ? malloc((size_t)nsmaps * sizeof(uintptr_t)) : NULL;
+  smaps = nsmaps ? malloc(rt_mulsize(nsmaps, sizeof(uintptr_t))) : NULL;
   smaps_fresh = nsmaps ? calloc((size_t)nsmaps, 1) : NULL;
   if (nsmaps && (!smaps || !smaps_fresh)) nsmaps = 0;
   for (int64_t i = 0; i < nsmaps; i++) {
@@ -350,7 +350,7 @@ RT_API void rt_snap_map_assign(void *m, void (*resize)(void *, uintptr_t)) {
     if (runner_maps[i] == m) return;
   if (nrunner_maps == caprunner_maps) {
     caprunner_maps = caprunner_maps ? caprunner_maps * 2 : 256;
-    runner_maps = realloc(runner_maps, (size_t)caprunner_maps * sizeof(void *));
+    runner_maps = realloc(runner_maps, rt_mulsize(caprunner_maps, sizeof(void *)));
     if (!runner_maps) snap_fail("out of memory");
   }
   runner_maps[nrunner_maps++] = m;
@@ -624,7 +624,7 @@ static bool graph_fault(void *addr, void *ctx) {
   if (g->prot == GP_NONE) {
     if (ngopened == capgopened) {
       capgopened = capgopened ? capgopened * 2 : 1024;
-      gopened = realloc(gopened, capgopened * sizeof(uintptr_t));
+      gopened = realloc(gopened, rt_mulsize(capgopened, sizeof(uintptr_t)));
       if (!gopened) snap_fail("out of memory");
     }
     gopened[ngopened++] = page;
@@ -988,8 +988,8 @@ static uint32_t obj_find_or_add(uintptr_t base, uintptr_t size, uint8_t kind, ui
   }
   if (nobjs == capobjs) {
     capobjs = capobjs ? capobjs * 2 : 4096;
-    objs = realloc(objs, capobjs * sizeof(sobj));
-    queue = realloc(queue, capobjs * sizeof(uint32_t));
+    objs = realloc(objs, rt_mulsize(capobjs, sizeof(sobj)));
+    queue = realloc(queue, rt_mulsize(capobjs, sizeof(uint32_t)));
     if (!objs || !queue) snap_fail("out of memory");
   }
   objs[nobjs] = (sobj){base, size, owner, kind};
@@ -1056,7 +1056,7 @@ static int vrange_cmp(const void *a, const void *b) {
 static void vranges_init(void) {
   int64_t n = 0;
   for (int64_t i = 0; i < ntab; i++) n += tab[i].nglobs;
-  vranges = malloc((size_t)(n ? n : 1) * sizeof(vrange));
+  vranges = malloc(rt_mulsize(n ? n : 1, sizeof(vrange)));
   if (!vranges) snap_fail("out of memory");
   for (int64_t i = 0; i < ntab; i++)
     for (int64_t g = 0; g < tab[i].nglobs; g++)
@@ -1097,7 +1097,7 @@ static void trace_target(uint32_t owner, uintptr_t v) {
 static void add_rel(uint32_t word, uint8_t kind, uint64_t target, uint64_t addend) {
   if (nrels == caprels) {
     caprels = caprels ? caprels * 2 : 1024;
-    rels = realloc(rels, caprels * sizeof(srel));
+    rels = realloc(rels, rt_mulsize(caprels, sizeof(srel)));
     if (!rels) snap_fail("out of memory");
   }
   rels[nrels++] = (srel){word, kind, target, addend};
@@ -1185,7 +1185,7 @@ static void dump(void) {
   const char *tr = rt_getenv("MARMOT_SNAPSHOT_TRACEFILE");
   if (tr && *tr) snap_trace_fd = open(tr, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
   // Packages in the snapshot, in the order their inits ran.
-  int64_t *pk = malloc((size_t)ntab * sizeof(int64_t));
+  int64_t *pk = malloc(rt_mulsize(ntab, sizeof(int64_t)));
   int64_t npk = 0;
   if (!pk) snap_fail("out of memory");
   for (int64_t i = 0; i < ntab; i++)

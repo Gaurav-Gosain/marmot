@@ -196,6 +196,18 @@ void rt_printu(uint64_t v);
 void rt_printi(int64_t v);
 void rt_printx(uint64_t v);
 NORETURN void rt_throw(const char *msg);
+
+// rt_mulsize returns n * size, the bytes of n entries of size bytes, and
+// stops the program when the product does not fit in a uintptr_t. A count
+// that doubles (a growing table) can reach it on wasm32, where uintptr_t
+// is 32 bits; a negative int count becomes a huge one and stops here too.
+// verify/csize rejects a bare product in an os_map, persistent_alloc,
+// malloc or realloc size.
+static inline uintptr_t rt_mulsize(uintptr_t n, uintptr_t size) {
+  uintptr_t r;
+  if (__builtin_mul_overflow(n, size, &r)) rt_throw("out of memory: allocation size overflows");
+  return r;
+}
 // Environment lookup over rt_envp. Returns NULL if unset.
 const char *rt_getenv(const char *name);
 int64_t rt_atoi(const char *s, bool *ok);

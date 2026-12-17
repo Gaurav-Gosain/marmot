@@ -67,7 +67,7 @@ static rcache *cache_for(rt_m *m) {
 static void registry_add(rchunk *c) {
   if (nregistry == capregistry) {
     intptr_t ncap = capregistry ? capregistry * 2 : 1024;
-    rchunk **n = os_map((uintptr_t)ncap * sizeof *n);
+    rchunk **n = os_map(rt_mulsize(ncap, sizeof *n));
     if (!n) rt_throw("out of memory (region registry)");
     if (nregistry) __builtin_memcpy(n, registry, (uintptr_t)nregistry * sizeof *n);
     if (registry) os_unmap(registry, (uintptr_t)capregistry * sizeof *n);

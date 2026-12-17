@@ -95,7 +95,7 @@ static void radix_u64(uint64_t *a, intptr_t n) {
   }
   uint64_t differ = and_all ^ or_all;
   if (!differ) return;
-  uintptr_t bytes = ((uintptr_t)n * 8 + rt_pagesize - 1) & ~(rt_pagesize - 1);
+  uintptr_t bytes = (rt_mulsize(n, 8) + rt_pagesize - 1) & ~(rt_pagesize - 1);  // n words are in memory: no wrap
   uint64_t *tmp = os_map(bytes);
   if (!tmp) {
     quick_u64(a, n);
@@ -107,7 +107,7 @@ static void radix_u64(uint64_t *a, intptr_t n) {
     if (parts > MAX_PARTS) parts = MAX_PARTS;
     if (parts < 1) parts = 1;
   }
-  uint32_t(*cnt)[256] = os_map((uintptr_t)parts * 256 * sizeof(uint32_t));
+  uint32_t(*cnt)[256] = os_map(rt_mulsize(parts, 256 * sizeof(uint32_t)));
   if (!cnt) {
     os_unmap(tmp, bytes);
     quick_u64(a, n);

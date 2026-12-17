@@ -116,7 +116,7 @@ static void bits_free(uint64_t *b, uint32_t nwords) {
 static void allspans_add(mspan *s) {
   if (nallspans == capallspans) {
     int32_t ncap = capallspans ? capallspans * 2 : 1024;
-    mspan **n = os_map((uintptr_t)ncap * sizeof *n);
+    mspan **n = os_map(rt_mulsize(ncap, sizeof *n));
     if (!n) rt_throw("out of memory (allspans)");
     if (nallspans) __builtin_memcpy(n, allspans, (uintptr_t)nallspans * sizeof *n);
     if (allspans) os_unmap(allspans, (uintptr_t)capallspans * sizeof *n);

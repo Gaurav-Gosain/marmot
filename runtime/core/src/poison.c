@@ -34,7 +34,7 @@ static void qadd(uintptr_t p, uintptr_t size) {
   spin_lock(&qlock);
   if (qlen == qcap) {
     uintptr_t ncap = qcap ? qcap * 2 : 4096;
-    qent *n = os_map(ncap * sizeof *n);
+    qent *n = os_map(rt_mulsize(ncap, sizeof *n));
     if (!n) rt_throw("MARMOT_POISON: out of memory for the quarantine");
     if (qlen) __builtin_memcpy(n, qtab, qlen * sizeof *n);
     if (qtab) os_unmap(qtab, qcap * sizeof *qtab);

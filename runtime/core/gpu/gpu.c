@@ -222,7 +222,7 @@ static int nmods, capmods;
 static bool table_room(void **tab, int n, int *cap, uintptr_t sz) {
   if (n < *cap) return true;
   int nc = *cap ? *cap * 2 : 64;
-  void *p = os_map((uintptr_t)nc * sz);
+  void *p = os_map(rt_mulsize(nc, sz));
   if (!p) return false;
   if (*tab) {
     __builtin_memcpy(p, *tab, (uintptr_t)n * sz);
@@ -800,7 +800,7 @@ RT_API void rt_gpu_register(const void *image, uintptr_t len) {
   spin_lock(&gpu_lock);
   if (nreg == capreg) {
     int nc = capreg * 4;
-    regent *p = os_map((uintptr_t)nc * sizeof(regent));
+    regent *p = os_map(rt_mulsize(nc, sizeof(regent)));
     if (p) {
       __builtin_memcpy(p, reg, (uintptr_t)nreg * sizeof(regent));
       if (reg != reg_static) os_unmap(reg, (uintptr_t)capreg * sizeof(regent));
@@ -829,7 +829,7 @@ RT_API void rt_gpu_kernel_register(const void *fv, const void *image, uintptr_t 
   spin_lock(&gpu_lock);
   if (nkerns == capkerns) {
     int nc = capkerns * 4;
-    kernent *p = os_map((uintptr_t)nc * sizeof(kernent));
+    kernent *p = os_map(rt_mulsize(nc, sizeof(kernent)));
     if (p) {
       __builtin_memcpy(p, kerns, (uintptr_t)nkerns * sizeof(kernent));
       if (kerns != kern_static) os_unmap(kerns, (uintptr_t)capkerns * sizeof(kernent));
