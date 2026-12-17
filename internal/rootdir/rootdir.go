@@ -46,9 +46,10 @@ func Dir() string {
 // cache, cached executables, link templates and the backend's object
 // cache) shares one cap, MARMOT_CACHE_MAX_MB (default DefaultCacheMB; 0 means
 // no cap). Hits touch their entry; after a build, when the cache is over the
-// cap, the least recently used files are deleted until it is under 80% of
-// the cap. One process trims at a time (exclusive flock on
-// build/cache/.trim.lock), at most once per trimInterval unless forced.
+// cap, the least recently used entries are deleted until it is under 80%
+// of the cap; the files of one entry go together (entryGroups). One
+// process trims at a time (exclusive flock on build/cache/.trim.lock), at
+// most once per trimInterval unless forced.
 //
 // A trim must not delete an entry that a running build has looked up and
 // reads later (the backend opens cached MLIR files by path). Builds look
@@ -279,7 +280,8 @@ func TrimCache(root string, force bool) (before, after int64, err error) {
 	if limit == 0 || total <= limit {
 		return before, after, nil
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].mod.Before(entries[j].mod) })
+	groups := entryGroups(dir, entries)
+	sort.Slice(groups, func(i, j int) bool { return groups[i].mod.Before(groups[j].mod) })
 	goal := limit / 10 * 8
 	now := time.Now()
 	keep := now // files used since then stay: since the oldest running build
@@ -290,21 +292,61 @@ func TrimCache(root string, force bool) (before, after int64, err error) {
 	if trimHook != nil {
 		trimHook()
 	}
-	for _, e := range entries {
+	for _, g := range groups {
 		if after <= goal {
 			break
 		}
-		if !e.mod.Before(keep) {
+		if !g.mod.Before(keep) {
 			break // sorted: everything after is newer
 		}
-		if strings.HasPrefix(e.path, spool) && !e.mod.Before(spoolKeep) {
+		if strings.HasPrefix(g.files[0].path, spool) && !g.mod.Before(spoolKeep) {
 			continue // the background runner may not have read it yet
 		}
-		if os.Remove(e.path) == nil {
-			after -= e.size
+		for _, e := range g.files {
+			if os.Remove(e.path) == nil {
+				after -= e.size
+			}
 		}
 	}
 	return before, after, nil
+}
+
+// entryGroup is the files of one cache entry, which a trim removes
+// together; mod is the newest of their times.
+type entryGroup struct {
+	files []cacheEntry
+	mod   time.Time
+}
+
+// entryGroups groups the cache files by entry: the backend's files of one
+// key (backend/XX/KEY.o, KEY.pcln, KEY.t0parts, ...: an object without its
+// pc table fragment gave another executable than a clean build), and an
+// entry with its check file (P and P.ck). A build touches the files of an
+// entry one after the other, so their times differ by a little, and a trim
+// that went file by file could stop between them.
+func entryGroups(dir string, entries []cacheEntry) []entryGroup {
+	backend := filepath.Join(dir, "backend") + string(filepath.Separator)
+	index := map[string]int{}
+	var out []entryGroup
+	for _, e := range entries {
+		key := strings.TrimSuffix(e.path, ".ck")
+		if strings.HasPrefix(e.path, backend) {
+			d, name := filepath.Split(e.path)
+			k, _, _ := strings.Cut(name, ".")
+			key = d + k
+		}
+		i, ok := index[key]
+		if !ok {
+			i = len(out)
+			index[key] = i
+			out = append(out, entryGroup{})
+		}
+		out[i].files = append(out[i].files, e)
+		if e.mod.After(out[i].mod) {
+			out[i].mod = e.mod
+		}
+	}
+	return out
 }
 
 // CleanCache removes the whole cache.
