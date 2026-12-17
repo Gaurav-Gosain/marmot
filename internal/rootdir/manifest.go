@@ -164,24 +164,28 @@ func DirOK(dir string) bool {
 	return true
 }
 
-// ReplaceDir puts the complete tree tmp at dst. An existing dst is renamed
-// aside first and removed after the swap, so dst names one whole tree at
-// every moment. When another process put its tree at dst meanwhile and
-// that tree is good, tmp is dropped.
+// ReplaceDir puts the complete tree tmp at dst, unless dst is already a
+// good tree: then tmp is dropped. Two builds that both found dst missing
+// or damaged both build a tree; the lock (dst.lock) and the check under it
+// keep the first good one, which the other build may already read. A
+// damaged dst is renamed aside first and removed after the swap, so dst
+// names one whole tree at every moment except the instant between the
+// two renames.
 func ReplaceDir(tmp, dst string) error {
-	if err := os.Rename(tmp, dst); err == nil {
-		return nil
+	lock, err := os.OpenFile(dst+".lock", os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }() // closing releases the lock
+	lockFile(lock, false)
+	if DirOK(dst) {
+		return os.RemoveAll(tmp)
 	}
 	old := fmt.Sprintf("%s.old%d-%d", dst, os.Getpid(), time.Now().UnixNano())
 	if err := os.Rename(dst, old); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.RemoveAll(tmp) // best effort: another tree won
-		if DirOK(dst) {
-			_ = os.RemoveAll(old)
-			return nil
-		}
 		return err
 	}
 	_ = os.RemoveAll(old) // the damaged tree, renamed away from dst

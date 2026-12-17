@@ -168,7 +168,17 @@ func TestDirManifest(t *testing.T) {
 			t.Fatalf("%s: the replaced tree does not match", name)
 		}
 	}
-	if ents, _ := os.ReadDir(base); len(ents) != 1 {
-		t.Errorf("ReplaceDir left %d entries in the parent, want only dst", len(ents))
+	// A good dst stays: another build may read it. The second tree is
+	// dropped.
+	mark := filepath.Join(dst, "sub", "b.go")
+	before, _ := os.Stat(mark)
+	if err := ReplaceDir(tree("tmp"), dst); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.Stat(mark); err != nil || !os.SameFile(before, after) {
+		t.Error("ReplaceDir replaced a good tree")
+	}
+	if ents, _ := os.ReadDir(base); len(ents) != 2 {
+		t.Errorf("ReplaceDir left %d entries in the parent, want dst and its lock", len(ents))
 	}
 }
