@@ -13,8 +13,8 @@ import (
 )
 
 // TestCacheCorrupt damages the entries of one cache kind at a time, in
-// four ways (cut in half, emptied, one byte flipped, zero-filled), and
-// builds again on the damaged cache. A damaged entry must read as a miss:
+// five ways (cut in half, emptied, one byte flipped, zero-filled,
+// removed), and builds again on the damaged cache. A damaged entry must read as a miss:
 // the build succeeds and gives the executable of a clean build. A reader
 // that trusts a damaged entry fails the case with "output differs"; one
 // that cannot recover fails it with "build failed".
@@ -216,6 +216,11 @@ func corruptCases(t *testing.T, cache string, build func(out string) (string, er
 			return c
 		}},
 		{"zero-filled", func(b []byte) []byte { return make([]byte, len(b)) }},
+		// What the backend's eviction does: it removes the least recently
+		// used files one at a time, so it can take one file of a pair
+		// (an object's .pcln, written just before the .o) and keep the
+		// other.
+		{"removed", nil},
 	}
 	n := 0
 	for _, k := range kinds {
@@ -239,6 +244,12 @@ func corruptCases(t *testing.T, cache string, build func(out string) (string, er
 			}
 			for _, rel := range hit {
 				p := filepath.Join(cache, filepath.FromSlash(rel))
+				if d.do == nil {
+					if err := os.Remove(p); err != nil {
+						t.Fatal(err)
+					}
+					continue
+				}
 				b, err := os.ReadFile(p)
 				if err != nil {
 					t.Fatal(err)
