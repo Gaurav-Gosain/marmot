@@ -113,6 +113,9 @@ func TestDirManifest(t *testing.T) {
 		if err := os.Symlink("/nowhere/c.go", filepath.Join(d, "c.go")); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.Symlink("/nowhere/d.go", filepath.Join(d, "sub", "d.go")); err != nil {
+			t.Fatal(err)
+		}
 		if err := WriteManifest(d); err != nil {
 			t.Fatal(err)
 		}
@@ -130,15 +133,30 @@ func TestDirManifest(t *testing.T) {
 	if !DirOK(dst) {
 		t.Error("a touched file with the same content fails the check")
 	}
-	for name, damage := range map[string]func(){
-		"file changed, same size": func() { _ = os.WriteFile(filepath.Join(dst, "a.go"), []byte("package x\n"), 0o644) },
-		"file removed":            func() { _ = os.Remove(filepath.Join(dst, "sub", "b.go")) },
-		"link changed": func() {
+	sub := filepath.Join(dst, "sub")
+	for _, c := range []struct {
+		name   string
+		damage func()
+	}{
+		// Each damage comes right after the tree is written, in the same
+		// tick of a coarse clock.
+		{"file changed, same size", func() { _ = os.WriteFile(filepath.Join(dst, "a.go"), []byte("package x\n"), 0o644) }},
+		{"file removed", func() { _ = os.Remove(filepath.Join(sub, "b.go")) }},
+		{"file added", func() { _ = os.WriteFile(filepath.Join(sub, "x.go"), nil, 0o644) }},
+		{"file added on top", func() { _ = os.WriteFile(filepath.Join(dst, "x.go"), nil, 0o644) }},
+		{"link changed", func() {
 			_ = os.Remove(filepath.Join(dst, "c.go"))
 			_ = os.Symlink("/elsewhere", filepath.Join(dst, "c.go"))
-		},
-		"manifest damaged": func() { _ = os.WriteFile(filepath.Join(dst, manifestName), []byte("f\t1"), 0o644) },
+		}},
+		{"link in sub changed", func() {
+			_ = os.Remove(filepath.Join(sub, "d.go"))
+			_ = os.Symlink("/elsewhere", filepath.Join(sub, "d.go"))
+		}},
+		{"link in sub removed", func() { _ = os.Remove(filepath.Join(sub, "d.go")) }},
+		{"manifest damaged", func() { _ = os.WriteFile(filepath.Join(dst, manifestName), []byte("f\t1"), 0o644) }},
 	} {
+		name, damage := c.name, c.damage
+
 		damage()
 		if DirOK(dst) {
 			t.Errorf("%s: the tree still matches", name)

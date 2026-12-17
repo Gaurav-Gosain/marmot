@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
@@ -82,7 +83,11 @@ func runtimeLibDamaged(root, dir string) string {
 			return fmt.Sprintf("%s has %d bytes, rtcore.ck says %s", f[2], st.Size(), f[1])
 		}
 		key := fmt.Sprintf("%s %d %d\n", f[2], st.Size(), st.ModTime().UnixNano())
-		now.WriteString(key)
+		// A file changed within the last seconds can change again with
+		// the same time on a coarse clock: it is hashed until it is older.
+		if time.Since(st.ModTime()) > 2*time.Second {
+			now.WriteString(key)
+		}
 		if seen != "" && strings.HasPrefix(seen, string(data)) && strings.Contains(seen[len(data):], key) {
 			continue
 		}
