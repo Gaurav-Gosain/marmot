@@ -228,3 +228,45 @@ func TestFirstTrimAfterUse(t *testing.T) {
 		t.Error("a trim right after a trim walked the cache")
 	}
 }
+
+// The files of one cache entry go together: the backend's KEY.o and
+// KEY.pcln (an object without its pc table fragment gave another
+// executable than a clean build), an entry and its check file. A build
+// touches them one after the other, so their times differ by a few
+// milliseconds, and a goal that fell between them removed only the older
+// file (arch TestCacheCorrupt release evict on darwin).
+func TestTrimKeepsEntryGroups(t *testing.T) {
+	root := t.TempDir()
+	base := time.Now().Add(-48 * time.Hour)
+	at := func(rel string, n int, ms int) string {
+		p := oldEntry(t, root, rel, n)
+		tm := base.Add(time.Duration(ms) * time.Millisecond)
+		if err := os.Chtimes(p, tm, tm); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// Cap 1 MB, goal 0.8 MB, 1.25 MB in the cache: removing k1.o alone
+	// reaches the goal.
+	k1 := []string{at("backend/ab/k1.o", 450<<10, 0), at("backend/ab/k1.pcln", 10<<10, 7)}
+	x := []string{at("mlir/x.mlir", 20<<10, 1), at("mlir/x.mlir.ck", 20, 8)}
+	k2 := []string{at("backend/cd/k2.o", 700<<10, 1000), at("backend/cd/k2.pcln", 10<<10, 1007)}
+	t.Setenv("MARMOT_CACHE_MAX_MB", "1")
+	if _, _, err := TrimCache(root, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, group := range [][]string{k1, x, k2} {
+		n := 0
+		for _, p := range group {
+			if _, err := os.Stat(p); err == nil {
+				n++
+			}
+		}
+		if n != 0 && n != len(group) {
+			t.Errorf("trimming kept %d of the %d files of %s", n, len(group), filepath.Base(group[0]))
+		}
+	}
+	if _, err := os.Stat(k2[0]); err != nil {
+		t.Error("trimming removed the newest entry, which fits under the goal")
+	}
+}
