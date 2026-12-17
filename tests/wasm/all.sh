@@ -48,7 +48,8 @@ need_dirs web workers vec
 
 # The suites, one per line: NAME and how it takes modes (all: every mode,
 # web: dev and release, none: no modes, js and play: their own arguments).
-suites="callback all
+suites="bigsize none
+callback all
 deepcallers none
 export all
 frames web

@@ -1,0 +1,8 @@
+make []byte: panic: runtime error: makeslice: len out of range
+make []int64: panic: runtime error: makeslice: len out of range
+append: panic: runtime error: growslice: len out of range
+make chan: panic: makechan: size out of range
+reflect.MakeSlice: panic: runtime: allocation size out of range
+strings.Repeat: panic: runtime error: makeslice: len out of range
+make map: no panic, 1000
+bigsize: done
