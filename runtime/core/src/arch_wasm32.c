@@ -633,4 +633,12 @@ void rt_ctx_start(void (*fn)(void *), void *arg) {
 
 #endif
 
+// rt_cword_trap stops the program when Go code passes a C runtime function
+// an int, uint or uintptr that does not fit in 32 bits (the wrapper of
+// codegen's cWordWrapper checks it). Cut to 32 bits, such a value is wrong:
+// a size of 4 GiB or more made rt_alloc return a smaller object.
+NORETURN void rt_cword_trap(void) {
+  rt_throw("a value passed to the C runtime does not fit in 32 bits");
+}
+
 #endif

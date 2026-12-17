@@ -53,6 +53,7 @@ func mallocgc(size uintptr, typ *_type) unsafe.Pointer {
 	if size == 0 {
 		return unsafe.Pointer(&zerobase)
 	}
+	checkAllocSize(size)
 	if typ == nil || typ.ptrdata == 0 {
 		return rt_alloc(size, rtAllocNoscan, nil, 0)
 	}
@@ -63,9 +64,24 @@ func mallocgc(size uintptr, typ *_type) unsafe.Pointer {
 	return rt_alloc(size, rtAllocPrecise, unsafe.Pointer(typ.gcdata), typ.size)
 }
 
+// checkAllocSize stops the program when size does not fit the C
+// allocator's size: on wasm a uintptr is 8 bytes and the C runtime's
+// uintptr_t 4, so a size of 4 GiB or more would reach rt_alloc cut to 32
+// bits. gc cannot allocate 4 GiB on wasm either: it fails with out of
+// memory. These four functions are the only Go callers of rt_alloc and
+// rt_alloc_nozero, so every size those get fits in 32 bits, and codegen's
+// cWordWrapper does not check it again. Elsewhere allocBound is false
+// and the check compiles away.
+func checkAllocSize(size uintptr) {
+	if allocBound && size >= maxAlloc {
+		throw("out of memory")
+	}
+}
+
 // mallocPrecise allocates size bytes made of size/elemsize elements, each
 // described by the static pointer bitmap bits (elemsize a multiple of 8).
 func mallocPrecise(size uintptr, bits *byte, elemsize uintptr) unsafe.Pointer {
+	checkAllocSize(size)
 	return rt_alloc(size, rtAllocPrecise, unsafe.Pointer(bits), elemsize)
 }
 
@@ -76,6 +92,7 @@ func mallocNoZero(size uintptr) unsafe.Pointer {
 	if size == 0 {
 		return unsafe.Pointer(&zerobase)
 	}
+	checkAllocSize(size)
 	return rt_alloc_nozero(size)
 }
 
@@ -85,6 +102,7 @@ func rt_alloc_nozero(size uintptr) unsafe.Pointer
 // mallocConservative allocates size bytes that are scanned conservatively.
 // Used for runtime structures that hold pointers and have no descriptor.
 func mallocConservative(size uintptr) unsafe.Pointer {
+	checkAllocSize(size)
 	return rt_alloc(size, rtAllocConservative, nil, 0)
 }
 

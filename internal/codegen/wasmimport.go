@@ -150,12 +150,56 @@ func cWordSig(fn *ssa.Function) bool {
 	return sig.Results().Len() == 1 && cWord(sig.Results().At(0).Type())
 }
 
+// allocSizeArg reports whether parameter i of the C function sym is the
+// size (0) of rt_alloc or rt_alloc_nozero, or the element size (3) of
+// rt_alloc. Both fit in 32 bits by construction. checkAllocSize
+// (lib/src/runtime/prim_marmot.go) stops every size of 1<<32 or more before
+// the runtime's only calls of these, as gc fails with out of memory. The
+// element size is 0 or at most the size: every call passes a size that is
+// at least one element. verify/csize TestAllocCalls lists the calls and
+// fails on any other. cWordWrapper does not check them again: at one check
+// per allocation they cost the most (bench bintrees, 67.6M checks).
+func allocSizeArg(sym string, i int) bool {
+	switch sym {
+	case "rt_alloc":
+		return i == 0 || i == 3
+	case "rt_alloc_nozero":
+		return i == 0
+	}
+	return false
+}
+
+// cWordFits writes to b the check that the word a, cut to the i32 r, is
+// the same value extended back (sign-extended when signed), and returns
+// the i1 that is true when it and every earlier check (fits) hold. A size
+// of 4 GiB or more cut to 32 bits made rt_alloc return a smaller object
+// (tests/wasm/bigsize).
+func cWordFits(b *strings.Builder, tmp func() string, fits, a, r, t string, signed bool) string {
+	ext := "llvm.zext"
+	if signed {
+		ext = "llvm.sext"
+	}
+	e, ok := tmp(), tmp()
+	fmt.Fprintf(b, "    %s = %s %s : i32 to %s\n    %s = llvm.icmp \"eq\" %s, %s : %s\n", e, ext, r, t, ok, e, a, t)
+	if fits != "" {
+		all := tmp()
+		fmt.Fprintf(b, "    %s = llvm.and %s, %s : i1\n", all, fits, ok)
+		ok = all
+	}
+	return ok
+}
+
+// cWordTrap is the C runtime function (arch_wasm32.c) a cWordWrapper calls
+// when a word argument does not fit in 32 bits. It does not return.
+const cWordTrap = "rt_cword_trap"
+
 // cWordWrapper makes the C function sym callable with fn's Go signature on
 // wasm: it declares sym with C types (a Go word argument is an i32) and
 // defines a linkonce_odr wrapper with the Go types that truncates word
 // arguments and extends a word result (sign for int, zero for uint and
-// uintptr, as intptr_t/ssize_t and size_t/uintptr_t). Lengths in a 32-bit
-// memory fit in 32 bits, so the truncation loses nothing. It returns the
+// uintptr, as intptr_t/ssize_t and size_t/uintptr_t). A word argument
+// that does not fit in 32 bits stops the program in cWordTrap: lengths in
+// a 32-bit memory fit, but a requested size need not. It returns the
 // wrapper's symbol.
 func (m *moduleGen) cWordWrapper(sym string, fn *ssa.Function) string {
 	params, ret := m.signature(fn)
@@ -171,6 +215,7 @@ func (m *moduleGen) cWordWrapper(sym string, fn *ssa.Function) string {
 	sig := fn.Signature
 	var b strings.Builder
 	var args, cparams []string
+	fits := "" // i1: every word argument fits in 32 bits
 	n := 0
 	tmp := func() string { n++; return fmt.Sprintf("%%c%d", n) }
 	fmt.Fprintf(&b, "  llvm.func linkonce_odr %s(", mlir.Symbol(w))
@@ -193,6 +238,9 @@ func (m *moduleGen) cWordWrapper(sym string, fn *ssa.Function) string {
 		if cWord(sig.Params().At(i).Type()) {
 			r := tmp()
 			fmt.Fprintf(&b, "    %s = llvm.trunc %s : %s to i32\n", r, a, t)
+			if !allocSizeArg(sym, i) {
+				fits = cWordFits(&b, tmp, fits, a, r, t, isSigned(sig.Params().At(i).Type()))
+			}
 			a, ct = r, mlir.I32
 		}
 		args, cparams = append(args, a), append(cparams, ct)
@@ -218,6 +266,10 @@ func (m *moduleGen) cWordWrapper(sym string, fn *ssa.Function) string {
 	}
 	decl.WriteString("\n")
 	m.decls[sym] = decl.String()
+	if fits != "" {
+		m.decls[cWordTrap] = "  llvm.func @" + cWordTrap + "()\n"
+		fmt.Fprintf(&b, "    llvm.cond_br %s, ^ok, ^cut\n  ^cut:\n    llvm.call @%s() : () -> ()\n    llvm.unreachable\n  ^ok:\n", fits, cWordTrap)
+	}
 	call := fmt.Sprintf("llvm.call %s(%s) : (%s) -> %s", mlir.Symbol(sym), strings.Join(args, ", "), strings.Join(cparams, ", "), orVoid(cret))
 	switch {
 	case cret == mlir.Void:

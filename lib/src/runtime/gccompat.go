@@ -33,6 +33,13 @@ func gccompat_makemap(t *maptype, hint int, h unsafe.Pointer) *hmap {
 //
 //go:linkname gccompat_mallocgc runtime.mallocgc@gccompat
 func gccompat_mallocgc(size uintptr, typ *_type, needzero bool) unsafe.Pointer {
+	if typ != nil && typ.size > size {
+		// rt_alloc's element size must not pass its size: on wasm the
+		// size is checked to fit in 32 bits and the element size is not
+		// (verify/csize TestAllocCalls). Code outside the runtime does
+		// not promise that; scan such a block conservatively.
+		return mallocConservative(size)
+	}
 	return mallocgc(size, typ)
 }
 
