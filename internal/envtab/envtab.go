@@ -72,7 +72,7 @@ var Table = []Var{
 	{Name: "MARMOT_REUSE", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "in-place reuse: rt_free of the old array on append growth"},
 	{Name: "MARMOT_ROCONV", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "[]byte(s) to a read-only callee aliases the string"},
 	{Name: "MARMOT_STACKBOX", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "interface boxes on the stack when the value does not escape"},
-	{Name: "MARMOT_STACKCONV", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "frame buffers for string(b), []byte(s) and small make"},
+	{Name: "MARMOT_STACKCONV", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "frame buffers for string(b), []byte(s) and small make"},
 	{Name: "MARMOT_WB", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "write barrier: 1 flag, cards, cardflag, cardstub"},
 	{Name: "MARMOT_APPENDMAKE", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "append(s, make([]T, n)...) without the temporary"},
 	{Name: "MARMOT_CTORSLOT", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "constructor results built in a caller frame slot"},

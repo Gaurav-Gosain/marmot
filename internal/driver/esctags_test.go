@@ -74,7 +74,7 @@ func main() { println(viaB(), search([]byte(os.Args[0]))) }
 		report := filepath.Join(dir, name+".allocs")
 		cmd := exec.Command(marmot, "build", "-o", filepath.Join(dir, name), ".")
 		cmd.Dir = src
-		cmd.Env = append(os.Environ(), "MARMOT_ALLOC_REPORT="+report, "MARMOT_TIER1=0", "MARMOT_STACKCONV=")
+		cmd.Env = append(os.Environ(), "MARMOT_ALLOC_REPORT="+report, "MARMOT_TIER1=0", "MARMOT_STACKCONV=0")
 		if msg, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v\n%s", name, err, msg)
 		}

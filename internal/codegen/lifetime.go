@@ -27,7 +27,8 @@ import (
 //	                     reads, string ranges, map keys, unsafe builtins, append,
 //	                     //go:noescape body-less functions); on by default, =0
 //	                     turns it off
-//	MARMOT_STACKCONV     frame buffers for string(b), []byte(s) and small make
+//	MARMOT_STACKCONV     frame buffers for string(b), []byte(s) and small make;
+//	                     on by default, =0 turns it off
 //	MARMOT_BYVALUE       closures capture settled variables by value
 //	MARMOT_STACKBOX      interface boxes on the stack when the interface value
 //	                     does not escape
@@ -93,7 +94,7 @@ var (
 	optEscSummary   = lifetimeDefault("MARMOT_ESCAPE_SUMMARY")
 	optXPkgEscape   = lifetimeDefault("MARMOT_XPKG_ESCAPE")
 	optEscapeExt    = lifetimeDefault("MARMOT_ESCAPE_EXT")
-	optStackConv    = lifetimeOn("MARMOT_STACKCONV")
+	optStackConv    = lifetimeDefault("MARMOT_STACKCONV")
 	optByValue      = lifetimeOn("MARMOT_BYVALUE")
 	optStackBox     = lifetimeOn("MARMOT_STACKBOX")
 	optLoopTemp     = lifetimeOn("MARMOT_LOOPTEMP")

@@ -453,7 +453,7 @@ The reason is the first use that makes the value escape: returned, stored in a g
 memory that outlives the function, passed to a call that may keep it, captured by a closure,
 sent on a channel, converted to an interface, or too large for the frame. A conversion or a
 small `make` that does not escape still goes on the heap when frame buffers are off
-(`MARMOT_STACKCONV`). The reason then says so. A heap allocation
+(`MARMOT_STACKCONV=0`). The reason then says so. A heap allocation
 inside a loop gets a note, since it happens once per iteration. Sites the back end may still
 move to the stack are marked as such.
 

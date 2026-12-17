@@ -24,7 +24,7 @@ const tmpBufSize = 32
 func (f *funcGen) frameBufOff() string {
 	switch {
 	case !optStackConv:
-		return "frame buffers for conversions and small makes are off (MARMOT_STACKCONV)"
+		return "frame buffers for conversions and small makes are off (MARMOT_STACKCONV=0)"
 	case f.region != "":
 		return "the function allocates in its caller's region, which uses no frame buffers"
 	case len(f.reuseAppend) > 0:
