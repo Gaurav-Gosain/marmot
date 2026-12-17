@@ -194,6 +194,17 @@ func viaB() int { defer mark(); return rb(0) }
 //go:noinline
 func deferClose(c chan int) { defer mark(); defer close(c) }
 
+// closurePanics defers a closure whose body panics when it runs at return.
+//
+//go:noinline
+func closurePanics() { defer mark(); defer func() { boom() }() }
+
+// closureDefers defers a closure that itself defers a call that panics.
+// The closure's own instructions cannot panic.
+//
+//go:noinline
+func closureDefers() { defer mark(); defer func() { defer boom() }() }
+
 //go:noinline
 func deferPanics() { defer mark(); defer boom() }
 
@@ -307,6 +318,8 @@ func main() {
 	try("recursion a", func() { viaA() })
 	try("recursion b", func() { viaB() })
 	try("defer close", func() { deferClose(closed) })
+	try("closure panics", func() { closurePanics() })
+	try("closure defers", func() { closureDefers() })
 	inGoroutine("goexit", goexit)
 	inGoroutine("via goexit", viaGoexit)
 	inGoroutine("stack growth", func() { growStack() })

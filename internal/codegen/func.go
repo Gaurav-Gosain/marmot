@@ -452,6 +452,13 @@ func (f *funcGen) gen(sym string, shared bool) {
 		if len(bad) > 0 {
 			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a defer record: "+strings.Join(bad, "; ")))
 		}
+		if f.open != nil && f.open.noRec {
+			n, bad = ssacheck.DeferElide(fn, f.open.defers)
+			f.m.vc.DeferElide.Add(int64(n))
+			if len(bad) > 0 {
+				f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a frame without a defer record: "+strings.Join(bad, "; ")))
+			}
+		}
 		n, bad = ssacheck.FrameBuffers(fn, f.frameBufs, f.m.p.verifyEnv())
 		f.m.vc.Buf.Add(int64(n))
 		if len(bad) > 0 {

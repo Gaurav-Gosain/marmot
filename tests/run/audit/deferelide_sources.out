@@ -48,6 +48,8 @@ deferring callee marks=1 recovered=true
 recursion a      marks=1 recovered=true
 recursion b      marks=1 recovered=true
 defer close      marks=1 recovered=true
+closure panics   marks=1 recovered=true
+closure defers   marks=1 recovered=true
 goexit           marks=1
 via goexit       marks=1
 stack growth     marks=1
