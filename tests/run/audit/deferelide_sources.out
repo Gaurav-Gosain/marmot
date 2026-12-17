@@ -1,0 +1,54 @@
+nil deref        marks=1 recovered=true
+nil field        marks=1 recovered=true
+nil store        marks=1 recovered=true
+nil array ptr    marks=1 recovered=true
+index            marks=1 recovered=true
+array index      marks=1 recovered=true
+string index     marks=1 recovered=true
+slice expr       marks=1 recovered=true
+to array         marks=1 recovered=true
+to array ptr     marks=1 recovered=true
+div zero         marks=1 recovered=true
+rem zero         marks=1 recovered=true
+div u8 zero      marks=1 recovered=true
+-9223372036854775808
+minint/-1        marks=1 recovered=false
+shift neg        marks=1 recovered=true
+shift neg int8   marks=1 recovered=true
+nil map write    marks=1 recovered=true
+type assert      marks=1 recovered=true
+closed send      marks=1 recovered=true
+close closed     marks=1 recovered=true
+close nil        marks=1 recovered=true
+nil func         marks=1 recovered=true
+nil iface call   marks=1 recovered=true
+s
+iface call ok    marks=1 recovered=false
+unsafe.Slice     marks=1 recovered=true
+unsafe.String    marks=1 recovered=true
+make neg         marks=1 recovered=true
+make len>cap     marks=1 recovered=true
+make chan neg    marks=1 recovered=true
+0
+make map neg     marks=1 recovered=false
+cmp iface        marks=1 recovered=true
+append zero      marks=1 recovered=true
+append big       marks=1 recovered=true
+append spread    marks=1 recovered=true
+append direct    marks=1 recovered=true
+append string    marks=1 recovered=true
+via callee       marks=1 recovered=true
+0
+via alloc        marks=1 recovered=false
+via param        marks=1 recovered=true
+via recursion    marks=1 recovered=true
+defer panics     marks=1 recovered=true
+closure defer    marks=1 recovered=true
+deferring callee marks=1 recovered=true
+recursion a      marks=1 recovered=true
+recursion b      marks=1 recovered=true
+defer close      marks=1 recovered=true
+goexit           marks=1
+via goexit       marks=1
+stack growth     marks=1
+preempted        marks=1

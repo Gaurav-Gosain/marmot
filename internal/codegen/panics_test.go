@@ -66,7 +66,8 @@ func recursive(n int) int       { if n == 0 { return 0 }; return recursive(n - 1
 func invoke(e error) string     { return e.Error() }
 func dynamic(f func() int) int  { return f() }
 func explicitPanic()            { panic("x") }
-func builtins(s []int) int      { copy(s, s); s = append(s, s...); return len(s) + cap(s) + min(1, 2) }
+func builtins(s []int) int      { copy(s, s); return len(s) + cap(s) + min(1, 2) }
+func appendSlice(s []int) []int { return append(s, s...) }
 func makeConst() []int          { return make([]int, 4) }
 func makeHuge() []byte          { return make([]byte, 1<<62) }
 func convert(x int) float64     { return float64(x) + float64(len(string(rune(x)))) }
@@ -99,7 +100,7 @@ func TestMayPanic(t *testing.T) {
 		"send": true, "recv": true, "closeChan": true,
 		"callSafe": false, "callUnsafe": true, "recursive": true, "invoke": true, "dynamic": true,
 		"explicitPanic": true, "builtins": false, "makeConst": true, "makeHuge": true, "assertOK": true, "convert": false, "iface": false, "closure": false,
-		"appendZero": true, "appendBytes": false,
+		"appendZero": true, "appendBytes": true, "appendSlice": true,
 	}
 	p := &Program{}
 	for name, w := range want {

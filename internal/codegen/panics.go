@@ -179,14 +179,12 @@ func (p *Program) instrMayPanic(instr ssa.Instruction, known map[ssa.Value]bool)
 		if bi, ok := c.Value.(*ssa.Builtin); ok {
 			switch bi.Name() {
 			case "append":
-				// A slice of zero-size elements can have any length without
-				// memory behind it, so its append can overflow the length
-				// (growslice: len out of range). Other slices cannot get that
-				// long.
-				if st, ok := x.Type().Underlying().(*types.Slice); ok && p.sizes().Sizeof(st.Elem()) == 0 {
-					return true
-				}
-				return false
+				// growslice panics (len out of range) when the new length
+				// passes maxInt or its bytes pass maxAlloc. On wasm, maxAlloc
+				// is 1<<32, so appending a 2.1 GiB []byte to itself panics,
+				// and a length made with unsafe.Slice needs no memory behind
+				// it (tests/run/audit/deferelide_sources: append direct).
+				return true
 			case "len", "cap", "print", "println", "copy", "min", "max", "real", "imag", "complex":
 				return false
 			}
