@@ -409,7 +409,7 @@ func (f *funcGen) cardRange(dst string, n int64) {
 // (a memmove marks none).
 func (f *funcGen) wbMove(dst, src, size string, t types.Type) {
 	if !optWB || f.onStack(dst) || !hasPointers(t) {
-		f.emit("\"llvm.intr.memmove\"(%s, %s, %s) <{isVolatile = false}> : (%s, %s, i64) -> ()", dst, src, size, f.pty(dst), f.pty(src))
+		f.emit("\"llvm.intr.memmove\"(%s, %s, %s) <{isVolatile = false}>%s : (%s, %s, i64) -> ()", dst, src, size, attrDict(f.copyTag(t)), f.pty(dst), f.pty(src))
 		return
 	}
 	w := f.m.wbWord()

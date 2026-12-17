@@ -1,6 +1,7 @@
 package codegen
 
 import (
+	"fmt"
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
@@ -78,14 +79,35 @@ func (f *funcGen) escapeBig(v string, t types.Type) string {
 	}
 	p := f.newObject(t)
 	n := f.m.p.opts.Sizes.Sizeof(t)
-	f.memmove(p, v, n)
+	f.memmove(p, v, n, t)
 	f.wbCopy(p, v, t, n) // p is new: allocated during a mark, it is not scanned
 	return p
 }
 
-func (f *funcGen) memmove(dst, src string, n int64) {
+// memmove copies n bytes of a value of type t (nil: bytes of no Go type).
+func (f *funcGen) memmove(dst, src string, n int64, t types.Type) {
 	size := f.constInt(n, mlir.I64)
-	f.emit("\"llvm.intr.memmove\"(%s, %s, %s) <{isVolatile = false}> : (%s, %s, i64) -> ()", dst, src, size, f.pty(dst), f.pty(src))
+	f.emit("\"llvm.intr.memmove\"(%s, %s, %s) <{isVolatile = false}>%s : (%s, %s, i64) -> ()", dst, src, size, attrDict(f.copyTag(t)), f.pty(dst), f.pty(src))
+}
+
+// copyTag: with MARMOT_WB=cards, a copy of values of type t that hold no
+// pointers names t's descriptor (go.copytype), so verify/check -cards can
+// check from the descriptor that the copy needs no card. Other builds get
+// no tag.
+func (f *funcGen) copyTag(t types.Type) string {
+	if !f.m.cards() || t == nil || hasPointers(t) {
+		return ""
+	}
+	return fmt.Sprintf("go.copytype = %q", f.m.typeDescSym(t))
+}
+
+// attrDict writes the attributes a (comma-separated, may be empty) as an
+// attribute dictionary that follows an op's operands.
+func attrDict(a string) string {
+	if a == "" {
+		return ""
+	}
+	return " {" + a + "}"
 }
 
 func (f *funcGen) memset(dst string, n int64) {

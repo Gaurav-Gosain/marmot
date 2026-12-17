@@ -71,7 +71,7 @@ func (f *funcGen) stackConvert(v *ssa.Convert) (bool, string) {
 			}
 			buf := f.alloca(fmt.Sprintf("!llvm.array<%d x i8>", len(s)), 1, int64(len(s)))
 			x := f.value(v.X)
-			f.memmove(buf, f.extractRaw(x, tString, 0), int64(len(s)))
+			f.memmove(buf, f.extractRaw(x, tString, 0), int64(len(s)), nil)
 			n := f.constInt(int64(len(s)), mlir.I64)
 			f.vals[v] = f.build(tSlice, buf, n, n)
 			f.frameBufs = append(f.frameBufs, v)

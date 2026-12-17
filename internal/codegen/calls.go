@@ -278,7 +278,10 @@ func (f *funcGen) builtin(b *ssa.Builtin, args []ssa.Value, instr ssa.Instructio
 			return f.rtcall("typedslicecopy", f.typeDesc(et), dp, dl, sp, sl)
 		}
 		es := f.constInt(f.elemSize(args[0].Type()), mlir.I64)
-		return f.rtcall("slicecopy", dp, dl, sp, sl, es)
+		f.callTag = f.copyTag(args[0].Type().Underlying().(*types.Slice).Elem()) // checked by verify/check -cards
+		r := f.rtcall("slicecopy", dp, dl, sp, sl, es)
+		f.callTag = ""
+		return r
 	case "ssa:wrapnilchk":
 		p := f.value(args[0])
 		f.nilCheck(p)

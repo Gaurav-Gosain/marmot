@@ -90,6 +90,8 @@ type funcGen struct {
 	wbFlag            string                     // the marking flag loaded since the last call in this block (wb.go)
 	cardBase          string                     // the card table, loaded in the entry block (wb.go)
 	cardSkip          bool                       // the value being stored points at no heap object (wb.go)
+	noCard            string                     // with cards: the rooted type of the value being stored, tagged on its store (go.nocard)
+	callTag           string                     // an attribute for the next directCall (go.copytype of a slicecopy)
 	cardDone          map[string]bool            // small objects whose card was marked since the last call (wb.go)
 	cardRoot          string                     // the small object the store being emitted writes into, or "" (wb.go)
 	mapLits           map[*ssa.MapUpdate]*mapLit // constant map literals: the loop at their last update (maplit.go)
@@ -622,7 +624,7 @@ func (f *funcGen) gepByte(base string, off int64) string {
 func (f *funcGen) load(p string, t types.Type, volatile ...bool) string {
 	if f.tm.isBig(t) {
 		tmp := f.tempFor(t)
-		f.memmove(tmp, p, f.m.p.opts.Sizes.Sizeof(t))
+		f.memmove(tmp, p, f.m.p.opts.Sizes.Sizeof(t), t)
 		return tmp
 	}
 	mt := f.tm.memType(t)
@@ -641,7 +643,7 @@ func (f *funcGen) load(p string, t types.Type, volatile ...bool) string {
 func (f *funcGen) store(v, p string, t types.Type, volatile ...bool) {
 	if f.tm.isBig(t) {
 		f.wbCopy(p, v, t, f.m.p.opts.Sizes.Sizeof(t))
-		f.memmove(p, v, f.m.p.opts.Sizes.Sizeof(t))
+		f.memmove(p, v, f.m.p.opts.Sizes.Sizeof(t), t)
 		return
 	}
 	f.wbStore(v, p, t)
@@ -656,7 +658,11 @@ func (f *funcGen) store(v, p string, t types.Type, volatile ...bool) {
 	if mt == tP {
 		v = f.gcv(v)
 	}
-	f.emit("llvm.store %s%s, %s {alignment = %d : i64%s} : %s, %s", vol, v, p, f.m.p.opts.Sizes.Alignof(t), f.unsafeAttr(t), mt, f.pty(p))
+	attr := f.unsafeAttr(t)
+	if f.noCard != "" {
+		attr += fmt.Sprintf(", go.nocard = %q", f.noCard)
+	}
+	f.emit("llvm.store %s%s, %s {alignment = %d : i64%s} : %s, %s", vol, v, p, f.m.p.opts.Sizes.Alignof(t), attr, mt, f.pty(p))
 }
 
 // extract reads field i of an aggregate register value of LLVM type at,
@@ -875,13 +881,16 @@ func (f *funcGen) instr(instr ssa.Instruction) {
 		}
 		f.forceUnsafe = f.m.p.localPun[v.Addr]
 		f.cardSkip = f.m.cards() && (staticValue(v.Val) || rootedType(v.Val.Type()))
+		if f.m.cards() && rootedType(v.Val.Type()) {
+			f.noCard = v.Val.Type().String() // checked by verify/check -cards
+		}
 		if f.m.cards() {
 			if r := f.smallRoot(v.Addr); r != nil {
 				f.cardRoot = f.value(r)
 			}
 		}
 		f.store(f.value(v.Val), addr, v.Val.Type(), f.volatile[v.Addr])
-		f.forceUnsafe, f.cardSkip, f.cardRoot = false, false, ""
+		f.forceUnsafe, f.cardSkip, f.cardRoot, f.noCard = false, false, "", ""
 	case *ssa.Extract:
 		tt := f.tm.valType(v.Tuple.Type())
 		f.vals[v] = f.extractRaw(f.value(v.Tuple), tt, v.Index)
@@ -1101,7 +1110,8 @@ const maxAllocSize = 1 << 47
 func (f *funcGen) alloc(v *ssa.Alloc) {
 	f.allocObj(v)
 	if sym, ok := f.litCopy[v]; ok {
-		f.memmove(f.vals[v], f.addressOf(sym), f.m.p.opts.Sizes.Sizeof(v.Type().(*types.Pointer).Elem()))
+		et := v.Type().(*types.Pointer).Elem()
+		f.memmove(f.vals[v], f.addressOf(sym), f.m.p.opts.Sizes.Sizeof(et), et)
 	}
 }
 
@@ -1313,10 +1323,14 @@ func (f *funcGen) directCall(fn *ssa.Function, args []string) string {
 	sig := fmt.Sprintf("(%s) -> %s", strings.Join(params, ", "), retOrVoid(ret))
 	args = f.gcArgs(args)
 	f.fresh = nil
-	attr := ""
+	var as []string
 	if f.noinlineCalls {
-		attr = " {no_inline}"
+		as = append(as, "no_inline")
 	}
+	if f.callTag != "" {
+		as = append(as, f.callTag)
+	}
+	attr := attrDict(strings.Join(as, ", "))
 	if ret == "" {
 		f.emit("llvm.call %s(%s)%s : %s", mlir.Symbol(sym), strings.Join(args, ", "), attr, sig)
 		return ""

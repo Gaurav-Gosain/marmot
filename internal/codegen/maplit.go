@@ -164,7 +164,7 @@ func (f *funcGen) mapLitLoop(m string, mapType types.Type, ml *mapLit) {
 	if vsize > 0 {
 		src := f.gepDyn(vals, vt, i)
 		f.wbCopy(slot, src, ml.mt.Elem(), vsize)
-		f.memmove(slot, src, vsize)
+		f.memmove(slot, src, vsize, ml.mt.Elem())
 	}
 	next := f.op("llvm.add %s, %s : i64", i, one)
 	more := f.op("llvm.icmp \"ult\" %s, %s : i64", next, n)
