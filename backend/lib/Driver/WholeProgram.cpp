@@ -144,12 +144,52 @@ public:
   }
   bool enabled() const { return !dir.empty(); }
 
+  // Every entry ends with a check: the data's length and xxh3 hash, then
+  // "MCK1". An entry whose check does not match (cut short, zeroed, a
+  // flipped byte, or an entry from before the check) is a miss; the build
+  // compiles again and a later put replaces it by rename, so nothing here
+  // removes an entry another process may have just written.
+  static constexpr StringLiteral checkMagic = "MCK1";
+  static constexpr size_t checkSize = 8 + 8 + 4;
+
+  static std::string withCheck(StringRef data) {
+    std::string out;
+    out.reserve(data.size() + checkSize);
+    out.append(data.begin(), data.end());
+    uint64_t n = data.size(), h = xxh3_64bits(data);
+    for (int i = 0; i < 8; i++)
+      out.push_back(char(n >> (8 * i)));
+    for (int i = 0; i < 8; i++)
+      out.push_back(char(h >> (8 * i)));
+    out.append(checkMagic.begin(), checkMagic.end());
+    return out;
+  }
+
+  // checked returns the data of an entry, or nothing when its check fails.
+  static std::optional<StringRef> checked(StringRef buf) {
+    if (buf.size() < checkSize || !buf.ends_with(checkMagic))
+      return std::nullopt;
+    StringRef data = buf.drop_back(checkSize);
+    const unsigned char *t = reinterpret_cast<const unsigned char *>(buf.data()) + data.size();
+    uint64_t n = 0, h = 0;
+    for (int i = 0; i < 8; i++) {
+      n |= uint64_t(t[i]) << (8 * i);
+      h |= uint64_t(t[8 + i]) << (8 * i);
+    }
+    if (n != data.size() || h != xxh3_64bits(data))
+      return std::nullopt;
+    return data;
+  }
+
   std::optional<std::string> get(const std::string &key, StringRef kind) {
     if (!enabled())
       return std::nullopt;
     std::string p = path(key, kind);
     auto buf = MemoryBuffer::getFile(p, /*IsText=*/false, /*RequiresNullTerminator=*/false);
     if (!buf)
+      return std::nullopt;
+    std::optional<StringRef> data = checked((*buf)->getBuffer());
+    if (!data)
       return std::nullopt;
     ++hits;
     // Recently used entries survive eviction.
@@ -158,7 +198,7 @@ public:
       sys::fs::setLastAccessAndModificationTime(fd, std::chrono::system_clock::now());
       sys::Process::SafelyCloseFileDescriptor(fd);
     }
-    return (*buf)->getBuffer().str();
+    return data->str();
   }
 
   // Keeps the cache under MARMOT_CACHE_MAX_MB (default 4096): a running
@@ -218,17 +258,27 @@ public:
     SmallString<128> tmp;
     if (sys::fs::createUniqueFile(final + ".tmp%%%%%%", tmp))
       return;
+    std::string entry = withCheck(data);
     {
       std::error_code ec;
       raw_fd_ostream os(tmp, ec, sys::fs::OF_None);
-      if (ec)
+      if (ec) {
+        sys::fs::remove(tmp);
         return;
-      os << data;
+      }
+      os << entry;
+      os.close();
+      if (os.has_error()) {
+        // A short write (a full disk): never rename it into the cache.
+        os.clear_error();
+        sys::fs::remove(tmp);
+        return;
+      }
     }
     if (sys::fs::rename(tmp, final))
       sys::fs::remove(tmp);
     else
-      written += data.size();
+      written += entry.size();
   }
 
   // Whether an entry exists (no hit is counted, no time touched).
@@ -520,6 +570,8 @@ void loadSummary(StringRef text, unsigned idx, ModuleInfo &info) {
     auto [tag, rest] = l.split('\t');
     if (tag == "D") {
       auto [flags, name] = rest.split('\t');
+      if (flags.size() < 3)
+        continue; // a short line: the cache check makes this unreachable
       Def d;
       d.isFunc = flags[0] == 'f';
       d.local = flags[1] == 'l';
