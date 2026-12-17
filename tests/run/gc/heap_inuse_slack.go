@@ -15,9 +15,11 @@ type obj struct{ a [6]uint64 } // 48 bytes
 
 var keep []*obj
 
-// fill allocates the objects and keeps one in eight. The slice of all of
-// them lives in its frame only, which is gone when main collects (a dead
-// slot of main's frame could still hold it in a dev build).
+// fill allocates the objects and keeps one in eight. It clears the slice
+// of all of them before it returns: the test checks the accounting of
+// spans, and a stale word that still points at the slice (a dead slot of a
+// frame, or a word a conservative scan reads on wasm) would keep every
+// object alive.
 //
 //go:noinline
 func fill() {
@@ -29,6 +31,7 @@ func fill() {
 	for i := 0; i < n; i += 8 {
 		keep = append(keep, all[i])
 	}
+	clear(all)
 }
 
 func main() {
