@@ -113,9 +113,6 @@ func typeequal(t *rtabi.Type, p, q unsafe.Pointer) bool
 //go:linkname assertE2I runtime.assertE2I
 func assertE2I(inter *rtabi.InterfaceType, t *rtabi.Type) *rtabi.Itab
 
-//go:linkname makeslice runtime.makeslice
-func makeslice(et *rtabi.Type, len, cap int) unsafe.Pointer
-
 //go:linkname growslice runtime.growslice
 func growslice(et *rtabi.Type, oldPtr unsafe.Pointer, oldLen, oldCap, newLen int) sliceHeader
 
@@ -1552,7 +1549,9 @@ func MakeSlice(typ Type, len, cap int) Value {
 	if len > cap {
 		panic("reflect.MakeSlice: len > cap")
 	}
-	s := sliceHeader{makeslice(typ.Elem().common(), len, cap), len, cap}
+	// As gc: the array comes from unsafe_NewArray, whose size check panics
+	// with "allocation size out of range" (tests/wasm/bigsize).
+	s := sliceHeader{unsafe_NewArray(typ.Elem().common(), cap), len, cap}
 	return Value{typ.common(), unsafe.Pointer(&s), flagIndir | flag(Slice)}
 }
 
