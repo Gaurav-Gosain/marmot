@@ -203,7 +203,11 @@ public:
 
   // Keeps the cache under MARMOT_CACHE_MAX_MB (default 4096): a running
   // total in <dir>/.size; past the limit, a scan deletes the least recently
-  // used entries down to 75% of it.
+  // used keys down to 75% of it. A key's files (KEY.o, KEY.pcln,
+  // KEY.t0parts, ...) go together, the group used last kept longest: a
+  // reader that finds one file of a key finds them all, so eviction never
+  // leaves half an entry (an object without its pc table fragment gave
+  // another executable than a clean build).
   void evict() {
     if (!enabled())
       return;
@@ -219,29 +223,37 @@ public:
       (*buf)->getBuffer().trim().getAsInteger(10, total);
     total += written;
     if (total > limit) {
-      struct Entry {
-        std::string path;
-        uint64_t size;
+      struct Group {
+        std::vector<std::pair<std::string, uint64_t>> files; // path, size
         sys::TimePoint<> used;
       };
-      std::vector<Entry> entries;
+      StringMap<Group> groups;
       total = 0;
       std::error_code ec;
       for (sys::fs::recursive_directory_iterator it(dir, ec), end; it != end && !ec;
            it.increment(ec)) {
         sys::fs::file_status st;
+        StringRef name = sys::path::filename(it->path());
         if (sys::fs::status(it->path(), st) || st.type() != sys::fs::file_type::regular_file ||
-            sys::path::filename(it->path()) == ".size")
+            name == ".size")
           continue;
-        entries.push_back({it->path(), st.getSize(), st.getLastModificationTime()});
+        // KEY.kind, or KEY.kind.tmpXXXXXX while put writes it.
+        Group &g = groups[name.split('.').first];
+        g.files.push_back({it->path(), st.getSize()});
+        g.used = std::max(g.used, st.getLastModificationTime());
         total += st.getSize();
       }
-      llvm::sort(entries, [](const Entry &a, const Entry &b) { return a.used < b.used; });
-      for (const Entry &e : entries) {
+      std::vector<Group *> order;
+      order.reserve(groups.size());
+      for (auto &g : groups)
+        order.push_back(&g.second);
+      llvm::sort(order, [](const Group *a, const Group *b) { return a->used < b->used; });
+      for (const Group *g : order) {
         if (total <= limit * 3 / 4)
           break;
-        if (!sys::fs::remove(e.path))
-          total -= e.size;
+        for (const auto &[p, size] : g->files)
+          if (!sys::fs::remove(p))
+            total -= size;
       }
     }
     std::error_code ec;
