@@ -23,6 +23,7 @@ import (
 
 	"github.com/Gaurav-Gosain/marmot/internal/cgo"
 	"github.com/Gaurav-Gosain/marmot/internal/genapi"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 	"github.com/Gaurav-Gosain/marmot/internal/rtexport"
 	"github.com/Gaurav-Gosain/marmot/internal/target"
 	"golang.org/x/tools/go/gcexportdata"
@@ -361,7 +362,9 @@ func (st *incrState) writeCache(key string, tpkg *types.Package, m *pkgMeta) err
 	if err := os.MkdirAll(st.cacheDir, 0o755); err != nil {
 		return err
 	}
-	if err := writeAtomic(st.exportPath(key), data); err != nil {
+	// The export data carries a check (rootdir.WriteEntry): a damaged
+	// entry reads as a miss, and the package is checked from source.
+	if err := rootdir.WriteEntry(st.exportPath(key), data); err != nil {
 		return err
 	}
 	js, _ := json.Marshal(m)
@@ -400,12 +403,11 @@ func writeAtomic(path string, data []byte) error {
 
 // importFromCache reads the export data of p.
 func (st *incrState) importFromCache(p *packages.Package, key string) (*types.Package, error) {
-	f, err := os.Open(st.exportPath(key))
-	if err != nil {
-		return nil, err
+	data, ok := rootdir.ReadEntry(st.exportPath(key))
+	if !ok {
+		return nil, fmt.Errorf("export data of %s: missing or damaged", p.PkgPath)
 	}
-	defer func() { _ = f.Close() }() // read only
-	return gcexportdata.Read(f, st.fset, st.importsOf(p), p.PkgPath)
+	return gcexportdata.Read(bytes.NewReader(data), st.fset, st.importsOf(p), p.PkgPath)
 }
 
 // importsOf is the package map gcexportdata reads p's export data with:

@@ -158,7 +158,10 @@ func (b *build) upToDate(stamp, out string) bool {
 		return false
 	}
 	touch(cached)
-	return copyExe(cached, out) == nil
+	// Check the copy, not the entry: another build may replace the entry
+	// between a check and the copy. A damaged entry (or one without its
+	// check file) is a miss: the build links again and overwrites out.
+	return copyExe(cached, out) == nil && rootdir.MatchesCheck(out, cached+".ck")
 }
 
 // saveStamp records out as the result of the build with this stamp.
@@ -173,9 +176,14 @@ func (b *build) saveStamp(stamp, out string) {
 	if err := copyExe(out, tmp); err != nil {
 		b.logf("executable cache: %v", err)
 		_ = os.Remove(tmp) // best effort: the temp file of a failed copy
+	} else if ck, err := rootdir.FileCheck(tmp); err != nil {
+		b.logf("executable cache: %v", err)
+		_ = os.Remove(tmp) // as above
 	} else if err := os.Rename(tmp, cached); err != nil {
 		b.logf("executable cache: %v", err)
 		_ = os.Remove(tmp) // as above
+	} else if err := rootdir.WriteCheck(cached, ck); err != nil {
+		b.logf("executable cache: %v", err) // the entry reads as a miss
 	}
 }
 
@@ -345,9 +353,13 @@ func (b *build) cachedModule(k string) (string, bool) {
 	if b.pins == nil || cacheChaos == "nopin" {
 		// Without pins: the entry itself (cachedParts runs the chaos of
 		// "nopin" after it has read the header).
-		return p, rootdir.Use(b.cfg.Root, p)
+		return p, rootdir.Use(b.cfg.Root, p) && rootdir.EntryOK(p)
 	}
-	return b.pins.Pin(p)
+	q, ok := b.pins.Pin(p)
+	// The pin holds the data the backend will read: check it against the
+	// entry's check file. A damaged entry, or one that another build
+	// replaced between the pin and the check, is a miss.
+	return q, ok && rootdir.MatchesCheck(q, p+".ck")
 }
 
 // saveModule stores the MLIR text of the package with key k and returns
@@ -372,9 +384,13 @@ func (b *build) saveModule(k, esc string, segs [][]byte) string {
 	if esc != "" {
 		head = append([]byte(escHeader+esc+"\n"), head...)
 	}
-	if writeModuleFile(p, head, segs) != nil {
+	ck, err := writeModuleFileChecked(p, head, segs)
+	if err != nil {
 		return ""
 	}
+	// Without its check file the entry reads as a miss: a failed write
+	// costs a compile, not a wrong build.
+	_ = rootdir.WriteCheck(p, ck)
 	if b.pins == nil || cacheChaos == "nopin" {
 		return p
 	}

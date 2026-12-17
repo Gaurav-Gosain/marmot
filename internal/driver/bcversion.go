@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/Gaurav-Gosain/marmot/internal/cgo"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // The runtime bitcode (rtcore.bc) is linked into -release programs by the
@@ -84,7 +85,7 @@ func (b *build) backendLLVMVersion() string {
 	be := b.backendPath()
 	sum := sha256.Sum256([]byte(cgo.FileSig(be)))
 	file := filepath.Join(b.cfg.Root, "build", "cache", "llvm-version-"+hex.EncodeToString(sum[:12]))
-	if data, err := os.ReadFile(file); err == nil {
+	if data, ok := rootdir.ReadEntry(file); ok {
 		return strings.TrimSpace(string(data))
 	}
 	out, err := exec.Command(be, "--version").CombinedOutput()
@@ -96,9 +97,7 @@ func (b *build) backendLLVMVersion() string {
 		return ""
 	}
 	v := string(m[1])
-	if os.MkdirAll(filepath.Dir(file), 0o755) == nil {
-		_ = os.WriteFile(file, []byte(v+"\n"), 0o644) // a cache: a failed write runs --version next time
-	}
+	_ = rootdir.WriteEntry(file, []byte(v+"\n")) // a cache: a failed write runs --version next time
 	return v
 }
 

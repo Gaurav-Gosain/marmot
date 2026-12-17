@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // aliasTypes gives the struct types a module text repeats a name: each
@@ -217,11 +219,19 @@ func writeAliasSegs(w io.Writer, segs [][]byte) error {
 // types aliased, to path, atomically (a temporary file renamed into place),
 // through a buffer.
 func writeModuleFile(path string, head []byte, segs [][]byte) error {
+	_, err := writeModuleFileChecked(path, head, segs)
+	return err
+}
+
+// writeModuleFileChecked is writeModuleFile that also returns the check of
+// the file (rootdir.FileCheck), for a cache entry's check file.
+func writeModuleFileChecked(path string, head []byte, segs [][]byte) (string, error) {
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp*")
 	if err != nil {
-		return err
+		return "", err
 	}
-	bw := bufio.NewWriterSize(f, 1<<20)
+	ck := rootdir.NewChecker()
+	bw := bufio.NewWriterSize(io.MultiWriter(f, ck), 1<<20)
 	_, err = bw.Write(head)
 	if err == nil {
 		err = writeAliasSegs(bw, segs)
@@ -240,6 +250,7 @@ func writeModuleFile(path string, head []byte, segs [][]byte) error {
 	}
 	if err != nil {
 		_ = os.Remove(f.Name()) // best effort: the temporary file of a failed write
+		return "", err
 	}
-	return err
+	return ck.Check(), nil
 }

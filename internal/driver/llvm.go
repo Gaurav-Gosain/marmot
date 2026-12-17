@@ -140,12 +140,12 @@ var reClangVersion = regexp.MustCompile(`clang version ([0-9][0-9A-Za-z.+-]*)`)
 func (b *build) clangVersion(clang string) string {
 	sum := sha256.Sum256([]byte(clang + " " + cgo.FileSig(clang)))
 	file := filepath.Join(b.cfg.Root, "build", "cache", "clang-version-"+hex.EncodeToString(sum[:12]))
-	if data, err := os.ReadFile(file); err == nil {
+	if data, ok := rootdir.ReadEntry(file); ok {
 		return strings.TrimSpace(string(data))
 	}
 	v := clangVersionOf(clang)
-	if v != "" && os.MkdirAll(filepath.Dir(file), 0o755) == nil {
-		_ = os.WriteFile(file, []byte(v+"\n"), 0o644) // a cache: a failed write runs --version next time
+	if v != "" {
+		_ = rootdir.WriteEntry(file, []byte(v+"\n")) // a cache: a failed write runs --version next time
 	}
 	return v
 }

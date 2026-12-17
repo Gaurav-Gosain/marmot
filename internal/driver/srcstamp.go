@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // Source stamps tie build/bin/marmot-backend and each runtime core library
@@ -92,7 +94,7 @@ func (p srcPart) srcHash(root string) (string, error) {
 	}
 	key := hex.EncodeToString(fp.Sum(nil))
 	cache := filepath.Join(root, "build", "cache", "srcstamp-"+p.name)
-	if b, err := os.ReadFile(cache); err == nil {
+	if b, ok := rootdir.ReadEntry(cache); ok {
 		if k, h, ok := strings.Cut(strings.TrimSpace(string(b)), " "); ok && k == key {
 			return h, nil
 		}
@@ -101,12 +103,7 @@ func (p srcPart) srcHash(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(cache), 0o755); err == nil {
-		tmp := fmt.Sprintf("%s.%d", cache, os.Getpid())
-		if os.WriteFile(tmp, []byte(key+" "+sum+"\n"), 0o644) == nil {
-			_ = os.Rename(tmp, cache) // only a cache
-		}
-	}
+	_ = rootdir.WriteEntry(cache, []byte(key+" "+sum+"\n")) // only a cache
 	return sum, nil
 }
 
