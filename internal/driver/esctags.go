@@ -52,10 +52,10 @@ func (b *build) escapeTags(lp *loader.Program, cg *codegen.Program, pkgs []*ssa.
 		wg.Go(func() {
 			defer close(done[i])
 			var imports []string
-			for _, imp := range pkgs[i].Pkg.Imports() {
-				if j, ok := index[imp.Path()]; ok && j != i {
+			for _, path := range importPaths(pkgs[i], byPath) {
+				if j, ok := index[path]; ok && j != i {
 					<-done[j]
-					imports = append(imports, imp.Path())
+					imports = append(imports, path)
 				}
 			}
 			slots <- struct{}{}
@@ -72,6 +72,26 @@ func (b *build) escapeTags(lp *loader.Program, cg *codegen.Program, pkgs []*ssa.
 		b.escHash[sp.Pkg.Path()] = tags[i].Hash()
 	}
 	cg.SetImportTags(byPkg)
+}
+
+// importPaths returns the package paths sp imports, from go list (as
+// importTagsKey does). The types package's Imports is no good here: a
+// package loaded from export data lists only the packages its exported
+// API names (sync/atomic loses unsafe), so the tag key of a warm build
+// differed from the cold build's that wrote the entry, every package
+// missed its cached tags, and the build loaded them all from source again.
+func importPaths(sp *ssa.Package, byPath map[string]*packages.Package) []string {
+	var out []string
+	if p := byPath[sp.Pkg.Path()]; p != nil {
+		for _, imp := range p.Imports {
+			out = append(out, imp.PkgPath)
+		}
+		return out
+	}
+	for _, imp := range sp.Pkg.Imports() {
+		out = append(out, imp.Path())
+	}
+	return out
 }
 
 // depTagsSig is the part of a package's tag cache key that comes from the

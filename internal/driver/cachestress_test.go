@@ -25,13 +25,6 @@ func TestCacheStress(t *testing.T) {
 	if testing.Short() || os.Getenv("MARMOT_TEST_SLOW") != "1" {
 		t.Skip("builds a program about 12 times: set MARMOT_TEST_SLOW=1 to run it")
 	}
-	if os.Getenv("MARMOT_TEST_KNOWN") != "1" {
-		// Known failure: the first try of each warm build misses the
-		// cached escape tags of every package, so the build tries again
-		// from source and its first "cache pins" line counts 0 links.
-		// Fails the same on main a3c496da. MARMOT_TEST_KNOWN=1 runs it.
-		t.Skip("known failure: warm builds miss the cached escape tags on the first try. Set MARMOT_TEST_KNOWN=1 to run it")
-	}
 	real, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
