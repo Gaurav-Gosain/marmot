@@ -6,9 +6,9 @@
 #include <stdlib.h>  // exit
 #endif
 
-static int32_t g_argc;
-static char **g_argv;
-static char **g_envp;
+RT_DATA static int32_t g_argc;
+RT_ROOT static char **g_argv;
+RT_ROOT static char **g_envp;
 
 RT_API int32_t rt_argc(void) { return g_argc; }
 RT_API char **rt_argv(void) { return g_argv; }

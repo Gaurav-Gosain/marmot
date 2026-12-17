@@ -16,9 +16,9 @@
 #include <unistd.h>
 #endif
 
-static int pcln_state;  // 0 not tried, 1 in progress, 2 done
-static const uint8_t *pcln_table;
-static intptr_t pcln_len;
+RT_DATA static int pcln_state;  // 0 not tried, 1 in progress, 2 done
+RT_ROOT static const uint8_t *pcln_table;
+RT_NOTPTR static intptr_t pcln_len;
 static uintptr_t pcln_base;
 
 #if RT_OS_DARWIN
@@ -87,7 +87,7 @@ static void pcln_find(void) {
 // payload, which the table's offsets are relative to.
 extern int32_t rt_wasm_host_pcln(void *ptr, int32_t cap) __attribute__((weak));
 extern int32_t rt_wasm_host_callers(uint32_t *buf, int32_t max) __attribute__((weak));
-static uint32_t wasm_code_start;
+RT_DATA static uint32_t wasm_code_start;
 
 static void pcln_find(void) {
   if (!rt_wasm_host_pcln) return;
@@ -302,10 +302,10 @@ RT_API uint32_t rt_pcln_stackmap(const uint8_t *t, intptr_t len, uintptr_t base,
 }
 
 // The running binary's table, when it has stack maps (version 4 or 5).
-static int sm_state;  // 0 not looked, 1 no maps, 2 maps
-static const uint8_t *sm_t;
-static intptr_t sm_len;
-static uintptr_t sm_base;
+RT_DATA static int sm_state;  // 0 not looked, 1 no maps, 2 maps
+RT_ROOT static const uint8_t *sm_t;
+RT_NOTPTR static intptr_t sm_len;
+RT_NOTPTR static uintptr_t sm_base;
 
 bool pcln_has_stackmaps(void) {
   int s = __atomic_load_n(&sm_state, __ATOMIC_ACQUIRE);

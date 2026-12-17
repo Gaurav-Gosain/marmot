@@ -382,8 +382,8 @@ RT_API void rt_sha512_block(uint64_t h[8], const uint8_t *p, intptr_t n) {
 
 // ---- CRC32 (hash/crc32) ----
 
-static uint32_t crc_table[2][256];
-static _Atomic int crc_table_ready;
+RT_DATA static uint32_t crc_table[2][256];
+RT_DATA static _Atomic int crc_table_ready;
 
 static void crc_tables(void) {
   const uint32_t poly[2] = {0xEDB88320u, 0x82F63B78u};  // IEEE, Castagnoli (reflected)

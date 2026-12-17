@@ -14,9 +14,9 @@
 
 uint64_t sched_progress(void);
 
-static int64_t wd_secs = 10;
-static int64_t wd_after;  // MARMOT_DUMP_AFTER, 0: off
-static bool wd_exit;
+RT_DATA static int64_t wd_secs = 10;
+RT_DATA static int64_t wd_after;  // MARMOT_DUMP_AFTER, 0: off
+RT_DATA static bool wd_exit;
 
 static void watchdog(void *arg) {
   (void)arg;

@@ -29,18 +29,18 @@ typedef struct {
   mp_bucket *b;
 } mp_obj;
 
-static rt_spin mp_lock;
-static mp_bucket *mp_tab[4096];
-static mp_bucket *mp_all;
-static intptr_t mp_nbuckets;
-static mp_obj *mp_objs;  // open addressing, power of two
-uintptr_t memprof_cap;  // sampled object table size (0: nothing sampled yet)
-static uintptr_t mp_used;
+RT_DATA static rt_spin mp_lock;
+RT_ROOT static mp_bucket *mp_tab[4096];
+RT_ROOT static mp_bucket *mp_all;
+RT_NOTPTR static intptr_t mp_nbuckets;
+RT_ROOT static mp_obj *mp_objs;  // open addressing, power of two
+RT_NOTPTR uintptr_t memprof_cap;  // sampled object table size (0: nothing sampled yet)
+RT_NOTPTR static uintptr_t mp_used;
 #define mp_cap memprof_cap
 #if !RT_MSAMPLE
-static _Atomic uint64_t mp_next;  // stat_total_alloc value of the next sample
+RT_DATA static _Atomic uint64_t mp_next;  // stat_total_alloc value of the next sample
 #endif
-static int64_t *mp_rate;          // Go's runtime.MemProfileRate (NULL before it registers)
+RT_ROOT static int64_t *mp_rate;          // Go's runtime.MemProfileRate (NULL before it registers)
 
 RT_API void rt_memprof_init(int64_t *rate) { mp_rate = rate; }
 

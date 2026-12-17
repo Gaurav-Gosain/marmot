@@ -46,15 +46,15 @@ typedef struct rcache {
   int32_t nchunks;
 } rcache;
 
-static rt_spin region_lock;  // pool, registry, region structure allocation
-static rchunk *pool;          // free 64 KiB chunks
-static int32_t npool;
-static rchunk *bigpool;       // free dedicated chunks (bigger than 64 KiB)
-static rchunk *poisoned;      // MARMOT_POISON: freed chunks, never reused
-static rchunk **registry;
-static intptr_t nregistry, capregistry;
-static fixalloc region_alloc;
-static bool region_inited;
+RT_DATA static rt_spin region_lock;  // pool, registry, region structure allocation
+RT_ROOT static rchunk *pool;          // free 64 KiB chunks
+RT_DATA static int32_t npool;
+RT_ROOT static rchunk *bigpool;       // free dedicated chunks (bigger than 64 KiB)
+RT_ROOT static rchunk *poisoned;      // MARMOT_POISON: freed chunks, never reused
+RT_ROOT static rchunk **registry;
+RT_NOTPTR static intptr_t nregistry, capregistry;
+RT_ROOT static fixalloc region_alloc;
+RT_DATA static bool region_inited;
 
 INLINE uintptr_t chunk_data(rchunk *c) { return (uintptr_t)(c + 1); }
 

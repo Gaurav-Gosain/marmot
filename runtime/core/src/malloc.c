@@ -15,32 +15,32 @@
 
 #include "malloc.h"
 
-uint8_t rt_size_to_class8[1024 / 8 + 1];
-uint8_t rt_size_to_class128[(MAX_SMALL - 1024) / 128 + 1];
-uint32_t rt_class_size[NUM_CLASSES];
-static uint8_t class_npages[NUM_CLASSES];
+RT_DATA uint8_t rt_size_to_class8[1024 / 8 + 1];
+RT_DATA uint8_t rt_size_to_class128[(MAX_SMALL - 1024) / 128 + 1];
+RT_DATA uint32_t rt_class_size[NUM_CLASSES];
+RT_DATA static uint8_t class_npages[NUM_CLASSES];
 
-uintptr_t rt_arena_start, rt_arena_used, rt_arena_end;
-mspan **rt_pagemap;
-uint64_t *rt_heapbits;
-static uintptr_t meta_committed;  // arena bytes whose pagemap and heapbits are committed
+RT_NOTPTR uintptr_t rt_arena_start, rt_arena_used, rt_arena_end;
+RT_ROOT mspan **rt_pagemap;
+RT_ROOT uint64_t *rt_heapbits;
+RT_NOTPTR static uintptr_t meta_committed;  // arena bytes whose pagemap and heapbits are committed
 
-rt_spin heap_lock;
-mspan **allspans;
-int32_t nallspans;
-static int32_t capallspans;
-_Atomic uint64_t heap_live;
+RT_DATA rt_spin heap_lock;
+RT_ROOT mspan **allspans;
+RT_DATA int32_t nallspans;
+RT_DATA static int32_t capallspans;
+RT_DATA _Atomic uint64_t heap_live;
 #if RT_OS_DARWIN
 bool rt_madv_reuse;  // unless MARMOT_MADV_REUSE=0 (os_reuse)
 #endif
-uint64_t heap_sys, heap_released;
-uint64_t heap_inuse;  // bytes of spans that hold objects (gc's HeapInuse), under heap_lock
-_Atomic uint64_t stat_mallocs, stat_total_alloc, stat_frees;
-uint64_t next_gc = 4 << 20;
-uint64_t gc_trigger = 4 << 20;  // heap_live that starts a cycle (next_gc unless marking is concurrent)
-int32_t gc_percent = 100;
-int64_t rt_gcstress;
-static _Atomic int64_t gcstress_count;
+RT_DATA uint64_t heap_sys, heap_released;
+RT_DATA uint64_t heap_inuse;  // bytes of spans that hold objects (gc's HeapInuse), under heap_lock
+RT_DATA _Atomic uint64_t stat_mallocs, stat_total_alloc, stat_frees;
+RT_DATA uint64_t next_gc = 4 << 20;
+RT_DATA uint64_t gc_trigger = 4 << 20;  // heap_live that starts a cycle (next_gc unless marking is concurrent)
+RT_DATA int32_t gc_percent = 100;
+RT_DATA int64_t rt_gcstress;
+RT_DATA static _Atomic int64_t gcstress_count;
 
 // holds_rtmutex: this M holds or waits for an rt_mutex (lock.c).
 INLINE bool holds_rtmutex(void) {
@@ -48,20 +48,20 @@ INLINE bool holds_rtmutex(void) {
   return m && m->rtlocks > 0;
 }
 
-static mspan empty_span;  // alloc_cache 0: always takes the slow path
-static fixalloc span_alloc;
-static fixalloc bits_alloc[5];  // 1, 2, 4, 8, 16 words
-static mcache *all_mcaches[257];
-static int32_t nmcaches;
-static uint8_t zerobase[16];
+RT_ROOT static mspan empty_span;  // alloc_cache 0: always takes the slow path
+RT_ROOT static fixalloc span_alloc;
+RT_ROOT static fixalloc bits_alloc[5];  // 1, 2, 4, 8, 16 words
+RT_ROOT static mcache *all_mcaches[257];
+RT_DATA static int32_t nmcaches;
+RT_DATA static uint8_t zerobase[16];
 // Central lists per span class: spans with free objects and full spans.
-static mspan *central_partial[NUM_SPANCLASS];
-static mspan *central_full[NUM_SPANCLASS];
+RT_ROOT static mspan *central_partial[NUM_SPANCLASS];
+RT_ROOT static mspan *central_full[NUM_SPANCLASS];
 
 // Page heap free lists: exact sizes below 128 pages, one list for larger.
 #define FREE_EXACT 128
-static mspan *free_exact[FREE_EXACT];
-static mspan *free_large;
+RT_ROOT static mspan *free_exact[FREE_EXACT];
+RT_ROOT static mspan *free_large;
 
 // ---- size classes ----
 
@@ -174,7 +174,7 @@ static void arena_init(void) {
 
 // ---- card table ----
 
-uint8_t *rt_card_table;  // hidden (rt.h)
+RT_ROOT uint8_t *rt_card_table;  // hidden (rt.h)
 static uintptr_t card_table_size;
 
 // 128 MiB of address space, mapped read-write and backed on first write

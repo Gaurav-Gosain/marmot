@@ -41,8 +41,8 @@ void rt_throw(const char *msg) { rt_fatal(msg, __builtin_strlen(msg)); }
 
 // runtime/debug.SetCrashOutput: once a fatal report starts (rt_crash_begin),
 // os_write_err also writes everything to this descriptor, as gc does.
-int rt_crash_fd = -1;
-_Atomic bool rt_crashing;
+RT_DATA int rt_crash_fd = -1;
+RT_DATA _Atomic bool rt_crashing;
 
 RT_API uintptr_t rt_set_crash_fd(uintptr_t fd) {
   int old = __atomic_exchange_n(&rt_crash_fd, fd == ~(uintptr_t)0 ? -1 : (int)fd, __ATOMIC_ACQ_REL);
@@ -55,7 +55,7 @@ RT_API uintptr_t rt_set_crash_fd(uintptr_t fd) {
 // owner may call again: a report that ends in rt_throw does. The token is the
 // goroutine, not the thread, because a goroutine can move to another M while
 // it prints its report.
-static _Atomic uintptr_t crash_owner;
+RT_NOTPTR static _Atomic uintptr_t crash_owner;
 static _Thread_local char crash_thread;  // the token of a thread without an M
 
 RT_API void rt_crash_begin(void) {
@@ -99,7 +99,7 @@ int64_t rt_atoi(const char *s, bool *ok) {
 }
 
 // wyrand on a per-M state, or a global one before Ms exist.
-static _Atomic uint64_t global_rand = 0x9E3779B97F4A7C15ull;
+RT_DATA static _Atomic uint64_t global_rand = 0x9E3779B97F4A7C15ull;
 
 uint64_t rt_fastrand(void) {
   rt_m *m = getm();
@@ -116,8 +116,8 @@ uint64_t rt_fastrand(void) {
 
 // ---- persistent allocation ----
 
-static rt_spin persist_lock;
-static uint8_t *persist_cur, *persist_end;
+RT_DATA static rt_spin persist_lock;
+RT_ROOT static uint8_t *persist_cur, *persist_end;
 
 void *persistent_alloc(uintptr_t size, uintptr_t align) {
   if (align == 0) align = 8;

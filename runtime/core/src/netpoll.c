@@ -45,16 +45,16 @@ typedef struct polldesc {
 #endif
 } polldesc;
 
-static rt_spin pd_lock;
-static polldesc *pd_free;
-static int poll_fd = -1;
+RT_DATA static rt_spin pd_lock;
+RT_ROOT static polldesc *pd_free;
+RT_DATA static int poll_fd = -1;
 #if RT_OS_LINUX
 static int break_fd = -1;
 #endif
-static rt_spin init_lock;
-_Atomic int32_t netpoll_waiters;
-_Atomic int32_t netpoll_blocked;
-_Atomic int64_t netpoll_last;
+RT_DATA static rt_spin init_lock;
+RT_DATA _Atomic int32_t netpoll_waiters;
+RT_DATA _Atomic int32_t netpoll_blocked;
+RT_DATA _Atomic int64_t netpoll_last;
 
 static void netpoll_init(void) {
   if (__atomic_load_n(&poll_fd, __ATOMIC_ACQUIRE) >= 0) return;
@@ -159,10 +159,10 @@ _Static_assert(sizeof(wasi_sub) == 48 && sizeof(wasi_ev) == 32, "poll_oneoff rec
 
 enum { WASI_EINTR = 27, WASI_CLOCK_MONOTONIC = 1 };
 
-static polldesc *pd_all;  // open descriptors (pd_lock)
-static wasi_sub *wsubs;   // one per waiting goroutine, and the timeout
-static wasi_ev *wevs;
-static uint32_t wcap;
+RT_ROOT static polldesc *pd_all;  // open descriptors (pd_lock)
+RT_ROOT static wasi_sub *wsubs;   // one per waiting goroutine, and the timeout
+RT_ROOT static wasi_ev *wevs;
+RT_DATA static uint32_t wcap;
 
 // One poll_oneoff: one subscription for each goroutine that waits, and a
 // clock for ns >= 0. One thread: nothing changes the waiters meanwhile.

@@ -20,15 +20,15 @@
 
 #define POISON_BYTE 0xFA
 
-bool rt_poison;
+RT_DATA bool rt_poison;
 
 typedef struct qent {
   uintptr_t p, size;
 } qent;
 
-static rt_spin qlock;
-static qent *qtab;
-static uintptr_t qlen, qcap;
+RT_DATA static rt_spin qlock;
+RT_ROOT static qent *qtab;
+RT_NOTPTR static uintptr_t qlen, qcap;
 
 static void qadd(uintptr_t p, uintptr_t size) {
   spin_lock(&qlock);

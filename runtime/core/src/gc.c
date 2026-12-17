@@ -15,15 +15,15 @@
 
 #include "malloc.h"
 
-static rt_mutex gc_mu;
+RT_DATA static rt_mutex gc_mu;
 uint32_t gc_mu_state(void) { return __atomic_load_n((uint32_t *)&gc_mu.state, __ATOMIC_RELAXED); }
-static int gc_trace;  // MARMOT_GCTRACE: 1 a line per cycle, 2 also the heap by size class
-static bool gc_trace_marmot;  // MARMOT_GCTRACE set (gc_trace is also 1 for GODEBUG gctrace)
-static _Atomic uint64_t num_gc;
+RT_DATA static int gc_trace;  // MARMOT_GCTRACE: 1 a line per cycle, 2 also the heap by size class
+RT_DATA static bool gc_trace_marmot;  // MARMOT_GCTRACE set (gc_trace is also 1 for GODEBUG gctrace)
+RT_DATA static _Atomic uint64_t num_gc;
 // gc_done: bumped after each cycle has released gc_mu, a futex word for the
 // allocations that wait for a cycle (gc_wait_mu).
-static _Atomic uint32_t gc_done;
-static uint64_t pause_total_ns;
+RT_DATA static _Atomic uint32_t gc_done;
+RT_DATA static uint64_t pause_total_ns;
 
 // gc_wait_mu takes gc_mu for an allocation that wants a cycle, or returns
 // false once a cycle ended while it waited (gc_done moved from seq): that
@@ -46,12 +46,12 @@ static bool gc_wait_mu(uint32_t seq) {
 // Set while marking runs beside the program (MARMOT_GC_CONC=1), from the
 // first stop of a cycle to the second: pointer stores call rt_wb and new
 // objects are allocated black.
-volatile uint8_t rt_gc_marking;  // hidden (rt.h)
+RT_DATA volatile uint8_t rt_gc_marking;  // hidden (rt.h)
 // Weak: package main of a program with a barrier defines it (rt.h).
 __attribute__((weak)) const uint8_t rt_wb_kind = RT_WB_NONE;
 static int gc_conc;              // MARMOT_GC_CONC=1
 static _Atomic int32_t gc_cycle; // a concurrent cycle is between its two stops
-uint64_t gc_conc_cycles;         // cycles that marked beside the program (tests)
+RT_DATA uint64_t gc_conc_cycles;         // cycles that marked beside the program (tests)
 // Pacer state (set_goal).
 static uint64_t pace_mark_alloc;  // average bytes allocated during a concurrent mark
 static uint64_t pace_last_alloc;  // bytes allocated during the last concurrent mark
@@ -60,17 +60,17 @@ static int64_t pace_last_end;     // end of the last cycle
 static int64_t last_pause_ns;     // the world stopped this long in the last forced cycle
 static bool pace_adapt = true;
 static int32_t pace_percent;      // the percent the last goal used
-uint64_t gc_pace_waits;           // allocations that reached the goal during a mark (tests, trace)
-uint64_t gc_lock_skips;  // allocations that did not wait for a concurrent cycle: their M held an rt_mutex
+RT_DATA uint64_t gc_pace_waits;           // allocations that reached the goal during a mark (tests, trace)
+RT_DATA uint64_t gc_lock_skips;  // allocations that did not wait for a concurrent cycle: their M held an rt_mutex
 
 // ---- registered roots ----
 
 typedef struct {
   uintptr_t lo, hi;
 } range;
-static range *roots;
-static int32_t nroots, caproots;
-static rt_spin roots_lock;
+RT_ROOT static range *roots;
+RT_DATA static int32_t nroots, caproots;
+RT_DATA static rt_spin roots_lock;
 
 RT_API void rt_gc_add_roots(void *start, void *end) {
   spin_lock(&roots_lock);
@@ -98,14 +98,14 @@ typedef struct {
   uintptr_t cleanup;
 } finrec;
 
-static rt_spin fin_lock;
-static finrec *fintab;      // open addressing, obj 0 = empty, 1 = deleted
-static uintptr_t fincap, finlen, finused;
-static finrec *finq;        // queued to run, GC roots
-static uintptr_t finqlen, finqcap;
-static rt_g *fing;
-static bool fing_parked;
-static _Atomic bool fin_running;  // the finalizer goroutine runs a finalizer
+RT_DATA static rt_spin fin_lock;
+RT_ROOT static finrec *fintab;      // open addressing, obj 0 = empty, 1 = deleted
+RT_NOTPTR static uintptr_t fincap, finlen, finused;
+RT_ROOT static finrec *finq;        // queued to run, GC roots
+RT_NOTPTR static uintptr_t finqlen, finqcap;
+RT_ROOT static rt_g *fing;
+RT_DATA static bool fing_parked;
+RT_DATA static _Atomic bool fin_running;  // the finalizer goroutine runs a finalizer
 
 static uintptr_t fin_hash(uintptr_t obj, uintptr_t cap) {
   return (uintptr_t)((obj >> 3) * 0x9E3779B97F4A7C15ull) & (cap - 1);
@@ -230,9 +230,9 @@ bool gc_has_finalizers(void) { return finlen > 0; }
 // returns every free span to the OS: one wakeup after a burst, none while
 // the program stays idle (nothing allocated since that collection).
 
-static _Atomic uint64_t gc_alloc_mark;  // stat_total_alloc at the last collection
-static rt_g *idle_gc_g;
-static _Atomic uint32_t idle_gc_parked;  // 1 while idle_gc_g waits to be readied
+RT_DATA static _Atomic uint64_t gc_alloc_mark;  // stat_total_alloc at the last collection
+RT_ROOT static rt_g *idle_gc_g;
+RT_DATA static _Atomic uint32_t idle_gc_parked;  // 1 while idle_gc_g waits to be readied
 
 // Bytes allocated since the last collection, past which an idle program
 // is worth one collection.
@@ -240,7 +240,7 @@ static _Atomic uint32_t idle_gc_parked;  // 1 while idle_gc_g waits to be readie
 
 static void idle_gc_park_done(void *arg) { atomic_store(&idle_gc_parked, 1); }
 
-static _Atomic bool idle_done;  // the idle collection ran since the last other collection
+RT_DATA static _Atomic bool idle_done;  // the idle collection ran since the last other collection
 
 static void idle_gc_proc(void *arg) {
   for (;;) {
@@ -287,7 +287,7 @@ void gc_idle_init(void) { idle_gc_g = new_system_g(idle_gc_proc, NULL); }
 // it once, with the world stopped and before marking starts, as gc's
 // clearpool in gcStart: pools drop their victim caches and move their
 // contents there, so pooled objects survive one collection.
-static void (*_Atomic poolcleanup_fn)(void);
+RT_DATA static void (*_Atomic poolcleanup_fn)(void);
 
 RT_API void rt_gc_set_poolcleanup(void (*fn)(void)) { atomic_store(&poolcleanup_fn, fn); }
 
@@ -357,20 +357,20 @@ typedef struct gcw {
 // writable data as roots, and the counters here change while it marks. On
 // wasm32, where the heap starts at a low address, a counter such as
 // marked_bytes read as a pointer into the heap and kept objects alive.
-static gcw *workers;
-static rt_spin wlock;
-static wbuf *_Atomic wfull;
-static wbuf *wempty;
-static _Atomic int32_t wnidle;
+RT_ROOT static gcw *workers;
+RT_DATA static rt_spin wlock;
+RT_ROOT static wbuf *_Atomic wfull;
+RT_ROOT static wbuf *wempty;
+RT_DATA static _Atomic int32_t wnidle;
 // Workers that joined this mark phase. Only grows during a phase: the
 // collector starts alone and helpers join if they get a CPU while the phase
 // is open, so a busy machine never makes the collector wait for them.
-static _Atomic int32_t wactive;
-static int32_t gc_nhelpers = -1;     // helper threads (not counting the collector)
-static uint64_t last_live;           // heap_live after the previous collection
-static _Atomic uint32_t helper_gen;  // bumped to start a phase
-static _Atomic int32_t phase_open;   // helpers may join
-static _Atomic int32_t phase_joined; // helpers inside the current phase
+RT_DATA static _Atomic int32_t wactive;
+RT_DATA static int32_t gc_nhelpers = -1;     // helper threads (not counting the collector)
+RT_DATA static uint64_t last_live;           // heap_live after the previous collection
+RT_DATA static _Atomic uint32_t helper_gen;  // bumped to start a phase
+RT_DATA static _Atomic int32_t phase_open;   // helpers may join
+RT_DATA static _Atomic int32_t phase_joined; // helpers inside the current phase
 
 static void gcw_grow(gcw *w) {
   uintptr_t ncap = w->cap ? w->cap * 2 : 65536;
@@ -401,10 +401,10 @@ static wbuf *wbuf_get_empty(void) {
   return b;
 }
 
-static _Atomic uint32_t wwork_gen;  // bumped when work is shared or marking ends
-static _Atomic int32_t wdone;
-static _Atomic int32_t wsleeping;   // idle workers blocked in the kernel
-static uint32_t gc_spin = 4000;    // idle spins before sleeping (MARMOT_GCSPIN)
+RT_DATA static _Atomic uint32_t wwork_gen;  // bumped when work is shared or marking ends
+RT_DATA static _Atomic int32_t wdone;
+RT_DATA static _Atomic int32_t wsleeping;   // idle workers blocked in the kernel
+RT_DATA static uint32_t gc_spin = 4000;    // idle spins before sleeping (MARMOT_GCSPIN)
 
 static void wbuf_put_full(wbuf *b) {
   spin_lock(&wlock);
@@ -579,13 +579,13 @@ typedef struct {
   intptr_t spoff;   // from the saved sp of a stopped goroutine, -1: none
   uintptr_t fpoff;  // below the owning frame's fp, 0: unknown
 } root_rec;
-static root_rec top_roots[20];
+RT_NOTPTR static root_rec top_roots[20];
 #if RT_ARCH_ARM64
 #define CTX_BYTES 160  // the saved context: x19-x28, fp, lr, d8-d15
 #else
 #define CTX_BYTES 56   // rbp, rbx, r12-r15, return address
 #endif
-static rt_g *root_g;  // the goroutine whose stack is being scanned
+RT_ROOT static rt_g *root_g;  // the goroutine whose stack is being scanned
 static void drain_serial(gcw *w);
 
 void gc_root_goroutine(rt_g *g) { root_g = g; }
@@ -864,8 +864,8 @@ static void drain_serial(gcw *w) {
 // with one goroutine collects serially), and so does
 // rt_gc_parallel_enable, which a driver can force with -u. Until then the
 // collector drains alone and gc_nhelpers stays 0.
-static void (*drain_fn)(gcw *) = drain_serial;
-static void (*helpers_init_fn)(void);
+RT_DATA static void (*drain_fn)(gcw *) = drain_serial;
+RT_DATA static void (*helpers_init_fn)(void);
 
 // Single-threaded drain (finalizer marking); no phase is open.
 static void drain(void) {
@@ -875,7 +875,7 @@ static void drain(void) {
 }
 
 enum { PHASE_MARK = 0, PHASE_SWEEP = 1 };
-static _Atomic int32_t gc_phase;
+RT_DATA static _Atomic int32_t gc_phase;
 static void sweep_worker(void);
 
 static void gc_helper(void *arg) {
@@ -900,7 +900,7 @@ static void gc_helper(void *arg) {
 }
 
 static void helpers_init(void) {
-  static bool started;  // gc_nhelpers may be 0 from serial collections before
+  RT_DATA static bool started;  // gc_nhelpers may be 0 from serial collections before
   if (started) return;
   started = true;
   bool ok;
@@ -986,9 +986,9 @@ static void set_marked(uintptr_t p) {
 // that is itself unreachable is dropped without a write. Open addressing on
 // the slot address; deleted entries are tombstones (1).
 
-static rt_spin weak_lock;
-static uintptr_t *weak_tab;
-static uintptr_t weak_cap, weak_used, weak_live;
+RT_DATA static rt_spin weak_lock;
+RT_ROOT static uintptr_t *weak_tab;
+RT_NOTPTR static uintptr_t weak_cap, weak_used, weak_live;
 
 static uintptr_t weak_hash(uintptr_t a) { return (uintptr_t)rt_hash_u64(a, 0x77656b); }
 
@@ -1091,9 +1091,9 @@ typedef struct {
   uint64_t nwords;
   const uint8_t *bits;
 } gcvar;
-static gcvar *gv;
-static uintptr_t ngv;
-static bool gv_ready;
+RT_ROOT static gcvar *gv;
+RT_NOTPTR static uintptr_t ngv;
+RT_DATA static bool gv_ready;
 
 static void gcvars_sift(gcvar *a, uintptr_t i, uintptr_t n) {
   for (;;) {
@@ -1324,10 +1324,10 @@ static uintptr_t sg_gcache, sg_gwait, sg_next, sg_link;
 
 // First stops of a concurrent cycle retried because a thread was stopped by
 // signal between calls, and cycles that marked with the world stopped for it.
-uint64_t gc_sigstop_retries, gc_sigstop_fallbacks;
+RT_DATA uint64_t gc_sigstop_retries, gc_sigstop_fallbacks;
 // Cycles that marked with the world stopped for a goroutine parked by
 // asynchronous preemption (preempt.c).
-uint64_t gc_async_fallbacks;
+RT_DATA uint64_t gc_async_fallbacks;
 static bool sg_set;
 
 RT_API void rt_gc_sudogs(uintptr_t gcache, uintptr_t gwaiting, uintptr_t snext, uintptr_t swaitlink) {
@@ -1408,10 +1408,10 @@ static void stackmap_check(void) {
 // freed: with concurrent marking that is a store the write barrier missed.
 // Each such object is printed with a heap word that points into it, then
 // the collector stops the program. The two marks are merged either way.
-static int gc_verify;
-static uintptr_t verify_drop;    // tests: unmark this object after the mark
-static bool verify_expect_miss;  // tests: report misses without stopping
-uint64_t gc_verify_missed;       // objects found unmarked, over all cycles
+RT_DATA static int gc_verify;
+RT_NOTPTR static uintptr_t verify_drop;    // tests: unmark this object after the mark
+RT_DATA static bool verify_expect_miss;  // tests: report misses without stopping
+RT_DATA uint64_t gc_verify_missed;       // objects found unmarked, over all cycles
 
 void gc_verify_drop(void *p, bool expect_miss) {
   verify_drop = (uintptr_t)p;
@@ -1441,8 +1441,8 @@ NO_SANITIZE static uintptr_t verify_referrer(uintptr_t obj, uintptr_t size, uint
 // The first root word pointing into [obj, obj + size), from the same root
 // ranges as scan_roots, for a report. The object is kept as its complement,
 // so the search does not find this copy.
-static uintptr_t vr_nobj, vr_size, vr_at;
-static rt_g *vr_g;
+RT_NOTPTR static uintptr_t vr_nobj, vr_size, vr_at;
+RT_ROOT static rt_g *vr_g;
 NO_SANITIZE static void vr_range(uintptr_t lo, uintptr_t hi) {
   lo = (lo + WORDSZ - 1) & ~(uintptr_t)(WORDSZ - 1);
   for (uintptr_t p = lo; p + WORDSZ <= hi && !vr_at; p += WORDSZ) {
@@ -1569,8 +1569,8 @@ static void verify_mark(void) {
 // allocation bits span by span (spans are independent). The serial pass
 // frees empty spans and rebuilds the central lists, which is cheap.
 #define SWEEP_BATCH 128
-static _Atomic int32_t sweep_next;
-static _Atomic uint64_t sweep_freed_bytes, sweep_freed_objs;
+RT_DATA static _Atomic int32_t sweep_next;
+RT_DATA static _Atomic uint64_t sweep_freed_bytes, sweep_freed_objs;
 
 static void sweep_span(mspan *s, uint64_t *fb, uint64_t *fo) {
   uint32_t nw = (s->nelems + 63) / 64;
@@ -1623,10 +1623,10 @@ static void sweep_worker(void) {
 // gc_mu stays held until the sweep ends, so no cycle starts with spans
 // unswept (marking needs clear mark bits), and runtime.GC, ReadMemStats and
 // SetMemoryLimit see the swept heap.
-mspan *unswept[NUM_SPANCLASS + 1];
-_Atomic bool sweep_deferred;
+RT_ROOT mspan *unswept[NUM_SPANCLASS + 1];
+RT_DATA _Atomic bool sweep_deferred;
 static int64_t bgsweep_ns;  // the last background sweep (trace)
-_Atomic int32_t gc_sweep_hold;  // tests: the background sweep waits while set
+RT_DATA _Atomic int32_t gc_sweep_hold;  // tests: the background sweep waits while set
 
 // sweep_span for a span swept while the program runs: the new allocation
 // bits are written over the old ones in place, a word at a time, so a
@@ -1806,11 +1806,11 @@ NOINLINE static void gc_print_classes(void) {
 // for the concurrent mark; marmot has no assists or idle workers (0). X is
 // the heap at the start, Y at the end of marking, Z the marked heap.
 
-static bool gc_trace_go;          // GODEBUG gctrace >= 1
-static int64_t gc_trace_start;    // gc_init, for @Ts
-static uint64_t gc_trace_busy;    // CPU ns of all cycles, for U%
-static uint64_t gc_trace_forced;  // num_forced_gc at the last line
-static _Atomic uint64_t num_forced_gc;
+RT_DATA static bool gc_trace_go;          // GODEBUG gctrace >= 1
+RT_DATA static int64_t gc_trace_start;    // gc_init, for @Ts
+RT_DATA static uint64_t gc_trace_busy;    // CPU ns of all cycles, for U%
+RT_DATA static uint64_t gc_trace_forced;  // num_forced_gc at the last line
+RT_DATA static _Atomic uint64_t num_forced_gc;
 
 // gc's fmtNSAsMS: whole milliseconds from 10 ms, else two digits with at
 // most three decimals.
@@ -1980,7 +1980,7 @@ NOINLINE static void gc_print_trace(uint64_t before, uint64_t live, int64_t t0, 
 // structures), also with GOGC=off, so the heap stays near the limit as in
 // gc. Above the limit the goal stays a sixteenth over the live heap, so
 // the program keeps running (gc caps the GC CPU at 50% instead).
-static uint64_t mem_limit = UINT64_MAX;
+RT_DATA static uint64_t mem_limit = UINT64_MAX;
 
 // GOMEMLIMIT: a byte count with an optional unit (B, KiB, MiB, GiB, TiB),
 // or "off". A value gc rejects (gc stops at startup) is ignored here.
@@ -2056,8 +2056,8 @@ static void set_goal(uint64_t live) {
 // that called the host has its frames back, collects. A cycle already under
 // way is neither blocked nor waited on. wasm only: native frames are in
 // memory, and native output stays as it was.
-static _Atomic int32_t gc_holds;
-static _Atomic bool gc_held_due;  // a collection was due while held
+RT_DATA static _Atomic int32_t gc_holds;
+RT_DATA static _Atomic bool gc_held_due;  // a collection was due while held
 
 RT_API void rt_gc_hold(void) { atomic_fetch_add(&gc_holds, 1); }
 
@@ -2083,7 +2083,7 @@ typedef struct gc_collect_args {
   void *sp, *fp;
 } gc_collect_args;
 
-static gc_collect_args gc_collect_args_wasm;
+RT_ROOT static gc_collect_args gc_collect_args_wasm;
 
 static void gc_collect_on_stack(void *p) {
   gc_collect_args *a = p;

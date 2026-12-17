@@ -37,19 +37,19 @@ static void timer_frames(rt_timer *t, void *fp) {
 static const uint64_t no_frames[TRACE_FRAMES];
 static const uint64_t *frames_of(rt_timer *t) { return t->pc ? t->pc : no_frames; }
 
-_Atomic int64_t timer_next_when = INT64_MAX;
+RT_DATA _Atomic int64_t timer_next_when = INT64_MAX;
 
-static rt_spin tlock;
-static rt_timer **theap;
-static int32_t tlen, tcap;
-static rt_timer *fireq_head, *fireq_tail;
-static rt_g *timer_g;
-static bool timer_g_parked;
+RT_DATA static rt_spin tlock;
+RT_ROOT static rt_timer **theap;
+RT_DATA static int32_t tlen, tcap;
+RT_ROOT static rt_timer *fireq_head, *fireq_tail;
+RT_ROOT static rt_g *timer_g;
+RT_DATA static bool timer_g_parked;
 // The timer goroutine runs the last queued firing: the goroutine it readies
 // runs next on this M once the timer goroutine parks, so rt_ready starts no
 // M for it (timer_ready_nowake). Only the timer goroutine uses it.
-static bool timer_g_nowake;
-static rt_spin timer_g_lock;
+RT_DATA static bool timer_g_nowake;
+RT_DATA static rt_spin timer_g_lock;
 
 
 static void hswap(int32_t i, int32_t j) {
@@ -140,8 +140,8 @@ static void timer_add(rt_timer *t) {
 static void tlock_unlock(void *unused) { spin_unlock(&tlock); }
 
 // The frames of the timer whose function timerproc runs (MARMOT_TRACE).
-static uint64_t firing_pc[TRACE_FRAMES];
-static bool firing;
+RT_DATA static uint64_t firing_pc[TRACE_FRAMES];
+RT_DATA static bool firing;
 
 bool timer_goroutine(rt_g *g) { return g && g == timer_g; }
 

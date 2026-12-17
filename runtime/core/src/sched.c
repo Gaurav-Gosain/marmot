@@ -29,10 +29,10 @@
 #endif
 
 
-schedt sched;
-rt_g *rt_main_g;
+RT_ROOT schedt sched;
+RT_ROOT rt_g *rt_main_g;
 
-static rt_m m0;
+RT_ROOT static rt_m m0;
 // Goroutine stacks are address space reserved with mmap and committed page
 // by page as they are touched, so a large reservation costs no memory: 64
 // MiB lets deep recursion (std's depth-limit tests recurse 10^4-10^5
@@ -43,25 +43,25 @@ static rt_m m0;
 // wasm: linear memory is committed as it grows and never returns, and the
 // address space is 4 GiB: small stacks, half of each the Asyncify buffer
 // (arch_wasm32.c).
-static uintptr_t g_stacksize = (uintptr_t)64 << 10;
-static uintptr_t main_stacksize = (uintptr_t)8 << 20;
+RT_NOTPTR static uintptr_t g_stacksize = (uintptr_t)64 << 10;
+RT_NOTPTR static uintptr_t main_stacksize = (uintptr_t)8 << 20;
 #else
 static uintptr_t g_stacksize = (uintptr_t)64 << 20;  // default goroutine stack reservation
 static uintptr_t main_stacksize = 1ull << 30;  // main goroutine
 #endif
 static bool sysmon_started;
 static rt_spin sysmon_lock;
-static fixalloc g_alloc, m_alloc, p_alloc;
-static rt_mutex worldsema;
+RT_ROOT static fixalloc g_alloc, m_alloc, p_alloc;
+RT_DATA static rt_mutex worldsema;
 
 static void schedule_loop(rt_m *m) NORETURN;
 void sysmon_start(void);
 
-int64_t (*hook_timers_check)(int64_t now);
-void (*hook_timers_scan)(void (*scan)(uintptr_t lo, uintptr_t hi));
-int32_t (*hook_netpoll)(int64_t ns);
-void (*hook_netpoll_break)(void);
-void (*hook_sysmon_start)(void);
+RT_DATA int64_t (*hook_timers_check)(int64_t now);
+RT_DATA void (*hook_timers_scan)(void (*scan)(uintptr_t lo, uintptr_t hi));
+RT_DATA int32_t (*hook_netpoll)(int64_t ns);
+RT_DATA void (*hook_netpoll_break)(void);
+RT_DATA void (*hook_sysmon_start)(void);
 
 INLINE void *hook_get(void *pp) { return __atomic_load_n((void **)pp, __ATOMIC_ACQUIRE); }
 
@@ -110,8 +110,8 @@ typedef struct gchunk {
   _Atomic uint64_t live[GCHUNK / 64];
 } gchunk;
 #define MAX_GCHUNKS 16384  // 64M goroutines
-static gchunk **gchunks;  // MAX_GCHUNKS entries, allocated on first use
-static uint32_t nallg;
+RT_ROOT static gchunk **gchunks;  // MAX_GCHUNKS entries, allocated on first use
+RT_DATA static uint32_t nallg;
 
 static void gtable_add(rt_g *g) {
   spin_lock(&sched.glock);
@@ -181,9 +181,9 @@ static rt_g *galloc(uintptr_t stacksize) {
 // through a word near the top of each stack, which is already resident),
 // the rest are unmapped.
 #define MAX_FREE_STACKS 1024
-static rt_spin stack_lock;
-static uintptr_t gstack_free;  // global list head: mapping base
-static int32_t ngstack_free;
+RT_DATA static rt_spin stack_lock;
+RT_NOTPTR static uintptr_t gstack_free;  // global list head: mapping base
+RT_DATA static int32_t ngstack_free;
 
 INLINE uintptr_t *stack_link(uintptr_t base) {
   return (uintptr_t *)(base + rt_pagesize + g_stacksize - 16);
@@ -218,7 +218,7 @@ static void stack_give(rt_p *p, rt_g *g) {
 // runtime/debug.SetMaxStack: a goroutine started after the call faults on
 // a guard page at the limit, when the limit is below the reservation
 // (stack_limit). Goroutines already running keep their stacks.
-static _Atomic uintptr_t max_stack;  // 0: the reservation is the limit
+RT_NOTPTR static _Atomic uintptr_t max_stack;  // 0: the reservation is the limit
 
 RT_API uintptr_t rt_set_max_stack(uintptr_t n) {
   uintptr_t old = atomic_exchange(&max_stack, n);
@@ -571,7 +571,7 @@ static rt_p *releasep(rt_m *m) {
 
 // ---- deadlock detection ----
 
-_Atomic bool cgo_called;  // a C call was made (cgo.c)
+RT_DATA _Atomic bool cgo_called;  // a C call was made (cgo.c)
 
 // A locked M goes to sleep (v = 1) or is handed its goroutine (v = -1, by
 // the waker, before the waker itself can go idle), as gc's incidlelocked.
@@ -611,8 +611,8 @@ static void checkdead(void) {
 // goroutine it runs. GODEBUG=dataindependenttiming=1 sets it on every
 // thread for the whole run. ----
 
-static bool dit_ok;   // the CPU has FEAT_DIT
-static bool dit_all;  // GODEBUG=dataindependenttiming=1
+RT_DATA static bool dit_ok;   // the CPU has FEAT_DIT
+RT_DATA static bool dit_all;  // GODEBUG=dataindependenttiming=1
 
 static bool dit_read(void) {
 #if defined(__aarch64__)
@@ -1124,7 +1124,7 @@ INLINE void cpu_relax_sched(void) {
 #endif  // wasm: one thread, nothing to wait for
 }
 
-_Atomic int64_t pfor_last;  // monotonic time of the last rt_parallel_for
+RT_DATA _Atomic int64_t pfor_last;  // monotonic time of the last rt_parallel_for
 
 static void resetspinning(rt_m *m) {
   m->spinning = false;
@@ -1568,9 +1568,9 @@ static void sched_req(rt_m *m, rt_g *g) {
 // unlock callbacks.
 
 
-static rt_spin group_lock;
-static fixalloc group_alloc;
-static bool group_inited;
+RT_DATA static rt_spin group_lock;
+RT_ROOT static fixalloc group_alloc;
+RT_DATA static bool group_inited;
 
 RT_API rt_group *rt_group_new(void (*on_idle)(void *arg), void *arg) {
   spin_lock(&group_lock);
@@ -1732,7 +1732,7 @@ RT_API void rt_gosched(void) {
 // Active spinning for sync.Mutex, as gc's sync_runtime_canSpin: only a few
 // rounds, only with several CPUs, only if another P is running (so the
 // holder can make progress) and this P has nothing else to run.
-static int32_t ncpu_cached;
+RT_DATA static int32_t ncpu_cached;
 
 RT_API int32_t rt_can_spin(int32_t iter) {
   if (iter >= 4) return 0;
@@ -2110,9 +2110,9 @@ static rt_p *pnew(int32_t id) {
 // as in gc 1.25. A GOMAXPROCS variable or runtime.GOMAXPROCS(n) stops both
 // until runtime.SetDefaultGOMAXPROCS. ----
 
-static _Atomic bool procs_custom;
-static bool procs_container, procs_update;
-static rt_g *procs_g;                  // sets a new default; sysmon readies it
+RT_DATA static _Atomic bool procs_custom;
+RT_DATA static bool procs_container, procs_update;
+RT_ROOT static rt_g *procs_g;                  // sets a new default; sysmon readies it
 static _Atomic uint32_t procs_parked;  // 1 while procs_g waits
 static int64_t procs_checked;          // sysmon's last look at the limit
 
@@ -2789,7 +2789,7 @@ static int retake(int64_t now) {
 static rt_m sysmon_m;
 
 // Signal handlers bump this to wake sysmon early.
-_Atomic uint32_t sysmon_wake;
+RT_DATA _Atomic uint32_t sysmon_wake;
 
 void sysmon_kick(void) {
   atomic_fetch_add(&sysmon_wake, 1);
@@ -3135,9 +3135,9 @@ uint64_t sched_progress(void) {
 // leaves out of the scan, when it points into a heap object, is recorded;
 // after the mark the collector reports those whose object nobody else kept
 // (gc.c, stackmap_check) and keeps them alive.
-bool sm_check;
-sm_excl *sm_ex;
-uint32_t sm_nex;
+RT_DATA bool sm_check;
+RT_ROOT sm_excl *sm_ex;
+RT_DATA uint32_t sm_nex;
 #define SM_EXCL_MAX 65536
 
 static void sm_record(uintptr_t a, uintptr_t pc, uintptr_t fp, uint8_t rule) {
@@ -3159,7 +3159,7 @@ typedef struct {
   uint32_t skip;        // bit j: saved[j]'s slot is not a root
   rt_saved_reg saved[16];
 } sframe;
-static sframe sf[SF_MAX];
+RT_ROOT static sframe sf[SF_MAX];
 
 static bool skipped(const sframe *f, uintptr_t a) {
   for (uint32_t j = 0; f->skip >> j; j++)
@@ -3462,7 +3462,7 @@ void sched_init(void) {
 
 // Set by the Go runtime's init: runs the exit hooks (internal/runtime/
 // exithook) after main.main returns, as gc's runtime.main does.
-static void (*main_exit_fn)(void);
+RT_DATA static void (*main_exit_fn)(void);
 RT_API void rt_set_main_exit(void (*fn)(void)) { main_exit_fn = fn; }
 
 static void main_entry(void *arg) {

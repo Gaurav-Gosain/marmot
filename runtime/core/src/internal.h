@@ -80,6 +80,29 @@ typedef uint64_t rt_gouintptr;
 #error "unsupported OS"
 #endif
 
+// wasm: the collector scans the module's writable data for roots, and the
+// heap starts at a low address, so the runtime's own counters (bytes
+// allocated, the next heap profile sample) read as addresses inside heap
+// objects and kept garbage alive (tests/run/gc/counter_not_root). So every
+// writable runtime static carries one of these, and only RT_ROOT ones are
+// scanned:
+//   RT_ROOT    holds heap pointers (section marmot_rtroots, scanned)
+//   RT_NOTPTR  has a pointer or pointer-sized integer type but holds no heap
+//              pointer (section marmot_rtnoptr, not scanned)
+//   RT_DATA    holds no pointer at all (section marmot_rtdata, not scanned)
+// The wasm build checks this from the runtime's DWARF (verify/rtroots): a
+// static with no marker, or an RT_DATA one whose type holds a pointer or a
+// pointer-sized integer, fails it. Other targets keep the plain sections.
+#if RT_OS_WASI
+#define RT_ROOT __attribute__((section("marmot_rtroots")))
+#define RT_NOTPTR __attribute__((section("marmot_rtnoptr")))
+#define RT_DATA __attribute__((section("marmot_rtdata")))
+#else
+#define RT_ROOT
+#define RT_NOTPTR
+#define RT_DATA
+#endif
+
 // Everything declared below is internal to the static library: hidden
 // visibility lets the compiler address globals directly instead of through
 // the GOT (one load instead of two on every access).
@@ -724,7 +747,7 @@ void preempt_kept(uintptr_t ra);  // rt_alloc_slow: yield for a refused request 
 bool preempt_trap(void *ctx);
 // fatal.c: the report of a fatal signal (signal line, then the faulting
 // goroutine's frames from the context; exits 2).
-extern int fatal_traceback;
+extern RT_DATA int fatal_traceback;
 void fatal_init(void);
 void fatal_install(void);
 void fatal_install_quit(void);

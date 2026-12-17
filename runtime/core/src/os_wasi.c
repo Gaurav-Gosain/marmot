@@ -54,19 +54,19 @@ WASI(environ_get) int32_t wasi_environ_get(char **env, char *buf);
 
 // The runtime's page: memory is handed out in these (a wasm page is 64 KiB,
 // too coarse for stacks and tables).
-uintptr_t rt_pagesize = 4096;
-int32_t trace_fd = -1;  // no wakeup trace on WASI
+RT_NOTPTR uintptr_t rt_pagesize = 4096;
+RT_DATA int32_t trace_fd = -1;  // no wakeup trace on WASI
 void trace_init(void) {}
 void trace_frames(void *fp, uint64_t pc[TRACE_FRAMES]) { __builtin_memset(pc, 0, 8 * TRACE_FRAMES); }
 void trace_wake_record(const trace_why *w) {}
-rt_m *rt_wasi_m;  // the current M (one thread)
+RT_ROOT rt_m *rt_wasi_m;  // the current M (one thread)
 
 void setm(rt_m *m) { rt_wasi_m = m; }
 
 void os_init(void) {}
 
 // Memory handed out so far ends at brk_cur; linear memory ends at brk_end.
-static uintptr_t brk_cur, brk_end;
+RT_NOTPTR static uintptr_t brk_cur, brk_end;
 
 // n bytes (rounded up to pages) of new zeroed memory, or NULL: what is left
 // of linear memory, grown in wasm pages as needed.
@@ -188,6 +188,13 @@ void *os_gcvars(uintptr_t *bytes) {
 extern char __start_marmot_noptrdata[] __attribute__((weak));
 extern char __stop_marmot_noptrdata[] __attribute__((weak));
 
+// The runtime's own statics, but for RT_ROOT ones (internal.h): not
+// scanned, so that its counters do not read as heap addresses.
+extern char __start_marmot_rtdata[] __attribute__((weak));
+extern char __stop_marmot_rtdata[] __attribute__((weak));
+extern char __start_marmot_rtnoptr[] __attribute__((weak));
+extern char __stop_marmot_rtnoptr[] __attribute__((weak));
+
 // The bounds of .rodata, start and end, written into the linked module by
 // the driver and by the /play build (wasmfile.RodataBounds, build.js
 // rodataBounds): wasm-ld defines no symbol for the end of .rodata. Constant
@@ -205,18 +212,23 @@ void os_data_segments(void (*fn)(void *start, void *end)) {
   // Addresses as integers: comparing pointers to different objects is
   // undefined in C, and the compiler may fold it.
   uintptr_t lo = __global_base ? (uintptr_t)__global_base : 1024, hi = (uintptr_t)__data_end;
-  uintptr_t skip[2][2] = {
+  enum { NSKIP = 4 };
+  uintptr_t skip[NSKIP][2] = {
       {(uintptr_t)__start_marmot_noptrdata, (uintptr_t)__stop_marmot_noptrdata},
       {rt_wasmlayout[2], rt_wasmlayout[3]},
+      {(uintptr_t)__start_marmot_rtdata, (uintptr_t)__stop_marmot_rtdata},
+      {(uintptr_t)__start_marmot_rtnoptr, (uintptr_t)__stop_marmot_rtnoptr},
   };
-  __asm__("" : "+r"(lo), "+r"(hi), "+r"(skip[0][0]), "+r"(skip[0][1]));
-  // The skipped ranges in address order (wasm-ld places .rodata first).
-  if (skip[1][0] < skip[0][0]) {
-    uintptr_t t0 = skip[0][0], t1 = skip[0][1];
-    skip[0][0] = skip[1][0], skip[0][1] = skip[1][1];
-    skip[1][0] = t0, skip[1][1] = t1;
-  }
-  for (int i = 0; i < 2; i++) {
+  __asm__("" : "+r"(lo), "+r"(hi));
+  for (int i = 0; i < NSKIP; i++) __asm__("" : "+r"(skip[i][0]), "+r"(skip[i][1]));
+  // The skipped ranges in address order.
+  for (int i = 1; i < NSKIP; i++)
+    for (int j = i; j > 0 && skip[j][0] < skip[j - 1][0]; j--) {
+      uintptr_t t0 = skip[j][0], t1 = skip[j][1];
+      skip[j][0] = skip[j - 1][0], skip[j][1] = skip[j - 1][1];
+      skip[j - 1][0] = t0, skip[j - 1][1] = t1;
+    }
+  for (int i = 0; i < NSKIP; i++) {
     uintptr_t a = skip[i][0], b = skip[i][1];
     if (!a || b <= a || a >= hi || b <= lo) continue;
     if (a > lo) fn((void *)lo, (void *)a);

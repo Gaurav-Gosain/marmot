@@ -70,7 +70,7 @@
 #define FATAL_MAX_FRAMES 100
 #define SIGSTACK_SIZE (64 << 10)  // signal_init_thread
 
-int fatal_traceback;  // GOTRACEBACK: 0 none, 1 single (default), 2 all, 3 system, 4 crash
+RT_DATA int fatal_traceback;  // GOTRACEBACK: 0 none, 1 single (default), 2 all, 3 system, 4 crash
 static _Atomic int fatal_busy;
 
 void fatal_init(void) {
@@ -501,7 +501,7 @@ void fatal_report(int sig, void *ctx) {
 
 // runtime/debug.SetTraceback: the level of a fatal report, never below the
 // one GOTRACEBACK set at startup (gc ORs the two).
-static int traceback_env = -1;
+RT_DATA static int traceback_env = -1;
 
 RT_API void rt_set_traceback(int32_t level) {
   if (traceback_env < 0) traceback_env = fatal_traceback;

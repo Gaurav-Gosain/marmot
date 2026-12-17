@@ -76,8 +76,8 @@ extern char __stack_low[];
 // goroutine would resume on the collector's stack.
 // make stack-depth checks the depth of each chain (test/wasm/stackdepth.mjs).
 #define GC_STACK ((uintptr_t)16 << 10)
-static uintptr_t gc_stack_lo;
-static bool gc_stack_on;
+RT_NOTPTR static uintptr_t gc_stack_lo;
+RT_DATA static bool gc_stack_on;
 
 void rt_wasm_gc_stack(void (*fn)(void *), void *arg);
 
@@ -100,9 +100,9 @@ typedef struct wctx {
   uintptr_t limit;     // the stack limit while it runs
 } wctx;
 
-static wctx *cur;    // running
-static wctx *next;   // to run after the unwind in progress
-static uint32_t rewinding;
+RT_ROOT static wctx *cur;    // running
+RT_ROOT static wctx *next;   // to run after the unwind in progress
+RT_DATA static uint32_t rewinding;
 
 // The shadow stack pointer, a wasm global the linker defines.
 __asm__(".globaltype __stack_pointer, i32");
@@ -283,10 +283,10 @@ typedef struct estack {
 } estack;
 
 #define ESTACK_POOL_MAX 256
-static estack *es_pool;
-static int32_t es_npool;
-static estack *es_run;  // the engine stack whose loop runs its next context
-static wctx *cur;       // running
+RT_ROOT static estack *es_pool;
+RT_DATA static int32_t es_npool;
+RT_ROOT static estack *es_run;  // the engine stack whose loop runs its next context
+RT_ROOT static wctx *cur;       // running
 
 // fresh: to has not run yet. A context at the address of an exited
 // goroutine's (stacks are reused) is a new one, and the host drops the old
@@ -427,7 +427,7 @@ NOINLINE void *rt_spill_regs(void *buf) { return get_sp(); }
 // rewrite): it reads the stack pointer and moves to that stack before
 // anything else.
 
-static uint8_t overflow_stack[16 << 10] __attribute__((aligned(16)));
+RT_DATA static uint8_t overflow_stack[16 << 10] __attribute__((aligned(16)));
 
 NOINLINE NORETURN void rt_stack_overflow_report(uintptr_t sp);  // sched.c
 
@@ -493,7 +493,7 @@ RT_API uint32_t __wasm_setjmp_test(void *env, void *fid) {
 }
 
 __attribute__((target("exception-handling"))) RT_API NORETURN void __wasm_longjmp(void *env, int32_t val) {
-  static jmp_arg arg;  // one thread; read by the catch at once
+  RT_NOTPTR static jmp_arg arg;  // one thread; read by the catch at once (a jmp_buf on the C stack)
   arg.env = env;
   arg.val = val ? val : 1;
   __builtin_wasm_throw(1, &arg);
@@ -506,8 +506,8 @@ RT_API void rt_longjmp(void *buf, int32_t val) { __wasm_longjmp(buf, val); }
 
 // The first context: the program's own stack (the scheduler runs on it as
 // m0's g0), with a buffer in the data segment.
-static uint8_t main_buf[32 << 10] __attribute__((aligned(16)));
-static wctx main_ctx;
+RT_DATA static uint8_t main_buf[32 << 10] __attribute__((aligned(16)));
+RT_ROOT static wctx main_ctx;
 
 void rt_ctx_start(void (*fn)(void *), void *arg) {
   main_ctx.start = main_ctx.cur = main_ctx.top = (uintptr_t)main_buf;
@@ -531,7 +531,7 @@ void rt_ctx_start(void (*fn)(void *), void *arg) {
 // out of Asyncify's rewrite, as ctx_run. Nothing here is reached from a
 // program without exports, so wasm-ld drops it there.
 
-static wctx *host_done;  // the nested call context whose entry returned
+RT_ROOT static wctx *host_done;  // the nested call context whose entry returned
 
 NOINLINE void ctx_run_host(wctx *c, wctx *target) {
   for (;;) {
@@ -617,7 +617,7 @@ void rt_ctx_start_host(void (*fn)(void *), void *arg, uintptr_t lo, uintptr_t hi
 #else
 
 // The first context: the program's own stack, _start's.
-static wctx main_ctx;
+RT_ROOT static wctx main_ctx;
 
 void rt_ctx_start(void (*fn)(void *), void *arg) {
   main_ctx.limit = limit_of((uintptr_t)__stack_low);

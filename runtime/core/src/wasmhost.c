@@ -53,11 +53,11 @@ void rt_ctx_host_return(void **save);
 void *rt_ctx_host_nested(uintptr_t lo, uintptr_t hi, void (*fn)(void *), void *arg);
 void rt_ctx_host_done(void);
 
-bool rt_wasm_reactor;           // _initialize started the runtime
-static bool host_idle;          // reactor: the main goroutine waits for a call
-static void (*call_fn)(void *);  // the call the main goroutine runs next
-static void *call_arg;
-static int32_t nested_calls;     // calls from the host made while Go runs, not yet returned
+RT_DATA bool rt_wasm_reactor;           // _initialize started the runtime
+RT_DATA static bool host_idle;          // reactor: the main goroutine waits for a call
+RT_DATA static void (*call_fn)(void *);  // the call the main goroutine runs next
+RT_ROOT static void *call_arg;
+RT_DATA static int32_t nested_calls;     // calls from the host made while Go runs, not yet returned
 
 // rt_wasm_nested_calls returns how many calls from the host made while Go
 // runs have not returned yet. A call that finds it above 0 is nested: it
@@ -104,7 +104,7 @@ typedef struct nested_stack {
   uintptr_t lo, hi;
 } nested_stack;
 
-static nested_stack *nested_free;
+RT_ROOT static nested_stack *nested_free;
 
 static nested_stack *nested_stack_get(void) {
   nested_stack *s = nested_free;
@@ -187,10 +187,10 @@ RT_API void rt_wasm_export_call(void (*fn)(void *), void *arg) {
 // that goroutine and reports it. A poll that must not wait (ns 0) and the
 // polls of other programs go to the hook that was there before.
 
-static int32_t (*prev_netpoll)(int64_t ns);
-static bool poll_hooked;
-static rt_g *idle_g;     // the goroutine in rt_wasm_run_idle
-static int64_t idle_ns;  // the time to the next timer when it was readied
+RT_DATA static int32_t (*prev_netpoll)(int64_t ns);
+RT_DATA static bool poll_hooked;
+RT_ROOT static rt_g *idle_g;     // the goroutine in rt_wasm_run_idle
+RT_DATA static int64_t idle_ns;  // the time to the next timer when it was readied
 
 static int32_t host_poll(int64_t ns) {
   if (ns == 0 || !idle_g) return prev_netpoll ? prev_netpoll(ns) : 0;
@@ -223,7 +223,7 @@ RT_API int64_t rt_wasm_run_idle(void) {
 
 #else  // RT_WASM_JSPI
 
-bool rt_wasm_reactor;
+RT_DATA bool rt_wasm_reactor;
 
 RT_API int32_t rt_wasm_nested_calls(void) { return 0; }
 

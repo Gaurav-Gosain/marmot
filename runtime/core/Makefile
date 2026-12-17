@@ -127,7 +127,7 @@ endif
 ALL_CFLAGS := $(CFLAGS_COMMON) $(CFLAGS)
 ifeq ($(WASM_SWITCH),jspi)
 # The JSPI engine stack loop calls setjmp, lowered with wasm exceptions.
-$(OBJ)/jspi_wasm32.o $(OBJ)/jspi_wasm32.bc: ALL_CFLAGS += $(WASM_SJLJ_FLAGS)
+$(OBJ)/jspi_wasm32.o $(OBJ)/jspi_wasm32.bc $(OBJ)/rtroots/jspi_wasm32.o: ALL_CFLAGS += $(WASM_SJLJ_FLAGS)
 endif
 
 C_SRCS  := $(wildcard src/*.c) $(if $(WASM),,$(wildcard gpu/*.c))
@@ -151,7 +151,7 @@ HDRS    := $(wildcard src/*.h) include/rt.h
 
 .PHONY: all test stack-depth test-asan test-tsan bench clean check-targets check-syntax print-llvm race tracev2 msample snap
 
-all: $(OUT)/librtcore.a $(OUT)/rtcore.bc $(if $(WASM),$(OUT)/wasm-callers.o $(OUT)/wasm-frames.o) $(OUT)/rtcore.src
+all: $(OUT)/librtcore.a $(OUT)/rtcore.bc $(if $(WASM),$(OUT)/wasm-callers.o $(OUT)/wasm-frames.o $(OBJ)/rtroots.ok) $(OUT)/rtcore.src
 
 vpath %.c src gpu
 
@@ -165,6 +165,23 @@ $(OBJ)/%.o: src/%.S | $(OBJ)
 
 $(OBJ)/%.bc: %.c $(HDRS) | $(OBJ)
 	$(CC) $(ALL_CFLAGS) $(if $(filter $@,$(COLD_BCS)),-Oz) -emit-llvm -c $< -o $@
+
+# wasm: verify/rtroots reads the DWARF of the runtime and fails the build
+# when a writable static has no RT_ROOT, RT_NOTPTR or RT_DATA marker, or is
+# RT_DATA with a pointer or pointer-sized integer in its type (src/internal.h).
+# The objects are built again with -g and linked into a module for it. The
+# checker runs on the host: GOOS and GOARCH here name the runtime's target.
+RTROOTS_OBJS := $(patsubst %.c,$(OBJ)/rtroots/%.o,$(notdir $(C_SRCS)))
+
+$(OBJ)/rtroots/%.o: %.c $(HDRS) | $(OBJ)
+	@mkdir -p $(dir $@)
+	$(CC) $(ALL_CFLAGS) $(if $(filter $(OBJ)/$*.o,$(COLD_OBJS)),-Oz) -g -gdwarf-4 -c $< -o $@
+
+$(OBJ)/rtroots.ok: $(RTROOTS_OBJS) $(wildcard $(ROOT)/verify/rtroots/*.go)
+	$(WASMLD) --no-entry --no-gc-sections --unresolved-symbols=ignore-all --export=__data_end \
+		-o $(OBJ)/rtroots.wasm $(RTROOTS_OBJS)
+	cd $(ROOT) && env -u GOOS -u GOARCH go run ./verify/rtroots $(OBJ)/rtroots.wasm
+	touch $@
 
 $(OUT)/librtcore.a: $(C_OBJS) $(S_OBJS) | $(OUT)
 	rm -f $@
