@@ -43,7 +43,17 @@ func main() {
 	versionReport := flag.String("loops-version-report", "", "a Rule V report (-loops-version-report=FILE): check every versioned loop against RuleV.lean")
 	opendefers := flag.String("opendefers", "", "llvm dialect MLIR whose open-coded defer runners and exit sequences to check")
 	tier0 := flag.String("tier0decide", "", "a tier0 branch decision report (MARMOT_TIER0_DECIDE_REPORT=FILE): justify every decided branch")
+	cards := flag.Bool("cards", false, "the arguments are the llvm dialect MLIR modules of one program built with MARMOT_WB=cards: check that every pointer store and copy into memory that may be the heap has a card mark")
 	flag.Parse()
+	if *cards {
+		m, err := modelFor(*goarch)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "check:", err)
+			os.Exit(2)
+		}
+		tgt = m
+		os.Exit(runCards(flag.Args()))
+	}
 	if *tier0 != "" {
 		funcs, decisions, bad, err := CheckTier0Decide(*tier0)
 		if err != nil {

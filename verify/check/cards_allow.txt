@@ -1,0 +1,9 @@
+# Functions that may copy with runtime.memmove or slicecopy into memory that may be the heap.
+# FUNC [needs CALLEE] # why its copies need no card. See cards_allow.go.
+runtime.slicecopy # untyped: compiled copy() calls it only for elements without pointers (go.copytype); runtime callers are on this list
+runtime.typedmemmove needs @rt_wbmove # memmove only when the type has no pointers or the build has no barrier
+runtime.typedslicecopy needs @rt_wbmove # slicecopy only when et.ptrdata == 0
+runtime.growslice needs @rt_wbmove # memmove only when noscan (et.ptrdata == 0)
+runtime.convTnoptr # convT for types without pointers
+runtime.cstring # copies C bytes into a new string
+reflect.Copy needs @reflect.typedslicecopy # memmove only when the element type has no pointers

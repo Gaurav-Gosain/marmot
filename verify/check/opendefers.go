@@ -81,7 +81,11 @@ func (o *odFunc) fail(format string, a ...any) {
 func callee(op *Op) string {
 	t := strings.TrimSpace(op.Text)
 	if i := strings.IndexByte(t, '('); i > 0 {
-		return t[:i]
+		t = t[:i]
+	}
+	// a calling convention comes first: "preserve_allcc @rt_card_range"
+	if i := strings.LastIndexByte(t, ' '); i >= 0 {
+		t = t[i+1:]
 	}
 	return t
 }
