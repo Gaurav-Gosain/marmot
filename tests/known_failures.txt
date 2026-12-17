@@ -52,3 +52,4 @@ run/sched/raw_syscall_keeps_p@wasm  # wasip1 has no raw system calls (syscall.SY
 run/sched/gomaxprocs_retired_runq@wasm  # wasip1 has no syscall.Pipe (gc has none on wasip1 either), and one P: GOMAXPROCS does not change
 run/sched/timer_wake_idle_p@wasm  # wasm runs one thread without preemption: the spinning goroutine never lets the second one run
 run/gc/atomicwb_pull@wasm  # wasm: uintptr is 8 bytes and a pointer 4; the 8-byte atomic store over a pointer slot writes past it (target layout, wasm owns the fix)
+run/gc/counter_not_root@wasm  # wasip1: the collector reads the runtime's own counters (bytes allocated, the next heap profile sample) as pointers, and in a heap at a low address they point into the dropped slice
