@@ -129,6 +129,11 @@ lean/MapMatch.lean lib/src/runtime/map.go matchFull c725b3c6f996619d
 
 lean/SliceGrow.lean lib/src/runtime/slice.go nextslicecap f28e2c5a6f36f2d9
 lean/SliceGrow.lean lib/src/runtime/slice.go growslice 05002da998752383
+lean/SliceGrow.lean lib/src/runtime/slice.go mulUintptr 8afd43a1145bb3d7
+lean/SliceGrow.lean lib/src/runtime/msize.go roundupsize e46ec90a059edce1
+lean/SliceGrow.lean lib/src/runtime/msize.go sizeClassUp d16453c4a3814919
+lean/SliceGrow.lean runtime/core/src/malloc.c rt_card_range 5889427bf75a7645
+lean/SliceGrow.lean runtime/core/src/gc.c rt_wbmove cebb92d43f588491
 model/retire_test.go runtime/core/src/sched.c procs_set f2868c14e21dbb42 pp
 model/retire_test.go runtime/core/src/sched.c stop_the_world 6e527fb75489de35 pp
 model/retire_test.go runtime/core/src/sched.c start_the_world e6aa1e80f9b42c6e pp

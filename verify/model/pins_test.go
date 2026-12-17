@@ -610,7 +610,8 @@ func TestPinsCover(t *testing.T) {
 // noPin: runtime files a model's header names without transcribing a function of them, as
 // "MODEL FILE". Each entry says why.
 var noPin = map[string]string{
-	"lean/Probe.lean map.go": "the probe loops are checked by TestProbeShape",
+	"lean/Probe.lean map.go":        "the probe loops are checked by TestProbeShape",
+	"lean/SliceGrow.lean string.go": "only the constant maxAlloc, checked by TestSliceGrowTables",
 }
 
 // TestProbeShape: every probe loop of map.go starts at i = 1, steps i++ and moves the group by
@@ -746,4 +747,72 @@ func TestPinsDetect(t *testing.T) {
 	if _, pp, err := ss.pinHash(pin{source: "x.c", fn: "b"}); err != nil || !pp {
 		t.Errorf("b: pp %v, err %v; want the pp mark", pp, err)
 	}
+}
+
+// TestSliceGrowTables: the size class tables and constants that lean/SliceGrow.lean transcribes
+// are the ones of lib/src/runtime/msize.go and string.go. The pins cover the functions; this
+// test covers the data they read, which a pin hash does not see.
+func TestSliceGrowTables(t *testing.T) {
+	root := repoRoot(t)
+	fset := token.NewFileSet()
+	vals := map[string]string{} // const and var name to its value or element list
+	for _, f := range []string{"msize.go", "string.go"} {
+		af, err := parser.ParseFile(fset, filepath.Join(root, "lib/src/runtime", f), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range af.Decls {
+			g, ok := d.(*ast.GenDecl)
+			if !ok {
+				continue
+			}
+			for _, s := range g.Specs {
+				vs, ok := s.(*ast.ValueSpec)
+				if !ok || len(vs.Values) != len(vs.Names) {
+					continue
+				}
+				for i, n := range vs.Names {
+					var parts []string
+					if cl, ok := vs.Values[i].(*ast.CompositeLit); ok {
+						for _, e := range cl.Elts {
+							parts = append(parts, nodeString(fset, e))
+						}
+					} else {
+						parts = append(parts, nodeString(fset, vs.Values[i]))
+					}
+					vals[n.Name] = strings.Join(parts, ",")
+				}
+			}
+		}
+	}
+	// The constants that the Lean model writes as numbers.
+	for name, want := range map[string]string{
+		"maxSmallSize": "32768", "smallSizeDiv": "8", "smallSizeMax": "1024", "largeSizeDiv": "128",
+		"pageSize": "8192", "mallocHeaderSize": "8", "minSizeForMallocHeader": "512", "maxAlloc": "1 << 47",
+	} {
+		if vals[name] != want {
+			t.Errorf("%s = %q, SliceGrow.lean uses %s: read the model against the change", name, vals[name], want)
+		}
+	}
+	lean, err := os.ReadFile(filepath.Join("..", "lean", "SliceGrow.lean"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"classToSize", "sizeToClass8", "sizeToClass128"} {
+		m := regexp.MustCompile(`(?s)def ` + name + ` : List Nat := \[(.*?)\]`).FindSubmatch(lean)
+		if m == nil {
+			t.Errorf("SliceGrow.lean: no def %s", name)
+			continue
+		}
+		got := strings.Join(strings.Fields(strings.ReplaceAll(string(m[1]), ",", " ")), ",")
+		if want := vals[name]; got != want {
+			t.Errorf("SliceGrow.lean %s differs from msize.go. Copy the table from msize.go and check the proofs again.", name)
+		}
+	}
+}
+
+func nodeString(fset *token.FileSet, n ast.Node) string {
+	var b bytes.Buffer
+	printer.Fprint(&b, fset, n)
+	return b.String()
 }
