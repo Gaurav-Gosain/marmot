@@ -46,7 +46,13 @@ func (f *funcGen) stackConvert(v *ssa.Convert) (bool, string) {
 	if bs, ok := v.Type().Underlying().(*types.Slice); ok && isString(v.X.Type()) && !isRuneElem(bs.Elem()) {
 		toBytes = true
 	} else if bs, ok := v.X.Type().Underlying().(*types.Slice); !ok || !isString(v.Type()) || isRuneElem(bs.Elem()) {
-		return false, ""
+		// string(r), []rune(s) and string(runes) get no frame buffer. When
+		// the result escapes, the report names the escape; when it does
+		// not, the report needs this reason.
+		if f.m.p.escapes(v, map[ssa.Value]bool{}, inLoop(v.Block())) {
+			return false, ""
+		}
+		return false, "a rune conversion: frame buffers hold only string and byte slice conversions"
 	}
 	if f.m.p.escapes(v, map[ssa.Value]bool{}, inLoop(v.Block())) {
 		return false, ""
