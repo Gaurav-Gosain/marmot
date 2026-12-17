@@ -464,7 +464,12 @@ func rootedType(t types.Type) bool {
 }
 
 // smallRoot returns the object addr points into, by field and array
-// element addresses, when its type is at most smallObject; else nil.
+// element addresses, when that is a heap allocation of at most smallObject
+// bytes; else nil. The root must be the allocation itself: a pointer of a
+// small type may point into a large object (an element of a large array, a
+// field of a large struct), which the collector rescans per card, so one
+// card would not cover stores on its other cards
+// (tests/run/gc/card_small_root).
 func (f *funcGen) smallRoot(addr ssa.Value) ssa.Value {
 	for {
 		switch x := addr.(type) {
@@ -480,7 +485,11 @@ func (f *funcGen) smallRoot(addr ssa.Value) ssa.Value {
 		}
 		break
 	}
-	pt, ok := addr.Type().Underlying().(*types.Pointer)
+	a, ok := addr.(*ssa.Alloc)
+	if !ok || !a.Heap {
+		return nil
+	}
+	pt, ok := a.Type().Underlying().(*types.Pointer)
 	if !ok || f.m.p.opts.Sizes.Sizeof(pt.Elem()) > smallObject {
 		return nil
 	}
