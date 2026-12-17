@@ -1679,12 +1679,23 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
       auto obj = cache.get(key, "o");
       auto parts = obj ? cache.get(key, "t0parts") : std::nullopt;
       auto obj2 = parts && *parts == "2" ? cache.get(restKey, "o") : std::nullopt;
-      if (obj && parts && (*parts == "1" || obj2)) {
+      // The object's pc table fragment came from the tier0 emitter, and
+      // pcln::makeFragment of the object gives other text: an object whose
+      // fragment entry is missing or damaged (evicted alone, cut short) is
+      // a miss, so the output is the one a clean build gives.
+      const bool wantPcln = opts.pclnFragments && !opts.prepareOnly && opts.emit == Emit::Obj;
+      auto pc = obj && wantPcln ? cache.get(key, "pcln") : std::nullopt;
+      auto pc2 = obj2 && wantPcln ? cache.get(restKey, "pcln") : std::nullopt;
+      if (obj && parts && (*parts == "1" || obj2) && (!wantPcln || (pc && (!obj2 || pc2)))) {
+        auto writePcln = [&](const std::string &out, const std::optional<std::string> &f) {
+          if (f && !writeFile(out + ".pcln", *f))
+            es << out << ".pcln: cannot write\n";
+        };
         writeOut(j.out, *obj);
-        fragment(j.out, *obj, key);
+        writePcln(j.out, pc);
         if (obj2) {
           writeOut(rest, *obj2);
-          fragment(rest, *obj2, restKey);
+          writePcln(rest, pc2);
         }
         writeParts(bool(obj2));
         return;
