@@ -34,15 +34,19 @@ import (
 //	build/cache/exe-*            executables: check file
 //	build/cache/mlir/*.mlir      MLIR modules: check file
 //	build/cache/types/*.export   export data: trailer
+//	build/cache/types/*.json     package facts: trailer
+//	build/cache/types/esc/       escape tags: trailer
 //	build/cache/srcstamp-*       source stamps: trailer
 //	build/cache/clang-version-*, llvm-version-*: trailer
 //	build/cache/backend/         objects, line tables, summaries, escape
 //	                             bits, bitcode: trailer (backend)
 //
 // Caches whose readers already turn a bad entry into a miss keep their
-// own format: types meta and escape tags (JSON), file hashes and VCS state
-// (format checks), link templates, the RELR probe, pcln sizes, noptr.ld,
-// tier-1 spool files (fingerprint), generic deps.
+// own format: file hashes and VCS state (format checks), link templates,
+// the RELR probe, pcln sizes, noptr.ld, tier-1 spool files (fingerprint),
+// generic deps. (Package facts and escape tags were on this list: a
+// flipped byte in their JSON still parsed, so TestCacheCorrupt found
+// them once warm builds read the tags.)
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
 

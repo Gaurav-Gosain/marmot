@@ -332,8 +332,10 @@ func (st *incrState) metaPath(key string) string   { return filepath.Join(st.cac
 func (st *incrState) exportPath(key string) string { return filepath.Join(st.cacheDir, key+".export") }
 
 func (st *incrState) readMeta(key string) (*pkgMeta, bool) {
-	data, err := os.ReadFile(st.metaPath(key))
-	if err != nil {
+	// A damaged entry (rootdir.ReadEntry checks it) is a miss: a flipped
+	// byte in the JSON can still parse, with other facts.
+	data, ok := rootdir.ReadEntry(st.metaPath(key))
+	if !ok {
 		return nil, false
 	}
 	var m pkgMeta
@@ -368,7 +370,7 @@ func (st *incrState) writeCache(key string, tpkg *types.Package, m *pkgMeta) err
 		return err
 	}
 	js, _ := json.Marshal(m)
-	return writeAtomic(st.metaPath(key), js)
+	return rootdir.WriteEntry(st.metaPath(key), js)
 }
 
 // WriteAtomic writes path as writeAtomic does.

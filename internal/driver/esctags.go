@@ -17,6 +17,7 @@ import (
 
 	"github.com/Gaurav-Gosain/marmot/internal/codegen"
 	"github.com/Gaurav-Gosain/marmot/internal/loader"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
 )
@@ -119,16 +120,16 @@ func (b *build) packageTags(lp *loader.Program, cg *codegen.Program, sp *ssa.Pac
 	key := ip.Key + "-" + deps
 	file := b.escTagsPath(key)
 	if !ip.FromSource {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			debugTags("miss %s read %v", path, err)
+		// A missing or damaged entry (rootdir.ReadEntry checks it) is a
+		// miss: no tags would make the package's callers escape what they
+		// pass it, another executable than a clean build gives.
+		data, ok := rootdir.ReadEntry(file)
+		var t codegen.EscTags
+		if !ok || json.Unmarshal(data, &t) != nil {
+			debugTags("miss %s read %s (missing or damaged)", path, file)
 			b.tagMu.Lock()
 			b.tagMiss = append(b.tagMiss, path)
 			b.tagMu.Unlock()
-			return nil
-		}
-		var t codegen.EscTags
-		if json.Unmarshal(data, &t) != nil {
 			return nil
 		}
 		debugTags("read %s key %s: %d tags %s", path, key, len(t), t.Hash())
@@ -137,8 +138,7 @@ func (b *build) packageTags(lp *loader.Program, cg *codegen.Program, sp *ssa.Pac
 	t := cg.ComputeEscTags(sp)
 	debugTags("computed %s key %s: %d tags %s", path, key, len(t), t.Hash())
 	if data, err := json.Marshal(t); err == nil {
-		_ = os.MkdirAll(filepath.Dir(file), 0o755) // a failed write only costs a recomputation
-		_ = loader.WriteAtomic(file, data)
+		_ = rootdir.WriteEntry(file, data) // a failed write only costs a recomputation
 	}
 	return t
 }
