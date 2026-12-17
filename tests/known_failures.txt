@@ -45,6 +45,8 @@ run/std/runtime/gc_loop_progress@stress  # same as gcstress
 run/std/runtime/preempt_alloc@stress  # wrong output under stress on main 0aec089d and d043a6d1 (pre-existing, seen 2026-12-14)
 run/gc/gogc_small_heap@gcstress  # GOGC=400 does not collect less than GOGC=100 when every allocation collects (pre-existing, seen 2026-12-14)
 run/gc/gogc_small_heap@stress  # same as gcstress
+run/std/debug/setgcpercent@gcstress  # every allocation collects, so 256 MiB with GOGC off still collects (pre-existing)
+run/std/debug/setgcpercent@stress  # same as gcstress
 run/sched/wait_reasons_io@wasm  # wasip1 has no os.Pipe (gc has none on wasip1 either)
 run/sched/exec_fork_child@wasm  # wasip1 has no processes: os/exec cannot start a child
 run/sched/lockosthread_deadlock@wasm  # the case runs in a child process, and wasip1 has no os/exec
