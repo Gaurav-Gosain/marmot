@@ -282,4 +282,97 @@ func corruptCases(t *testing.T, cache string, build func(out string) (string, er
 			_ = os.Remove(exe)
 		}
 	}
+	evictCase(t, cache, warm, all, want, build)
+}
+
+// evictCase runs the backend's eviction on a copy of the warm cache, with
+// a size limit of half the backend entries: the keys it keeps must keep
+// all their files (an object without its .pcln gave another executable),
+// and a build on what is left must give the executable of a clean build.
+func evictCase(t *testing.T, cache, warm string, all []string, want []byte, build func(out string) (string, error)) {
+	tmp := t.TempDir()
+	key := func(rel string) string {
+		name := rel[strings.LastIndex(rel, "/")+1:]
+		k, _, _ := strings.Cut(name, ".")
+		return k
+	}
+	var size int64
+	before := map[string][]string{} // backend key -> its files
+	for _, rel := range all {
+		if strings.HasPrefix(rel, "backend/") && strings.Count(rel, "/") == 2 {
+			st, err := os.Stat(filepath.Join(warm, filepath.FromSlash(rel)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			size += st.Size()
+			before[key(rel)] = append(before[key(rel)], rel)
+		}
+	}
+	limit := size / 2 >> 20
+	if limit < 1 {
+		t.Logf("evict: the backend entries take %d bytes, too few for a limit in MB", size)
+		return
+	}
+	if err := os.RemoveAll(cache); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("cp", "-a", warm, cache).CombinedOutput(); err != nil {
+		t.Fatalf("copy the warm cache: %v\n%s", err, out)
+	}
+	for _, rel := range all {
+		if strings.HasPrefix(rel[strings.LastIndex(rel, "/")+1:], "exe-") {
+			_ = os.Remove(filepath.Join(cache, filepath.FromSlash(rel)))
+		}
+	}
+	t.Setenv("MARMOT_CACHE_MAX_MB", fmt.Sprint(limit))
+	exe := filepath.Join(tmp, "evict1")
+	if out, err := build(exe); err != nil {
+		t.Fatalf("evict: the build that evicts failed: %v\n%s", err, lastLines(out, 6))
+	}
+	after := map[string]map[string]bool{}
+	_ = filepath.WalkDir(filepath.Join(cache, "backend"), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			rel, _ := filepath.Rel(cache, p)
+			rel = filepath.ToSlash(rel)
+			if after[key(rel)] == nil {
+				after[key(rel)] = map[string]bool{}
+			}
+			after[key(rel)][rel] = true
+		}
+		return nil
+	})
+	kept, half := 0, 0
+	for k, files := range before {
+		if after[k] == nil {
+			continue
+		}
+		kept++
+		for _, rel := range files {
+			if !after[k][rel] {
+				half++
+				t.Errorf("evict: key %s keeps some files but not %s", k, rel)
+			}
+		}
+	}
+	t.Logf("evict: limit %d MB, %d of %d backend keys kept, %d half kept", limit, kept, len(before), half)
+	if kept == len(before) {
+		t.Errorf("evict: a limit of %d MB evicted nothing", limit)
+	}
+	t.Setenv("MARMOT_CACHE_MAX_MB", "")
+	for _, rel := range all {
+		if strings.HasPrefix(rel[strings.LastIndex(rel, "/")+1:], "exe-") {
+			_ = os.Remove(filepath.Join(cache, filepath.FromSlash(rel)))
+		}
+	}
+	exe2 := filepath.Join(tmp, "evict2")
+	out, err := build(exe2)
+	got, _ := os.ReadFile(exe2)
+	switch {
+	case err != nil:
+		t.Errorf("evict: build failed: %v\n%s", err, lastLines(out, 6))
+	case !bytes.Equal(got, want):
+		t.Errorf("evict: output differs from a clean build")
+	default:
+		t.Logf("evict: ok")
+	}
 }
