@@ -1,4 +1,4 @@
-old percent: 100
+old percent is GOGC: true
 collections with GOGC off: 0
 percent while off: -1
 collections with GOGC 100: true
