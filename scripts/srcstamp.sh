@@ -9,6 +9,9 @@
 #   srcstamp.sh touch PART LIST         touch the files whose content differs
 #                                       from LIST, the listing of the last build
 #   srcstamp.sh write PART LIST STAMP   write the listing and the stamp
+#   srcstamp.sh check FILE PRODUCT...   write FILE: "sha256 size name" of each
+#                                       product, which marmot checks the
+#                                       products against before it links them
 #
 # PART is backend or runtime. backend/build.sh and the runtime/core Makefile
 # run touch before the build and write after it. touch is needed because ninja
@@ -18,6 +21,17 @@
 # without .git.
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+if command -v sha256sum >/dev/null 2>&1; then sum=sha256sum; else sum="shasum -a 256"; fi
+if [ "${1:-}" = check ]; then
+	out=$2
+	shift 2
+	: >"$out.new"
+	for f in "$@"; do
+		printf '%s %s %s\n' "$($sum "$f" | cut -c1-64)" "$(wc -c <"$f" | tr -d ' ')" "$(basename "$f")" >>"$out.new"
+	done
+	mv "$out.new" "$out"
+	exit 0
+fi
 mode=print
 case ${1:-} in touch | write) mode=$1; shift ;; esac
 case ${1:-} in
@@ -25,7 +39,6 @@ backend) dirs="backend/CMakeLists.txt backend/include backend/lib backend/tools 
 runtime) dirs="runtime/core/Makefile runtime/core/include runtime/core/src runtime/core/gpu runtime/core/wasm runtime/core/race" ;;
 *) echo "srcstamp.sh: give backend or runtime" >&2; exit 2 ;;
 esac
-if command -v sha256sum >/dev/null 2>&1; then sum=sha256sum; else sum="shasum -a 256"; fi
 # Tests and notes are not inputs of the product.
 listing() { (cd "$ROOT" && find $dirs -type f ! -path '*/test/*' ! -name '*.md' 2>/dev/null | LC_ALL=C sort | xargs $sum); }
 stamp() {

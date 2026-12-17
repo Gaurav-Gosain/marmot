@@ -382,6 +382,10 @@ func (b *build) run1() (string, error) {
 	if err := b.checkPathLLVM(); err != nil {
 		return "", err
 	}
+	// A damaged runtime library fails the link, or links wrong code.
+	if err := b.checkRuntimeLib(); err != nil {
+		return "", err
+	}
 	// A backend or runtime older than its sources fails far from the cause.
 	if err := b.checkSources(); err != nil {
 		return "", err

@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/Gaurav-Gosain/marmot/internal/cgo"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 	"github.com/Gaurav-Gosain/marmot/internal/sysroot"
 )
 
@@ -122,7 +123,10 @@ func (b *build) cgoObjects(pkgs map[string]*cgo.Package, bitcode bool) ([]string
 	sem := make(chan struct{}, 4)
 	errs := make([]error, len(jobs))
 	for i, j := range jobs {
-		if fileExists(j.obj) {
+		// A missing or damaged object (or one without its check file,
+		// rootdir.EntryOK) is compiled again; the new one replaces it by
+		// a rename.
+		if rootdir.EntryOK(j.obj) {
 			continue
 		}
 		wg.Add(1)
@@ -140,7 +144,18 @@ func (b *build) cgoObjects(pkgs map[string]*cgo.Package, bitcode bool) ([]string
 				_ = os.Remove(tmp) // best effort: the temp file of a failed step
 				return
 			}
-			errs[i] = os.Rename(tmp, j.obj)
+			ck, err := rootdir.FileCheck(tmp)
+			if err == nil {
+				err = os.Rename(tmp, j.obj)
+			}
+			if err != nil {
+				_ = os.Remove(tmp) // as above
+				errs[i] = err
+				return
+			}
+			// Without its check file the object reads as a miss next
+			// time: a failed write costs a compile.
+			_ = rootdir.WriteCheck(j.obj, ck)
 		}(i, j)
 	}
 	wg.Wait()

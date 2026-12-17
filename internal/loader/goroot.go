@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // MergedGOROOT builds (or reuses) a GOROOT directory under cacheDir in which
@@ -40,9 +42,12 @@ func MergedGOROOTFor(realRoot, libSrc, cacheDir, goos string) (string, error) {
 		name = "_goroot-js-" + key + "-" + jk
 	}
 	dst := filepath.Join(cacheDir, name)
-	if _, err := os.Stat(filepath.Join(dst, ".complete")); err == nil {
+	if _, err := os.Stat(filepath.Join(dst, ".complete")); err == nil && rootdir.DirOK(dst) {
 		return dst, nil
 	}
+	// Missing, or damaged (a file gone, a link changed: rootdir.DirOK
+	// checks it against its manifest): build it under a temporary name
+	// and swap it in (rootdir.ReplaceDir).
 	tmp := dst + fmt.Sprintf(".tmp%d", os.Getpid())
 	if err := os.RemoveAll(tmp); err != nil {
 		return "", err
@@ -68,11 +73,11 @@ func MergedGOROOTFor(realRoot, libSrc, cacheDir, goos string) (string, error) {
 	if err := os.WriteFile(filepath.Join(tmp, ".complete"), nil, 0o644); err != nil {
 		return "", err
 	}
-	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.RemoveAll(tmp) // best effort: the rename's error decides
-		if _, err2 := os.Stat(filepath.Join(dst, ".complete")); err2 == nil {
-			return dst, nil
-		}
+	if err := rootdir.WriteManifest(tmp); err != nil {
+		return "", err
+	}
+	if err := rootdir.ReplaceDir(tmp, dst); err != nil {
+		_ = os.RemoveAll(tmp) // best effort: the swap's error decides
 		return "", err
 	}
 	return dst, nil

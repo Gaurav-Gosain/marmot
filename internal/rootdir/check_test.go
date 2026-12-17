@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // damaged lists what a crash, a full disk or a bad disk can do to a file.
@@ -92,5 +93,64 @@ func TestEntryCheckFile(t *testing.T) {
 		if EntryOK(p) {
 			t.Errorf("check file %s: the entry is good", name)
 		}
+	}
+}
+
+func TestDirManifest(t *testing.T) {
+	base := t.TempDir()
+	tree := func(name string) string {
+		t.Helper()
+		d := filepath.Join(base, name)
+		if err := os.MkdirAll(filepath.Join(d, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "a.go"), []byte("package a\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "sub", "b.go"), []byte("package b\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("/nowhere/c.go", filepath.Join(d, "c.go")); err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteManifest(d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	dst := tree("dst")
+	if !DirOK(dst) {
+		t.Fatal("a fresh tree does not match its manifest")
+	}
+	// Same content, another time: the hash decides, and it matches.
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(dst, "a.go"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if !DirOK(dst) {
+		t.Error("a touched file with the same content fails the check")
+	}
+	for name, damage := range map[string]func(){
+		"file changed, same size": func() { _ = os.WriteFile(filepath.Join(dst, "a.go"), []byte("package x\n"), 0o644) },
+		"file removed":            func() { _ = os.Remove(filepath.Join(dst, "sub", "b.go")) },
+		"link changed": func() {
+			_ = os.Remove(filepath.Join(dst, "c.go"))
+			_ = os.Symlink("/elsewhere", filepath.Join(dst, "c.go"))
+		},
+		"manifest damaged": func() { _ = os.WriteFile(filepath.Join(dst, manifestName), []byte("f\t1"), 0o644) },
+	} {
+		damage()
+		if DirOK(dst) {
+			t.Errorf("%s: the tree still matches", name)
+		}
+		if err := ReplaceDir(tree("tmp"), dst); err != nil {
+			t.Fatal(err)
+		}
+		if !DirOK(dst) {
+			t.Fatalf("%s: the replaced tree does not match", name)
+		}
+	}
+	if ents, _ := os.ReadDir(base); len(ents) != 1 {
+		t.Errorf("ReplaceDir left %d entries in the parent, want only dst", len(ents))
 	}
 }

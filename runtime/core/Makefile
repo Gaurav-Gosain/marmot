@@ -191,6 +191,7 @@ _ := $(shell sh $(ROOT)/scripts/srcstamp.sh touch runtime $(SRCLIST))
 endif
 $(OUT)/rtcore.src: $(OUT)/librtcore.a $(OUT)/rtcore.bc FORCE | $(OBJ)
 	sh $(ROOT)/scripts/srcstamp.sh write runtime $(SRCLIST) $@
+	sh $(ROOT)/scripts/srcstamp.sh check $(OUT)/rtcore.ck $(OUT)/librtcore.a $(OUT)/rtcore.bc
 
 .PHONY: FORCE
 FORCE:

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // marmot generate runs //go:generate directives like go generate, but
@@ -282,9 +283,9 @@ func directiveKey(d genDirective, dir string) string {
 func knownOutputs(d genDirective, dir string) map[string][]byte {
 	p := filepath.Join(generateCacheDir(), "outputs-"+shortHash(d.file+":"+d.args)+".json")
 	var names []string
-	if data, err := os.ReadFile(p); err == nil {
+	if data, ok := rootdir.ReadEntry(p); ok {
 		if json.Unmarshal(data, &names) != nil {
-			names = nil // a damaged entry: no known outputs
+			names = nil // an entry from another version: no known outputs
 		}
 	}
 	m := map[string][]byte{}
@@ -351,7 +352,7 @@ func directiveKeyExcluding(d genDirective, dir string, outputs map[string][]byte
 		}
 		sort.Strings(outs)
 		data, _ := json.Marshal(outs)
-		writeCacheFile(filepath.Join(generateCacheDir(), "outputs-"+shortHash(d.file+":"+d.args)+".json"), data)
+		_ = rootdir.WriteEntry(filepath.Join(generateCacheDir(), "outputs-"+shortHash(d.file+":"+d.args)+".json"), data) // a miss next time if it fails
 	}
 	return hex.EncodeToString(h.Sum(nil))[:32]
 }
@@ -383,9 +384,13 @@ func generateCacheDir() string {
 	return filepath.Join(os.TempDir(), "marmot-generate")
 }
 
+// readGenEntry reads a cache entry that writeGenEntry wrote. A damaged
+// entry (rootdir.ReadEntry checks it) is a miss, so the directive runs
+// again: a flipped byte inside an output's encoding still parsed and
+// restored a wrong file.
 func readGenEntry(p string) (*genEntry, bool) {
-	data, err := os.ReadFile(p)
-	if err != nil {
+	data, ok := rootdir.ReadEntry(p)
+	if !ok {
 		return nil, false
 	}
 	var e genEntry
@@ -397,27 +402,7 @@ func readGenEntry(p string) (*genEntry, bool) {
 
 func writeGenEntry(p string, e genEntry) {
 	data, _ := json.Marshal(e)
-	writeCacheFile(p, data)
-}
-
-// writeCacheFile writes a cache entry through a temporary file and a
-// rename, so a reader sees the whole entry or none. A failed write only
-// means a miss next time.
-func writeCacheFile(p string, data []byte) {
-	if os.MkdirAll(filepath.Dir(p), 0o755) != nil {
-		return
-	}
-	f, err := os.CreateTemp(filepath.Dir(p), filepath.Base(p)+".tmp*")
-	if err != nil {
-		return
-	}
-	_, err = f.Write(data)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil || os.Rename(f.Name(), p) != nil {
-		_ = os.Remove(f.Name()) // best effort: the temp file of a failed write
-	}
+	_ = rootdir.WriteEntry(p, data) // a failed write only means a miss next time
 }
 
 // restore writes the outputs back when they differ.

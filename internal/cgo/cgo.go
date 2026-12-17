@@ -42,6 +42,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // version changes the cache key when the generated code changes.
@@ -176,7 +178,9 @@ func Prepare(cfg Config, dir, importPath string, files []string) (*Package, erro
 	// The package's C files may include _cgo_export.h.
 	p.CFLAGS = append(flags, "-I", dir, "-I", p.OutDir)
 
-	if _, err := os.Stat(filepath.Join(p.OutDir, "done")); err != nil {
+	// rootdir.DirOK: a damaged directory (a file cut short or changed)
+	// is generated again and swapped in.
+	if _, err := os.Stat(filepath.Join(p.OutDir, "done")); err != nil || !rootdir.DirOK(p.OutDir) {
 		if err := generate(cfg, bp, dir, importPath, flags, p.OutDir); err != nil {
 			return nil, err
 		}
@@ -322,21 +326,17 @@ func generate(cfg Config, bp *build.Package, dir, importPath string, flags []str
 	if err := os.WriteFile(filepath.Join(tmp, "done"), nil, 0o644); err != nil {
 		return err
 	}
-	// Builds running at the same time (several -O levels of one program)
-	// generate the same directory: the first complete one wins and is never
-	// removed, since another build may be reading it.
-	done := func() bool { _, err := os.Stat(filepath.Join(out, "done")); return err == nil }
-	if done() {
-		return nil
-	}
-	_ = os.RemoveAll(out) // an incomplete directory left by an interrupted run
-	if err := os.Rename(tmp, out); err != nil {
-		if done() {
-			return nil // another build finished it meanwhile
-		}
+	if err := rootdir.WriteManifest(tmp); err != nil {
 		return err
 	}
-	return nil
+	// Builds running at the same time (several -O levels of one program)
+	// generate the same directory: a good one stays, since another build
+	// may be reading it. An incomplete or damaged one is swapped out
+	// whole (rootdir.ReplaceDir), never removed where builds read it.
+	if _, err := os.Stat(filepath.Join(out, "done")); err == nil && rootdir.DirOK(out) {
+		return nil
+	}
+	return rootdir.ReplaceDir(tmp, out)
 }
 
 // marks are the #cgo noescape and nocallback names of a package.
