@@ -28,20 +28,32 @@ import (
 //
 // The runtime (runtime/core) skips these ranges when it scans the image's
 // writable segments.
+//
+// On wasm the runtime packages' own variables go there too, unless their
+// type holds a uintptr: runtime Go code may keep a heap address in a uintptr,
+// so those stay scanned conservatively. Native targets keep every runtime
+// variable in scanned data: there the heap is at a high address, and LLVM
+// optimizes a global with an explicit section less (a release build of a
+// cgo program inlined differently in 25 runtime functions). A pointer-free runtime table such as
+// class_to_size ([N]uint16) used to stay in scanned data, and on wasm (a
+// heap at a low address) two of its entries read as one word that pointed
+// into a dropped 4 MiB slice. ssacheck.AddrInts checks that runtime code
+// does not turn an address into another integer type.
 
 // noptrSection returns the section for global g, or "" to leave it where
 // LLVM puts it. zero: the initializer is all zeros.
 func (m *moduleGen) noptrSection(g *ssa.Global, sym string, zero bool) string {
-	if runtimePkg(g.Pkg.Pkg.Path()) {
+	t := g.Type().(*types.Pointer).Elem()
+	if runtimePkg(g.Pkg.Pkg.Path()) && !m.runtimeNoptr(t) {
 		return ""
 	}
-	return m.noptrSectionOf(g.Type().(*types.Pointer).Elem(), sym, zero)
+	return m.noptrSectionOf(t, sym, zero)
 }
 
 // noptrSectionOf is noptrSection for a variable of type t defined in this
 // module (static literal objects too).
 func (m *moduleGen) noptrSectionOf(t types.Type, sym string, zero bool) string {
-	if !m.p.opts.NoptrSections || hasPointers(t) || m.pkg != nil && runtimePkg(m.pkg.Pkg.Path()) {
+	if !m.p.opts.NoptrSections || hasPointers(t) || m.pkg != nil && runtimePkg(m.pkg.Pkg.Path()) && !m.runtimeNoptr(t) {
 		return ""
 	}
 	sec := noptrSectionName(m.p.opts.GOOS, sym, zero)
@@ -55,7 +67,8 @@ func (m *moduleGen) noptrSectionOf(t types.Type, sym string, zero bool) string {
 }
 
 // runtimePkg: the runtime's own Go code may keep a heap address in a
-// uintptr variable, so its variables stay scanned conservatively.
+// uintptr variable, so its variables with a uintptr stay scanned
+// conservatively.
 func runtimePkg(p string) bool {
 	return p == "runtime" || strings.HasPrefix(p, "runtime/") || strings.HasPrefix(p, "internal/runtime/")
 }
@@ -89,6 +102,29 @@ func noptrSectionName(goos, sym string, zero bool) string {
 		return ".data.marmot.noptr." + sym
 	}
 	return ""
+}
+
+// runtimeNoptr reports whether a runtime-package variable of type t (no
+// pointers) goes in the pointer-free sections: on wasm, without a uintptr.
+func (m *moduleGen) runtimeNoptr(t types.Type) bool {
+	return wasmGOOS(m.p.opts.GOOS) && !hasUintptr(t)
+}
+
+// hasUintptr reports whether a value of type t has a uintptr word.
+func hasUintptr(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return u.Kind() == types.Uintptr
+	case *types.Array:
+		return u.Len() > 0 && hasUintptr(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if hasUintptr(f.Type()) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // wasmGOOS: no scan records there yet (os_wasi.c reads none).

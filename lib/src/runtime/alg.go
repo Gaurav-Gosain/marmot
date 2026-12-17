@@ -15,7 +15,10 @@ const (
 )
 
 // hashkey is the process-wide seed mixed into every hash, set at startup.
-var hashkey uintptr = 0x2d358dccaa6c78a5
+// It is a uint64, not a uintptr: it holds no address, and on wasm a runtime
+// variable without a uintptr is not scanned (codegen/noptr.go), so its
+// random value cannot keep a heap object alive.
+var hashkey uint64 = 0x2d358dccaa6c78a5
 
 func mix(a, b uintptr) uintptr {
 	hi, lo := mul64(uint64(a), uint64(b))
@@ -36,7 +39,7 @@ func r8(p unsafe.Pointer) uintptr {
 // memhash hashes s bytes at p (wyhash).
 func memhash(p unsafe.Pointer, seed, s uintptr) uintptr {
 	var a, b uintptr
-	seed ^= hashkey ^ m1
+	seed ^= uintptr(hashkey) ^ m1
 	switch {
 	case s == 0:
 		return seed
@@ -82,12 +85,12 @@ func memhash(p unsafe.Pointer, seed, s uintptr) uintptr {
 
 func memhash32(p unsafe.Pointer, seed uintptr) uintptr {
 	a := r4(p)
-	return mix(m5^4, mix(a^m2, a^seed^hashkey^m1))
+	return mix(m5^4, mix(a^m2, a^seed^uintptr(hashkey)^m1))
 }
 
 func memhash64(p unsafe.Pointer, seed uintptr) uintptr {
 	a := r8(p)
-	return mix(m5^8, mix(a^m2, a^seed^hashkey^m1))
+	return mix(m5^8, mix(a^m2, a^seed^uintptr(hashkey)^m1))
 }
 
 func strhash(p unsafe.Pointer, seed uintptr) uintptr {

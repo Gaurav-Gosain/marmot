@@ -16,7 +16,7 @@ func init() {
 	var gz g
 	var sz sudog
 	rt_gc_sudogs(unsafe.Offsetof(gz.sudogcache), unsafe.Offsetof(gz.waiting), unsafe.Offsetof(sz.next), unsafe.Offsetof(sz.waitlink))
-	hashkey ^= uintptr(rt_nanotime()) * 0x9e3779b97f4a7c15
+	hashkey ^= uint64(rt_nanotime()) * 0x9e3779b97f4a7c15
 	rt_set_sigpanic(cfuncPC(abi.FuncPCABI0(sigpanic)))
 	// Exit hooks (internal/runtime/exithook: the coverage counters of a
 	// -cover build) run when main returns and in os.Exit, as in gc.

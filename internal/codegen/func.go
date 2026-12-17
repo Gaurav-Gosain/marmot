@@ -470,6 +470,13 @@ func (f *funcGen) gen(sym string, shared bool) {
 			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a []byte(s) view of a string: "+strings.Join(bad, "; ")))
 		}
 	}
+	if f.m.p.passcheck.On("noptr") && wasmGOOS(f.m.p.opts.GOOS) && fn.Pkg != nil && runtimePkg(fn.Pkg.Pkg.Path()) {
+		n, bad := ssacheck.AddrInts(fn)
+		f.m.vc.Noptr.Add(int64(n))
+		if len(bad) > 0 {
+			f.fail(fn.Pos(), "%s", ssacheck.Reject("noptr", "an address in a runtime integer: "+strings.Join(bad, "; ")))
+		}
+	}
 	if f.m.p.passcheck.On("bigval") {
 		var params []string
 		for i, p := range fn.Params {

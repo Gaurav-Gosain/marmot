@@ -39,6 +39,31 @@ func TestHasPointers(t *testing.T) {
 	}
 }
 
+// A runtime-package variable stays scanned when it has a uintptr word.
+func TestHasUintptr(t *testing.T) {
+	field := func(name string, t types.Type) *types.Var { return types.NewField(token.NoPos, nil, name, t, false) }
+	up, u16 := types.Typ[types.Uintptr], types.Typ[types.Uint16]
+	cases := []struct {
+		t    types.Type
+		want bool
+	}{
+		{up, true},
+		{types.NewArray(up, 4), true},
+		{types.NewStruct([]*types.Var{field("n", u16), field("addr", up)}, nil), true},
+		{types.NewArray(types.NewStruct([]*types.Var{field("a", up)}, nil), 2), true},
+		{u16, false},
+		{types.NewArray(u16, 68), false}, // class_to_size
+		{types.Typ[types.Uint64], false},
+		{types.NewArray(up, 0), false},
+		{types.NewStruct([]*types.Var{field("a", types.Typ[types.Int64])}, nil), false},
+	}
+	for _, c := range cases {
+		if got := hasUintptr(c.t); got != c.want {
+			t.Errorf("hasUintptr(%s) = %v, want %v", c.t, got, c.want)
+		}
+	}
+}
+
 // The section names are the contract with the runtime, which skips them
 // when it scans the image, and with the driver's ELF linker script.
 func TestNoptrSectionName(t *testing.T) {

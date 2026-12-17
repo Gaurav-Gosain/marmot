@@ -7,7 +7,11 @@ package ssacheck
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 // Noptr returns "" when a variable of type t holds no pointer word, else why not.
@@ -58,4 +62,94 @@ func firstPtr(t types.Type, seen map[types.Type]bool) string {
 	}
 	// Type parameters and anything unknown: may hold pointers.
 	return "unknown type " + t.String()
+}
+
+// AddrInts checks a function of the runtime packages, whose variables without a uintptr are
+// in pointer-free sections: no address may reach another integer type there. It returns the
+// conversions it checked (of a value to a non-uintptr integer type) and those whose operand
+// derives from a pointer: a uintptr made from an unsafe.Pointer, through arithmetic, phis and
+// other conversions. An address that reaches fn as a uintptr parameter or through memory is
+// out of its sight. AddrIntsAllow lists the functions whose conversions are audited.
+func AddrInts(fn *ssa.Function) (int, []string) {
+	n := 0
+	var bad []string
+	memo := map[ssa.Value]bool{}
+	for _, b := range fn.Blocks {
+		for _, in := range b.Instrs {
+			c, ok := in.(*ssa.Convert)
+			if !ok || !nonUintptrInt(c.Type()) {
+				continue
+			}
+			n++
+			if !fromPointer(c.X, memo) {
+				continue
+			}
+			p := fn.Prog.Fset.Position(c.Pos())
+			at := fmt.Sprintf("%s:%d", shortFile(p.Filename), p.Line)
+			if !AddrIntsAllow[fn.String()] {
+				bad = append(bad, fmt.Sprintf("%s: an address converted to %s at %s", fn, c.Type(), at))
+			}
+		}
+	}
+	return n, bad
+}
+
+// AddrIntsAllow are the runtime functions that turn an address into another integer type
+// for a value that no variable keeps: a hash seed, a printed address, a map key of the
+// fast32ptr and fast64ptr paths (a map typed with pointer keys scans its buckets as such),
+// and the weak pointer table, which hides its address on purpose.
+var AddrIntsAllow = map[string]bool{
+	"runtime.initg":                            true,
+	"runtime.printpointer":                     true,
+	"runtime.gccompat_mapassign_fast32ptr":     true,
+	"runtime.gccompat_mapassign_fast64ptr":     true,
+	"runtime.weak_runtime_registerWeakPointer": true,
+}
+
+func nonUintptrInt(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsInteger != 0 && b.Kind() != types.Uintptr
+}
+
+// fromPointer reports whether integer value v may hold an address made in this function.
+func fromPointer(v ssa.Value, memo map[ssa.Value]bool) bool {
+	if r, ok := memo[v]; ok {
+		return r
+	}
+	memo[v] = false // a cycle through phis adds nothing
+	r := false
+	switch x := v.(type) {
+	case *ssa.Convert:
+		if b, ok := x.X.Type().Underlying().(*types.Basic); ok && b.Kind() == types.UnsafePointer {
+			r = true
+		} else {
+			r = fromPointer(x.X, memo)
+		}
+	case *ssa.BinOp:
+		px, py := fromPointer(x.X, memo), fromPointer(x.Y, memo)
+		// The difference of two addresses is an offset, not an address.
+		r = (px || py) && !(x.Op == token.SUB && px && py)
+	case *ssa.UnOp:
+		if x.Op != token.MUL { // a load reads memory: out of sight, like a parameter
+			r = fromPointer(x.X, memo)
+		}
+	case *ssa.Phi:
+		for _, e := range x.Edges {
+			if fromPointer(e, memo) {
+				r = true
+				break
+			}
+		}
+	case *ssa.ChangeType:
+		r = fromPointer(x.X, memo)
+	}
+	memo[v] = r
+	return r
+}
+
+func shortFile(f string) string {
+	if i := strings.LastIndexByte(f, '/'); i >= 0 {
+		return f[i+1:]
+	}
+	return f
 }
