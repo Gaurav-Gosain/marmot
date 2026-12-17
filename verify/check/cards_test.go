@@ -78,6 +78,46 @@ func TestCardsMutants(t *testing.T) {
 	}
 }
 
+// A big value loaded into a heap temporary in a loop, as codegen load emits it
+// (run/gc/map_grow_free): the copy needs the cards of the temporary, which is
+// allocated during the mark and not scanned again.
+const bigLoadMLIR = `module {
+  llvm.func @main.worker(%a0: !llvm.ptr, %a1: i64) {
+    %v1 = llvm.mlir.constant(0 : i64) : i64
+    llvm.br ^bb1(%v1 : i64)
+  ^bb1(%v2: i64):
+    %v3 = llvm.icmp "slt" %v2, %a1 : i64
+    llvm.cond_br %v3, ^bb2, ^bb3
+  ^bb2:
+    %v4 = llvm.mlir.addressof @main.bigdesc : !llvm.ptr
+    %v5 = llvm.call @runtime.newobject(%v4) : (!llvm.ptr) -> !llvm.ptr
+    %v6 = llvm.mlir.constant(328 : i64) : i64
+    "llvm.intr.memmove"(%v5, %a0, %v6) <{isVolatile = false}> : (!llvm.ptr, !llvm.ptr, i64) -> ()
+CARD    llvm.call @main.use(%v5) : (!llvm.ptr) -> ()
+    %v7 = llvm.mlir.constant(1 : i64) : i64
+    %v8 = llvm.add %v2, %v7 : i64
+    llvm.br ^bb1(%v8 : i64)
+  ^bb3:
+    llvm.return
+  }
+}
+`
+
+func TestCardsBigLoad(t *testing.T) {
+	r := cardsOne(t, strings.Replace(bigLoadMLIR, "CARD", "", 1))
+	if len(r.bad) != 1 || !strings.Contains(r.bad[0], "llvm.intr.memmove of 328 bytes at %v5") {
+		t.Errorf("without the card: got %q, want one reject of the copy into %%v5", r.bad)
+	}
+	card := "    llvm.call preserve_allcc @rt_card_range(%v5, %v6) : (!llvm.ptr, i64) -> ()\n"
+	r = cardsOne(t, strings.Replace(bigLoadMLIR, "CARD", card, 1))
+	for _, b := range r.bad {
+		t.Errorf("with the card: %s", b)
+	}
+	if r.covered != 1 {
+		t.Errorf("with the card: covered %d copies, want 1", r.covered)
+	}
+}
+
 // Every entry of cards_allow.txt names a function as Func.Name has it and gives a reason.
 func TestCardsAllowList(t *testing.T) {
 	if len(cardsAllow) == 0 {

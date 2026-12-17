@@ -624,7 +624,15 @@ func (f *funcGen) gepByte(base string, off int64) string {
 func (f *funcGen) load(p string, t types.Type, volatile ...bool) string {
 	if f.tm.isBig(t) {
 		tmp := f.tempFor(t)
-		f.memmove(tmp, p, f.m.p.opts.Sizes.Sizeof(t), t)
+		n := f.m.p.opts.Sizes.Sizeof(t)
+		f.memmove(tmp, p, n, t)
+		if f.m.cards() {
+			// tmp may be a new heap object (a loop, a full frame): allocated
+			// during a mark, it is not scanned again unless its cards are
+			// dirty. verify/check -cards rejects the copy without them
+			// (run/gc/map_grow_free).
+			f.wbCopy(tmp, p, t, n)
+		}
 		return tmp
 	}
 	mt := f.tm.memType(t)
