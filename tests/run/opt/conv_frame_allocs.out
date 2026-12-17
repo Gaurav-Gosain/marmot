@@ -1,0 +1,5 @@
+WriteString of 3 bytes allocates: false
+WriteString of 32 bytes allocates: false
+map lookup by string(b) allocates: false
+string(b) compare allocates: false
+written: 3535 sum: 246945 lookup: 2 same: true
