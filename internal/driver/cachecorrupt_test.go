@@ -42,7 +42,9 @@ func TestCacheCorrupt(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, e := range ents {
-			if e.Name() == "build" || (filepath.Base(from) == "build" && e.Name() == "cache") {
+			// The root gets its own build/cache and its own merged GOROOT
+			// trees (build/_goroot-*), which the cases damage.
+			if e.Name() == "build" || (filepath.Base(from) == "build" && (e.Name() == "cache" || strings.HasPrefix(e.Name(), "_goroot"))) {
 				continue
 			}
 			if err := os.Symlink(filepath.Join(from, e.Name()), filepath.Join(to, e.Name())); err != nil {
@@ -87,7 +89,8 @@ func TestCacheCorrupt(t *testing.T) {
 				flags = []string{"-release"}
 			}
 			_ = os.RemoveAll(cache)
-			corruptCases(t, cache, func(out string) (string, error) { return build(out, flags...) })
+			corruptCases(t, cache, func(out string) (string, error) { return build(out, flags...) }, nil)
+			rootCases(t, root, real, func(out string) (string, error) { return build(out, flags...) })
 		})
 		// Two builds that write the same entries at once: a clash
 		// between them may only ever read as a miss.
@@ -127,11 +130,33 @@ func TestCacheCorrupt(t *testing.T) {
 			}
 		})
 	}
+	// A cgo program: its C objects, bitcode and cgo's generated files.
+	t.Run("dev/cgo", func(t *testing.T) {
+		csrc := t.TempDir()
+		cfiles := map[string]string{
+			"go.mod":  "module example.com/corruptcgo\n\ngo 1.24\n",
+			"main.go": "package main\n\n// int twice(int x);\nimport \"C\"\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(int(C.twice(21))) }\n",
+			"twice.c": "int twice(int x) { return 2 * x; }\n",
+		}
+		for name, text := range cfiles {
+			if err := os.WriteFile(filepath.Join(csrc, name), []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_ = os.RemoveAll(cache)
+		corruptCases(t, cache, func(out string) (string, error) {
+			cmd := exec.Command(marmot, "build", "-trimpath", "-o", out, ".")
+			cmd.Dir = csrc
+			cmd.Env = append(os.Environ(), "MARMOT_ROOT="+root, "MARMOT_TIER1=0", "MARMOT_DAEMON=0", "CGO_ENABLED=1")
+			b, err := cmd.CombinedOutput()
+			return string(b), err
+		}, func(kind string) bool { return strings.HasPrefix(kind, "cgo ") || kind == "executables" })
+	})
 }
 
 // corruptCases fills cache with a clean build, then runs the damage cases
 // of TestCacheCorrupt on copies of it.
-func corruptCases(t *testing.T, cache string, build func(out string) (string, error)) {
+func corruptCases(t *testing.T, cache string, build func(out string) (string, error), only func(kind string) bool) {
 	tmp := t.TempDir()
 	// The clean build fills the cache; its executable is the reference.
 	ref := filepath.Join(tmp, "ref")
@@ -194,6 +219,11 @@ func corruptCases(t *testing.T, cache string, build func(out string) (string, er
 		}, none},
 		{"link templates", func(r string) bool { return strings.HasPrefix(base(r), "ld-") && strings.HasSuffix(r, ".json") }, none},
 	}
+	kinds = append(kinds,
+		kind{"cgo objects", func(r string) bool { return strings.HasPrefix(r, "cgo-obj/") && strings.HasSuffix(r, ".o") }, none},
+		kind{"cgo bitcode", func(r string) bool { return strings.HasPrefix(r, "cgo-obj/") && strings.HasSuffix(r, ".bc") }, none},
+		kind{"cgo outputs", func(r string) bool { return strings.HasPrefix(r, "cgo/") }, none},
+	)
 	for _, suf := range []string{".o", ".pcln", ".sum", ".sumnh", ".decls", ".esc", ".bc", ".parts", ".t0parts"} {
 		kinds = append(kinds, kind{"backend " + suf, func(r string) bool { return backend(r, suf) }, none})
 	}
@@ -224,6 +254,9 @@ func corruptCases(t *testing.T, cache string, build func(out string) (string, er
 	}
 	n := 0
 	for _, k := range kinds {
+		if only != nil && !only(k.name) {
+			continue
+		}
 		var hit []string
 		for _, rel := range all {
 			if k.match(rel) {
@@ -374,5 +407,202 @@ func evictCase(t *testing.T, cache, warm string, all []string, want []byte, buil
 		t.Errorf("evict: output differs from a clean build")
 	default:
 		t.Logf("evict: ok")
+	}
+}
+
+// rootCases damages what a build reads outside build/cache: the runtime
+// libraries (build/lib, a copy of the real root's for this) and the merged
+// GOROOT tree (build/_goroot-*, the root's own). After each case the
+// damaged copy is replaced by a fresh one.
+func rootCases(t *testing.T, root, real string, build func(out string) (string, error)) {
+	tmp := t.TempDir()
+	ref := filepath.Join(tmp, "ref")
+	if out, err := build(ref); err != nil {
+		t.Fatalf("clean build: %v\n%s", err, out)
+	}
+	want, err := os.ReadFile(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(root, "build", "cache")
+	dropExes := func() {
+		exes, _ := filepath.Glob(filepath.Join(cache, "exe-*"))
+		for _, p := range exes {
+			_ = os.Remove(p)
+		}
+	}
+	check := func(name string) {
+		t.Helper()
+		dropExes()
+		exe := filepath.Join(tmp, "case")
+		_ = os.Remove(exe)
+		out, err := build(exe)
+		got, _ := os.ReadFile(exe)
+		switch {
+		case err != nil:
+			t.Errorf("%s: build failed: %v\n%s", name, err, lastLines(out, 6))
+		case !bytes.Equal(got, want):
+			t.Errorf("%s: output differs from a clean build", name)
+		default:
+			t.Logf("%s: ok", name)
+		}
+	}
+	// Runtime libraries: a copy of the real root's build/lib.
+	lib := filepath.Join(root, "build", "lib")
+	fresh := func() {
+		t.Helper()
+		if err := os.RemoveAll(lib); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("cp", "-a", filepath.Join(real, "build", "lib"), lib).CombinedOutput(); err != nil {
+			t.Fatalf("copy build/lib: %v\n%s", err, out)
+		}
+	}
+	fresh()
+	var libs []string
+	_ = filepath.WalkDir(lib, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() && (strings.HasSuffix(p, ".a") || strings.HasSuffix(p, ".bc")) {
+			libs = append(libs, p)
+		}
+		return nil
+	})
+	for _, d := range []struct {
+		name string
+		do   func([]byte) []byte
+	}{
+		{"cut in half", func(b []byte) []byte { return b[:len(b)/2] }},
+		{"one byte flipped", func(b []byte) []byte { c := bytes.Clone(b); c[len(c)/2] ^= 0xff; return c }},
+		{"zero-filled", func(b []byte) []byte { return make([]byte, len(b)) }},
+	} {
+		for _, p := range libs {
+			b, err := os.ReadFile(p)
+			if err != nil || len(b) == 0 {
+				continue
+			}
+			if err := os.WriteFile(p, d.do(b), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check(fmt.Sprintf("runtime libraries (%d files), %s", len(libs), d.name))
+		fresh()
+	}
+	// The merged GOROOT tree: a file of package strings gone, as an
+	// outside cleaner (or a disk error) can leave it.
+	trees, _ := filepath.Glob(filepath.Join(root, "build", "_goroot-*"))
+	removed := 0
+	for _, tr := range trees {
+		files, _ := filepath.Glob(filepath.Join(tr, "src", "strings", "*.go"))
+		for _, f := range files {
+			if !strings.HasSuffix(f, "_test.go") {
+				if os.Remove(f) == nil {
+					removed++
+				}
+				break
+			}
+		}
+	}
+	if removed == 0 {
+		t.Logf("goroot tree: no tree or no file to remove")
+		return
+	}
+	check(fmt.Sprintf("goroot tree (%d trees), a file of strings removed", len(trees)))
+	for _, tr := range trees {
+		_ = os.RemoveAll(tr)
+	}
+}
+
+// TestGenerateCacheCorrupt runs marmot generate on a directive, damages
+// its cache entry, removes the output and runs it again: the output must
+// be what the directive makes, from the cache or from a new run.
+func TestGenerateCacheCorrupt(t *testing.T) {
+	if testing.Short() || os.Getenv("MARMOT_TEST_SLOW") != "1" {
+		t.Skip("runs marmot generate about 15 times: set MARMOT_TEST_SLOW=1 to run it")
+	}
+	real, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marmot := filepath.Join(real, "build", "bin", "marmot")
+	if _, err := os.Stat(marmot); err != nil {
+		t.Skip("no build/bin/marmot")
+	}
+	home := t.TempDir() // os.UserCacheDir: XDG_CACHE_HOME on Linux, HOME/Library/Caches on darwin
+	src := t.TempDir()
+	want := "generated 42\n"
+	files := map[string]string{
+		"go.mod":  "module example.com/gen\n\ngo 1.24\n",
+		"main.go": "package main\n\n//go:generate cp in.txt out.txt\n\nfunc main() {}\n",
+		"in.txt":  want,
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(src, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gen := func() string {
+		t.Helper()
+		cmd := exec.Command(marmot, "generate", ".")
+		cmd.Dir = src
+		cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+filepath.Join(home, "cache"), "HOME="+home)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("marmot generate: %v\n%s", err, out)
+		}
+		return string(out)
+	}
+	gen()
+	var entries []string
+	_ = filepath.WalkDir(home, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() && strings.HasSuffix(p, ".json") {
+			entries = append(entries, p)
+		}
+		return nil
+	})
+	if len(entries) == 0 {
+		t.Fatal("marmot generate cached nothing")
+	}
+	saved := map[string][]byte{}
+	for _, p := range entries {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved[p] = b
+	}
+	for _, d := range []struct {
+		name string
+		do   func([]byte) []byte
+	}{
+		{"cut in half", func(b []byte) []byte { return b[:len(b)/2] }},
+		{"emptied", func([]byte) []byte { return nil }},
+		{"one byte flipped", func(b []byte) []byte {
+			// A byte of the output's encoded content, which still parses.
+			c := bytes.Clone(b)
+			if i := bytes.Index(c, []byte(":\"")); i >= 0 && i+4 < len(c) {
+				c[i+4] ^= 0x01
+			}
+			return c
+		}},
+		{"zero-filled", func(b []byte) []byte { return make([]byte, len(b)) }},
+	} {
+		for p, b := range saved {
+			if err := os.WriteFile(p, d.do(b), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_ = os.Remove(filepath.Join(src, "out.txt"))
+		gen()
+		got, err := os.ReadFile(filepath.Join(src, "out.txt"))
+		switch {
+		case err != nil:
+			t.Errorf("generate entry %s: no output: %v", d.name, err)
+		case string(got) != want:
+			t.Errorf("generate entry %s: output %q, want %q", d.name, got, want)
+		default:
+			t.Logf("generate entry %s: ok", d.name)
+		}
+		for p, b := range saved {
+			_ = os.WriteFile(p, b, 0o644)
+		}
 	}
 }
