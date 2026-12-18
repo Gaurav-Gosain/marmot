@@ -44,7 +44,7 @@ var Table = []Var{
 	{Name: "MARMOT_ALLOCSINK", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "allocation sinking"},
 	{Name: "MARMOT_APPENDSTACK", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "=1 gives append sites a stack buffer"},
 	{Name: "MARMOT_BYVALUE", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "closures capture settled variables by value"},
-	{Name: "MARMOT_DEADINIT", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "drop initializers of package variables nothing reads"},
+	{Name: "MARMOT_DEADINIT", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "drops initializers of package variables nothing reads; =0 turns it off"},
 	{Name: "MARMOT_ESC_CAPTURE", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-31", Note: "a value stored into a variable that closures capture escapes only if a load of it or a capturing closure does"},
 	{Name: "MARMOT_ESC_FIXPOINT", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-18", Note: "escape summaries take the least fixed point over recursion"},
 	{Name: "MARMOT_ESC_NOESCAPEARGS", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "a value stored into a frame variable whose address goes only to body-less //go:noescape functions escapes only if a load from it does; MARMOT_GOASM=1 turns it on"},

@@ -52,7 +52,9 @@ import (
 //	                     in a slot of the caller's frame (ctorslot.go); on by
 //	                     default, =0 turns it off
 //	MARMOT_DEADINIT      drop initializers of package variables nothing reads
-//	                     (only computations that cannot panic; spec audit)
+//	                     (only computations that cannot panic; spec audit;
+//	                     verify/ssacheck/deadinit.go); on by default, =0
+//	                     turns it off
 //	MARMOT_ESC_FIXPOINT  escape summaries take the least fixed point over
 //	                     recursion (escape.go summary)
 //	MARMOT_ESC_LOCALSTORE a value stored into a frame-local variable whose
@@ -101,7 +103,7 @@ var (
 	optMapFuse      = lifetimeOn("MARMOT_MAPFUSE")
 	optAppendMake   = lifetimeDefault("MARMOT_APPENDMAKE")
 	optDeferElide   = lifetimeDefault("MARMOT_DEFERELIDE")
-	optDeadInit     = lifetimeOn("MARMOT_DEADINIT")
+	optDeadInit     = lifetimeDefault("MARMOT_DEADINIT")
 	optROConv       = lifetimeOn("MARMOT_ROCONV")
 	optDevirt1      = lifetimeDefault("MARMOT_DEVIRT1")
 	optCtorSlot     = lifetimeDefault("MARMOT_CTORSLOT")
