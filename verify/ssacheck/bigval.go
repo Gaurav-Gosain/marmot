@@ -46,6 +46,10 @@ var readOnlyRuntime = map[string][]int{
 	// src over dst. A big value is a source (wb.go wbCopy, wbMove).
 	"rt_wb_range": {1},
 	"rt_wbmove":   {1},
+	// rt_card_range(dst, n) dirties the cards of dst's words and reads no
+	// memory: a big value given as dst (wb.go cardRange after load copies it
+	// into a heap temporary) is not written.
+	"rt_card_range": {0},
 }
 
 var (
