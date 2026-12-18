@@ -15,9 +15,15 @@
 // heap, fails the check. This is the idea of rattle's quick-specialize corpus
 // test.
 //
+// The run-time ceilings, mallocs and bytes, come from a second build with the
+// tag marmot_allocstats (lib/src/runtime/allocstats.go), which prints the
+// counts at exit. -update runs it 5 times and sets each ceiling 5% over the
+// largest count, because map seeds and collection timing move the counts.
+//
 //	go run ./tests/floors                  # the land set
 //	go run ./tests/floors -set all         # every bench program
 //	go run ./tests/floors -update          # write the measured counts as the lines
+//	go run ./tests/floors -static          # no run-time ceilings
 //
 // A lower floor or a higher ceiling needs -update, and the land mail names
 // it. Run it from the repository root; marmot comes from -marmot (default
@@ -31,6 +37,8 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,7 +57,13 @@ var (
 	flUpdate   = flag.Bool("update", false, "write the measured counts of the programs as their lines")
 	flJobs     = flag.Int("j", 2, "builds at the same time")
 	flKeep     = flag.String("keep", "", "a directory for the logs and reports (default: a temporary one, removed)")
+	flRuns     = flag.Int("runs", 0, "runs of each program for the run-time ceilings (default 1, and 5 with -update; 0 with -static)")
+	flStatic   = flag.Bool("static", false, "only the static counts: no run-time ceilings")
 )
+
+// slack is the margin of the run-time ceilings over the largest count of the
+// -update runs: map seeds and collection timing move them a little.
+const slack = 0.05
 
 // landSet is the set the land gates run: small and large programs, defers,
 // closures, interfaces, maps, goroutines, reflection (json) and a big init.
@@ -62,6 +76,19 @@ const mode = "release"
 // decisions are the counts of MARMOT_PASSCHECK_LOG that are floors.
 // escape_skipped is not one: it counts decisions the checker could not check.
 var decisions = []string{"escape", "defer", "deferelide", "deadinit", "buf", "roconv", "byvalue", "region", "noptr", "bigval", "bigread"}
+
+// runs returns the runs of each program for the run-time ceilings.
+func runs() int {
+	switch {
+	case *flStatic:
+		return 0
+	case *flRuns > 0:
+		return *flRuns
+	case *flUpdate:
+		return 5
+	}
+	return 1
+}
 
 // line is one floor or ceiling.
 type line struct {
@@ -129,6 +156,10 @@ func main() {
 			if l.prog != p || l.mode != mode {
 				continue
 			}
+			runtime := l.count == "mallocs" || l.count == "bytes"
+			if runtime && runs() == 0 {
+				continue
+			}
 			n++
 			got := counts[i][l.count]
 			if l.op == ">=" && got < l.val {
@@ -139,7 +170,7 @@ func main() {
 				fmt.Printf("FAIL %s %s: %s is %d, the ceiling is %d (%s)\n", p, mode, l.count, got, l.val, area(l.count))
 				bad++
 			}
-			if got != l.val {
+			if got != l.val && !runtime {
 				// Better than the line: the line can go up (-update), and
 				// should, so that the gain is kept.
 				if (l.op == ">=" && got > l.val) || (l.op == "<=" && got < l.val) {
@@ -180,6 +211,8 @@ func area(count string) string {
 		return "MARMOT_REGIONS"
 	case "static_sites":
 		return "static initialization"
+	case "mallocs", "bytes":
+		return "run-time allocations, 5% slack"
 	}
 	return "the " + count + " checker"
 }
@@ -227,7 +260,65 @@ func measure(marmot, p, dir string) (map[string]int64, error) {
 	if err := allocCounts(allocs, c); err != nil {
 		return nil, err
 	}
+	if n := runs(); n > 0 {
+		if err := runCounts(marmot, p, dir, n, c); err != nil {
+			return nil, err
+		}
+	}
 	return c, nil
+}
+
+// runCounts builds p with the tag marmot_allocstats (lib/src/runtime/allocstats.go),
+// runs it n times, and sets the largest mallocs and bytes of the runs. The
+// spread of the runs goes to the output.
+func runCounts(marmot, p, dir string, n int, c map[string]int64) error {
+	bin := filepath.Join(dir, p+".hook")
+	cmd := exec.Command(marmot, "build", "-release", "-tags", "marmot_allocstats", "--trimpath", "-buildvcs=false", "-o", bin, ".")
+	cmd.Dir = filepath.Join(*flPrograms, p)
+	cmd.Env = append(os.Environ(), "MARMOT_TIER1=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("build with marmot_allocstats: %v\n%s", err, out)
+	}
+	var lo, hi [2]int64
+	for i := range n {
+		run := exec.Command(bin)
+		run.Dir = cmd.Dir
+		var stderr bytes.Buffer
+		run.Stdout, run.Stderr = io.Discard, &stderr
+		if err := run.Run(); err != nil {
+			return fmt.Errorf("run: %v\n%s", err, stderr.Bytes())
+		}
+		var v [2]int64
+		ok := false
+		for ln := range strings.SplitSeq(stderr.String(), "\n") {
+			if _, err := fmt.Sscanf(ln, "marmot: allocstats mallocs=%d bytes=%d", &v[0], &v[1]); err == nil {
+				ok = true
+			}
+		}
+		if !ok {
+			return fmt.Errorf("run: no allocstats line on standard error")
+		}
+		for k := range v {
+			if i == 0 || v[k] < lo[k] {
+				lo[k] = v[k]
+			}
+			if i == 0 || v[k] > hi[k] {
+				hi[k] = v[k]
+			}
+		}
+	}
+	c["mallocs"], c["bytes"] = hi[0], hi[1]
+	if n > 1 {
+		fmt.Printf("spread %s: %d runs, mallocs %d..%d (%s), bytes %d..%d (%s)\n", p, n, lo[0], hi[0], pct(lo[0], hi[0]), lo[1], hi[1], pct(lo[1], hi[1]))
+	}
+	return nil
+}
+
+func pct(lo, hi int64) string {
+	if lo == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%.2f%%", 100*float64(hi-lo)/float64(lo))
 }
 
 // passcheckCounts adds the counts of each "ssacheck MODULE k=v ..." line.
@@ -281,7 +372,13 @@ func linesOf(p string, c map[string]int64) []line {
 			out = append(out, line{p, mode, k, ">=", c[k]})
 		}
 	}
-	return append(out, line{p, mode, "heap_sites", "<=", c["heap_sites"]})
+	out = append(out, line{p, mode, "heap_sites", "<=", c["heap_sites"]})
+	if runs() > 0 {
+		for _, k := range []string{"mallocs", "bytes"} {
+			out = append(out, line{p, mode, k, "<=", int64(math.Ceil(float64(c[k]) * (1 + slack)))})
+		}
+	}
+	return out
 }
 
 func readLines(path string) ([]line, error) {
@@ -313,7 +410,8 @@ func readLines(path string) ([]line, error) {
 func update(path string, old []line, progs []string, counts []map[string]int64) error {
 	var all []line
 	for _, l := range old {
-		if !slices.Contains(progs, l.prog) || l.mode != mode {
+		keepRuntime := runs() == 0 && (l.count == "mallocs" || l.count == "bytes")
+		if !slices.Contains(progs, l.prog) || l.mode != mode || keepRuntime {
 			all = append(all, l)
 		}
 	}
