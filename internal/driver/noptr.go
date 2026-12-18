@@ -43,20 +43,25 @@ INSERT BEFORE .bss;
 `
 
 // noptrLinkArgs returns the linker arguments for noptrScript on an ELF link,
-// writing the script under build/cache once. mold takes no SECTIONS: there
-// the variables stay in .bss and are scanned as before.
+// writing the script into the build's work dir. mold takes no SECTIONS:
+// there the variables stay in .bss and are scanned as before.
+//
+// The script was build/cache/noptr.ld, written once: a cache trim (another
+// build's rootdir.TrimCache) removed it between this call and the linker
+// reading it, and the link failed with "cannot find linker script"
+// (TestTrimDuringLink). The work dir is the build's own. ldCommand keys
+// its template on the args with the work dir replaced, so the key is the
+// same for every build.
 func (b *build) noptrLinkArgs() []string {
 	if !b.noptr() || os.Getenv("MARMOT_LD") == "mold" {
 		return nil
 	}
-	p := filepath.Join(b.cfg.Root, "build", "cache", "noptr.ld")
+	if b.work == "" {
+		return nil
+	}
+	p := filepath.Join(b.work, "noptr.ld")
 	if old, err := os.ReadFile(p); err != nil || !bytes.Equal(old, []byte(noptrScript)) {
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			return nil
-		}
-		tmp := p + ".tmp" + filepath.Base(b.work)
-		if os.WriteFile(tmp, []byte(noptrScript), 0o644) != nil || os.Rename(tmp, p) != nil {
-			os.Remove(tmp)
+		if err := os.WriteFile(p, []byte(noptrScript), 0o644); err != nil {
 			return nil
 		}
 	}
