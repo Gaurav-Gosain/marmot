@@ -121,7 +121,7 @@ func (p *proxy) toMgo(v any, cur *gen) any {
 		out := x[:0]
 		for _, e := range x {
 			if cur != nil && p.inGenerated(e, cur) {
-				continue // an edit of generated text: no .mgo text to change
+				continue // an edit or an inlay hint in generated text: no .mgo text to show it on
 			}
 			out = append(out, p.toMgo(e, cur))
 		}
@@ -131,20 +131,18 @@ func (p *proxy) toMgo(v any, cur *gen) any {
 }
 
 // inGenerated reports whether e is a text edit whose range starts or ends
-// inside text the lowering wrote.
+// inside text the lowering wrote, or an inlay hint at a position inside
+// it. Inside a span every position maps to the span's start, so the hints
+// of a lowered statement would pile up at one place in the .mgo file.
 func (p *proxy) inGenerated(e any, g *gen) bool {
 	m, ok := e.(map[string]any)
-	if !ok || m["newText"] == nil {
-		return false
-	}
-	r, ok := m["range"].(map[string]any)
 	if !ok {
 		return false
 	}
-	for _, k := range []string{"start", "end"} {
-		pp, ok := asPos(r[k])
+	inside := func(v any) bool {
+		pp, ok := asPos(v)
 		if !ok {
-			continue
+			return false
 		}
 		off := offset(g.text, pp)
 		for _, s := range g.sm.Spans {
@@ -152,8 +150,16 @@ func (p *proxy) inGenerated(e any, g *gen) bool {
 				return true
 			}
 		}
+		return false
 	}
-	return false
+	if m["label"] != nil {
+		return inside(m["position"])
+	}
+	if m["newText"] == nil {
+		return false
+	}
+	r, ok := m["range"].(map[string]any)
+	return ok && (inside(r["start"]) || inside(r["end"]))
 }
 
 func (p *proxy) rangeToMgo(v any, g *gen) any {

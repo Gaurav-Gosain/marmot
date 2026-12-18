@@ -213,6 +213,24 @@ func TestProxy(t *testing.T) {
 		t.Fatalf("formatting gave %+v", edits)
 	}
 
+	// inlay hints: a hint in the text of the user maps to the .mgo file,
+	// a hint inside text the lowering wrote is dropped.
+	s.toProxy.Write(map[string]any{"jsonrpc": "2.0", "id": 10, "method": "textDocument/inlayHint", "params": map[string]any{
+		"textDocument": map[string]any{"uri": pathURI(path)}, "range": rng{pos{}, pos{20, 0}}}})
+	s.server("textDocument/inlayHint")
+	s.srvOut.Write(map[string]any{"jsonrpc": "2.0", "id": 10, "result": []any{
+		map[string]any{"position": at(t, gtext, "h / 2", 1), "label": "user", "kind": 1},
+		map[string]any{"position": at(t, gtext, "half(s); if", 9), "label": "lowered", "kind": 2},
+	}})
+	ir := s.client(func(m message) bool { id, ok := m.id(); return ok && id == "10" })
+	hints := get[[]struct {
+		Position pos
+		Label    string
+	}](t, ir["result"])
+	if wh := at(t, []byte(testSrc), "h / 2", 1); len(hints) != 1 || hints[0].Label != "user" || hints[0].Position != wh {
+		t.Fatalf("inlay hints came back as %+v, want user at %v", hints, wh)
+	}
+
 	// gopls's warning about edits to a generated file does not reach the
 	// editor (the editor edits the .mgo file). Other messages do.
 	s.srvOut.Write(map[string]any{"jsonrpc": "2.0", "method": "window/showMessage", "params": map[string]any{"type": 2, "message": "Warning: editing a.mgo.go, a generated file."}})
