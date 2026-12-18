@@ -46,7 +46,7 @@ func (s *staticInit) staticGlobalLoad(g *ssa.Global, load *ssa.UnOp) (cv, bool) 
 	if fn == nil || fn.Pkg != g.Pkg || fn != g.Pkg.Func("init") || strings.Contains(g.Name(), "$") {
 		return cv{}, false
 	}
-	if s.m.p.varLinkname[g.Pkg.Pkg.Path()+"."+g.Name()] {
+	if s.m.p.linknamed(g) {
 		return cv{}, false
 	}
 	pos, ok := st.order[load]

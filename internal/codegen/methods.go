@@ -413,10 +413,22 @@ func (p *Program) globalDead(g *ssa.Global) bool {
 	if p.globalRead == nil || p.globalRead[g] || strings.Contains(g.Name(), "$") {
 		return false
 	}
-	if p.varLinkname[g.Pkg.Pkg.Path()+"."+g.Name()] {
+	if p.linknamed(g) {
 		return false // referenced by symbol name elsewhere
 	}
 	return true
+}
+
+// linknamed reports whether a //go:linkname names package variable g: its
+// own directive, or another package's pull of its symbol. A pull names the
+// symbol, which for the main package is main.X, not the import path
+// (TestDeadInitLinknamePull).
+func (p *Program) linknamed(g *ssa.Global) bool {
+	if p.varLinkname[g.Pkg.Pkg.Path()+"."+g.Name()] || p.varLinkname[rtPath(g.Pkg.Pkg)+"."+g.Name()] {
+		return true
+	}
+	t, ok := p.globalLink[g]
+	return ok && p.varLinkname[t]
 }
 
 // PackageKey returns the whole-program facts that the module of pkg depends

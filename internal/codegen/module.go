@@ -649,7 +649,7 @@ func (m *moduleGen) global(g *ssa.Global) {
 		}
 	}
 	linkage := "external"
-	if m.p.varLinkname[g.Pkg.Pkg.Path()+"."+g.Name()] || m.p.varLinkname[sym] {
+	if m.p.linknamed(g) || m.p.varLinkname[sym] {
 		// Another package may define the same symbol (//go:linkname):
 		// a zero definition is a common symbol, so the one with an
 		// initializer (or any one) wins at link time.
