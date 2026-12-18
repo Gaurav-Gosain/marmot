@@ -21,6 +21,7 @@ var bigValNotReadOnly = map[string]string{
 	"unsafestring":   "unsafe.String's pointer operand, not a big value",
 	"printslice":     "a slice's backing array, not a big value",
 	"printpointer":   "prints the address, never a big value",
+	"rt_wb":          "a slot and a pointer value, never a big value",
 }
 
 // TestBigValRuntimeList catches the class of a runtime call that only reads a
@@ -65,17 +66,45 @@ func TestBigValRuntimeList(t *testing.T) {
 			}
 		}
 	}
+	// The C barrier calls that codegen declares itself (m.decls["rt_x"] =
+	// "llvm.func ...@rt_x(...)") bypass rtcall: rt_card_range took a heap
+	// temporary from load (MARMOT_WB=cards) and was in neither list, so every
+	// cards build that copied a big value in a loop failed the checker.
+	reDecl := regexp.MustCompile(`decls\["(rt_[A-Za-z0-9_]+)"\] = "  llvm\.func [^\n]*?@rt_[A-Za-z0-9_]+\(" \+ ([^\n]*)`)
+	ndecl := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range reDecl.FindAllStringSubmatch(string(b), -1) {
+			ndecl++
+			if strings.Contains(m[2], "tP") {
+				ptrParam[m[1]] = true
+			}
+		}
+	}
+	if ndecl < 3 {
+		t.Fatalf("found only %d C barrier declarations in codegen: the scan is broken", ndecl)
+	}
 	if len(ptrParam) < 5 {
 		t.Fatalf("found only %d runtime calls with pointer parameters: the scan is broken", len(ptrParam))
 	}
 	for name := range ptrParam {
-		_, ro := readOnlyRuntime["runtime."+name]
+		key := "runtime." + name
+		if strings.HasPrefix(name, "rt_") {
+			key = name
+		}
+		_, ro := readOnlyRuntime[key]
 		_, reviewed := bigValNotReadOnly[name]
 		if !ro && !reviewed {
-			t.Errorf("codegen calls runtime.%s, which takes an unsafe.Pointer, but the bigval rule does not know it: add it to readOnlyRuntime with the argument positions it only reads, or to bigValNotReadOnly with the reason", name)
+			t.Errorf("codegen calls %s, which takes a pointer, but the bigval rule does not know it: add it to readOnlyRuntime with the argument positions it only reads, or to bigValNotReadOnly with the reason", key)
 		}
 		if ro && reviewed {
-			t.Errorf("runtime.%s is in readOnlyRuntime and in bigValNotReadOnly", name)
+			t.Errorf("%s is in readOnlyRuntime and in bigValNotReadOnly", key)
 		}
 	}
 	for name := range bigValNotReadOnly {
