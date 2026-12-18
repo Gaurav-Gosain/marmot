@@ -54,6 +54,10 @@ Three things keep dev builds fast. Each is on by default and has a switch:
 
 Release builds never use tier 0.
 
+With tier 1 on, a dev build links the objects that tier 1 has finished so far.
+So two dev builds of the same source can give different bytes.
+For byte-identical output, set `MARMOT_TIER1=0` or build with `-release`.
+
 ## Common flags
 
 | Flag | Meaning |
