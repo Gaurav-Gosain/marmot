@@ -1033,7 +1033,7 @@ func (s *server) position(c *checked, obj types.Object) (token.Position, bool) {
 		return s.builtinPos(obj.Name())
 	}
 	if obj.Pkg() == c.pkg {
-		p := c.fset.Position(obj.Pos())
+		p := c.fset.PositionFor(obj.Pos(), false)
 		return p, p.IsValid()
 	}
 	// Export data keeps the line of a declaration but not its column, and
@@ -1041,7 +1041,7 @@ func (s *server) position(c *checked, obj types.Object) (token.Position, bool) {
 	// name on that line in the declarations of the file.
 	r := s.getRealm()
 	r.mu.Lock()
-	p := r.fset.Position(obj.Pos())
+	p := r.fset.PositionFor(obj.Pos(), false)
 	r.mu.Unlock()
 	if !p.IsValid() {
 		return p, false
@@ -1053,7 +1053,7 @@ func (s *server) position(c *checked, obj types.Object) (token.Position, bool) {
 		col := 0
 		ast.Inspect(af, func(n ast.Node) bool {
 			if id, ok := n.(*ast.Ident); ok && col == 0 && id.Name == obj.Name() {
-				if q := s.pfset.Position(id.Pos()); q.Line == p.Line {
+				if q := s.pfset.PositionFor(id.Pos(), false); q.Line == p.Line {
 					col = q.Column
 				}
 			}
@@ -1106,7 +1106,7 @@ func (s *server) builtinPos(name string) (token.Position, bool) {
 	if !found.IsValid() {
 		return token.Position{}, false
 	}
-	return s.pfset.Position(found), true
+	return s.pfset.PositionFor(found, false), true
 }
 
 // parseDecls parses a file for its declarations and doc comments (a small
@@ -1175,8 +1175,8 @@ func (s *server) hover(path string, pos lspPos) (any, error) {
 	}
 	text := c.text[path]
 	tf := c.fset.File(id.Pos())
-	start := tf.Position(id.Pos())
-	end := tf.Position(id.End())
+	start := tf.PositionFor(id.Pos(), false)
+	end := tf.PositionFor(id.End(), false)
 	return map[string]any{
 		"contents": map[string]any{"kind": "markdown", "value": value},
 		"range":    rangeOf(text, start.Line-1, start.Column-1, end.Line-1, end.Column-1),
@@ -1198,7 +1198,7 @@ func (s *server) docOf(c *checked, obj types.Object, p token.Position) string {
 		return ""
 	}
 	at := func(n *ast.Ident) bool {
-		q := fset.Position(n.Pos())
+		q := fset.PositionFor(n.Pos(), false)
 		return q.Line == p.Line && q.Column == p.Column
 	}
 	var doc string
