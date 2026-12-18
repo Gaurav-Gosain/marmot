@@ -223,6 +223,8 @@ type Program struct {
 	implCache     map[string][]types.Type // interface -> closed-world implementers
 	mainPath      string                  // import path of the main package
 	globalRead    map[*ssa.Global]bool    // globals read anywhere in the program
+	liveFuncs     []*ssa.Function         // the functions computeUsedMethods reached
+	deadInitUses  ssacheck.LazyGlobalUses // uses of globals in liveFuncs (MARMOT_PASSCHECK of MARMOT_DEADINIT)
 	varLinkname   map[string]bool         // pkgpath.name of variables named in //go:linkname
 	globalLink    map[*ssa.Global]string  // //go:linkname local target for variables
 	dylibs        map[string]bool         // libraries named by //go:cgo_import_dynamic

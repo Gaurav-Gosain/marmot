@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
+	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -768,5 +769,18 @@ func (s *staticInit) removeDeadInit(pkg *ssa.Package, blocks []*ssa.BasicBlock) 
 			continue
 		}
 		s.skip[instr] = true
+	}
+	if p.passcheck.On("escape") && len(cand) > 0 {
+		// verify/ssacheck/deadinit.go decides each drop again on its own rules.
+		init := pkg.Func("init")
+		uses := p.deadInitUses.Get(func() []*ssa.Function { return p.liveFuncs })
+		linked := func(g *ssa.Global) bool {
+			return p.varLinkname[g.Pkg.Pkg.Path()+"."+g.Name()] || p.varLinkname[s.m.globalSym(g)]
+		}
+		n, bad := ssacheck.DeadInit(init, cand, gone, uses, linked)
+		s.m.vc.DeadInit.Add(int64(n))
+		if len(bad) > 0 {
+			s.m.errorf(p.errorf(init.Pos(), "%s", ssacheck.Reject("escape", "a dropped initializer: "+strings.Join(bad, "; "))))
+		}
 	}
 }

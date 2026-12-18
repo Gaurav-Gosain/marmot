@@ -33,6 +33,7 @@ func (p *Program) computeUsedMethods() {
 	p.punned = map[string]bool{}
 	p.localPun = map[ssa.Value]bool{}
 	p.globalRead = map[*ssa.Global]bool{}
+	p.liveFuncs = nil
 	used := map[string]bool{}
 	ifaceTypes := map[string]bool{}
 	var ifaceList []types.Type
@@ -42,6 +43,7 @@ func (p *Program) computeUsedMethods() {
 		if fn != nil && !seen[fn] {
 			seen[fn] = true
 			queue = append(queue, fn)
+			p.liveFuncs = append(p.liveFuncs, fn)
 			// Reflect method lookups, also when reached through the
 			// reflect.Type interface, need every exported method.
 			if p.isReflectMethodLookup(fn) {

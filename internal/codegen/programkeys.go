@@ -96,6 +96,8 @@ var programKeys = map[string][2]string{
 	"localPun":        {"neutral: not computed in separate builds", "neutral: conversions in the function's own code"},
 	"snapMut":         {"neutral: init snapshot builds are not incremental (driver incremental)", "neutral: the code of the start packages, which a reader of their variables imports (source key)"},
 	"globalRead":      {"neutral: not computed in separate builds", "key: PackageKey"},
+	"liveFuncs":       {"neutral: not computed in separate builds", "neutral: input of the MARMOT_PASSCHECK dead initializer check, which changes no output"},
+	"deadInitUses":    {"neutral: not computed in separate builds", "neutral: input of the MARMOT_PASSCHECK dead initializer check, which changes no output"},
 
 	// Escape, region and slot analyses: summaries of code the module may
 	// look into (sameUnit), with the switches in the key base.
