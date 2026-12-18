@@ -13,6 +13,13 @@
 // The cache builds set MARMOT_TIER1=0. A difference names the axis and the
 // sections that differ. This is the idea of rattle's orders.rt tests.
 //
+// The tier axis (dev only) checks background tier 1 another way: its builds
+// may link tier-0 or tier-1 objects, so their bytes may differ. Every module
+// object of a build (marmot build -work keeps them) must be the tier-0 object
+// of its module (a MARMOT_TIER1=0 build) or the tier-1 object (a second
+// MARMOT_TIER1=sync build), never a third kind. Four MARMOT_TIER1=1 builds
+// run one after the other, while the runner of the last one may still work.
+//
 //	go run ./tests/determinism                       # the land set, dev and release
 //	go run ./tests/determinism -set all -seeds 5
 //	go run ./tests/determinism -axes jobs,seed       # no cache axis
@@ -44,7 +51,7 @@ var (
 	flSet      = flag.String("set", "land", "the programs: land, all, or a comma list")
 	flModes    = flag.String("modes", "dev,release", "the modes: dev, O2, release")
 	flSeeds    = flag.Int("seeds", 3, "the MARMOT_SCHED_SEED values 1..N")
-	flAxes     = flag.String("axes", "jobs,seed,cache", "the axes: jobs, seed, cache")
+	flAxes     = flag.String("axes", "jobs,seed,cache,tier", "the axes: jobs, seed, cache, tier")
 	flKeep     = flag.String("keep", "", "a directory for the binaries (default: a temporary one, removed)")
 )
 
@@ -127,6 +134,11 @@ func main() {
 					_ = os.Remove(out)
 				}
 			}
+			if m == "dev" && slices.Contains(axes, "tier") {
+				if err := tierAxis(marmot, root, p, dir); err != nil {
+					diffs = append(diffs, "tier: "+err.Error())
+				}
+			}
 			if len(diffs) > 0 {
 				bad++
 				fmt.Printf("DIFFER %s %s: %s\n", p, m, strings.Join(diffs, ", "))
@@ -178,6 +190,80 @@ func build(marmot, p, mode string, v variant, out string) error {
 	cmd.Env = append(cmd.Env, v.env...)
 	if o, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("build: %v\n%s", err, o)
+	}
+	return nil
+}
+
+// tierAxis checks that every module object of the MARMOT_TIER1=1 builds of
+// p is its tier-0 or its tier-1 object.
+func tierAxis(marmot, root, p, dir string) error {
+	objs := func(tier string) (map[string][32]byte, error) {
+		cmd := exec.Command(marmot, "build", "-work", "--trimpath", "-buildvcs=false", "-o", filepath.Join(dir, p+".tier"), ".")
+		cmd.Dir = filepath.Join(*flPrograms, p)
+		cmd.Env = append(os.Environ(), "MARMOT_TIER1="+tier)
+		o, err := cmd.CombinedOutput()
+		if err != nil {
+			return nil, fmt.Errorf("build MARMOT_TIER1=%s: %v\n%s", tier, err, o)
+		}
+		var work string
+		for ln := range strings.SplitSeq(string(o), "\n") {
+			if w, ok := strings.CutPrefix(ln, "WORK="); ok {
+				work = strings.TrimSpace(w)
+			}
+		}
+		if work == "" {
+			return nil, fmt.Errorf("build MARMOT_TIER1=%s: no WORK= line", tier)
+		}
+		defer os.RemoveAll(work)
+		files, _ := filepath.Glob(filepath.Join(work, "m*.o"))
+		m := map[string][32]byte{}
+		for _, f := range files {
+			d, err := os.ReadFile(f)
+			if err != nil {
+				return nil, err
+			}
+			m[filepath.Base(f)] = sha256.Sum256(d)
+		}
+		if len(m) == 0 {
+			return nil, fmt.Errorf("build MARMOT_TIER1=%s: no module objects in %s", tier, work)
+		}
+		return m, nil
+	}
+	clean := func() error { return run(marmot, root, "cache", "clean") }
+	if err := clean(); err != nil {
+		return err
+	}
+	t0, err := objs("0")
+	if err != nil {
+		return err
+	}
+	if err := clean(); err != nil {
+		return err
+	}
+	if _, err := objs("sync"); err != nil {
+		return err
+	}
+	t1, err := objs("sync")
+	if err != nil {
+		return err
+	}
+	if err := clean(); err != nil {
+		return err
+	}
+	var bad []string
+	for round := range 4 {
+		got, err := objs("1")
+		if err != nil {
+			return err
+		}
+		for name, h := range got {
+			if h != t0[name] && h != t1[name] {
+				bad = append(bad, fmt.Sprintf("build %d %s", round+1, name))
+			}
+		}
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("objects of neither tier: %s", strings.Join(bad, " "))
 	}
 	return nil
 }
