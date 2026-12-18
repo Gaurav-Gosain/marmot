@@ -13,6 +13,18 @@
 //	                wasm), so it runs on the smallest stack (prints 16)
 //	PROG ok         goroutines that recurse within their stacks and switch
 //	                while deep: no false report (prints "ok")
+//	PROG deepgc     a goroutine 5000 calls deep that allocates on every
+//	                level and collects at the bottom: the collector unwinds
+//	                it to scan it (prints "deepgc 629476")
+//	PROG deepblock  a goroutine that blocks on a channel 3000 calls deep
+//	                (prints "deepblock 3007")
+//	PROG engine     a goroutine that recurses with no shadow frame until the
+//	                engine's own call stack ends: the engine stops it, with
+//	                its message (not an empty output)
+//
+// deepgc and deepblock passed 2000 calls and trapped at 3000 with no
+// message while each goroutine's Asyncify buffer was half of its 64 KiB
+// stack (tests/run/audit/probe_esc_deep_recursion).
 package main
 
 import (
@@ -59,10 +71,50 @@ func big(n int) int {
 	return int(b[n]) + bounded(1, false)
 }
 
+// sink keeps each level's allocation on the heap.
+var sink *[8000]byte
+
+//go:noinline
+func deepgc(n int) int {
+	p := new([8000]byte)
+	p[n%8000] = byte(n)
+	sink = p
+	if n == 0 {
+		runtime.GC()
+		return int(p[0])
+	}
+	return deepgc(n-1) + int(p[n%8000])
+}
+
+// deepblock and engine recurse through these variables, set in main:
+// -release turned a direct call with an accumulator into a loop (engine
+// never ended), and the compiler cannot see through a variable.
+var deepblockFn func(int, chan int) int
+var engineFn func(int) int
+
+//go:noinline
+func deepblock(n int, c chan int) int {
+	if n == 0 {
+		runtime.GC()
+		return <-c
+	}
+	return deepblockFn(n-1, c) + n%3
+}
+
+// engine mixes * and ^ after the call: LLVM turns a recursion whose
+// result only feeds one associative operation into a loop, and -release
+// saw through engineFn (engine never ended).
+//
+//go:noinline
+func engine(n int) int {
+	return engineFn(n+1)*3 ^ n
+}
+
 func main() {
 	// gc's limit for the same programs, so that gc reports the overflow too
 	// (its stacks grow to 1 GB by default).
 	debug.SetMaxStack(1 << 20)
+	deepblockFn, engineFn = deepblock, engine
 	mode := "goroutine"
 	if len(os.Args) > 1 {
 		mode = os.Args[1]
@@ -78,6 +130,19 @@ func main() {
 	case "bigframe":
 		done := make(chan int)
 		go func() { done <- big(7) }()
+		fmt.Println(<-done)
+	case "deepgc":
+		done := make(chan int)
+		go func() { done <- deepgc(5000) }()
+		fmt.Println("deepgc", <-done)
+	case "deepblock":
+		c, done := make(chan int), make(chan int)
+		go func() { done <- deepblock(3000, c) }()
+		c <- 7
+		fmt.Println("deepblock", <-done)
+	case "engine":
+		done := make(chan int)
+		go func() { done <- engine(0) }()
 		fmt.Println(<-done)
 	case "ok":
 		const n = 64

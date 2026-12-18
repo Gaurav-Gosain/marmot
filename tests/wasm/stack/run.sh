@@ -4,7 +4,12 @@
 # the overflow cases must stop with gc's report ("goroutine stack exceeds",
 # "fatal error: stack overflow") and exit status 2, and the ok and bigframe
 # cases must print their results with no report. Every case runs with 64 KiB stacks, the main
-# goroutine's too. Exit status 0 when every case passes.
+# goroutine's too. deepgc and deepblock (goroutines thousands of calls deep
+# that the collector or a channel unwinds) must print their results. engine
+# (a goroutine that recurses until the engine's call stack ends) must stop
+# with a message on stderr and a non-zero status under node, and under
+# wasmtime when it is on PATH; the message each engine gives is printed.
+# Exit status 0 when every case passes.
 #
 #   sh tests/wasm/stack/run.sh [MODE...]   modes: dev (default), O2, release
 #
@@ -73,6 +78,43 @@ for mode in $modes; do
 			fail=1
 		fi
 	done
+	for c in deepgc deepblock; do
+		o=$work/$mode-$c.out
+		want="$c 629476"
+		[ $c = deepblock ] && want="$c 3007"
+		MARMOT_STACKSIZE=64k MARMOT_MAINSTACKSIZE=64k "$NODE" tests/wasm/run.mjs "$w" $c > "$o" 2>&1
+		st=$?
+		if [ $st = 0 ] && grep -qx "$want" "$o"; then
+			echo "ok   $mode $c"
+		else
+			echo "FAIL $mode $c: exit $st, want 0 and \"$want\""
+			head -20 "$o"
+			fail=1
+		fi
+	done
+	runners="node"
+	command -v wasmtime > /dev/null 2>&1 && runners="$runners wasmtime"
+	for r in $runners; do
+		o=$work/$mode-engine-$r.out
+		e=$work/$mode-engine-$r.err
+		if [ $r = node ]; then
+			timeout 300 env MARMOT_STACKSIZE=64k "$NODE" tests/wasm/run.mjs "$w" engine > "$o" 2> "$e"
+		else
+			timeout 300 wasmtime run --env MARMOT_STACKSIZE=64k "$w" engine > "$o" 2> "$e"
+		fi
+		st=$?
+		# 124: timeout stopped it (the recursion became a loop).
+		msg=$(grep -m1 -i -E 'stack|exhaust|exceed|overflow' "$e")
+		[ $st = 124 ] && msg=
+		if [ $st != 0 ] && [ -n "$msg" ]; then
+			echo "ok   $mode engine $r: exit $st: $msg"
+		else
+			echo "FAIL $mode engine $r: exit $st, want non-zero and a stack message on stderr"
+			head -20 "$e"
+			fail=1
+		fi
+	done
+	command -v wasmtime > /dev/null 2>&1 || echo "note $mode engine: no wasmtime on PATH, node only"
 	o=$work/$mode-ok.out
 	MARMOT_STACKSIZE=64k MARMOT_MAINSTACKSIZE=64k "$NODE" tests/wasm/run.mjs "$w" ok > "$o" 2>&1
 	st=$?
