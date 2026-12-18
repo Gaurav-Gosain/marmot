@@ -2,8 +2,8 @@
 # run.sh: the stack limit checks on wasip1/wasm. Builds tests/wasm/stack/overflow
 # with marmot in each mode and runs it under Node's WASI (tests/wasm/run.mjs):
 # the overflow cases must stop with gc's report ("goroutine stack exceeds",
-# "fatal error: stack overflow") and exit status 2, and the ok case must
-# print its sum with no report. Every case runs with 64 KiB stacks, the main
+# "fatal error: stack overflow") and exit status 2, and the ok and bigframe
+# cases must print their results with no report. Every case runs with 64 KiB stacks, the main
 # goroutine's too. Exit status 0 when every case passes.
 #
 #   sh tests/wasm/stack/run.sh [MODE...]   modes: dev (default), O2, release
@@ -30,7 +30,7 @@ for mode in $modes; do
 		fail=1
 		continue
 	fi
-	for c in main goroutine bigframe; do
+	for c in main goroutine; do
 		o=$work/$mode-$c.out
 		MARMOT_STACKSIZE=64k MARMOT_MAINSTACKSIZE=64k "$NODE" tests/wasm/run.mjs "$w" $c > "$o" 2>&1
 		st=$?
@@ -45,7 +45,7 @@ for mode in $modes; do
 	# The smallest stack the runtime takes (16 KiB, MARMOT_STACKSIZE) under the node host and the
 	# /play page's WASI host: the report still comes out whole.
 	for host in node browser; do
-		for c in main goroutine bigframe; do
+		for c in main goroutine; do
 			o=$work/$mode-$c-16k-$host.out
 			MARMOT_WASM_HOST=$host MARMOT_STACKSIZE=16k MARMOT_MAINSTACKSIZE=16k "$NODE" tests/wasm/run.mjs "$w" $c > "$o" 2>&1
 			st=$?
@@ -57,6 +57,21 @@ for mode in $modes; do
 				fail=1
 			fi
 		done
+	done
+	# bigframe: the 48 KiB local goes to the heap (codegen keeps at most 4 KiB
+	# per value and 7 KiB per frame on wasm), so no frame outgrows even the
+	# smallest stack.
+	for ss in 64k 16k; do
+		o=$work/$mode-bigframe-$ss.out
+		MARMOT_STACKSIZE=$ss MARMOT_MAINSTACKSIZE=$ss "$NODE" tests/wasm/run.mjs "$w" bigframe > "$o" 2>&1
+		st=$?
+		if [ $st = 0 ] && grep -qx 16 "$o" && ! grep -q 'stack' "$o"; then
+			echo "ok   $mode bigframe $ss"
+		else
+			echo "FAIL $mode bigframe $ss: exit $st, want 0 and 16"
+			head -20 "$o"
+			fail=1
+		fi
 	done
 	o=$work/$mode-ok.out
 	MARMOT_STACKSIZE=64k MARMOT_MAINSTACKSIZE=64k "$NODE" tests/wasm/run.mjs "$w" ok > "$o" 2>&1

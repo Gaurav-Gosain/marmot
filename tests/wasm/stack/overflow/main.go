@@ -1,15 +1,16 @@
 // The stack limit checks on wasm (the backend's WasmStackCheck.cpp, the
-// runtime's arch_wasm32.c): a goroutine that recurses past its stack, or a
-// frame larger than its stack, stops with gc's stack overflow report and
-// exit status 2. Before the checks, wasm has no guard page, and such a frame
-// overwrote the memory below the stack (the heap) with no error.
+// runtime's arch_wasm32.c): a goroutine that recurses past its stack stops
+// with gc's stack overflow report and exit status 2. Before the checks, wasm
+// has no guard page, and such a frame overwrote the memory below the stack
+// (the heap) with no error.
 //
 //	PROG goroutine  recurse in another goroutine (the default)
 //	PROG main       recurse in the main goroutine (MARMOT_MAINSTACKSIZE=64k:
 //	                with its 8 MiB default, the engine's own call stack runs
 //	                out first, and the engine traps)
-//	PROG bigframe   a goroutine with one frame larger than its stack
-//	                (MARMOT_STACKSIZE=64k)
+//	PROG bigframe   a goroutine with a 48 KiB local: codegen puts it on the
+//	                heap (at most 4 KiB per value and 7 KiB per frame on
+//	                wasm), so it runs on the smallest stack (prints 16)
 //	PROG ok         goroutines that recurse within their stacks and switch
 //	                while deep: no false report (prints "ok")
 package main
