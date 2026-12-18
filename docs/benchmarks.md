@@ -1,14 +1,16 @@
 # Benchmarks
 
 All numbers compare marmot with `go build` (Go 1.27) on the same machine. A program counts
-only if its output is identical to Go's. Each result is the median of five runs after one
-warm-up run.
+only if its output is identical to Go's. Each run time is the median of ten runs after one
+warm-up run. The bench now has 50 programs. The numbers below are from earlier runs with fewer
+programs, and each section gives its date. The docs site has the newest full runs and the
+method, with its biases.
 
 These are early numbers from a young compiler. They will change.
 
 ## Run time
 
-Apple M3 Pro, 43 programs.
+Apple M3 Pro, 43 programs, numbers as of 2026-11-13.
 
 | Build | Average speed against Go |
 | --- | --- |
