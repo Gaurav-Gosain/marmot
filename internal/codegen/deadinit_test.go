@@ -17,14 +17,20 @@ import (
 // package pulls by symbol name, is read through the pull: it is not dead and
 // its initializer stays. A single-file conform test cannot express this (gc
 // rejects a pull of a variable in the same package), so the two packages
-// are built here. The control, a variable nothing reads or pulls, is dead.
+// are built here. A pull of a main package variable names main.X, whatever
+// the import path. The controls, variables nothing reads or pulls, are dead.
 func TestDeadInitLinknamePull(t *testing.T) {
 	srcs := []struct{ path, text string }{
 		{"runtime", "package runtime\n"},
 		{"example.com/a", `package a
 
+import _ "unsafe"
+
 var tab = map[string]int{"a": 7}   // pulled by main
 var other = map[string]int{"b": 1} // read by nothing
+
+//go:linkname mpull main.mtab
+var mpull map[string]int
 `},
 		{"example.com/m", `package main
 
@@ -35,6 +41,9 @@ import (
 
 //go:linkname tab example.com/a.tab
 var tab map[string]int
+
+var mtab = map[string]int{"m": 9}   // pulled by a, by its symbol main.mtab
+var mother = map[string]int{"n": 1} // read by nothing
 
 func main() { println(tab["a"]) }
 `},
@@ -90,6 +99,20 @@ func main() { println(tab["a"]) }
 	}
 	if !p.globalDead(other) {
 		t.Errorf("a.other is not dead, but nothing reads or pulls it: the test no longer sees dead variables")
+	}
+	// The main package's symbols are main.X whatever its import path, and a
+	// pull names the symbol.
+	m := pkgs[2]
+	mtab, _ := m.Members["mtab"].(*ssa.Global)
+	mother, _ := m.Members["mother"].(*ssa.Global)
+	if mtab == nil || mother == nil {
+		t.Fatal("package main has no mtab or mother")
+	}
+	if p.globalDead(mtab) {
+		t.Errorf("main.mtab is dead, but package a pulls it as main.mtab: its initializer would be dropped")
+	}
+	if !p.globalDead(mother) {
+		t.Errorf("main.mother is not dead, but nothing reads or pulls it")
 	}
 }
 
