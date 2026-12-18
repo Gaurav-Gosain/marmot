@@ -7,6 +7,14 @@ package main
 // bytes allocated so far, which on wasip1 (a heap at a low address) is an
 // address inside the slice. A collector that reads the runtime's counters
 // as pointers keeps the slice.
+//
+// A conservative collector can also keep the slice by a random word, such
+// as a hash seed in a heap object, that happens to point into it: on wasip1
+// each such word hits a 4 MiB slice with odds of about 1 in 1024. A counter
+// follows the newest allocation, so it keeps every slice. A random word
+// keeps one fixed range. So the test drops up to three slices, each at a
+// new address while the ones before it stay kept, and passes when one of
+// them is freed.
 
 import (
 	"fmt"
@@ -30,11 +38,23 @@ func other() [64]uintptr {
 	return a
 }
 
-func main() {
+// attempt drops one slice and reports whether a collection frees it.
+func attempt() bool {
+	var m runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&m)
+	before := m.HeapAlloc
 	drop()
 	_ = other()
 	runtime.GC()
-	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
-	fmt.Println("the dropped slice is freed:", m.HeapAlloc < 2<<20)
+	return m.HeapAlloc < before+2<<20
+}
+
+func main() {
+	freed := false
+	for i := 0; i < 3 && !freed; i++ {
+		freed = attempt()
+	}
+	fmt.Println("the dropped slice is freed:", freed)
 }
