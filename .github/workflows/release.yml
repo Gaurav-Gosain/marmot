@@ -55,6 +55,9 @@ jobs:
           echo "MARMOT_COMMIT=$(git rev-parse HEAD)" >>"$GITHUB_ENV"
           echo "MARMOT_DATE=$(git log -1 --format=%cs)" >>"$GITHUB_ENV"
 
+      - name: Home path scan test
+        run: sh scripts/dist/homescan_test.sh
+
       # The LLVM release unpacks to about 12 GB.
       - name: Free disk (Linux)
         if: matrix.os == 'linux'

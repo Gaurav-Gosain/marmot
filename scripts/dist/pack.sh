@@ -85,7 +85,7 @@ done
 # -trimpath, the C and C++ code -ffile-prefix-map. Our own files have no home path at all.
 # The LLVM release files are copied as they are and hold home paths of the machines that
 # built LLVM (/home/runner, /Users/runner: the same CI runners as ours), so they are checked
-# for this machine's user name only.
+# for this machine's user name only. homescan.sh lets Windows drive paths in help texts pass.
 leak=0
 scan() { # scan PATTERN DIR...
 	pat=$1
@@ -96,7 +96,11 @@ scan() { # scan PATTERN DIR...
 		leak=1
 	fi
 }
-for p in /home/ /Users/; do scan "$p" "$d/build" "$d/lib" "$d/runtime" "$d/web" "$d/workers" "$d/internal"; done
+if ! sh scripts/dist/homescan.sh "$d/build" "$d/lib" "$d/runtime" "$d/web" "$d/workers" "$d/internal" >"$stage/leak"; then
+	echo "pack.sh: a home path appears in:" >&2
+	sed "s|^$stage/||" "$stage/leak" >&2
+	leak=1
+fi
 user=${USER:-$(id -un 2>/dev/null || true)}
 case $user in "" | root | runner) ;; *) scan "$user" "$d" ;; esac
 [ $leak = 0 ] || exit 1
