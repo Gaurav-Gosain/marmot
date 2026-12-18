@@ -191,6 +191,13 @@ INLINE uintptr_t *stack_link(uintptr_t base) {
 
 static void stack_unlimit(rt_g *g);
 
+// A stack goes back to the system: on wasm its context's unwind buffer
+// goes back to the free lists (arch_wasm32.c). The calls sit under #if,
+// so native code is the same as without them (scripts/rtident.sh).
+#if RT_ARCH_WASM32 && !RT_WASM_JSPI
+void rt_ctx_release_wasm(uintptr_t lo, uintptr_t hi);
+#endif
+
 static void stack_give(rt_p *p, rt_g *g) {
   stack_unlimit(g);
   uintptr_t base = g->map_base;
@@ -204,6 +211,9 @@ static void stack_give(rt_p *p, rt_g *g) {
   while (p->nstackcache > 16) {
     uintptr_t b = p->stackcache[--p->nstackcache];
     if (ngstack_free >= MAX_FREE_STACKS) {
+#if RT_ARCH_WASM32 && !RT_WASM_JSPI
+      rt_ctx_release_wasm(b + rt_pagesize, b + rt_pagesize + g_stacksize);
+#endif
       os_unmap((void *)b, g_stacksize + rt_pagesize);
       continue;
     }
@@ -271,6 +281,9 @@ static void gfput(rt_p *p, rt_g *g) {
   if (g->stack_hi && g->map_size != g_stacksize + rt_pagesize) {  // stack_lo may be raised (stack_limit)
     // A fallback stack (stack_alloc): not cached; the next start takes a
     // standard one.
+#if RT_ARCH_WASM32 && !RT_WASM_JSPI
+    rt_ctx_release_wasm(g->stack_lo, g->stack_hi);
+#endif
     os_unmap((void *)g->map_base, g->map_size);
     g->stack_hi = g->stack_lo = g->map_base = g->map_size = 0;
   }

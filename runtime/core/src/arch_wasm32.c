@@ -23,11 +23,21 @@
 // Only calls that may reach rt_ctx_switch (direct, or through an indirect
 // call) are instrumented.
 //
-// The stack of a goroutine [lo, hi) holds, from the top: the context, the
-// Asyncify buffer (the upper half) and the shadow stack, growing down from
-// the middle. The saved stack pointer points to a word holding the
-// context, below everything that is live. A conservative scan reads the
-// shadow stack [saved sp, mid) and the part of the buffer that the last
+// The stack of a goroutine [lo, hi) holds the context near its top and
+// the shadow stack below it, all the way down. An unwind writes into one
+// shared scratch buffer (SCRATCH, 4 MiB, os_map'd on first use), which
+// the context then copies into an unwind buffer of its own, sized to fit
+// (a power of two from 256 bytes, kept and reused while the stack is, so a
+// switch allocates nothing in the steady state). Before, the buffer was
+// the upper half of the 64 KiB stack: a goroutine about 2000 calls deep
+// filled it, and Asyncify trapped with no message
+// (tests/run/audit/probe_esc_deep_recursion: the collector unwinds the
+// goroutine that allocates, to scan it). The scratch is larger than the
+// engines' own call stacks (node about 1 MB, wasmtime 512 KiB), so the
+// engine's stack overflow, with the engine's message, comes first. The
+// saved stack pointer points to a word holding the context, below
+// everything that is live. A conservative scan reads the shadow stack
+// [saved sp, context) and the part of the unwind buffer that the last
 // unwind wrote, [start, top) (rt_ctx_scan_wasm).
 //
 // The stack limit: WASI has no guard pages, so a frame below the bottom of
@@ -91,14 +101,76 @@ ASYNCIFY(stop_rewind) void asyncify_stop_rewind(void);
 
 typedef struct wctx {
   uintptr_t cur, end;  // Asyncify's data: next free byte and end of the buffer (first)
-  uintptr_t start;     // start of the buffer
+  uintptr_t start;     // start of the unwind buffer (buf, or the scratch while unwinding)
   uintptr_t top;       // end of what the last unwind wrote
   void *sp;            // shadow stack pointer to resume with
   void (*fn)(void *);  // entry, called again to rewind
   void *arg;
   uint32_t started;
+  uint32_t magic;      // WCTX_MAGIC: buf and cap are this stack's
   uintptr_t limit;     // the stack limit while it runs
+  uintptr_t buf, cap;  // the unwind buffer (0: none yet) and its size class
 } wctx;
+
+#define WCTX_MAGIC 0x6d775831u
+
+// The context of the stack [lo, hi): below the stack cache's link word at
+// hi - 16 (sched.c stack_link), so a cached stack keeps its buffer.
+static wctx *ctx_at(uintptr_t hi) { return (wctx *)((hi - 16 - sizeof(wctx)) & ~(uintptr_t)15); }
+
+// ---- unwind buffers ----
+#define SCRATCH ((uintptr_t)4 << 20)
+#define BUF_MIN_SHIFT 8  // 256 bytes
+#define BUF_CLASSES 15   // up to 4 MiB
+RT_NOTPTR static uintptr_t scratch_lo;
+RT_NOTPTR static fixalloc buf_alloc[BUF_CLASSES];  // runtime memory (persistent_alloc), not the heap
+
+static uintptr_t scratch(void) {
+  if (!scratch_lo) {
+    uint8_t *p = os_map(SCRATCH);
+    if (!p) rt_throw("wasm: out of memory for the unwind scratch buffer");
+    scratch_lo = (uintptr_t)p;
+  }
+  return scratch_lo;
+}
+
+static int buf_class(uintptr_t n) {
+  int k = 0;
+  while (((uintptr_t)1 << (BUF_MIN_SHIFT + k)) < n) k++;
+  return k;
+}
+
+static void buf_free(wctx *c) {
+  if (!c->buf) return;
+  fixalloc_free(&buf_alloc[buf_class(c->cap)], (void *)c->buf);
+  c->buf = c->cap = 0;
+}
+
+// Copy what the last unwind wrote to the scratch into c's own buffer.
+static void unwind_keep(wctx *c) {
+  uintptr_t n = c->cur - scratch_lo;
+  if (n > c->cap) {
+    int k = buf_class(n);
+    if (k >= BUF_CLASSES) rt_throw("wasm: unwind buffer over 4 MiB");
+    buf_free(c);
+    fixalloc *f = &buf_alloc[k];
+    if (!f->size) fixalloc_init(f, (uintptr_t)1 << (BUF_MIN_SHIFT + k));
+    c->buf = (uintptr_t)fixalloc_alloc(f);
+    c->cap = (uintptr_t)1 << (BUF_MIN_SHIFT + k);
+  }
+  __builtin_memcpy((void *)c->buf, (void *)scratch_lo, n);
+  c->start = c->buf;
+  c->top = c->cur = c->buf + n;  // a rewind reads back down from cur
+  c->end = c->buf + c->cap;
+}
+
+// The stack [lo, hi) goes back to the system (sched.c): its context's
+// buffer goes back to the free lists.
+void rt_ctx_release_wasm(uintptr_t lo, uintptr_t hi) {
+  wctx *c = ctx_at(hi);
+  if (c->magic == WCTX_MAGIC) buf_free(c);
+  c->magic = 0;
+}
 
 RT_ROOT static wctx *cur;    // running
 RT_ROOT static wctx *next;   // to run after the unwind in progress
@@ -130,32 +202,32 @@ static void *saved_sp(wctx *c, void *sp) {
 static wctx *ctx_of(void *saved) { return *(wctx **)saved; }
 
 void *rt_ctx_init_wasm(uintptr_t lo, uintptr_t hi, void (*fn)(void *), void *arg) {
-  wctx *c = (wctx *)((hi - sizeof(wctx)) & ~(uintptr_t)15);
-  uintptr_t mid = (lo + ((uintptr_t)c - lo) / 2) & ~(uintptr_t)15;
-  c->start = c->cur = c->top = mid;
-  c->end = (uintptr_t)c;
+  wctx *c = ctx_at(hi);
+  if (c->magic != WCTX_MAGIC) c->buf = c->cap = 0;  // a new stack (a reused one keeps its buffer)
+  c->magic = WCTX_MAGIC;
+  c->start = c->cur = c->top = c->buf;
+  c->end = c->buf + c->cap;
   c->fn = fn;
   c->arg = arg;
   c->started = 0;
   c->limit = limit_of(lo);
-  return saved_sp(c, (void *)mid);
+  return saved_sp(c, (void *)c);
 }
 
 // The parts of the stack [lo, hi) that a conservative scan reads, for a
-// context saved at sp: the shadow stack [sp, mid) and the part of the
-// buffer that the last unwind wrote, [start, top). The rest of the buffer,
-// [top, end), holds stale words of earlier unwinds or of an earlier
-// goroutine on the same stack. A stack that holds no context made by
-// rt_ctx_init_wasm at its top is read whole.
+// context saved at sp: the shadow stack [sp, context) and the part of its
+// unwind buffer that the last unwind wrote, [start, top). The rest of the
+// buffer, [top, end), holds stale words of earlier unwinds or of an
+// earlier goroutine on the same stack. A stack that holds no context made
+// by rt_ctx_init_wasm at its top is read whole.
 void rt_ctx_scan_wasm(uintptr_t sp, uintptr_t lo, uintptr_t hi, void (*scan)(uintptr_t lo, uintptr_t hi)) {
-  wctx *c = (wctx *)((hi - sizeof(wctx)) & ~(uintptr_t)15);
-  if (c->end != (uintptr_t)c || c->start < lo || c->start > (uintptr_t)c || c->top < c->start ||
-      c->top > c->end || sp > c->start) {
+  wctx *c = ctx_at(hi);
+  if (c->magic != WCTX_MAGIC || sp < lo || sp > (uintptr_t)c) {
     scan(sp, hi);
     return;
   }
-  scan(sp, c->start);
-  scan(c->start, c->top);
+  scan(sp, (uintptr_t)c);
+  if (c->buf && c->start == c->buf && c->top >= c->start && c->top <= c->buf + c->cap) scan(c->start, c->top);
 }
 
 // Other targets get only the top; on wasm every caller knows the bottom
@@ -168,7 +240,8 @@ void *rt_ctx_init(void *top, void (*fn)(void *), void *arg) {
 // to.
 static NOINLINE void unwind_to(wctx *to) {
   wctx *c = cur;
-  c->cur = c->start;
+  c->start = c->cur = scratch();
+  c->end = scratch_lo + SCRATCH;
   next = to;
   asyncify_start_unwind(c);
 }
@@ -215,10 +288,9 @@ NOINLINE NORETURN void ctx_run(wctx *c) {
     c->started = 1;
     c->fn(c->arg);
     asyncify_stop_unwind();
-    // Clear what an earlier, deeper unwind left above this one, so the
-    // conservative scan does not keep its pointers alive.
-    if (c->cur < c->top) __builtin_memset((void *)c->cur, 0, c->top - c->cur);
-    c->top = c->cur;
+    // The scan reads [start, top) of c's own buffer: what this unwind
+    // wrote, nothing an earlier, deeper one left.
+    unwind_keep(c);
     c = next;
   }
 }
@@ -505,13 +577,11 @@ RT_API void rt_longjmp(void *buf, int32_t val) { __wasm_longjmp(buf, val); }
 #if !RT_WASM_JSPI
 
 // The first context: the program's own stack (the scheduler runs on it as
-// m0's g0), with a buffer in the data segment.
-RT_DATA static uint8_t main_buf[32 << 10] __attribute__((aligned(16)));
+// m0's g0). Its unwind buffer comes from the free lists at its first
+// unwind, as a goroutine's does.
 RT_ROOT static wctx main_ctx;
 
 void rt_ctx_start(void (*fn)(void *), void *arg) {
-  main_ctx.start = main_ctx.cur = main_ctx.top = (uintptr_t)main_buf;
-  main_ctx.end = (uintptr_t)main_buf + sizeof main_buf;
   main_ctx.limit = limit_of((uintptr_t)__stack_low);
   saved_sp(&main_ctx, get_sp());
   main_ctx.fn = fn;
@@ -551,8 +621,7 @@ NOINLINE void ctx_run_host(wctx *c, wctx *target) {
       return;
     }
     asyncify_stop_unwind();
-    if (c->cur < c->top) __builtin_memset((void *)c->cur, 0, c->top - c->cur);
-    c->top = c->cur;
+    unwind_keep(c);  // as in ctx_run
     c = next;
     if (!c) return;
   }
@@ -601,8 +670,6 @@ void rt_ctx_start_host(void (*fn)(void *), void *arg, uintptr_t lo, uintptr_t hi
   wctx *c0 = cur, *n0 = next;
   void *sp = get_sp();
   uintptr_t limit = get_limit();
-  main_ctx.start = main_ctx.cur = main_ctx.top = (uintptr_t)main_buf;
-  main_ctx.end = (uintptr_t)main_buf + sizeof main_buf;
   main_ctx.limit = limit_of(lo);
   saved_sp(&main_ctx, (void *)hi);
   main_ctx.fn = fn;

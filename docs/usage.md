@@ -936,6 +936,12 @@ On wasm, one function keeps at most 7 KiB of these values in its frame. The rest
 A smaller stack, such as `MARMOT_STACKSIZE=16k`, lets more goroutines start.
 The deep calls of a dev build can then overflow it.
 
+On wasip1/wasm, a goroutine that switches or that the collector scans saves its call chain
+in a buffer of its own. The buffer grows with the depth of the calls, up to 4 MiB. The
+engine's own call stack is smaller, about 1 MB in Node.js. So a goroutine that recurses that
+deep stops with the engine's stack overflow message first, for example
+`RangeError: Maximum call stack size exceeded` in Node.js. This was checked in Node.js only.
+
 ### Cloudflare Workers
 
 `marmot build -target workers -o DIR .` writes `app.wasm`, `worker.mjs` and `wrangler.jsonc`
