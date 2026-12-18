@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // eachParallel runs f(0) to f(n-1) on up to maxJobs goroutines.
@@ -48,6 +50,20 @@ func maxJobs() int {
 
 // genJobs is the parallelism for MLIR generation, which runs in this
 // process: every core, unless MARMOT_MAX_JOBS or build slots limit it.
+// schedSeed is MARMOT_SCHED_SEED, a knob of tests/determinism. A nonzero
+// seed shuffles the order the modules are generated in and delays the start
+// of each by up to 4 ms, so that a build whose bytes depend on the schedule
+// shows it. The output must not change, so the seed is not in a cache key.
+func schedSeed() uint64 {
+	v, _ := strconv.ParseUint(os.Getenv("MARMOT_SCHED_SEED"), 10, 64)
+	return v
+}
+
+// schedDelay is the delay of module i under seed.
+func schedDelay(seed uint64, i int) time.Duration {
+	return time.Duration(rand.New(rand.NewPCG(seed, uint64(i))).IntN(4000)) * time.Microsecond
+}
+
 func genJobs() int {
 	if v, err := strconv.Atoi(os.Getenv("MARMOT_MAX_JOBS")); err == nil && v > 0 {
 		return v

@@ -12,6 +12,7 @@ import (
 	"go/types"
 	"io"
 	"maps"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -566,6 +567,10 @@ func (b *build) run1() (string, error) {
 		}
 	}
 	sort.SliceStable(order, func(a, b int) bool { return cost[order[a]] > cost[order[b]] })
+	seed := schedSeed()
+	if seed != 0 {
+		rand.New(rand.NewPCG(seed, 0)).Shuffle(n, func(a, b int) { order[a], order[b] = order[b], order[a] })
+	}
 	gen := func(need func(i int) bool) error {
 		errs := make([]error, n)
 		var wg sync.WaitGroup
@@ -579,6 +584,9 @@ func (b *build) run1() (string, error) {
 			go func() {
 				defer wg.Done()
 				defer func() { <-sem }()
+				if seed != 0 {
+					time.Sleep(schedDelay(seed, i))
+				}
 				var parts []codegen.Module
 				var failed atomic.Bool // a part of package i failed to save in the cache
 				switch {

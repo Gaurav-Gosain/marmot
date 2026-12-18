@@ -211,6 +211,7 @@ var Table = []Var{
 	{Name: "MARMOT_VERIFY", Kind: Config, Default: "off (dev)", Area: "backend", Note: "=1 verifies every module in dev builds"},
 	{Name: "MARMOT_APPENDSTACK_DEBUG", Kind: Debug, Default: "off", Area: "codegen", Note: "=1 lists append-stack sites"},
 	{Name: "MARMOT_CHECK_TAGS", Kind: Debug, Default: "off", Area: "codegen", Note: "=1 checks escape tags"},
+	{Name: "MARMOT_SCHED_SEED", Kind: Debug, Default: "off", Area: "driver", Note: "a nonzero seed shuffles the module generation order and delays each start (tests/determinism); the output must not change"},
 	{Name: "MARMOT_CHECK_ESC_TAGS", Kind: Debug, Default: "off", Area: "driver", Note: "=1 loads every package from source and compares the escape answers of a dev build with the whole program"},
 	{Name: "MARMOT_DEBUG_EVALORDER", Kind: Debug, Default: "off", Area: "codegen", Note: "prints evaluation-order sinks"},
 	{Name: "MARMOT_DEBUG_REGIONS", Kind: Debug, Default: "off", Area: "codegen", Note: "prints frame-region candidates"},
