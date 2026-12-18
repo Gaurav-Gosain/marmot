@@ -1025,9 +1025,17 @@ func (b *build) link1Args(objs []string, rt, out string, extra []string) []strin
 	return append(args, extra...)
 }
 
+// testBeforeLink, when a test sets it, runs once the link arguments are
+// made, right before the linker starts: TestTrimDuringLink trims the cache
+// there, as another process may.
+var testBeforeLink func(root string)
+
 // link1Run links with args: through the cached ld command when there is
 // one, else through clang.
 func (b *build) link1Run(args, objs []string, out string) error {
+	if testBeforeLink != nil {
+		testBeforeLink(b.cfg.Root)
+	}
 	if os.Getenv("MARMOT_LINK_VIA_CLANG") == "" {
 		if ld, ok := b.ldCommand(args, objs, out); ok {
 			if err := b.run(ld[0], ld[1:]...); err == nil {
