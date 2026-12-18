@@ -658,6 +658,22 @@ func deadInitSafe(p *Program, instr ssa.Instruction) bool {
 	return !p.instrMayPanic(instr, map[ssa.Value]bool{})
 }
 
+// resultHasPointers reports whether a value of type t, a call's result tuple
+// included, holds a word the collector scans: an Extract of one result of a
+// call that stays holds a reference to it (var cwd, err = Getwd() in os on
+// darwin).
+func resultHasPointers(t types.Type) bool {
+	if tu, ok := t.(*types.Tuple); ok {
+		for v := range tu.Variables() {
+			if hasPointers(v.Type()) {
+				return true
+			}
+		}
+		return false
+	}
+	return hasPointers(t)
+}
+
 // removeDeadInit drops the initialization of package variables that the
 // program never reads (like the gc linker's dead map initializers), along
 // with the side effect free computations that only feed them.
@@ -717,16 +733,20 @@ func (s *staticInit) removeDeadInit(pkg *ssa.Package, blocks []*ssa.BasicBlock) 
 					}
 				}
 			}
+			// A value that stays (a call result, say os.Stdout =
+			// NewFile(...)) must not lose a reference that this instruction
+			// makes: a store, a map update, an interface or a slice element
+			// that goes would leave the object unreachable and let its
+			// finalizer run (tests/run/audit/deadinit_finalizer).
+			for _, o := range instr.Operands(nil) {
+				if oi, ok := (*o).(ssa.Instruction); ok && !gone(oi) && resultHasPointers((*o).Type()) {
+					keep = true
+				}
+			}
 			switch x := instr.(type) {
 			case *ssa.Store:
 				root, _, _ := addrPath(x.Addr)
 				if a, isA := root.(*ssa.Alloc); isA && !cand[a] {
-					keep = true
-				}
-				// The stored value must go too: dropping only the store of a
-				// call result (say os.Stdout = NewFile(...)) would leave the
-				// object unreachable and let its finalizer run.
-				if vi, ok := x.Val.(ssa.Instruction); ok && !cand[vi] && !s.skip[vi] {
 					keep = true
 				}
 				if ai, ok := x.Addr.(ssa.Instruction); ok && !gone(ai) {
