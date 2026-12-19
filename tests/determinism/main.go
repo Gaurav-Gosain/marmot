@@ -14,12 +14,10 @@
 // sections that differ. This is the idea of rattle's orders.rt tests.
 //
 // The tier axis (dev only) checks background tier 1 another way: its builds
-// may link tier-0 or tier-1 objects, so their bytes may differ. Every module
-// of a build (marmot build -work keeps its files: the object, the rest part
-// and the pc table fragments) must be all tier 0 (as a MARMOT_TIER1=0 build
-// makes it) or all tier 1 (as a second MARMOT_TIER1=sync build makes it),
-// never a third kind. Four MARMOT_TIER1=1 builds
-// run one after the other, while the runner of the last one may still work.
+// may link tier-0 or tier-1 objects, so their bytes may differ. Every object
+// a build links (marmot build -work keeps them) must be an entry of the
+// backend cache, and its pc table fragment the one of the same key: the
+// tier-0 or the tier-1 object of its key, never a third kind.
 //
 //	go run ./tests/determinism                       # the land set, dev and release
 //	go run ./tests/determinism -set all -seeds 5
@@ -38,7 +36,6 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
-	"maps"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -196,17 +193,24 @@ func build(marmot, p, mode string, v variant, out string) error {
 	return nil
 }
 
-// tierAxis checks that every module of the MARMOT_TIER1=1 builds of p is its
-// tier-0 or its tier-1 module: all of its files (the object, the rest part,
-// the pc table fragments) come from the same tier.
+// tierAxis checks the module files of four MARMOT_TIER1=1 builds of p, run
+// one after the other after a clean cache, while the runner of a build may
+// still work. Every object (mNNN.o, and the rest part mNNN.o.1.o) must be the
+// data of a backend cache entry, and its pc table fragment (.pcln) must be
+// the fragment of the same key: the tier-0 or the tier-1 object of its key
+// with its own table, never a third kind.
 func tierAxis(marmot, root, p, dir string) error {
-	objs := func(tier string) (map[string]map[string][32]byte, error) {
+	if err := run(marmot, root, "cache", "clean"); err != nil {
+		return err
+	}
+	var bad []string
+	for round := range 4 {
 		cmd := exec.Command(marmot, "build", "-work", "--trimpath", "-buildvcs=false", "-o", filepath.Join(dir, p+".tier"), ".")
 		cmd.Dir = filepath.Join(*flPrograms, p)
-		cmd.Env = append(os.Environ(), "MARMOT_TIER1="+tier)
+		cmd.Env = append(os.Environ(), "MARMOT_TIER1=1")
 		o, err := cmd.CombinedOutput()
 		if err != nil {
-			return nil, fmt.Errorf("build MARMOT_TIER1=%s: %v\n%s", tier, err, o)
+			return fmt.Errorf("build %d: %v\n%s", round+1, err, o)
 		}
 		var work string
 		for ln := range strings.SplitSeq(string(o), "\n") {
@@ -215,88 +219,81 @@ func tierAxis(marmot, root, p, dir string) error {
 			}
 		}
 		if work == "" {
-			return nil, fmt.Errorf("build MARMOT_TIER1=%s: no WORK= line", tier)
+			return fmt.Errorf("build %d: no WORK= line", round+1)
 		}
-		defer os.RemoveAll(work)
-		// Every file of a module: its object, the rest part (.1.o) and the
-		// pc table fragments (.pcln), keyed by the module (mNNN.o).
 		files, _ := filepath.Glob(filepath.Join(work, "m*.o*"))
-		m := map[string]map[string][32]byte{}
+		hashes := map[string][32]byte{}
 		for _, f := range files {
 			d, err := os.ReadFile(f)
 			if err != nil {
-				return nil, err
+				return err
 			}
-			name := filepath.Base(f)
-			mod, _, _ := strings.Cut(name, ".o")
-			if m[mod+".o"] == nil {
-				m[mod+".o"] = map[string][32]byte{}
-			}
-			m[mod+".o"][name] = sha256.Sum256(d)
+			hashes[filepath.Base(f)] = sha256.Sum256(d)
 		}
-		if len(m) == 0 {
-			return nil, fmt.Errorf("build MARMOT_TIER1=%s: no module files in %s", tier, work)
-		}
-		return m, nil
-	}
-	clean := func() error { return run(marmot, root, "cache", "clean") }
-	if err := clean(); err != nil {
-		return err
-	}
-	t0, err := objs("0")
-	if err != nil {
-		return err
-	}
-	if err := clean(); err != nil {
-		return err
-	}
-	if _, err := objs("sync"); err != nil {
-		return err
-	}
-	t1, err := objs("sync")
-	if err != nil {
-		return err
-	}
-	if err := clean(); err != nil {
-		return err
-	}
-	var bad []string
-	for round := range 4 {
-		got, err := objs("1")
+		_ = os.RemoveAll(work)
+		keys, frags, err := cacheIndex(filepath.Join(root, "build", "cache", "backend"))
 		if err != nil {
 			return err
 		}
-		for mod, fs := range got {
-			if !maps.Equal(fs, t0[mod]) && !maps.Equal(fs, t1[mod]) {
-				bad = append(bad, fmt.Sprintf("build %d %s [%s]", round+1, mod, whichTier(fs, t0[mod], t1[mod])))
+		n := 0
+		for name, h := range hashes {
+			if !strings.HasSuffix(name, ".o") {
+				continue
 			}
+			n++
+			ks := keys[h]
+			if len(ks) == 0 {
+				bad = append(bad, fmt.Sprintf("build %d %s: not a cache entry", round+1, name))
+				continue
+			}
+			ph, ok := hashes[name+".pcln"]
+			if !ok {
+				continue
+			}
+			if !slices.ContainsFunc(ks, func(k string) bool { return frags[k] == ph }) {
+				bad = append(bad, fmt.Sprintf("build %d %s: the fragment is not the one of its key", round+1, name))
+			}
+		}
+		if n == 0 {
+			return fmt.Errorf("build %d: no module objects in %s", round+1, work)
 		}
 	}
 	if len(bad) > 0 {
-		return fmt.Errorf("modules of neither tier: %s", strings.Join(bad, " "))
+		slices.Sort(bad)
+		return fmt.Errorf("%s", strings.Join(bad, "; "))
 	}
 	return nil
 }
 
-// whichTier names, for each file of a module, the tier whose file it equals.
-func whichTier(fs, t0, t1 map[string][32]byte) string {
-	var out []string
-	for _, name := range slices.Sorted(maps.Keys(fs)) {
-		w := "neither"
-		switch fs[name] {
-		case t0[name]:
-			w = "t0"
-		case t1[name]:
-			w = "t1"
+// cacheIndex reads the backend cache, DIR/XX/KEY.KIND. Each entry holds its
+// data and a check of 20 bytes that ends in MCK1 (WholeProgram.cpp
+// withCheck). It returns the keys of each object by the hash of its data,
+// and the hash of the fragment of each key.
+func cacheIndex(dir string) (map[[32]byte][]string, map[string][32]byte, error) {
+	keys := map[[32]byte][]string{}
+	frags := map[string][32]byte{}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return nil
 		}
-		out = append(out, name+"="+w)
-	}
-	for _, name := range slices.Sorted(maps.Keys(t0)) {
-		if _, ok := fs[name]; !ok {
-			out = append(out, name+"=missing(t0 has it)")
+		name := d.Name()
+		key, kind, ok := strings.Cut(name, ".")
+		if !ok || (kind != "o" && kind != "pcln") {
+			return nil
 		}
-	}
-	return strings.Join(out, " ")
+		b, err := os.ReadFile(path)
+		if err != nil || len(b) < 20 || string(b[len(b)-4:]) != "MCK1" {
+			return nil // being written, or not an entry
+		}
+		h := sha256.Sum256(b[:len(b)-20])
+		if kind == "o" {
+			keys[h] = append(keys[h], key)
+		} else {
+			frags[key] = h
+		}
+		return nil
+	})
+	return keys, frags, err
 }
 
 func run(name, dir string, args ...string) error {
