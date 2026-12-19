@@ -134,16 +134,19 @@ func main() {
 					_ = os.Remove(out)
 				}
 			}
+			tierNote := ""
 			if m == "dev" && slices.Contains(axes, "tier") {
-				if err := tierAxis(marmot, root, p, dir); err != nil {
+				t1, err := tierAxis(marmot, root, p, dir)
+				if err != nil {
 					diffs = append(diffs, "tier: "+err.Error())
 				}
+				tierNote = fmt.Sprintf(", %d tier-1 objects linked", t1)
 			}
 			if len(diffs) > 0 {
 				bad++
 				fmt.Printf("DIFFER %s %s: %s\n", p, m, strings.Join(diffs, ", "))
 			} else {
-				fmt.Printf("ok     %s %s: %d builds the same\n", p, m, len(vs))
+				fmt.Printf("ok     %s %s: %d builds the same%s\n", p, m, len(vs), tierNote)
 				_ = os.Remove(first)
 			}
 		}
@@ -201,9 +204,12 @@ func build(marmot, p, mode string, v variant, out string) error {
 // the fragment of the same key: the tier-0 or the tier-1 object of its key
 // with its own table, never a third kind. A tier-0 object that the first
 // build did not link fails too: a module text changed between the builds.
-func tierAxis(marmot, root, p, dir string) error {
+// It returns the number of tier-1 objects the builds linked: with none,
+// the axis did not test tier 1 (the runner uses idle cores only).
+func tierAxis(marmot, root, p, dir string) (int, error) {
+	t1 := 0
 	if err := cleanCache(marmot, root); err != nil {
-		return err
+		return 0, err
 	}
 	var bad []string
 	// The tier-0 objects of the first build, which compiles every module at
@@ -219,7 +225,7 @@ func tierAxis(marmot, root, p, dir string) error {
 		cmd.Env = append(os.Environ(), "MARMOT_TIER1=1")
 		o, err := cmd.CombinedOutput()
 		if err != nil {
-			return fmt.Errorf("build %d: %v\n%s", round+1, err, o)
+			return t1, fmt.Errorf("build %d: %v\n%s", round+1, err, o)
 		}
 		var work string
 		for ln := range strings.SplitSeq(string(o), "\n") {
@@ -228,21 +234,21 @@ func tierAxis(marmot, root, p, dir string) error {
 			}
 		}
 		if work == "" {
-			return fmt.Errorf("build %d: no WORK= line", round+1)
+			return t1, fmt.Errorf("build %d: no WORK= line", round+1)
 		}
 		files, _ := filepath.Glob(filepath.Join(work, "m*.o*"))
 		hashes := map[string][32]byte{}
 		for _, f := range files {
 			d, err := os.ReadFile(f)
 			if err != nil {
-				return err
+				return t1, err
 			}
 			hashes[filepath.Base(f)] = sha256.Sum256(d)
 		}
 		_ = os.RemoveAll(work)
 		keys, frags, t0keys, err := cacheIndex(filepath.Join(root, "build", "cache", "backend"))
 		if err != nil {
-			return err
+			return t1, err
 		}
 		n := 0
 		for name, h := range hashes {
@@ -263,6 +269,8 @@ func tierAxis(marmot, root, p, dir string) error {
 				first[h] = true
 			case tier0 && !first[h]:
 				bad = append(bad, fmt.Sprintf("build %d %s: a tier-0 object that the first build did not link", round+1, name))
+			case !tier0:
+				t1++
 			}
 			ph, ok := hashes[name+".pcln"]
 			if !ok {
@@ -273,14 +281,14 @@ func tierAxis(marmot, root, p, dir string) error {
 			}
 		}
 		if n == 0 {
-			return fmt.Errorf("build %d: no module objects in %s", round+1, work)
+			return t1, fmt.Errorf("build %d: no module objects in %s", round+1, work)
 		}
 	}
 	if len(bad) > 0 {
 		slices.Sort(bad)
-		return fmt.Errorf("%s", strings.Join(bad, "; "))
+		return t1, fmt.Errorf("%s", strings.Join(bad, "; "))
 	}
-	return nil
+	return t1, nil
 }
 
 // cleanCache waits for the tier-1 runners of earlier builds and cleans the
