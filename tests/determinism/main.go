@@ -42,6 +42,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 var (
@@ -99,7 +100,7 @@ func main() {
 	}
 	if slices.Contains(axes, "cache") {
 		vs = append(vs,
-			variant{name: "cold", cache: true, pre: func() error { return run(marmot, root, "cache", "clean") }},
+			variant{name: "cold", cache: true, pre: func() error { return cleanCache(marmot, root) }},
 			variant{name: "warm", cache: true},
 			variant{name: "trimmed", cache: true, pre: func() error { return trimHalf(filepath.Join(root, "build", "cache")) }})
 	}
@@ -200,7 +201,7 @@ func build(marmot, p, mode string, v variant, out string) error {
 // the fragment of the same key: the tier-0 or the tier-1 object of its key
 // with its own table, never a third kind.
 func tierAxis(marmot, root, p, dir string) error {
-	if err := run(marmot, root, "cache", "clean"); err != nil {
+	if err := cleanCache(marmot, root); err != nil {
 		return err
 	}
 	var bad []string
@@ -263,6 +264,28 @@ func tierAxis(marmot, root, p, dir string) error {
 		return fmt.Errorf("%s", strings.Join(bad, "; "))
 	}
 	return nil
+}
+
+// cleanCache waits for the tier-1 runners of earlier builds and cleans the
+// cache. A runner removes a spooled module (build/cache/tier1/*.mlir) only
+// after it stores the object, so an empty spool means nothing is pending; a
+// runner that still exits can leave a file, so the clean is tried again.
+func cleanCache(marmot, root string) error {
+	spool := filepath.Join(root, "build", "cache", "tier1", "*.mlir")
+	for range 600 {
+		if m, _ := filepath.Glob(spool); len(m) == 0 {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	var err error
+	for range 10 {
+		if err = run(marmot, root, "cache", "clean"); err == nil {
+			return nil
+		}
+		time.Sleep(2 * time.Second)
+	}
+	return err
 }
 
 // cacheIndex reads the backend cache, DIR/XX/KEY.KIND. Each entry holds its
