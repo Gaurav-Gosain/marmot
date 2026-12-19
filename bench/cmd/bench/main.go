@@ -198,6 +198,9 @@ type Meta struct {
 	Hyperfine  string            `json:"hyperfine"`
 	RSSMethod  string            `json:"rss_method,omitempty"`
 	MarmotJobs string            `json:"marmot_jobs,omitempty"`
+	// MachineStart and MachineEnd are the machine state when the run starts and when it ends.
+	MachineStart *Machine `json:"machine_start,omitempty"`
+	MachineEnd   *Machine `json:"machine_end,omitempty"`
 	// ExpectedGo is the Go that wrote bench/expected (its VERSION file).
 	ExpectedGo string `json:"expected_go,omitempty"`
 	Notes      string `json:"notes"`
@@ -344,6 +347,11 @@ func main() {
 			// Write after every result so a crash or ctrl-c keeps the partial data.
 			writeJSON(path, file)
 		}
+	}
+	if runtime.GOOS == "linux" {
+		me := readMachine("/")
+		file.Meta.MachineEnd = &me
+		writeJSON(path, file)
 	}
 	fmt.Fprintln(os.Stderr, "wrote", path)
 	// The loss list: marmot run time or peak RSS (run and build) more than 2 percent above go.
@@ -768,6 +776,10 @@ func collectMeta(tcl []Toolchain) Meta {
 	}
 	m.Hyperfine = "built-in timer: wall clock, rusage CPU time and Maxrss, no external tools"
 	m.RSSMethod = rssMethod()
+	if runtime.GOOS == "linux" {
+		ms := readMachine("/")
+		m.MachineStart = &ms
+	}
 	m.MarmotJobs = marmotJobs()
 	m.Versions["go"] = sh("go", "version")
 	if cur, err := goVersion(); err == nil {
