@@ -48,8 +48,6 @@ func maxJobs() int {
 	return n
 }
 
-// genJobs is the parallelism for MLIR generation, which runs in this
-// process: every core, unless MARMOT_MAX_JOBS or build slots limit it.
 // schedSeed is MARMOT_SCHED_SEED, a knob of tests/determinism. A nonzero
 // seed shuffles the order the modules are generated in and delays the start
 // of each by up to 4 ms, so that a build whose bytes depend on the schedule
@@ -64,6 +62,8 @@ func schedDelay(seed uint64, i int) time.Duration {
 	return time.Duration(rand.New(rand.NewPCG(seed, uint64(i))).IntN(4000)) * time.Microsecond
 }
 
+// genJobs is the parallelism for MLIR generation, which runs in this
+// process: every core, unless MARMOT_MAX_JOBS or build slots limit it.
 func genJobs() int {
 	if v, err := strconv.Atoi(os.Getenv("MARMOT_MAX_JOBS")); err == nil && v > 0 {
 		return v
