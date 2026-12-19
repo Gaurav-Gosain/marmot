@@ -59,6 +59,13 @@ private:
   // Frame.
   uint64_t frameSize = 0, saveArea = 0, slotBase = 0, sretSave = 0;
   std::vector<uint64_t> objOff;
+  // The sp offsets and sizes of the frame objects dead at call instruction k
+  // (Alloc::callDeadObjs), for its stack map.
+  std::vector<std::pair<uint64_t, uint64_t>> deadObjs(size_t k) const {
+    std::vector<std::pair<uint64_t, uint64_t>> d;
+    for (uint32_t o : al.callDeadObjs[k]) d.push_back({objOff[o], f.objs[o].size});
+    return d;
+  }
   bool sret = false;
   std::vector<unsigned> savedGpr, savedFpr;
 
@@ -799,7 +806,7 @@ void Emitter::call(const Inst &in) {
     w.reloc(Sect::Text, at, Reloc::Branch26, w.symbol(machoName(f.syms[c.sym])));
   }
   if (size_t k = size_t(&in - f.insts.data()); stackMapsOn() && al.callMap[k])
-    sm.add(here() - fnStart, frameSize, slotBase, al.slots, al.callLive[k]);
+    sm.add(here() - fnStart, frameSize, slotBase, al.slots, al.callLive[k], deadObjs(k));
   if (c.results.empty()) return;
   std::vector<std::pair<uint64_t, Type>> parts;
   flatten(op.getResult().getType(), 0, parts);

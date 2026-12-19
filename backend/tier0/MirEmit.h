@@ -95,7 +95,10 @@ struct StackMaps {
   std::vector<std::pair<uint64_t, uint32_t>> sites;
   llvm::StringMap<uint32_t> ids;
   // The call ends at retOff (from the function start).
-  void add(uint64_t retOff, uint64_t frameSize, uint64_t slotBase, uint32_t slots, const std::vector<uint32_t> &live);
+  // dead: the sp offset and size of each frame object the call's map leaves
+  // out (Alloc::callDeadObjs).
+  void add(uint64_t retOff, uint64_t frameSize, uint64_t slotBase, uint32_t slots, const std::vector<uint32_t> &live,
+           const std::vector<std::pair<uint64_t, uint64_t>> &dead = {});
 };
 
 // Performs the moves as if all sources were read first.

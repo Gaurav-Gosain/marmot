@@ -72,6 +72,10 @@ struct Alloc {
   // there would say that no slot is live.
   std::vector<char> callMap;
   std::vector<std::vector<uint32_t>> callLive;
+  // At a call with callMap 1: the frame objects that no path from the entry
+  // has touched yet (no use of their Op::Frame value, not the call's result
+  // buffer). Nothing points into them and nothing wrote them: stale stack.
+  std::vector<std::vector<uint32_t>> callDeadObjs;
 };
 
 // MARMOT_STACKMAPS=1: MIR functions get a stack map at each call (MirEmit.h

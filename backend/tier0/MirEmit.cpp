@@ -208,7 +208,7 @@ std::vector<uint32_t> emitOrder(const Func &f, bool rotate, std::vector<uint32_t
 }
 
 void StackMaps::add(uint64_t retOff, uint64_t frameSize, uint64_t slotBase, uint32_t slots,
-                    const std::vector<uint32_t> &live) {
+                    const std::vector<uint32_t> &live, const std::vector<std::pair<uint64_t, uint64_t>> &dead) {
   if (frameSize % 8) return;
   const uint32_t nwords = uint32_t(frameSize / 8);
   std::vector<char> keep(slots, 0);
@@ -224,6 +224,15 @@ void StackMaps::add(uint64_t retOff, uint64_t frameSize, uint64_t slotBase, uint
     bits[size_t(i) / 8] = char(bits[size_t(i) / 8] & ~(1 << (i % 8)));
     cut = true;
   }
+  // The words that lie wholly inside a dead object (a word it shares with a
+  // neighbour stays in).
+  for (auto [off, size] : dead)
+    for (uint64_t w = (off + 7) & ~uint64_t(7); w + 8 <= off + size; w += 8) {
+      int64_t i = int64_t(frameSize - w) / 8 - 1;
+      if (i < 0 || i >= int64_t(nwords)) continue;
+      bits[size_t(i) / 8] = char(bits[size_t(i) / 8] & ~(1 << (i % 8)));
+      cut = true;
+    }
   if (!cut) return;
   auto [it, fresh] = ids.try_emplace(bits, uint32_t(maps.size()));
   if (fresh) maps.push_back({nwords, bits});

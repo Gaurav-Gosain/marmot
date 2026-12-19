@@ -474,10 +474,12 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
   // Slots live across each call: those of an interval with the call strictly
   // inside (a value the call reads ends there, one it defines starts there).
   // A function that calls setjmp gets no maps (a longjmp returns to a call
-  // with the slots of another point).
+  // with the slots of another point). A function with neither spill slots
+  // nor frame objects needs none.
   a.callMap.assign(f.insts.size(), 0);
   a.callLive.assign(f.insts.size(), {});
-  if (stackMapsOn() && !f.hasSetjmp && a.slots) {
+  a.callDeadObjs.assign(f.insts.size(), {});
+  if (stackMapsOn() && !f.hasSetjmp && (a.slots || !f.objs.empty())) {
     for (auto [p, i] : plainCalls) {
       a.callMap[i] = 1;
       for (VId v : spilled) {
@@ -485,6 +487,54 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
         if (end[v] <= p) continue;
         uint32_t s = a.loc[v].k == Loc::Slot ? a.loc[v].slot : a.saveSlot[v];
         if (s != ~0u) a.callLive[i].push_back(s);
+      }
+    }
+  }
+  // Frame objects before their first touch (the B note's rule 1). The
+  // Op::Frame of an object sits at its alloca in the entry block and the
+  // emitter rematerializes it at each use, so the first touch is the first
+  // use of its value (a load or store address, a call argument, a derived
+  // address, an edge argument) or the call that writes it as its result
+  // buffer. A forward dataflow over the blocks: one bit per object.
+  if (stackMapsOn() && !f.hasSetjmp && !f.objs.empty() && !plainCalls.empty()) {
+    const unsigned no = unsigned(f.objs.size());
+    auto objOf = [&](VId v) -> int {
+      if (v == None) return -1;
+      uint32_t d = f.vals[v].def;
+      if (d == ~0u || f.insts[d].op != Op::Frame) return -1;
+      return int(f.insts[d].aux);
+    };
+    auto touch = [&](const Inst &in, llvm::BitVector &s) {
+      forUses(f, a, in, [&](VId v) {
+        if (int o = objOf(v); o >= 0) s.set(unsigned(o));
+      });
+      if (in.op == Op::Call)
+        if (int o = f.calls[in.extra].sretObj; o >= 0) s.set(unsigned(o));
+    };
+    auto skip = [&](uint32_t i) { return f.insts[i].dead || a.fused[i] || f.insts[i].op == Op::Frame; };
+    std::vector<llvm::BitVector> out(nb, llvm::BitVector(no));
+    auto entryOf = [&](unsigned bi) {
+      llvm::BitVector s(no);
+      for (unsigned p : f.blocks[bi].preds) s |= out[p];
+      return s;
+    };
+    for (bool changed = true; changed;) {
+      changed = false;
+      for (unsigned bi = 0; bi < nb; bi++) {
+        llvm::BitVector s = entryOf(bi);
+        for (uint32_t i = f.blocks[bi].begin; i < f.blocks[bi].end; i++)
+          if (!skip(i)) touch(f.insts[i], s);
+        if (s != out[bi]) out[bi] = s, changed = true;
+      }
+    }
+    for (unsigned bi = 0; bi < nb; bi++) {
+      llvm::BitVector s = entryOf(bi);
+      for (uint32_t i = f.blocks[bi].begin; i < f.blocks[bi].end; i++) {
+        if (skip(i)) continue;
+        touch(f.insts[i], s);  // the call's own arguments and result buffer are live in it
+        if (a.callMap[i])
+          for (unsigned o = 0; o < no; o++)
+            if (!s.test(o)) a.callDeadObjs[i].push_back(o);
       }
     }
   }
