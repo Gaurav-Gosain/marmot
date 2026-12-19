@@ -1618,8 +1618,12 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
     parseCap = std::max(1, std::atoi(e));
   std::atomic<unsigned> busy{0};
   // Background tier 1: every module compiled here is linked (copied if
-  // that fails) into the spool as KEY.mlir with KEY.fp, the options it was
-  // compiled with; at most kTier1SpoolMax entries wait.
+  // that fails) into the spool as KEY.mlir with KEY.fp: the hash of the
+  // options it was compiled with, a space, and the hash of the module text.
+  // The text hash makes the spool self-checking: a module whose bytes
+  // changed after the spool (a flipped byte that still parses) would give a
+  // wrong object with no error, so compileOne drops it instead. At most
+  // kTier1SpoolMax entries wait.
   const bool tier1 = cacheObjects && !opts.tier1Spool.empty();
   int spoolRoom = -1; // entries the spool takes; counted on first use
   const std::string fpHash = hashHex(fp);
@@ -1637,7 +1641,10 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
     SmallString<256> base(opts.tier1Spool);
     sys::path::append(base, t1Key);
     std::string mlir = (base + ".mlir").str(), tmp = (base + ".tmp").str();
-    if (sys::fs::exists(mlir) || !writeFile((base + ".fp").str(), fpHash))
+    if (sys::fs::exists(mlir))
+      return;
+    auto text = MemoryBuffer::getFile(in);
+    if (!text || !writeFile((base + ".fp").str(), fpHash + " " + hashHex((*text)->getBuffer())))
       return;
     sys::fs::remove(tmp);
     if (sys::fs::create_hard_link(in, tmp) && sys::fs::copy_file(in, tmp))
@@ -1940,7 +1947,16 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
       std::lock_guard<std::mutex> l(mu);
       have = cache.has(k, "o");
     }
-    if (!fpBuf || (*fpBuf)->getBuffer() != fpHash || size > textBudget || have) {
+    // The .fp line: the options' hash, a space, the module text's hash
+    // (spoolTier1). An entry from an older marmot has no text hash and is
+    // dropped, as is one whose text changed.
+    StringRef fpLine = fpBuf ? (*fpBuf)->getBuffer() : StringRef();
+    bool fpOK = fpLine.consume_front(fpHash) && fpLine.consume_front(" ") && size <= textBudget && !have;
+    if (fpOK) {
+      auto text = MemoryBuffer::getFile(in);
+      fpOK = text && hashHex((*text)->getBuffer()) == fpLine;
+    }
+    if (!fpOK) {
       drop();
       return;
     }

@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Gaurav-Gosain/marmot/internal/loader"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // Linking through the clang driver costs ~80 ms of process start and SDK
@@ -60,7 +60,7 @@ func (b *build) ldCommand(args, objs []string, out string) ([]string, bool) {
 	fmt.Fprintf(h, "%q\n", key)
 	cacheFile := filepath.Join(dir, "ld-"+hex.EncodeToString(h.Sum(nil))[:24]+".json")
 	var tmpl []string
-	if data, err := os.ReadFile(cacheFile); err == nil && json.Unmarshal(data, &tmpl) == nil && len(tmpl) > 0 {
+	if data, ok := rootdir.ReadEntry(cacheFile); ok && json.Unmarshal(data, &tmpl) == nil && len(tmpl) > 0 { // a cut, flipped or old entry is a miss
 		touch(cacheFile)
 		return expandLd(tmpl, sentinel, objs, out, b.work), true
 	}
@@ -90,7 +90,7 @@ func (b *build) ldCommand(args, objs []string, out string) ([]string, bool) {
 		return nil, false
 	}
 	if data, err := json.Marshal(tmpl); err == nil {
-		if err := loader.WriteAtomic(cacheFile, data); err != nil {
+		if err := rootdir.WriteEntry(cacheFile, data); err != nil {
 			b.logf("link template cache: %v", err)
 		}
 	}

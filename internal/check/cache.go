@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // store is a content addressed cache: one file per key, written atomically.
@@ -52,8 +54,8 @@ func (s *store) get(key string) []byte {
 		return nil
 	}
 	p := s.path(key)
-	data, err := os.ReadFile(p)
-	if err != nil {
+	data, ok := rootdir.ReadEntry(p) // a cut, flipped or old entry (no trailer) is a miss
+	if !ok {
 		return nil
 	}
 	now := time.Now()
@@ -71,15 +73,7 @@ func (s *store) put(key string, data []byte) {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return
 	}
-	f, err := os.CreateTemp(filepath.Dir(p), ".tmp-")
-	if err != nil {
-		return
-	}
-	_, werr := f.Write(data)
-	cerr := f.Close()
-	if werr != nil || cerr != nil || os.Rename(f.Name(), p) != nil {
-		_ = os.Remove(f.Name()) // best effort: the temp file of a failed write
-	}
+	_ = rootdir.WriteEntry(p, data) // a temp file and a rename, with the checked trailer
 }
 
 // hasher builds cache keys from labeled parts.

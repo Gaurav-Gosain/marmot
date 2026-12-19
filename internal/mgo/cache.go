@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 // CachedArity wraps an Arity with a cache in dir, one entry per package
@@ -98,8 +100,8 @@ type storedResult struct {
 }
 
 func readStored(path string, n int) ([]storedResult, bool) {
-	data, err := os.ReadFile(path)
-	if err != nil {
+	data, ok := rootdir.ReadEntry(path) // a cut, flipped or old entry (no trailer) is a miss
+	if !ok {
 		return nil, false
 	}
 	var stored []storedResult
@@ -116,10 +118,7 @@ func writeStored(path string, stored []storedResult) {
 	if err != nil || os.MkdirAll(filepath.Dir(path), 0o755) != nil {
 		return
 	}
-	tmp := path + ".tmp" + strconv.Itoa(os.Getpid())
-	if os.WriteFile(tmp, data, 0o644) == nil {
-		_ = os.Rename(tmp, path)
-	}
+	_ = rootdir.WriteEntry(path, data)
 }
 
 // keyer computes package keys. It reads each package directory once.

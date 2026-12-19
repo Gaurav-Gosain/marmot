@@ -48,15 +48,23 @@ func (b *build) prepareCgo(pkgs map[string]*cgo.Package) error {
 		fmt.Fprintf(h, "%s\n", bc) // content keyed
 	}
 	out := filepath.Join(b.cfg.Root, "build", "cache", "cgo-obj", hex.EncodeToString(h.Sum(nil))[:32]+".rt.bc")
-	if !fileExists(out) {
+	// A missing or damaged module, or one without its check file, is
+	// linked again (as the cgo objects, rootdir.EntryOK).
+	if !rootdir.EntryOK(out) {
 		tmp := out + fmt.Sprintf(".%d.tmp", os.Getpid())
 		if err := b.run(llvmTool("llvm-link"), append([]string{rt, "-o", tmp}, bcs...)...); err != nil {
 			_ = os.Remove(tmp) // best effort: the temp file of a failed step
 			return err
 		}
-		if err := os.Rename(tmp, out); err != nil {
+		ck, err := rootdir.FileCheck(tmp)
+		if err == nil {
+			err = os.Rename(tmp, out)
+		}
+		if err != nil {
+			_ = os.Remove(tmp) // as above
 			return err
 		}
+		_ = rootdir.WriteCheck(out, ck) // without it the module reads as a miss next time
 	}
 	b.rtBitcode = out
 	return nil
