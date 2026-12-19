@@ -138,6 +138,7 @@ private:
   std::vector<unsigned> saved;
 
   uint64_t fnStart = 0;
+  StackMaps sm;  // MARMOT_STACKMAPS=1
   std::vector<uint64_t> blockStart;
   std::vector<char> emitted;
   uint32_t nextBlock = 0, curBlock = 0;
@@ -922,6 +923,8 @@ void Emitter::call(const Inst &in) {
     a.callReg(S0);
   else
     callSym(symName(f.syms[c.sym]));
+  if (size_t k = size_t(&in - f.insts.data()); stackMapsOn() && al.callMap[k])
+    sm.add(a.here() - fnStart, frameSize, slotBase, al.slots, al.callLive[k]);
   if (c.results.empty()) {
     callSaves(in, true);
     return;
@@ -1770,6 +1773,7 @@ void Emitter::relax(size_t relocFrom, std::vector<ModuleGen::Row> &rows) {
   text.insert(text.end(), out.begin(), out.end());
   w.remapTextRelocs(relocFrom, [&](uint64_t off) { return newPos(off); });
   for (auto &r : rows) std::get<0>(r) = newPos(start + std::get<0>(r)) - start;
+  for (auto &s : sm.sites) s.first = newPos(start + s.first) - start;
 }
 
 // Register hints: arguments, results, parameters and return values where
@@ -1901,7 +1905,7 @@ void Emitter::run() {
   auto lk = fn.getLinkage();
   std::string sym = symName(fn.getSymName());
   w.define(sym, Sect::Text, fnStart, !isLocalLinkage(lk), isWeakLinkage(lk), isHidden(fn));
-  mg.lines.push_back({w.symbol(sym), a.here() - fnStart, std::move(rows), {}, {}});
+  mg.lines.push_back({w.symbol(sym), a.here() - fnStart, std::move(rows), std::move(sm.maps), std::move(sm.sites)});
 }
 
 } // namespace

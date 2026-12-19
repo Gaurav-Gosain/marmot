@@ -207,6 +207,29 @@ std::vector<uint32_t> emitOrder(const Func &f, bool rotate, std::vector<uint32_t
   return order;
 }
 
+void StackMaps::add(uint64_t retOff, uint64_t frameSize, uint64_t slotBase, uint32_t slots,
+                    const std::vector<uint32_t> &live) {
+  if (frameSize % 8) return;
+  const uint32_t nwords = uint32_t(frameSize / 8);
+  std::vector<char> keep(slots, 0);
+  for (uint32_t s : live)
+    if (s < slots) keep[s] = 1;
+  std::string bits((nwords + 7) / 8, '\0');
+  for (uint32_t i = 0; i < nwords; i++) bits[i / 8] = char(bits[i / 8] | (1 << (i % 8)));
+  bool cut = false;
+  for (uint32_t s = 0; s < slots; s++) {
+    if (keep[s]) continue;
+    int64_t i = int64_t(frameSize - (slotBase + 8 * uint64_t(s))) / 8 - 1;  // sp + off = fp - 8 * (i + 1)
+    if (i < 0 || i >= int64_t(nwords)) continue;
+    bits[size_t(i) / 8] = char(bits[size_t(i) / 8] & ~(1 << (i % 8)));
+    cut = true;
+  }
+  if (!cut) return;
+  auto [it, fresh] = ids.try_emplace(bits, uint32_t(maps.size()));
+  if (fresh) maps.push_back({nwords, bits});
+  sites.push_back({retOff, it->second});
+}
+
 } // namespace mir
 } // namespace tier0
 } // namespace marmot

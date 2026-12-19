@@ -64,7 +64,19 @@ struct Alloc {
   // to store to their slots before it and load after it.
   std::vector<uint32_t> saveSlot;
   std::vector<std::vector<VId>> saves;
+  // With stack maps (stackMapsOn): per instruction, callMap is 1 at a call
+  // that returns in a function without setjmp; callLive then lists the spill
+  // slots that hold a value live across it. The other slots are stale there,
+  // and the call's stack map leaves them out of the scan. A call with
+  // callMap 0 gets no map (its frame is scanned whole): an empty callLive
+  // there would say that no slot is live.
+  std::vector<char> callMap;
+  std::vector<std::vector<uint32_t>> callLive;
 };
+
+// MARMOT_STACKMAPS=1: MIR functions get a stack map at each call (MirEmit.h
+// StackMaps).
+bool stackMapsOn();
 
 bool isCall(const Inst &in, const TargetRegs &t);
 void allocate(const Func &f, const TargetRegs &t, Alloc &a);

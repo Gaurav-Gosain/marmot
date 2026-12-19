@@ -4,10 +4,19 @@
 #include "llvm/ADT/BitVector.h"
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace marmot {
 namespace tier0 {
 namespace mir {
+
+bool stackMapsOn() {
+  static const bool on = [] {
+    const char *e = getenv("MARMOT_STACKMAPS");
+    return e && *e == '1';
+  }();
+  return on;
+}
 
 bool isCall(const Inst &in, const TargetRegs &t) {
   return in.op == Op::Call || in.op == Op::MemCall || in.op == Op::Ret || (t.fmaIsCall && in.op == Op::FMA);
@@ -462,6 +471,23 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
     a.loc[v].slot = s;
   }
   a.slots = uint32_t(slotEnd.size());
+  // Slots live across each call: those of an interval with the call strictly
+  // inside (a value the call reads ends there, one it defines starts there).
+  // A function that calls setjmp gets no maps (a longjmp returns to a call
+  // with the slots of another point).
+  a.callMap.assign(f.insts.size(), 0);
+  a.callLive.assign(f.insts.size(), {});
+  if (stackMapsOn() && !f.hasSetjmp && a.slots) {
+    for (auto [p, i] : plainCalls) {
+      a.callMap[i] = 1;
+      for (VId v : spilled) {
+        if (start[v] >= p) break;  // sorted by start
+        if (end[v] <= p) continue;
+        uint32_t s = a.loc[v].k == Loc::Slot ? a.loc[v].slot : a.saveSlot[v];
+        if (s != ~0u) a.callLive[i].push_back(s);
+      }
+    }
+  }
 }
 
 } // namespace mir

@@ -7,6 +7,10 @@
 
 #include "MirAlloc.h"
 
+#include "llvm/ADT/StringMap.h"
+
+#include <string>
+
 #include <vector>
 
 namespace marmot {
@@ -75,6 +79,23 @@ public:
   // Exchanges two general registers in one instruction when the target can
   // (false: it cannot, and nothing was emitted).
   virtual bool swap(unsigned, unsigned) { return false; }
+};
+
+// Stack maps of one function (MARMOT_STACKMAPS=1), for the pc table
+// (ModuleGen::Lines): per call that returns, the frame words the collector
+// scans while the call runs. A frame is fp - 8 * frameSize/8 .. fp (fp = sp
+// + frameSize after the prologue); word i is at fp - 8 * (i + 1). Every word
+// is scanned except the spill slots that hold no live value across the call
+// (Alloc::callLive). Values in registers are not in the map: a callee saved
+// register is scanned where a callee saves it, and the frame keeps no save
+// information, so the runtime never skips those slots. A call whose map
+// scans every word gets no site: the frame is then scanned whole anyway.
+struct StackMaps {
+  std::vector<std::pair<uint32_t, std::string>> maps;
+  std::vector<std::pair<uint64_t, uint32_t>> sites;
+  llvm::StringMap<uint32_t> ids;
+  // The call ends at retOff (from the function start).
+  void add(uint64_t retOff, uint64_t frameSize, uint64_t slotBase, uint32_t slots, const std::vector<uint32_t> &live);
 };
 
 // Performs the moves as if all sources were read first.

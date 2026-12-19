@@ -64,6 +64,7 @@ private:
 
   // Code.
   uint64_t fnStart = 0;
+  StackMaps sm;  // MARMOT_STACKMAPS=1
   std::vector<uint64_t> blockStart;
   uint32_t nextBlock = 0, curBlock = 0;
   bool inCopy = false;  // emitting a LOOPINV copy of a header (falls into the body)
@@ -797,6 +798,8 @@ void Emitter::call(const Inst &in) {
     e(bl(0));
     w.reloc(Sect::Text, at, Reloc::Branch26, w.symbol(machoName(f.syms[c.sym])));
   }
+  if (size_t k = size_t(&in - f.insts.data()); stackMapsOn() && al.callMap[k])
+    sm.add(here() - fnStart, frameSize, slotBase, al.slots, al.callLive[k]);
   if (c.results.empty()) return;
   std::vector<std::pair<uint64_t, Type>> parts;
   flatten(op.getResult().getType(), 0, parts);
@@ -1562,7 +1565,7 @@ void Emitter::run() {
   auto lk = fn.getLinkage();
   std::string sym = machoName(fn.getSymName());
   w.define(sym, Sect::Text, fnStart, !isLocalLinkage(lk), isWeakLinkage(lk), isHidden(fn));
-  mg.lines.push_back({w.symbol(sym), here() - fnStart, std::move(rows), {}, {}});
+  mg.lines.push_back({w.symbol(sym), here() - fnStart, std::move(rows), std::move(sm.maps), std::move(sm.sites)});
 }
 
 } // namespace
