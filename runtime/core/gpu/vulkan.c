@@ -1100,6 +1100,13 @@ RT_API void *rt_vk_pipeline(const uint32_t *code, uintptr_t nbytes,
                                     .pSetLayouts = &v->dsl};
   if ((r = vkCreatePipelineLayout(dev, &pli, NULL, &v->layout)) != VK_SUCCESS)
     goto fail;
+  // Some drivers (Mesa) do not check the module and crash on one that is
+  // not SPIR-V: check the header here, so such code runs on the CPU.
+  if (nbytes < 20 || nbytes % 4 != 0 || code[0] != 0x07230203u) {
+    what = "the code is not a SPIR-V module";
+    r = VK_SUCCESS;
+    goto fail;
+  }
   what = "the driver rejects the SPIR-V module";
   VkShaderModuleCreateInfo smi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
                                   .codeSize = nbytes,
