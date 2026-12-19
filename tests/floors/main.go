@@ -8,7 +8,7 @@
 //
 // A floor (>=) is the number of decisions an optimization makes, summed over
 // the modules of the build (MARMOT_PASSCHECK_LOG: escape, defer, deferelide,
-// deadinit, buf, roconv, byvalue, region, noptr, bigval, bigread), and the
+// deadinit, staticload, buf, roconv, byvalue, region, noptr, bigval, bigread), and the
 // stack, region and static sites of the allocation report. A ceiling (<=) is
 // the number of heap sites of the report. The counts are static, so the lines
 // are exact: an optimization that stops firing, or a site that moves to the
@@ -82,7 +82,7 @@ const mode = "release"
 
 // decisions are the counts of MARMOT_PASSCHECK_LOG that are floors.
 // escape_skipped is not one: it counts decisions the checker could not check.
-var decisions = []string{"escape", "defer", "deferelide", "deadinit", "buf", "roconv", "byvalue", "region", "noptr", "bigval", "bigread"}
+var decisions = []string{"escape", "defer", "deferelide", "deadinit", "staticload", "buf", "roconv", "byvalue", "region", "noptr", "bigval", "bigread"}
 
 // runs returns the runs of each program for the run-time ceilings.
 func runs() int {
@@ -216,6 +216,8 @@ func area(count string) string {
 		return "MARMOT_DEFERELIDE"
 	case "deadinit":
 		return "MARMOT_DEADINIT"
+	case "staticload":
+		return "MARMOT_MAPLIT_ALL"
 	case "buf":
 		return "MARMOT_STACKCONV"
 	case "roconv":
