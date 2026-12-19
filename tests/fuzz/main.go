@@ -30,8 +30,10 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
+	"debug/elf"
 	"flag"
 	"fmt"
 	"math/rand"
@@ -364,6 +366,9 @@ func program(seed int64) string {
 				}
 				g.emit(")")
 				g.emit("")
+			}
+			if *flExt {
+				g.emit("var _ = math.Float64bits")
 			}
 			if *flExt3 {
 				g.emit("var _ sync.Mutex")
@@ -917,41 +922,52 @@ func main() {
 
 // coverage builds programs seed0..seed0+n-1 once per mode with the defaults and once with each
 // default-on switch (internal/envtab) set to 0, and prints for each switch the number of programs
-// whose executable bytes change. A switch that changes no program is a blind spot: no generated
-// program reaches the code it guards. The switch is the outer loop, so the standard library is
-// built once per switch and mode. Each base build is done twice: a program whose two base builds
-// differ is left out (the build is not deterministic).
+// it changes. A switch that changes no program is a blind spot: no generated program reaches the
+// code it guards. The switch is the outer loop, so the standard library is built once per switch
+// and mode. Each base build is done twice: a program whose two base builds differ is left out.
+//
+// A switch that changes the standard library or the runtime changes every executable. So each
+// switch also builds a control program (the imports of the generated programs and an empty main).
+// When the control changes, a program counts only if the names and sizes of its main.* functions
+// change.
 func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
+	type build struct {
+		exe, sig [32]byte // the executable; the names and sizes of the main.* functions
+		ok       bool
+	}
 	type prog struct {
-		seed int64
 		dir  string
-		base map[string][32]byte // by mode name
+		base map[string]build // by mode name
+	}
+	newProg := func(name, src string) *prog {
+		p := &prog{dir: filepath.Join(rn.work, name), base: map[string]build{}}
+		os.MkdirAll(p.dir, 0o755)
+		os.WriteFile(filepath.Join(p.dir, "p.go"), []byte(src), 0o644)
+		return p
 	}
 	var progs []*prog
 	for i := 0; i < n; i++ {
-		p := &prog{seed: seed0 + int64(i), dir: filepath.Join(rn.work, fmt.Sprintf("cov%d", seed0+int64(i))), base: map[string][32]byte{}}
-		os.MkdirAll(p.dir, 0o755)
-		os.WriteFile(filepath.Join(p.dir, "p.go"), []byte(program(p.seed)), 0o644)
-		progs = append(progs, p)
+		progs = append(progs, newProg(fmt.Sprintf("cov%d", seed0+int64(i)), program(seed0+int64(i))))
 	}
-	build := func(p *prog, m mode, tag string, extra ...string) ([32]byte, bool) {
+	ctl := newProg("covctl", controlProgram(program(seed0)))
+	do := func(p *prog, m mode, tag string, extra ...string) build {
 		exe := filepath.Join(p.dir, "cov-"+tag)
 		args := append(append([]string{"build", "-o", exe}, m.args...), filepath.Join(p.dir, "p.go"))
 		env := append(append([]string{"MARMOT_ROOT=" + rn.mroot, "MARMOT_CACHE_MAX_MB=" + covCacheMB}, tier1Off()...), extra...)
 		b, bad := sh(5*time.Minute, rn.root, env, rn.marmot, args...)
+		defer os.Remove(exe)
 		if bad != "" || b.code != 0 {
-			return [32]byte{}, false
+			return build{}
 		}
 		data, err := os.ReadFile(exe)
-		os.Remove(exe)
 		if err != nil {
-			return [32]byte{}, false
+			return build{}
 		}
-		return sha256.Sum256(data), true
+		return build{exe: sha256.Sum256(data), sig: mainSig(exe), ok: true}
 	}
 	each := func(f func(p *prog)) {
 		var wg sync.WaitGroup
-		sem := make(chan bool, *flJ)
+		sem := make(chan bool, max(*flJ, 1))
 		for _, p := range progs {
 			wg.Add(1)
 			sem <- true
@@ -964,26 +980,30 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 		wg.Wait()
 	}
 	switches := defaultOnSwitches()
-	hits := map[string]map[string]int{} // mode, switch: programs that change
-	used := map[string]int{}            // mode: programs with a stable base
+	hits := map[string]map[string]int{}    // mode, switch: programs that change
+	viaStd := map[string]map[string]bool{} // mode, switch: the control program changes
+	used := map[string]int{}               // mode: programs with a stable base
 	var mu sync.Mutex
 	for _, m := range ms {
-		mn := m.name
-		if mn == "" {
-			mn = "dev"
+		mn := cmp.Or(m.name, "dev")
+		hits[mn], viaStd[mn] = map[string]int{}, map[string]bool{}
+		c1, c2 := do(ctl, m, mn+"-a"), do(ctl, m, mn+"-b")
+		if !c1.ok || c1.exe != c2.exe {
+			fmt.Fprintf(os.Stderr, "coverage: %s: the control program does not build the same twice\n", mn)
+			continue
 		}
-		hits[mn] = map[string]int{}
 		each(func(p *prog) {
-			h1, ok1 := build(p, m, mn+"-a")
-			h2, ok2 := build(p, m, mn+"-b")
-			if ok1 && ok2 && h1 == h2 {
+			b1, b2 := do(p, m, mn+"-a"), do(p, m, mn+"-b")
+			if b1.ok && b2.ok && b1.exe == b2.exe {
 				mu.Lock()
-				p.base[mn] = h1
+				p.base[mn] = b1
 				used[mn]++
 				mu.Unlock()
 			}
 		})
 		for _, s := range switches {
+			std := do(ctl, m, mn+"-s", s+"=0").exe != c1.exe
+			viaStd[mn][s] = std
 			each(func(p *prog) {
 				mu.Lock()
 				base, ok := p.base[mn]
@@ -991,32 +1011,71 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 				if !ok {
 					return
 				}
-				if h, ok := build(p, m, mn+"-s", s+"=0"); ok && h != base {
+				b := do(p, m, mn+"-s", s+"=0")
+				if b.ok && (!std && b.exe != base.exe || std && b.sig != base.sig) {
 					mu.Lock()
 					hits[mn][s]++
 					mu.Unlock()
 				}
 			})
-			fmt.Fprintf(os.Stderr, "coverage: %s %s: %d of %d programs change\n", mn, s, hits[mn][s], used[mn])
+			fmt.Fprintf(os.Stderr, "coverage: %s %s: %d of %d programs change (control changes: %v)\n", mn, s, hits[mn][s], used[mn], std)
 		}
 	}
-	fmt.Print(coverageTable(switches, ms, hits, used))
+	fmt.Print(coverageTable(switches, ms, hits, viaStd, used))
 }
 
 // covCacheMB is the cache size for -coverage: it keeps the standard library of every switch.
 const covCacheMB = "8192"
 
+// controlProgram keeps the package clause, the imports and the top-level var lines of a generated
+// program, up to its first func or type declaration, and adds an empty main.
+func controlProgram(src string) string {
+	var b strings.Builder
+	for _, l := range strings.SplitAfter(src, "\n") {
+		if strings.HasPrefix(l, "func ") || strings.HasPrefix(l, "type ") {
+			break
+		}
+		b.WriteString(l)
+	}
+	b.WriteString("\nfunc main() {}\n")
+	return b.String()
+}
+
+// mainSig hashes the sorted names and sizes of the main.* functions of an executable. The sizes
+// do not depend on where the linker puts the code, so only a change in the code of the
+// generated program changes the hash. An executable without a symbol table hashes to the zero
+// value.
+func mainSig(exe string) [32]byte {
+	f, err := elf.Open(exe)
+	if err != nil {
+		return [32]byte{}
+	}
+	defer f.Close()
+	syms, err := f.Symbols()
+	if err != nil {
+		return [32]byte{}
+	}
+	var lines []string
+	for _, s := range syms {
+		if elf.ST_TYPE(s.Info) == elf.STT_FUNC && strings.HasPrefix(s.Name, "main.") {
+			lines = append(lines, fmt.Sprintf("%s %d", s.Name, s.Size))
+		}
+	}
+	if len(lines) == 0 {
+		return [32]byte{}
+	}
+	slices.Sort(lines)
+	return sha256.Sum256([]byte(strings.Join(lines, "\n")))
+}
+
 // coverageTable formats the result of coverage: one row per switch with the programs that change
-// in each mode, then the blind spots (no program changes in any mode).
-func coverageTable(switches []string, ms []mode, hits map[string]map[string]int, used map[string]int) string {
+// in each mode, then the blind spots (no program changes in any mode). A count with * is one
+// where the control program changes too.
+func coverageTable(switches []string, ms []mode, hits map[string]map[string]int, viaStd map[string]map[string]bool, used map[string]int) string {
 	var s strings.Builder
 	var names []string
 	for _, m := range ms {
-		if m.name == "" {
-			names = append(names, "dev")
-		} else {
-			names = append(names, m.name)
-		}
+		names = append(names, cmp.Or(m.name, "dev"))
 	}
 	fmt.Fprintf(&s, "%-28s", "switch")
 	for _, n := range names {
@@ -1028,7 +1087,11 @@ func coverageTable(switches []string, ms []mode, hits map[string]map[string]int,
 		fmt.Fprintf(&s, "%-28s", sw)
 		total := 0
 		for _, n := range names {
-			fmt.Fprintf(&s, " %10s", fmt.Sprintf("%d/%d", hits[n][sw], used[n]))
+			mark := " "
+			if viaStd[n][sw] {
+				mark = "*"
+			}
+			fmt.Fprintf(&s, " %10s", fmt.Sprintf("%d/%d%s", hits[n][sw], used[n], mark))
 			total += hits[n][sw]
 		}
 		s.WriteString("\n")
@@ -1036,6 +1099,7 @@ func coverageTable(switches []string, ms []mode, hits map[string]map[string]int,
 			blind = append(blind, sw)
 		}
 	}
+	s.WriteString("* the control program changes too: the count compares the names and sizes of main.* functions\n")
 	fmt.Fprintf(&s, "blind spots: %d of %d switches change no program\n", len(blind), len(switches))
 	for _, b := range blind {
 		fmt.Fprintf(&s, "  %s\n", b)

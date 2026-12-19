@@ -190,16 +190,42 @@ func TestInterpProgramsTypeCheck(t *testing.T) {
 	}
 }
 
-// The coverage table lists every switch with its count per mode and names as blind spots the
-// switches that change no program in any mode.
+// The coverage table lists every switch with its count per mode, marks the counts where the
+// control program changes, and names as blind spots the switches that change no program.
 func TestCoverageTable(t *testing.T) {
 	ms := []mode{{"", nil}, {"release", []string{"-release"}}}
 	hits := map[string]map[string]int{"dev": {"MARMOT_A": 2}, "release": {"MARMOT_B": 1}}
+	std := map[string]map[string]bool{"release": {"MARMOT_A": true}}
 	used := map[string]int{"dev": 3, "release": 3}
-	got := coverageTable([]string{"MARMOT_A", "MARMOT_B", "MARMOT_C"}, ms, hits, used)
-	for _, want := range []string{"MARMOT_A                            2/3        0/3", "MARMOT_B                            0/3        1/3", "blind spots: 1 of 3 switches change no program\n  MARMOT_C\n"} {
+	got := coverageTable([]string{"MARMOT_A", "MARMOT_B", "MARMOT_C"}, ms, hits, std, used)
+	for _, want := range []string{"MARMOT_A                           2/3        0/3*", "MARMOT_B                           0/3        1/3 ", "blind spots: 1 of 3 switches change no program\n  MARMOT_C\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the table lacks %q:\n%s", want, got)
 		}
 	}
+}
+
+// The control program keeps the imports and var lines of a generated program and has an empty
+// main, and it type-checks.
+func TestControlProgram(t *testing.T) {
+	check := func(name string) {
+		src := controlProgram(program(5))
+		if strings.Count(src, "func ") != 1 || !strings.HasSuffix(src, "func main() {}\n") || !strings.Contains(src, "import (") {
+			t.Fatalf("%s: control program:\n%s", name, src)
+		}
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "c.go", src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conf := gotypes.Config{Importer: importer.ForCompiler(fset, "source", nil)}
+		if _, err := conf.Check("main", fset, []*ast.File{f}, nil); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, src)
+		}
+	}
+	check("default")
+	old2, oldI := *flExt2, *flIntp
+	*flExt2, *flIntp = false, true
+	defer func() { *flExt2, *flIntp = old2, oldI }()
+	check("interp")
 }
