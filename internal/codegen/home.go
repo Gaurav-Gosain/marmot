@@ -72,14 +72,14 @@ func (p *Program) GenerateInstances() (mod Module, ok bool, err error) {
 	}
 	// Deterministic text: by symbol.
 	sort.Slice(fns, func(i, j int) bool { return p.symbol(fns[i]) < p.symbol(fns[j]) })
-	mod, err = p.withFallback(func(safe map[*ssa.Function]family) (Module, error) {
+	mod, err = p.withFallback(func(safe map[string]family) (Module, error) {
 		return p.generateInstances(fns, safe)
 	})
 	return mod, true, err
 }
 
 // generateInstances emits fns, the instances of GenerateInstances.
-func (p *Program) generateInstances(fns []*ssa.Function, safe map[*ssa.Function]family) (Module, error) {
+func (p *Program) generateInstances(fns []*ssa.Function, safe map[string]family) (Module, error) {
 	m := p.newModule(nil).withSafe(safe)
 	m.static = &staticInit{}
 	m.instances = true

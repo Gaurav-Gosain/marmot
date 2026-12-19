@@ -57,11 +57,10 @@ type moduleGen struct {
 	slotQueue    []*ssa.Function // slot clones to emit (ctorslot.go)
 	static       *staticInit
 	errs         []error
-	// Checker fallback (fallback.go): the families off per function, set
-	// in the second pass (retry), and the rejects of the first pass.
-	safe  map[*ssa.Function]family
-	retry bool
-	fb    []fallbackReq
+	// Checker fallback (fallback.go): the families off per function (by
+	// symbol), and the rejects of this pass.
+	safe map[string]family
+	fb   []fallbackReq
 
 	// method pruning facts of the module's code (prunefacts.go)
 	pruneInvokes     map[string]bool
@@ -81,18 +80,18 @@ func (p *Program) newModule(pkg *ssa.Package) *moduleGen {
 
 // Generate returns the MLIR module for pkg.
 func (p *Program) Generate(pkg *ssa.Package) (Module, error) {
-	return p.withFallback(func(safe map[*ssa.Function]family) (Module, error) {
+	return p.withFallback(func(safe map[string]family) (Module, error) {
 		return p.generate(pkg, safe)
 	})
 }
 
-// withSafe sets the families off for the second pass of withFallback.
-func (m *moduleGen) withSafe(safe map[*ssa.Function]family) *moduleGen {
-	m.safe, m.retry = safe, safe != nil
+// withSafe sets the families off for a later pass of withFallback.
+func (m *moduleGen) withSafe(safe map[string]family) *moduleGen {
+	m.safe = safe
 	return m
 }
 
-func (p *Program) generate(pkg *ssa.Package, safe map[*ssa.Function]family) (Module, error) {
+func (p *Program) generate(pkg *ssa.Package, safe map[string]family) (Module, error) {
 	m := p.newModule(pkg).withSafe(safe)
 	m.static = m.analyzeStaticInit(pkg)
 	// Globals.
@@ -163,7 +162,7 @@ func (p *Program) GenerateParts(pkg *ssa.Package, partInstrs int, done func(i in
 			sets[i] = newHelperSet()
 		}
 		wg.Go(func() {
-			mods[i], errs[i] = p.withFallback(func(safe map[*ssa.Function]family) (Module, error) {
+			mods[i], errs[i] = p.withFallback(func(safe map[string]family) (Module, error) {
 				if safe != nil && sets[i] != nil {
 					sets[i] = newHelperSet() // what the second pass uses
 				}
@@ -181,7 +180,7 @@ func (p *Program) GenerateParts(pkg *ssa.Package, partInstrs int, done func(i in
 		}
 	}
 	if h := mergeHelpers(sets[1:]); h != nil {
-		hm, err := p.withFallback(func(safe map[*ssa.Function]family) (Module, error) {
+		hm, err := p.withFallback(func(safe map[string]family) (Module, error) {
 			return p.generateHelpers(pkg, h, safe)
 		})
 		if err != nil {
@@ -212,7 +211,7 @@ func funcInstrs(fn *ssa.Function) int {
 
 // generatePart emits fns of pkg as one module; the first part also holds
 // the globals, the static data and the package init.
-func (p *Program) generatePart(pkg *ssa.Package, fns []*ssa.Function, first bool, name string, helpers *helperSet, safe map[*ssa.Function]family) (Module, error) {
+func (p *Program) generatePart(pkg *ssa.Package, fns []*ssa.Function, first bool, name string, helpers *helperSet, safe map[string]family) (Module, error) {
 	m := p.newModule(pkg).withSafe(safe)
 	m.laterPart = !first
 	m.helpers = helpers

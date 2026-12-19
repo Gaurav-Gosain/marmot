@@ -69,7 +69,7 @@ func mergeHelpers(sets []*helperSet) *helperSet {
 }
 
 // generateHelpers defines the shared code of h in one module of pkg.
-func (p *Program) generateHelpers(pkg *ssa.Package, h *helperSet, safe map[*ssa.Function]family) (Module, error) {
+func (p *Program) generateHelpers(pkg *ssa.Package, h *helperSet, safe map[string]family) (Module, error) {
 	m := p.newModule(pkg).withSafe(safe)
 	m.laterPart = true // the first part defines the package's own descriptors
 	m.static = &staticInit{}

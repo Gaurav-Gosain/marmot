@@ -8,8 +8,6 @@ import (
 	"strings"
 	"sync"
 
-	"golang.org/x/tools/go/ssa"
-
 	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 )
 
@@ -17,8 +15,12 @@ import (
 // decision of one function no longer fails the build: the module is
 // generated again with that kind of decision off in that function (the path
 // its MARMOT_X=0 switch takes, which needs no checking), and the build
-// reports the function (Program.Fallbacks). A reject in the second pass is
-// an internal error, so the retry never loops. MARMOT_PASSCHECK_STRICT=1
+// reports the function (Program.Fallbacks). A rejected function stops
+// before its body, so the code it refers to (closures, instances) is first
+// generated in the next pass, where it can be rejected too: passes repeat
+// until none rejects. A function that rejects a kind of decision that is
+// already off in it is an internal error, so every pass turns one more
+// decision off and the passes end. MARMOT_PASSCHECK_STRICT=1
 // keeps the old failure: our test runs set it, so a fallback never hides a
 // compiler bug there.
 //
@@ -70,8 +72,10 @@ func (fb Fallback) Message() string {
 const IssuePage = "https://github.com/Gaurav-Gosain/marmot/issues"
 
 // fallbackReq is the panic of a rejected decision that can fall back.
+// The function is known by its symbol: the second pass can build another
+// *ssa.Function for the same instance.
 type fallbackReq struct {
-	fn  *ssa.Function
+	sym string
 	fam family
 	fb  Fallback
 }
@@ -89,21 +93,23 @@ func (e *fallbackErr) Error() string {
 }
 
 // safe reports whether decisions of family fam are off in this function.
-func (f *funcGen) safe(fam family) bool { return f.fn != nil && f.m.safe[f.fn]&fam != 0 }
+func (f *funcGen) safe(fam family) bool {
+	return f.m.safe != nil && f.fn != nil && f.m.safe[f.m.p.symbol(f.fn)]&fam != 0
+}
 
 // reject handles a decision that checker rejects (why is the decision,
-// bad the checker's reasons). With fam 0, or strict, or in the second pass,
-// it fails the build as before.
+// bad the checker's reasons). With fam 0, or strict, or with fam already
+// off in the function, it fails the build as before.
 func (f *funcGen) reject(fam family, checker, why string, bad []string) {
 	what := why + ": " + strings.Join(bad, "; ")
-	if fam == 0 || f.m.p.fb.strict || f.m.retry || f.fn == nil {
+	if fam == 0 || f.m.p.fb.strict || f.fn == nil || f.safe(fam) {
 		f.fail(f.fn.Pos(), "%s", ssacheck.Reject(checker, what))
 	}
 	pos := ""
 	if p := f.m.p.fset.Position(f.fn.Pos()); p.IsValid() {
 		pos = fmt.Sprintf("%s:%d", p.Filename, p.Line)
 	}
-	panic(&fallbackReq{fn: f.fn, fam: fam, fb: Fallback{Func: f.fn.String(), Pos: pos, Checker: checker, What: what}})
+	panic(&fallbackReq{sym: f.m.p.symbol(f.fn), fam: fam, fb: Fallback{Func: f.fn.String(), Pos: pos, Checker: checker, What: what}})
 }
 
 // recovered handles r, the panic of generating fn: a compile error is
@@ -122,29 +128,33 @@ func (m *moduleGen) recovered(r any) bool {
 }
 
 // withFallback runs gen, which generates one module with the families in
-// safe off. When the module has fallbacks, it runs gen again with those
-// families off in their functions and records the fallbacks.
-func (p *Program) withFallback(gen func(safe map[*ssa.Function]family) (Module, error)) (Module, error) {
-	mod, err := gen(nil)
-	var fe *fallbackErr
-	if !errors.As(err, &fe) {
-		return mod, err
+// safe off (by symbol; nil: none). While the module has fallbacks, it runs
+// gen again with their families off too, then records them.
+func (p *Program) withFallback(gen func(safe map[string]family) (Module, error)) (Module, error) {
+	var safe map[string]family
+	var all []fallbackReq
+	for {
+		mod, err := gen(safe)
+		var fe *fallbackErr
+		if !errors.As(err, &fe) {
+			if err == nil && len(all) > 0 {
+				p.fb.mu.Lock()
+				for _, q := range all {
+					q.fb.Pkg = mod.Name
+					p.fb.list = append(p.fb.list, q.fb)
+				}
+				p.fb.mu.Unlock()
+			}
+			return mod, err
+		}
+		if safe == nil {
+			safe = map[string]family{}
+		}
+		for _, q := range fe.reqs {
+			safe[q.sym] |= q.fam
+		}
+		all = append(all, fe.reqs...)
 	}
-	safe := map[*ssa.Function]family{}
-	for _, q := range fe.reqs {
-		safe[q.fn] |= q.fam
-	}
-	mod, err = gen(safe)
-	if err != nil {
-		return mod, err
-	}
-	p.fb.mu.Lock()
-	for _, q := range fe.reqs {
-		q.fb.Pkg = mod.Name
-		p.fb.list = append(p.fb.list, q.fb)
-	}
-	p.fb.mu.Unlock()
-	return mod, nil
 }
 
 // Fallbacks returns the functions this program compiled without a decision
