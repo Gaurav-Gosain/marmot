@@ -18,10 +18,16 @@ import (
 // the build succeeds and gives the executable of a clean build. A reader
 // that trusts a damaged entry fails the case with "output differs"; one
 // that cannot recover fails it with "build failed".
+//
+// The whole test builds a program about 120 times and runs only with
+// MARMOT_TEST_SLOW=1. Without it a fast part runs in the driver suite: a
+// program with no standard library imports, dev only, one flipped byte in
+// each of the kinds in fastKinds.
 func TestCacheCorrupt(t *testing.T) {
-	if testing.Short() || os.Getenv("MARMOT_TEST_SLOW") != "1" {
-		t.Skip("builds a program about 120 times: set MARMOT_TEST_SLOW=1 to run it")
+	if testing.Short() {
+		t.Skip("builds programs")
 	}
+	fast := os.Getenv("MARMOT_TEST_SLOW") != "1"
 	real, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +71,14 @@ func TestCacheCorrupt(t *testing.T) {
 		"a/a.go":  "package a\n\nimport \"example.com/corrupt/b\"\n\nfunc F(n int) int { return b.G(n) * 2 }\n",
 		"b/b.go":  "package b\n\nimport \"strings\"\n\nfunc G(n int) int { return len(strings.Repeat(\"x\", n)) }\n",
 	}
+	if fast {
+		files = map[string]string{
+			"go.mod":  "module example.com/corrupt\n\ngo 1.24\n",
+			"main.go": "package main\n\nimport \"example.com/corrupt/a\"\n\nfunc main() { println(a.F(3)) }\n",
+			"a/a.go":  "package a\n\nimport \"example.com/corrupt/b\"\n\nfunc F(n int) int { return b.G(n) * 2 }\n",
+			"b/b.go":  "package b\n\nfunc G(n int) int { return n + 1 }\n",
+		}
+	}
 	for name, text := range files {
 		p := filepath.Join(src, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -82,6 +96,15 @@ func TestCacheCorrupt(t *testing.T) {
 		b, err := cmd.CombinedOutput()
 		return string(b), err
 	}
+	if fast {
+		t.Run("dev/fast", func(t *testing.T) {
+			_ = os.RemoveAll(cache)
+			corruptCases(t, cache, func(out string) (string, error) { return build(out) }, func(kind, damage string) bool {
+				return fastKinds[kind] && (damage == "" || damage == "one byte flipped")
+			}, false)
+		})
+		return
+	}
 	for _, mode := range []string{"dev", "release"} {
 		t.Run(mode, func(t *testing.T) {
 			var flags []string
@@ -89,7 +112,7 @@ func TestCacheCorrupt(t *testing.T) {
 				flags = []string{"-release"}
 			}
 			_ = os.RemoveAll(cache)
-			corruptCases(t, cache, func(out string) (string, error) { return build(out, flags...) }, nil)
+			corruptCases(t, cache, func(out string) (string, error) { return build(out, flags...) }, nil, true)
 			rootCases(t, root, real, func(out string) (string, error) { return build(out, flags...) })
 		})
 		// Two builds that write the same entries at once: a clash
@@ -150,13 +173,26 @@ func TestCacheCorrupt(t *testing.T) {
 			cmd.Env = append(os.Environ(), "MARMOT_ROOT="+root, "MARMOT_TIER1=0", "MARMOT_DAEMON=0", "CGO_ENABLED=1")
 			b, err := cmd.CombinedOutput()
 			return string(b), err
-		}, func(kind string) bool { return strings.HasPrefix(kind, "cgo ") || kind == "executables" })
+		}, func(kind, _ string) bool { return strings.HasPrefix(kind, "cgo ") || kind == "executables" }, true)
 	})
+}
+
+// fastKinds are the cache kinds of the fast part of TestCacheCorrupt: the
+// ones a dev build of a small program reads on every rebuild.
+var fastKinds = map[string]bool{
+	"mlir module":    true,
+	"types meta":     true,
+	"escape tags":    true,
+	"link templates": true,
+	"executables":    true,
+	"backend .o":     true,
 }
 
 // corruptCases fills cache with a clean build, then runs the damage cases
 // of TestCacheCorrupt on copies of it.
-func corruptCases(t *testing.T, cache string, build func(out string) (string, error), only func(kind string) bool) {
+// only, when set, picks the kinds (called with damage "") and the damages
+// of each kind; evict runs evictCase at the end.
+func corruptCases(t *testing.T, cache string, build func(out string) (string, error), only func(kind, damage string) bool, evict bool) {
 	tmp := t.TempDir()
 	// The clean build fills the cache; its executable is the reference.
 	ref := filepath.Join(tmp, "ref")
@@ -254,7 +290,7 @@ func corruptCases(t *testing.T, cache string, build func(out string) (string, er
 	}
 	n := 0
 	for _, k := range kinds {
-		if only != nil && !only(k.name) {
+		if only != nil && !only(k.name, "") {
 			continue
 		}
 		var hit []string
@@ -268,6 +304,9 @@ func corruptCases(t *testing.T, cache string, build func(out string) (string, er
 			continue
 		}
 		for _, d := range damages {
+			if only != nil && !only(k.name, d.name) {
+				continue
+			}
 			n++
 			if err := os.RemoveAll(cache); err != nil {
 				t.Fatal(err)
@@ -315,7 +354,9 @@ func corruptCases(t *testing.T, cache string, build func(out string) (string, er
 			_ = os.Remove(exe)
 		}
 	}
-	evictCase(t, cache, warm, all, want, build)
+	if evict {
+		evictCase(t, cache, warm, all, want, build)
+	}
 }
 
 // evictCase runs the backend's eviction on a copy of the warm cache, with
