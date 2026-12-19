@@ -650,11 +650,116 @@ typedef struct VkBufferCopy {
     VkDeviceSize    size;
 } VkBufferCopy;
 
+// ---- The drivers for the GPU nodes ----
+//
+// At vkCreateInstance the Vulkan loader loads every installed driver (ICD),
+// and a driver maps its libraries even when it finds no device: NVIDIA's
+// maps 39 MB, llvmpipe pulls in LLVM. With VK_LUNARG_direct_driver_loading
+// the program loads only the drivers of the kernel drivers behind its GPU
+// nodes. Whatever this code cannot tell goes to the loader's full search: a
+// node of another kernel driver, no /sys, a driver library that is not
+// installed, a loader or driver without the extension, fewer devices than
+// GPU nodes, a VK_* variable that picks the drivers, or
+// MARMOT_GPU_VULKAN_DEVICE (its numbers are vulkaninfo's, from the full
+// search).
+
+#define VK_STRUCTURE_TYPE_DIRECT_DRIVER_LOADING_INFO_LUNARG 1000459000
+#define VK_STRUCTURE_TYPE_DIRECT_DRIVER_LOADING_LIST_LUNARG 1000459001
+#define VK_DIRECT_DRIVER_LOADING_MODE_EXCLUSIVE_LUNARG 0
+
+typedef PFN_vkVoidFunction vkGetInstanceProcAddr_t(VkInstance, const char *);
+typedef struct VkDirectDriverLoadingInfoLUNARG {
+  VkStructureType sType;
+  const void *pNext;
+  VkFlags flags;
+  vkGetInstanceProcAddr_t *pfnGetInstanceProcAddr;
+} VkDirectDriverLoadingInfoLUNARG;
+typedef struct VkDirectDriverLoadingListLUNARG {
+  VkStructureType sType;
+  const void *pNext;
+  int32_t mode;
+  uint32_t driverCount;
+  const VkDirectDriverLoadingInfoLUNARG *pDrivers;
+} VkDirectDriverLoadingListLUNARG;
+
+// vk_libs maps a kernel driver to its Vulkan driver library.
+static const struct {
+  const char *kmod, *lib;
+} vk_libs[] = {
+    {"nvidia", "libGLX_nvidia.so.0"},     {"i915", "libvulkan_intel.so"},
+    {"xe", "libvulkan_intel.so"},         {"amdgpu", "libvulkan_radeon.so"},
+    {"nouveau", "libvulkan_nouveau.so"},
+};
+#define VK_NLIBS (sizeof vk_libs / sizeof vk_libs[0])
+
+// vk_direct fills d (VK_NLIBS entries) with the drivers for the GPU nodes
+// and returns how many GPUs the nodes show, or 0 for the full search.
+static uint32_t vk_direct(VkDirectDriverLoadingInfoLUNARG *d, uint32_t *nd) {
+  static const char *const pick[] = {"VK_ICD_FILENAMES", "VK_DRIVER_FILES",
+                                     "VK_ADD_DRIVER_FILES", "VK_LOADER_DRIVERS_SELECT",
+                                     "VK_LOADER_DRIVERS_DISABLE", "MARMOT_GPU_VULKAN_DEVICE"};
+  for (size_t i = 0; i < sizeof pick / sizeof pick[0]; i++) {
+    const char *v = rt_getenv(pick[i]);
+    if (v && v[0])
+      return 0;
+  }
+  bool want[VK_NLIBS] = {0};
+  uint32_t gpus = 0;
+  char p[64], l[256];
+  for (int i = 128; i < 192; i++) {
+    snprintf(p, sizeof p, "/dev/dri/renderD%d", i);
+    if (access(p, F_OK) != 0)
+      continue;
+    snprintf(p, sizeof p, "/sys/class/drm/renderD%d/device/uevent", i);
+    FILE *f = fopen(p, "r");
+    const char *k = NULL;
+    while (f && !k && fgets(l, sizeof l, f))
+      if (!strncmp(l, "DRIVER=", 7))
+        k = l + 7, l[strcspn(l, "\n")] = 0;
+    if (f)
+      fclose(f);
+    if (!k)
+      return 0;
+    if (!strcmp(k, "vgem") || !strcmp(k, "vkms")) // no GPU behind these
+      continue;
+    size_t j = 0;
+    while (j < VK_NLIBS && strcmp(k, vk_libs[j].kmod))
+      j++;
+    if (j == VK_NLIBS)
+      return 0;
+    want[j] = true;
+    gpus++;
+  }
+  // Without nvidia-drm, NVIDIA GPUs have /dev/nvidiaN nodes only.
+  if (!want[0] && access("/dev/nvidiactl", F_OK) == 0)
+    for (int i = 0; i < 64; i++) {
+      snprintf(p, sizeof p, "/dev/nvidia%d", i);
+      if (access(p, F_OK) == 0)
+        want[0] = true, gpus++;
+    }
+  *nd = 0;
+  for (size_t j = 0; j < VK_NLIBS; j++) {
+    bool dup = false;
+    for (size_t k = 0; k < j; k++)
+      dup |= want[k] && !strcmp(vk_libs[k].lib, vk_libs[j].lib);
+    if (!want[j] || dup)
+      continue;
+    void *h = dlopen(vk_libs[j].lib, RTLD_NOW | RTLD_LOCAL);
+    vkGetInstanceProcAddr_t *g = h ? (vkGetInstanceProcAddr_t *)dlsym(h, "vk_icdGetInstanceProcAddr") : NULL;
+    if (!g)
+      return 0;
+    d[(*nd)++] = (VkDirectDriverLoadingInfoLUNARG){
+        .sType = VK_STRUCTURE_TYPE_DIRECT_DRIVER_LOADING_INFO_LUNARG,
+        .pfnGetInstanceProcAddr = g};
+  }
+  return gpus;
+}
+
 // ---- The device ----
 
 #define F(name) static __typeof__(name##_t) *name
+typedef void vkDestroyInstance_t(VkInstance, const VkAllocationCallbacks *);
 typedef VkResult vkCreateInstance_t(const VkInstanceCreateInfo *, const VkAllocationCallbacks *, VkInstance *);
-typedef PFN_vkVoidFunction vkGetInstanceProcAddr_t(VkInstance, const char *);
 typedef PFN_vkVoidFunction vkGetDeviceProcAddr_t(VkDevice, const char *);
 typedef VkResult vkEnumeratePhysicalDevices_t(VkInstance, uint32_t *, VkPhysicalDevice *);
 typedef void vkGetPhysicalDeviceProperties2_t(VkPhysicalDevice, VkPhysicalDeviceProperties2 *);
@@ -697,7 +802,7 @@ typedef VkResult vkResetFences_t(VkDevice, uint32_t, const VkFence *);
 typedef VkResult vkWaitForFences_t(VkDevice, uint32_t, const VkFence *, VkBool32, uint64_t);
 typedef VkResult vkQueueSubmit_t(VkQueue, uint32_t, const VkSubmitInfo *, VkFence);
 
-F(vkCreateInstance); F(vkGetInstanceProcAddr); F(vkGetDeviceProcAddr);
+F(vkCreateInstance); F(vkDestroyInstance); F(vkGetInstanceProcAddr); F(vkGetDeviceProcAddr);
 F(vkEnumeratePhysicalDevices); F(vkGetPhysicalDeviceProperties2);
 F(vkGetPhysicalDeviceFeatures2); F(vkGetPhysicalDeviceQueueFamilyProperties);
 F(vkGetPhysicalDeviceMemoryProperties); F(vkCreateDevice); F(vkGetDeviceQueue);
@@ -805,29 +910,52 @@ static bool vk_init(void) {
   I(vkCreateInstance);
   if (!vkCreateInstance)
     return false;
-  VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
-                           .pEngineName = "marmot",
-                           .apiVersion = (1u << 22) | (3u << 12)};
-  VkInstanceCreateInfo ici = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
-                              .pApplicationInfo = &app};
-  if (vkCreateInstance(&ici, NULL, &inst) != VK_SUCCESS)
-    return false;
-  I(vkGetDeviceProcAddr);
-  I(vkEnumeratePhysicalDevices);
-  I(vkGetPhysicalDeviceProperties2);
-  I(vkGetPhysicalDeviceFeatures2);
-  I(vkGetPhysicalDeviceQueueFamilyProperties);
-  I(vkGetPhysicalDeviceMemoryProperties);
-  I(vkCreateDevice);
-#undef I
-  if (!vkGetDeviceProcAddr || !vkEnumeratePhysicalDevices ||
-      !vkGetPhysicalDeviceProperties2 || !vkGetPhysicalDeviceFeatures2 ||
-      !vkGetPhysicalDeviceQueueFamilyProperties ||
-      !vkGetPhysicalDeviceMemoryProperties || !vkCreateDevice)
-    return false;
+  VkDirectDriverLoadingInfoLUNARG drv[VK_NLIBS];
+  uint32_t ndrv = 0, gpus = vk_direct(drv, &ndrv);
+  static const char *const direct[] = {"VK_LUNARG_direct_driver_loading"};
+  VkDirectDriverLoadingListLUNARG dl = {.sType = VK_STRUCTURE_TYPE_DIRECT_DRIVER_LOADING_LIST_LUNARG,
+                                        .mode = VK_DIRECT_DRIVER_LOADING_MODE_EXCLUSIVE_LUNARG,
+                                        .driverCount = ndrv,
+                                        .pDrivers = drv};
   VkPhysicalDevice ps[16];
-  uint32_t np = 16;
-  if (vkEnumeratePhysicalDevices(inst, &np, ps) < 0 || np == 0) {
+  uint32_t np = 0;
+  for (int full = gpus == 0; full < 2; full++) {
+    VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
+                             .pEngineName = "marmot",
+                             .apiVersion = (1u << 22) | (3u << 12)};
+    VkInstanceCreateInfo ici = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+                                .pNext = full ? NULL : &dl,
+                                .pApplicationInfo = &app,
+                                .enabledExtensionCount = full ? 0 : 1,
+                                .ppEnabledExtensionNames = full ? NULL : direct};
+    inst = NULL;
+    if (vkCreateInstance(&ici, NULL, &inst) != VK_SUCCESS) {
+      if (full)
+        return false;
+      continue; // a loader without direct driver loading
+    }
+    I(vkDestroyInstance);
+    I(vkGetDeviceProcAddr);
+    I(vkEnumeratePhysicalDevices);
+    I(vkGetPhysicalDeviceProperties2);
+    I(vkGetPhysicalDeviceFeatures2);
+    I(vkGetPhysicalDeviceQueueFamilyProperties);
+    I(vkGetPhysicalDeviceMemoryProperties);
+    I(vkCreateDevice);
+    if (!vkDestroyInstance || !vkGetDeviceProcAddr || !vkEnumeratePhysicalDevices ||
+        !vkGetPhysicalDeviceProperties2 || !vkGetPhysicalDeviceFeatures2 ||
+        !vkGetPhysicalDeviceQueueFamilyProperties ||
+        !vkGetPhysicalDeviceMemoryProperties || !vkCreateDevice)
+      return false;
+    np = 16;
+    if (vkEnumeratePhysicalDevices(inst, &np, ps) < 0)
+      np = 0;
+    if (full || np >= gpus)
+      break;
+    vkDestroyInstance(inst, NULL); // a driver did not come up: ask the loader
+  }
+#undef I
+  if (np == 0) {
     snprintf(vk_why, sizeof vk_why, "the Vulkan drivers offer no device");
     return false;
   }
