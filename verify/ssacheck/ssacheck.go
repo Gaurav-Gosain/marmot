@@ -8,9 +8,12 @@
 //
 // MARMOT_PASSCHECK selects the checkers: a comma list of escape, noptr and bigval, all, or 0
 // for none. Unset, -release builds run escape, noptr and bigval, and other builds none. A
-// rejected decision fails the build as an internal error. MARMOT_PASSCHECK_LOG=FILE appends
-// one line per module with the number of decisions checked, so a corpus run can show the
-// checkers ran. The checkers only read: the compiled output is the same with them on or off.
+// rejected decision inside one function makes the compiler build that function again without
+// the optimization and print a warning (internal/codegen fallback.go). A rejected decision
+// that crosses functions, or any reject under MARMOT_PASSCHECK_STRICT=1 (the test harnesses),
+// fails the build as an internal error. MARMOT_PASSCHECK_LOG=FILE appends one line per module
+// with the number of decisions checked, so a corpus run can show the checkers ran. When no
+// checker rejects, the compiled output is the same with the checkers on or off.
 // A cached build does not compile its packages again, so run checked builds with -nocache.
 //
 // internal/codegen imports this package, so its code links into every marmot binary. It
