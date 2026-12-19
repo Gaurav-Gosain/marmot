@@ -53,6 +53,31 @@ func TestCleanStripDWARF(t *testing.T) {
 	}
 }
 
+// StripDataNames drops subsection 9 of the name section and keeps the
+// function (1) and global (7) names (-release).
+func TestCleanStripDataNames(t *testing.T) {
+	name := appendName(nil, "name")
+	for _, id := range []byte{1, 7, 9} {
+		name = append(name, id, 2, 'a', 'b')
+	}
+	in := Encode([]Section{{SecCustom, name}})
+	out, err := Clean(in, Options{StripDataNames: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ss, err := Parse(out)
+	if err != nil || len(ss) != 1 || ss[0].Name() != "name" {
+		t.Fatalf("sections %+v %v", ss, err)
+	}
+	ids, err := NameSubsections(ss[0].Data)
+	if err != nil || !bytes.Equal(ids, []byte{1, 7}) {
+		t.Fatalf("subsections %v %v, want [1 7]", ids, err)
+	}
+	if _, err := Clean(Encode([]Section{{SecCustom, append(appendName(nil, "name"), 9, 5)}}), Options{StripDataNames: true}); err == nil {
+		t.Error("a cut short name section: want an error")
+	}
+}
+
 // ImportModules lists each module once, past imports of every kind.
 func TestImportModules(t *testing.T) {
 	var imp []byte

@@ -198,7 +198,7 @@ func (b *build) linkWasm(objs []string, rt, out string) error {
 			return err
 		}
 	}
-	if err := cleanWasm(out, b.cfg.Strip, wasmStripDWARF(b.cfg.BuildMode), wasmKeep(reactor, exports)); err != nil {
+	if err := cleanWasm(out, b.cfg.Strip, wasmStripDWARF(b.cfg.BuildMode), b.cfg.Release, wasmKeep(reactor, exports)); err != nil {
 		return err
 	}
 	if tbl == nil {
@@ -299,18 +299,21 @@ func wasmPclnArgs(tableArgs []string, srcMap, module string) []string {
 // cleanWasm rewrites the linked module: only the names in keep stay
 // exported (Asyncify exports its own control functions, which the runtime
 // calls inside the module), a producers section names marmot, and -s drops
-// the names section.
-func cleanWasm(path string, strip, stripDWARF bool, keep []string) error {
+// the names section. -release drops only the data segment names: the link
+// has read them already (writeRodataBounds), and the function names stay for
+// traps and profiles.
+func cleanWasm(path string, strip, stripDWARF, stripDataNames bool, keep []string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
 	data, err = wasmfile.Clean(data, wasmfile.Options{
-		Keep:       keep,
-		StripNames: strip,
-		StripDWARF: stripDWARF,
-		Producers:  [][2]string{{"marmot", "devel"}},
-		Features:   wasmfile.RuntimeFeatures,
+		Keep:           keep,
+		StripNames:     strip,
+		StripDWARF:     stripDWARF,
+		StripDataNames: stripDataNames,
+		Producers:      [][2]string{{"marmot", "devel"}},
+		Features:       wasmfile.RuntimeFeatures,
 	})
 	if err != nil {
 		return fmt.Errorf("%s: %v", path, err)

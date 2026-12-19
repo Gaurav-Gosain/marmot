@@ -65,7 +65,7 @@ For byte-identical output, set `MARMOT_TIER1=0` or build with `-release`.
 | `-o file` | Name of the output file. marmot creates its directory if the directory does not exist. |
 | `-release` | Release mode: whole program optimization at `-O3`. |
 | `-O level` | Optimization level: `0`, `1`, `2`, `3`, `s` or `z`. `z` gives the smallest binary. |
-| `-s` | Leave out file and line tables. Smaller binary, but panics show no source lines. |
+| `-s` | Leave out file and line tables. Smaller binary, but panics show no source lines. On wasm, `-s` also removes the whole name section. With `-release` alone, a wasm module keeps the function and global names and loses the data segment names. |
 | `-trimpath` | Record no directory of the build machine: standard library files as `runtime/proc.go`, module files as the module path plus the file (`example.com/app/main.go`, with `@version` for a dependency), as `go build -trimpath` does. Use it for binaries you publish. |
 | `-static` | Link a static Linux executable with musl (needs `marmot sysroot add -libc musl linux/ARCH`). |
 | `-buildmode=pie` | Link a position independent Linux executable. The executable image then gets a random address (ASLR). The default Linux executable has a fixed address, as `go build` makes it, and starts faster. |

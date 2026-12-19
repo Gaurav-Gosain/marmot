@@ -125,6 +125,11 @@ type Options struct {
 	// StripDWARF drops only the DWARF sections: the names stay for
 	// tracebacks (-target workers).
 	StripDWARF bool
+	// StripDataNames drops the data segment names (subsection 9) of the
+	// name section and keeps the rest (-release). Only the link reads them
+	// (RodataBounds, before binaryen); function names stay for the engine's
+	// trap messages and profilers, and global names for Frames.
+	StripDataNames bool
 	// Producers, when set, replaces the producers section with one
 	// processed-by entry per pair (tool name, version).
 	Producers [][2]string
@@ -170,6 +175,12 @@ func Clean(b []byte, o Options) ([]byte, error) {
 			continue
 		case s.ID == SecCustom && o.StripDWARF && strings.HasPrefix(s.Name(), ".debug_"):
 			continue
+		case s.ID == SecCustom && o.StripDataNames && s.Name() == "name":
+			d, err := dropNameSubsections(s.Data, nameData)
+			if err != nil {
+				return nil, err
+			}
+			s.Data = d
 		case s.ID == SecCustom && s.Name() == "producers" && o.Producers != nil:
 			continue
 		case s.ID == SecCustom && s.Name() == FeaturesSection && o.Features != nil:
@@ -202,6 +213,53 @@ func producers(tools [][2]string) Section {
 		d = appendName(d, t[1])
 	}
 	return Section{SecCustom, d}
+}
+
+// nameData is the name section's subsection of data segment names.
+const nameData = 9
+
+// NameSubsections returns the ids of the subsections of a name section's
+// data (the custom section's name included), in order.
+func NameSubsections(d []byte) ([]byte, error) {
+	var ids []byte
+	err := walkNames(d, func(id byte, _ []byte) { ids = append(ids, id) })
+	return ids, err
+}
+
+// dropNameSubsections returns the data of a name section without the
+// subsections whose id is drop.
+func dropNameSubsections(d []byte, drop byte) ([]byte, error) {
+	n, k, err := uleb(d)
+	if err != nil || k+int(n) > len(d) {
+		return nil, errors.New("name section: bad name")
+	}
+	out := append([]byte(nil), d[:k+int(n)]...)
+	err = walkNames(d, func(id byte, sub []byte) {
+		if id != drop {
+			out = append(out, sub...)
+		}
+	})
+	return out, err
+}
+
+// walkNames calls f with the id and the whole encoding (id, size, body) of
+// each subsection of a name section's data.
+func walkNames(d []byte, f func(id byte, sub []byte)) error {
+	n, k, err := uleb(d)
+	if err != nil || k+int(n) > len(d) {
+		return errors.New("name section: bad name")
+	}
+	p := k + int(n)
+	for p < len(d) {
+		size, m, err := uleb(d[p+1:])
+		if err != nil || p+1+m+int(size) > len(d) {
+			return errors.New("name section cut short")
+		}
+		end := p + 1 + m + int(size)
+		f(d[p], d[p:end])
+		p = end
+	}
+	return nil
 }
 
 func appendName(b []byte, s string) []byte {
