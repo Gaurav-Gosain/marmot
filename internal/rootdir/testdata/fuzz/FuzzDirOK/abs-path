@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("f\t3\t1\tck1 3 00000000\t/outside\n")

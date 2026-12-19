@@ -168,6 +168,30 @@ func (b *build) linkOrder(objs []string, n int) []string {
 	return out
 }
 
+// maxModuleParts bounds the parts line of a cached module: a package is
+// split into far fewer parts than this.
+const maxModuleParts = 1 << 16
+
+// parseModuleHeader reads the header lines of a cached module: the escape
+// tags (escHeader), then the number of parts (partsHeader, 1 without the
+// line). A parts line that is not a number in [1, maxModuleParts] makes the
+// entry a miss (ok false): read as 0 it gave the module without its other
+// parts as a hit.
+func parseModuleHeader(r *bufio.Reader) (esc string, nparts int, ok bool) {
+	nparts = 1
+	for range 2 {
+		line, _ := r.ReadString('\n')
+		if rest, found := strings.CutPrefix(line, escHeader); found {
+			esc = strings.TrimSpace(rest)
+		} else if rest, found := strings.CutPrefix(line, partsHeader); found {
+			nparts, _ = strconv.Atoi(strings.TrimSpace(rest))
+		} else {
+			break
+		}
+	}
+	return esc, nparts, true
+}
+
 // cachedParts returns the cached MLIR files of the package with key k:
 // its module, then its other parts.
 func (b *build) cachedParts(k string) (paths []string, esc string, ok bool) {
@@ -178,18 +202,12 @@ func (b *build) cachedParts(k string) (paths []string, esc string, ok bool) {
 	// The header lines: the escape tags (escHeader), then the parts.
 	nparts := 1
 	if f, err := os.Open(path); err == nil {
-		r := bufio.NewReader(f)
-		for range 2 {
-			line, _ := r.ReadString('\n')
-			if rest, ok := strings.CutPrefix(line, escHeader); ok {
-				esc = strings.TrimSpace(rest)
-			} else if rest, ok := strings.CutPrefix(line, partsHeader); ok {
-				nparts, _ = strconv.Atoi(strings.TrimSpace(rest))
-			} else {
-				break
-			}
-		}
+		var hok bool
+		esc, nparts, hok = parseModuleHeader(bufio.NewReader(f))
 		_ = f.Close() // read only
+		if !hok {
+			return nil, "", false
+		}
 	}
 	paths = []string{path}
 	for c := 1; c < nparts; c++ {

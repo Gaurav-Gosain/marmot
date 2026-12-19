@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("vcsmod v1 r1 2\ne\tgo.mod\t1\n")
