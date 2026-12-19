@@ -97,3 +97,37 @@ func TestBlockEnd(t *testing.T) {
 		}
 	}
 }
+
+// Under -interp a shrink keeps the side of the first failure: here dropping the line "b"
+// still fails, but in the SSA, so the shrunk program must keep it. Without a side, any
+// failure keeps a candidate.
+func TestShrinkKeepsSide(t *testing.T) {
+	src := "package main\n\nfunc main() {\n\ta()\n\tb()\n\tc()\n}\n"
+	check := func(s string) string {
+		switch {
+		case strings.Contains(s, "a()") && strings.Contains(s, "b()"):
+			return "lowering: release: stdout differs"
+		case strings.Contains(s, "a()"):
+			return "ssa or front end: release: stdout differs"
+		}
+		return ""
+	}
+	got := shrinkWith(src, check, sameSide("lowering: release: stdout differs"))
+	if !strings.Contains(got, "b()") || strings.Contains(got, "c()") {
+		t.Errorf("shrink with the lowering side:\n%s", got)
+	}
+	plain := func(s string) string {
+		if strings.Contains(s, "a()") {
+			return "stdout differs"
+		}
+		return ""
+	}
+	if got := shrinkWith(src, plain, sameSide("stdout differs")); strings.Contains(got, "b()") || !strings.Contains(got, "a()") {
+		t.Errorf("shrink without a side:\n%s", got)
+	}
+	for why, want := range map[string]string{"lowering: x": "lowering", "ssa or front end: dev: y": "ssa or front end", "stdout differs": "", "": ""} {
+		if s := sideOf(why); s != want {
+			t.Errorf("sideOf(%q) = %q, want %q", why, s, want)
+		}
+	}
+}

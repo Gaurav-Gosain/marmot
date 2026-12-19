@@ -643,7 +643,40 @@ func diffLine(want, got string) string {
 
 // shrink removes whole blocks, then single lines, while the program still differs in a mode
 // of ms (any difference).
-func (rn *runner) shrink(src string, ms []mode) string {
+func (rn *runner) shrink(src string, ms []mode, why string) string {
+	check := func(s string) string { return rn.check(s, ms) }
+	if *flIntp {
+		check = func(s string) string {
+			w, _, _, _ := rn.checkLog3(s, ms, true)
+			return w
+		}
+	}
+	return shrinkWith(src, check, sameSide(why))
+}
+
+// sides are the names -interp gives the side of a marmot difference (checkLog3).
+var sides = []string{"lowering", "ssa or front end"}
+
+// sideOf returns the side that why names, or "" when it names none.
+func sideOf(why string) string {
+	for _, s := range sides {
+		if strings.HasPrefix(why, s+": ") {
+			return s
+		}
+	}
+	return ""
+}
+
+// sameSide returns the test a shrink candidate must pass: it still fails, and on the side
+// of the first failure when that has one. A lowering bug must not shrink into a program that
+// fails in the SSA.
+func sameSide(why string) func(string) bool {
+	side := sideOf(why)
+	return func(w string) bool { return w != "" && sideOf(w) == side }
+}
+
+// shrinkWith removes blocks, then lines, from src while keep accepts check of the result.
+func shrinkWith(src string, check func(string) string, keep func(string) bool) string {
 	lines := strings.Split(strings.TrimRight(src, "\n"), "\n")
 	for changed := true; changed; {
 		changed = false
@@ -653,7 +686,7 @@ func (rn *runner) shrink(src string, ms []mode) string {
 				continue
 			}
 			cand := append(append([]string{}, lines[:i]...), lines[j+1:]...)
-			if rn.check(strings.Join(cand, "\n")+"\n", ms) != "" {
+			if keep(check(strings.Join(cand, "\n") + "\n")) {
 				lines = cand
 				changed = true
 				i = min(i, len(lines))
@@ -668,7 +701,7 @@ func (rn *runner) shrink(src string, ms []mode) string {
 				continue
 			}
 			cand := append(append([]string{}, lines[:i]...), lines[i+1:]...)
-			if rn.check(strings.Join(cand, "\n")+"\n", ms) != "" {
+			if keep(check(strings.Join(cand, "\n") + "\n")) {
 				lines = cand
 				changed = true
 			}
@@ -798,7 +831,7 @@ func main() {
 			}
 			var swhy, sdetail string
 			if *flShr {
-				src = rn.shrink(src, []mode{failed})
+				src = rn.shrink(src, []mode{failed}, why)
 				swhy, sdetail, _, _ = rn.checkLog3(src, []mode{failed}, *flIntp)
 			}
 			path := filepath.Join(work, fmt.Sprintf("fail_seed%d.go", seed))
