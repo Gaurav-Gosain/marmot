@@ -18,7 +18,9 @@
 // The run-time ceilings, mallocs and bytes, come from a second build with the
 // tag marmot_allocstats (lib/src/runtime/allocstats.go), which prints the
 // counts at exit. -update runs it 5 times and sets each ceiling 5% over the
-// largest count, because map seeds and collection timing move the counts.
+// largest count, because map seeds and collection timing move the counts. The
+// runs get a fixed environment and argv[0] (runEnv), so the counts do not
+// depend on where the check runs.
 //
 //	go run ./tests/floors                  # the land set
 //	go run ./tests/floors -set all         # every bench program
@@ -285,6 +287,9 @@ func measure(marmot, p, dir string) (map[string]int64, error) {
 	return c, nil
 }
 
+// runEnv is the whole environment of the runs of runCounts.
+var runEnv = []string{"PATH=/usr/bin:/bin", "LC_ALL=C"}
+
 // runCounts builds p with the tag marmot_allocstats (lib/src/runtime/allocstats.go),
 // runs it n times, and sets the largest mallocs and bytes of the runs. The
 // spread of the runs goes to the output.
@@ -296,10 +301,16 @@ func runCounts(marmot, p, dir string, n int, c map[string]int64) error {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("build with marmot_allocstats: %v\n%s", err, out)
 	}
+	abs, err := filepath.Abs(bin)
+	if err != nil {
+		return err
+	}
 	var lo, hi [2]int64
 	for i := range n {
-		run := exec.Command(bin)
-		run.Dir = cmd.Dir
+		// A fixed environment and argv[0]: the runtime copies both at start, so
+		// their size is in the counts. With the caller's environment, a job
+		// with a longer name (in TMPDIR and other paths) counted 64 more bytes.
+		run := &exec.Cmd{Path: abs, Args: []string{p}, Env: runEnv, Dir: cmd.Dir}
 		var stderr bytes.Buffer
 		run.Stdout, run.Stderr = io.Discard, &stderr
 		if err := run.Run(); err != nil {
