@@ -15,9 +15,10 @@
 //
 // The tier axis (dev only) checks background tier 1 another way: its builds
 // may link tier-0 or tier-1 objects, so their bytes may differ. Every module
-// object of a build (marmot build -work keeps them) must be the tier-0 object
-// of its module (a MARMOT_TIER1=0 build) or the tier-1 object (a second
-// MARMOT_TIER1=sync build), never a third kind. Four MARMOT_TIER1=1 builds
+// of a build (marmot build -work keeps its files: the object, the rest part
+// and the pc table fragments) must be all tier 0 (as a MARMOT_TIER1=0 build
+// makes it) or all tier 1 (as a second MARMOT_TIER1=sync build makes it),
+// never a third kind. Four MARMOT_TIER1=1 builds
 // run one after the other, while the runner of the last one may still work.
 //
 //	go run ./tests/determinism                       # the land set, dev and release
@@ -194,8 +195,9 @@ func build(marmot, p, mode string, v variant, out string) error {
 	return nil
 }
 
-// tierAxis checks that every module object of the MARMOT_TIER1=1 builds of
-// p is its tier-0 or its tier-1 object.
+// tierAxis checks that every module of the MARMOT_TIER1=1 builds of p is its
+// tier-0 or its tier-1 module: all of its files (the object, the rest part,
+// the pc table fragments) come from the same tier.
 func tierAxis(marmot, root, p, dir string) error {
 	objs := func(tier string) (map[string][32]byte, error) {
 		cmd := exec.Command(marmot, "build", "-work", "--trimpath", "-buildvcs=false", "-o", filepath.Join(dir, p+".tier"), ".")
@@ -215,17 +217,26 @@ func tierAxis(marmot, root, p, dir string) error {
 			return nil, fmt.Errorf("build MARMOT_TIER1=%s: no WORK= line", tier)
 		}
 		defer os.RemoveAll(work)
-		files, _ := filepath.Glob(filepath.Join(work, "m*.o"))
-		m := map[string][32]byte{}
+		// Every file of a module: its object, the rest part (.1.o) and the
+		// pc table fragments (.pcln), keyed by the module (mNNN.o).
+		files, _ := filepath.Glob(filepath.Join(work, "m*.o*"))
+		parts := map[string][]string{}
 		for _, f := range files {
 			d, err := os.ReadFile(f)
 			if err != nil {
 				return nil, err
 			}
-			m[filepath.Base(f)] = sha256.Sum256(d)
+			name := filepath.Base(f)
+			mod, _, _ := strings.Cut(name, ".o")
+			parts[mod+".o"] = append(parts[mod+".o"], fmt.Sprintf("%s %x", name, sha256.Sum256(d)))
+		}
+		m := map[string][32]byte{}
+		for mod, ps := range parts {
+			slices.Sort(ps)
+			m[mod] = sha256.Sum256([]byte(strings.Join(ps, "\n")))
 		}
 		if len(m) == 0 {
-			return nil, fmt.Errorf("build MARMOT_TIER1=%s: no module objects in %s", tier, work)
+			return nil, fmt.Errorf("build MARMOT_TIER1=%s: no module files in %s", tier, work)
 		}
 		return m, nil
 	}
@@ -263,7 +274,7 @@ func tierAxis(marmot, root, p, dir string) error {
 		}
 	}
 	if len(bad) > 0 {
-		return fmt.Errorf("objects of neither tier: %s", strings.Join(bad, " "))
+		return fmt.Errorf("modules of neither tier: %s", strings.Join(bad, " "))
 	}
 	return nil
 }
