@@ -151,3 +151,41 @@ func TestDefaultOnSwitches(t *testing.T) {
 		}
 	}
 }
+
+// -interp programs type-check, import nothing but math and sync (the interpreter's standard
+// library has no more that they need), and use the gen4 shapes across the seeds.
+func TestInterpProgramsTypeCheck(t *testing.T) {
+	old2, oldI := *flExt2, *flIntp
+	*flExt2, *flIntp = false, true
+	defer func() { *flExt2, *flIntp = old2, oldI }()
+	n := 200
+	if testing.Short() {
+		n = 40
+	}
+	fset := token.NewFileSet()
+	conf := gotypes.Config{Importer: importer.ForCompiler(fset, "source", nil)}
+	seen := map[string]bool{}
+	for seed := int64(1); seed <= int64(n); seed++ {
+		src := program(seed)
+		f, err := parser.ParseFile(fset, "p.go", src, 0)
+		if err != nil {
+			t.Fatalf("seed %d: %v\n%s", seed, err, src)
+		}
+		for _, im := range f.Imports {
+			if p := strings.Trim(im.Path.Value, "\""); p != "math" && p != "sync" {
+				t.Fatalf("seed %d imports %s", seed, p)
+			}
+		}
+		if _, err := conf.Check("main", fset, []*ast.File{f}, nil); err != nil {
+			t.Fatalf("seed %d: %v\n%s", seed, err, src)
+		}
+		for _, mark := range []string{"tryi(func()", "select {", "gsum(xs)", "deferOrder(", "a.(type)", "mu.Lock()", "counter("} {
+			if strings.Contains(src[strings.Index(src, "func main() {"):], mark) {
+				seen[mark] = true
+			}
+		}
+	}
+	if len(seen) != 7 {
+		t.Errorf("%d programs use only %v of the gen4 statements", n, seen)
+	}
+}

@@ -18,8 +18,9 @@
 // agrees with stock Go (the bug is in marmot's code generation), "ssa or front end" when it
 // does not (the SSA itself, or the code both share). A difference of the interpreter alone is
 // never a failure: it is reported, and tests/fuzz/interp_known.txt lists the known limits of
-// the interpreter. The programs of -interp import only math, so -ext2 and -ext3 are off, and
-// floats print as their bits (the interpreter prints floats with %v).
+// the interpreter. The programs of -interp import only math and sync, so -ext2 is off, -ext3
+// uses the shapes of gen4.go, and floats print as their bits (the interpreter prints floats
+// with %v).
 //
 // After a difference, -cause (on by default) rebuilds the shrunk program once with each
 // switch that is on by default (internal/envtab) set to 0, and for a -release difference
@@ -59,7 +60,7 @@ var (
 	flRoot  = flag.String("root", "", "MARMOT_ROOT to use (a snapshot made by tests/snapshot.sh); default is the live tree")
 	flGen   = flag.Int64("print", 0, "print the program for this seed and exit")
 	flExt   = flag.Bool("ext", true, "also generate maps, strings, floats and goroutines")
-	flExt3  = flag.Bool("ext3", true, "with -ext2: also generate defers, panics and recover, closures, interfaces, generics, select and Goexit")
+	flExt3  = flag.Bool("ext3", true, "with -ext2: also generate defers, panics and recover, closures, interfaces, generics, select and Goexit (with -interp: the shapes of gen4.go)")
 	flMode  = flag.String("modes", "", "comma list of marmot builds to compare with stock Go: dev, O2, release, race; empty: one build with -O and -release")
 	flCause = flag.Bool("cause", true, "after a difference, rebuild with each default-on switch set to 0 (internal/envtab) and name the switches that make it pass")
 	flFile  = flag.String("file", "", "check this program instead of generated ones (-n and -seed are ignored)")
@@ -250,6 +251,10 @@ func (g *gen) stmt() {
 		g.ext3Stmt()
 		return
 	}
+	if *flExt3 && *flIntp && g.depth == 0 && g.r.Intn(4) == 0 {
+		g.extiStmt() // gen4.go
+		return
+	}
 	if *flExt2 && g.depth == 0 && g.r.Intn(3) == 0 {
 		g.ext2Stmt()
 		return
@@ -342,9 +347,28 @@ func program(seed int64) string {
 	} else {
 		g.emit("package main")
 		g.emit("")
-		if *flIntp && *flExt {
-			g.emit("import \"math\"")
-			g.emit("")
+		if *flIntp {
+			var im []string
+			if *flExt {
+				im = append(im, "math")
+			}
+			if *flExt3 {
+				im = append(im, "sync")
+			}
+			if len(im) > 0 {
+				g.emit("import (")
+				for _, x := range im {
+					g.emit("\t%q", x)
+				}
+				g.emit(")")
+				g.emit("")
+			}
+			if *flExt3 {
+				g.emit("var _ sync.Mutex")
+				g.emit("")
+				g.lines = append(g.lines, strings.Split(strings.TrimRight(extiDecls, "\n"), "\n")...)
+				g.emit("")
+			}
 		}
 	}
 	for _, t := range types {
