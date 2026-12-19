@@ -99,6 +99,8 @@ type Config struct {
 }
 
 type build struct {
+	fellBack bool // codegen compiled a function without a rejected decision (fallback.go)
+
 	gpuLib         string        // the libdevice bitcode of a -gpu=fast build, or "" (gpufast.go)
 	pins           *rootdir.Pins // pins of the cache entries this build reads (rootdir/pin.go)
 	mgoErrs        error         // gen errors of .mgo files left out of the overlay (mgo.go)
@@ -699,6 +701,7 @@ func (b *build) run1() (string, error) {
 			names[i] = p.Pkg.Path()
 		}
 		b.forgetFallbacks(fbs, names, pkgKeys, cacheable)
+		b.fellBack = true
 	}
 
 	out := cfg.Output
@@ -783,7 +786,9 @@ func (b *build) run1() (string, error) {
 		return "", asmLinkError(err, b.asmFuncs)
 	}
 	b.logf("linked %s", out)
-	b.saveStamp(stamp, out)
+	if !b.fellBack {
+		b.saveStamp(stamp, out) // else the next build would copy the executable and print no warning
+	}
 	b.startTier1()
 	b.stdAuto()
 	return out, nil

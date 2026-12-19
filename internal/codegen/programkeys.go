@@ -23,8 +23,8 @@ var programKeys = map[string][2]string{
 	// Locks, once-guards and memo tables: computed again from the same
 	// inputs, they hold no fact of their own.
 	"verifyOnce": {"neutral: guards verifyEnvV", "neutral: guards verifyEnvV"},
-	"fallbackState": {"neutral: checker fallbacks of this build and their switches; a module with a fallback is not left in the cache (driver forgetFallbacks)",
-		"neutral: checker fallbacks of this build and their switches; a module with a fallback is not left in the cache (driver forgetFallbacks)"},
+	"fb": {"neutral: checker fallbacks of this build; their switches are in the key base, and a module with a fallback is not left in the cache (driver forgetFallbacks)",
+		"neutral: checker fallbacks of this build; their switches are in the key base, and a module with a fallback is not left in the cache (driver forgetFallbacks)"},
 	"allocMu":    {"neutral: a lock", "neutral: a lock"},
 	"recMu":      {"neutral: a lock", "neutral: a lock"},
 	"mu":         {"neutral: a lock", "neutral: a lock"},

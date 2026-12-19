@@ -96,7 +96,7 @@ func (f *funcGen) safe(fam family) bool { return f.fn != nil && f.m.safe[f.fn]&f
 // it fails the build as before.
 func (f *funcGen) reject(fam family, checker, why string, bad []string) {
 	what := why + ": " + strings.Join(bad, "; ")
-	if fam == 0 || f.m.p.strict || f.m.retry || f.fn == nil {
+	if fam == 0 || f.m.p.fb.strict || f.m.retry || f.fn == nil {
 		f.fail(f.fn.Pos(), "%s", ssacheck.Reject(checker, what))
 	}
 	pos := ""
@@ -138,21 +138,21 @@ func (p *Program) withFallback(gen func(safe map[*ssa.Function]family) (Module, 
 	if err != nil {
 		return mod, err
 	}
-	p.fbMu.Lock()
+	p.fb.mu.Lock()
 	for _, q := range fe.reqs {
 		q.fb.Pkg = mod.Name
-		p.fallbacks = append(p.fallbacks, q.fb)
+		p.fb.list = append(p.fb.list, q.fb)
 	}
-	p.fbMu.Unlock()
+	p.fb.mu.Unlock()
 	return mod, nil
 }
 
 // Fallbacks returns the functions this program compiled without a decision
 // a checker rejected, sorted, one per function and kind of decision.
 func (p *Program) Fallbacks() []Fallback {
-	p.fbMu.Lock()
-	out := slices.Clone(p.fallbacks)
-	p.fbMu.Unlock()
+	p.fb.mu.Lock()
+	out := slices.Clone(p.fb.list)
+	p.fb.mu.Unlock()
 	slices.SortFunc(out, func(a, b Fallback) int {
 		return strings.Compare(a.Pkg+"\x00"+a.Func+"\x00"+a.What, b.Pkg+"\x00"+b.Func+"\x00"+b.What)
 	})
@@ -162,8 +162,8 @@ func (p *Program) Fallbacks() []Fallback {
 
 // fallbackState is the Program's record of fallbacks.
 type fallbackState struct {
-	fbMu      sync.Mutex
-	fallbacks []Fallback
+	mu   sync.Mutex
+	list []Fallback
 	// strict is MARMOT_PASSCHECK_STRICT=1.
 	strict bool
 	// testReject is MARMOT_TEST_PASSCHECK_REJECT=FUNC: the stack decision

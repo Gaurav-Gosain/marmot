@@ -139,8 +139,7 @@ func (e *Error) Error() string {
 // Program holds whole-program state shared by all module generators.
 // After NewProgram it is read only, so modules can be generated in parallel.
 type Program struct {
-	// Checker fallbacks (fallback.go).
-	fallbackState
+	fb fallbackState // checker fallbacks (fallback.go)
 
 	verifyOnce sync.Once                                // verifyEnv
 	verifyEnvV *ssacheck.Env                            // what the escape checker needs (verifyenv.go)
@@ -294,7 +293,7 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 		wasmImportLines: map[*ssa.Function]bool{},
 		passcheck:       ssacheck.FromEnv(opts.Release),
 	}
-	p.fallbackState = newFallbackState()
+	p.fb = newFallbackState()
 	for _, pkg := range pkgs {
 		if pkg.Pkg.Path() == "runtime" {
 			p.runtime = pkg

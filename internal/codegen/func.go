@@ -318,7 +318,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 		} else {
 			f.m.vc.Escape.Add(int64(n))
 		}
-		if tr := f.m.p.testReject; (tr == "*" || tr != "" && fn.String() == tr) && !f.safe(famStack) {
+		if tr := f.m.p.fb.testReject; (tr == "*" || tr != "" && fn.String() == tr) && !f.safe(famStack) {
 			bad = append(bad, "MARMOT_TEST_PASSCHECK_REJECT")
 		}
 		if len(bad) > 0 {

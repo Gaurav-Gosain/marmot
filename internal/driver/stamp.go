@@ -450,9 +450,9 @@ var noCodeEffect = map[string]bool{
 	"MARMOT_LAYOUT_PAD": true,
 	// The per-compile checkers (verify/ssacheck) only read. A reject fails
 	// the build, or compiles the function without the decision; a package
-	// with such a fallback is not left in the MLIR cache (forgetFallbacks).
+	// with such a fallback is not left in the MLIR cache and the executable
+	// is not cached (forgetFallbacks).
 	"MARMOT_PASSCHECK": true, "MARMOT_PASSCHECK_LOG": true,
-	"MARMOT_PASSCHECK_STRICT": true, "MARMOT_TEST_PASSCHECK_REJECT": true,
 	// Only the link step reads it (pcln.go); the executable stamp has it.
 	"MARMOT_DWARF": true,
 	// install-std's facts file (stdfacts.go): the build only writes it.
