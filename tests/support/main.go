@@ -490,7 +490,7 @@ func main() {
 				continue
 			}
 			name, why, _ := strings.Cut(l, "#")
-			why = ownerRE.ReplaceAllString(strings.TrimSpace(why), "")
+			why = publicNote(why)
 			open = append(open, fmt.Sprintf("- `%s`: %s", strings.TrimSpace(name), why))
 		}
 		if len(open) > 0 {
@@ -511,6 +511,20 @@ func main() {
 // ownerRE matches the note at the end of a known failure that names who fixes it.
 // The support matrix is published, so it leaves the note out.
 var ownerRE = regexp.MustCompile(`[;.]?\s*\w+ owns the fix\.?$`)
+
+// mainRE matches the commits a note names, as in "on main fe66a5c7" or "on main 0aec089d and
+// d043a6d1". A commit hash means nothing to a reader of the page.
+var mainRE = regexp.MustCompile(`\s+on main [0-9a-f]{7,40}(?:(?:,\s*|,?\s+and\s+)[0-9a-f]{7,40})*`)
+
+// publicNote is the note of a known failure as the support matrix prints it: no owner, no
+// commit hashes and no "pre-existing", which only says the failure was older than a change.
+func publicNote(why string) string {
+	why = strings.TrimSpace(why)
+	why = mainRE.ReplaceAllString(why, "")
+	why = strings.ReplaceAll(why, "(pre-existing, ", "(")
+	why = strings.ReplaceAll(why, " (pre-existing)", "")
+	return ownerRE.ReplaceAllString(why, "")
+}
 
 func uniq(a []string) []string {
 	var out []string
