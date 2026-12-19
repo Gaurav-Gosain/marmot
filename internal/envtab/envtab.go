@@ -231,7 +231,7 @@ var Table = []Var{
 	{Name: "MARMOT_LSP_HEAP", Kind: Debug, Default: "off", Area: "cmd", Note: "=FILE the language server daemon writes heap profiles FILE.1, FILE.2, ... on SIGUSR1"},
 	{Name: "MARMOT_CHECK_CPUPROFILE", Kind: Debug, Default: "off", Area: "verify", Note: "=FILE CPU profile of marmot check"},
 	{Name: "MARMOT_CHECK_MEMPROFILE", Kind: Debug, Default: "off", Area: "verify", Note: "=FILE memory profile of marmot check"},
-	{Name: "MARMOT_PASSCHECK", Kind: Debug, Default: "-release: escape,noptr,bigval; dev: none", Area: "verify", Note: "per-compile checkers (verify/ssacheck); reject fails the build"},
+	{Name: "MARMOT_PASSCHECK", Kind: Debug, Default: "-release: escape,noptr,bigval; dev: none", Area: "verify", Note: "per-compile checkers (verify/ssacheck); a reject compiles the function without the decision and warns (MARMOT_PASSCHECK_STRICT=1 fails); dev stays off: on 12 programs the -release set costs +18% CPU (2026-12-19)"},
 	{Name: "MARMOT_PASSCHECK_LOG", Kind: Debug, Default: "off", Area: "verify", Note: "=FILE appends decisions checked per module"},
 	{Name: "MARMOT_PASSCHECK_STRICT", Kind: Debug, Default: "off", Area: "verify", Note: "=1: a rejected decision fails the build; off, the function is compiled without it and the build warns (test runs set it)"},
 	{Name: "MARMOT_TEST_PASSCHECK_REJECT", Kind: Debug, Default: "off", Area: "verify", Note: "=FUNC (or * for all): the stack decision check of FUNC rejects, to test the checker fallback"},
