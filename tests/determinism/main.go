@@ -68,6 +68,11 @@ type variant struct {
 }
 
 func main() {
+	// A checker reject fails the build here, never falls back (codegen
+	// fallback.go): a fallback would hide the compiler bug.
+	if os.Getenv("MARMOT_PASSCHECK_STRICT") == "" {
+		os.Setenv("MARMOT_PASSCHECK_STRICT", "1")
+	}
 	flag.Parse()
 	marmot, err := filepath.Abs(*flMarmot)
 	if err != nil {

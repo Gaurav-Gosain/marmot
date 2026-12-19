@@ -400,8 +400,7 @@ func (m *moduleGen) drainRegions() {
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
-					if e, ok := r.(*Error); ok {
-						m.errorf(e)
+					if m.recovered(r) {
 						return
 					}
 					panic(fmt.Sprintf("%s (region clone): %v", fn, r))

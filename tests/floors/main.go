@@ -108,6 +108,11 @@ func (l line) String() string {
 }
 
 func main() {
+	// A checker reject fails the build here, never falls back (codegen
+	// fallback.go): a fallback would hide the compiler bug.
+	if os.Getenv("MARMOT_PASSCHECK_STRICT") == "" {
+		os.Setenv("MARMOT_PASSCHECK_STRICT", "1")
+	}
 	flag.Parse()
 	if p := runtime.GOOS + "/" + runtime.GOARCH; p != platform && *flFile == defaultFile {
 		fail(fmt.Errorf("%s holds the counts of %s, and this is %s. Give -file for another platform", defaultFile, platform, p))

@@ -448,8 +448,11 @@ var noCodeEffect = map[string]bool{
 	// A pad linked before the program's text (layoutpad.go): the link
 	// differs and the stamp has it, the compiled packages do not.
 	"MARMOT_LAYOUT_PAD": true,
-	// The per-compile checkers (verify/ssacheck) only read; a reject fails the build.
+	// The per-compile checkers (verify/ssacheck) only read. A reject fails
+	// the build, or compiles the function without the decision; a package
+	// with such a fallback is not left in the MLIR cache (forgetFallbacks).
 	"MARMOT_PASSCHECK": true, "MARMOT_PASSCHECK_LOG": true,
+	"MARMOT_PASSCHECK_STRICT": true, "MARMOT_TEST_PASSCHECK_REJECT": true,
 	// Only the link step reads it (pcln.go); the executable stamp has it.
 	"MARMOT_DWARF": true,
 	// install-std's facts file (stdfacts.go): the build only writes it.

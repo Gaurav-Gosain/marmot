@@ -240,8 +240,7 @@ func (m *moduleGen) drainSlots() {
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
-					if e, ok := r.(*Error); ok {
-						m.errorf(e)
+					if m.recovered(r) {
 						return
 					}
 					panic(fmt.Sprintf("%s (slot clone): %v", fn, r))

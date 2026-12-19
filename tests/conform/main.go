@@ -77,6 +77,11 @@ var (
 )
 
 func main() {
+	// A checker reject fails the build here, never falls back (codegen
+	// fallback.go): a fallback would hide the compiler bug.
+	if os.Getenv("MARMOT_PASSCHECK_STRICT") == "" {
+		os.Setenv("MARMOT_PASSCHECK_STRICT", "1")
+	}
 	// Tier0 dev builds skip the MLIR verifier; the gates keep it on, so a
 	// malformed module from the frontend fails here.
 	if os.Getenv("MARMOT_VERIFY") == "" {

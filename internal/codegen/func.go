@@ -160,8 +160,7 @@ func (m *moduleGen) function(fn *ssa.Function, shared bool) {
 	m.initBufs(f)
 	defer func() {
 		if r := recover(); r != nil {
-			if e, ok := r.(*Error); ok {
-				m.errorf(e)
+			if m.recovered(r) {
 				return
 			}
 			panic(fmt.Sprintf("%s: %v", fn, r))
@@ -309,6 +308,9 @@ func (f *funcGen) gen(sym string, shared bool) {
 	f.findAppendElems()
 	f.findAppendMake()
 	f.stackOK = f.m.p.stackAllocs(fn)
+	if f.safe(famStack) {
+		f.stackOK = map[ssa.Value]bool{}
+	}
 	if f.m.p.passcheck.On("escape") {
 		n, bad := ssacheck.Escape(fn, f.stackOK, f.m.p.verifyEnv())
 		if n < 0 {
@@ -316,16 +318,21 @@ func (f *funcGen) gen(sym string, shared bool) {
 		} else {
 			f.m.vc.Escape.Add(int64(n))
 		}
+		if tr := f.m.p.testReject; (tr == "*" || tr != "" && fn.String() == tr) && !f.safe(famStack) {
+			bad = append(bad, "MARMOT_TEST_PASSCHECK_REJECT")
+		}
 		if len(bad) > 0 {
-			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a stack decision: "+strings.Join(bad, "; ")))
+			f.reject(famStack, "escape", "a stack decision", bad)
 		}
 		n, bad = ssacheck.ByValueCaptures(fn, f.m.p.verifyEnv())
 		f.m.vc.ByValue.Add(int64(n))
 		if len(bad) > 0 {
-			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a capture by value: "+strings.Join(bad, "; ")))
+			f.reject(0, "escape", "a capture by value", bad)
 		}
 	}
-	f.findRegionCalls()
+	if !f.safe(famRegion) {
+		f.findRegionCalls()
+	}
 	if f.m.p.passcheck.On("escape") && len(f.regionCalls) > 0 {
 		var plans []ssacheck.RegionPlan
 		for in, pl := range f.regionCalls {
@@ -336,10 +343,12 @@ func (f *funcGen) gen(sym string, shared bool) {
 		n, bad := ssacheck.RegionCalls(fn, plans, f.m.p.verifyEnv())
 		f.m.vc.Region.Add(int64(n))
 		if len(bad) > 0 {
-			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a region call: "+strings.Join(bad, "; ")))
+			f.reject(famRegion, "escape", "a region call", bad)
 		}
 	}
-	f.findFrameRegionCalls()
+	if !f.safe(famFrameRegion) {
+		f.findFrameRegionCalls()
+	}
 	if f.m.p.passcheck.On("escape") && len(f.frameCalls) > 0 {
 		var calls []ssacheck.FrameCall
 		for in := range f.frameCalls {
@@ -350,12 +359,12 @@ func (f *funcGen) gen(sym string, shared bool) {
 		n, bad := ssacheck.FrameRegionCalls(fn, calls, f.stackOK, f.m.p.verifyEnv())
 		f.m.vc.Region.Add(int64(n))
 		if len(bad) > 0 {
-			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a frame region call: "+strings.Join(bad, "; ")))
+			f.reject(famFrameRegion, "escape", "a frame region call", bad)
 		}
 	}
 	f.findReusableAppends()
 	f.findAppendStack()
-	if od := openDefersFor(fn); od != nil && os.Getenv("MARMOT_NO_OPENDEFER") == "" {
+	if od := openDefersFor(fn); od != nil && os.Getenv("MARMOT_NO_OPENDEFER") == "" && !f.safe(famOpenDefer) {
 		f.open = od
 		f.setupOpenDefers()
 	} else if needsFrame(fn) {
@@ -450,31 +459,31 @@ func (f *funcGen) gen(sym string, shared bool) {
 		n, bad := ssacheck.DeferRecords(fn, f.frameDefers)
 		f.m.vc.Defer.Add(int64(n))
 		if len(bad) > 0 {
-			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a defer record: "+strings.Join(bad, "; ")))
+			f.reject(famDeferRec, "escape", "a defer record", bad)
 		}
 		if f.open != nil && f.open.noRec {
 			n, bad = ssacheck.DeferElide(fn, f.open.defers)
 			f.m.vc.DeferElide.Add(int64(n))
 			if len(bad) > 0 {
-				f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a frame without a defer record: "+strings.Join(bad, "; ")))
+				f.reject(famOpenDefer, "escape", "a frame without a defer record", bad)
 			}
 		}
 		n, bad = ssacheck.FrameBuffers(fn, f.frameBufs, f.m.p.verifyEnv())
 		f.m.vc.Buf.Add(int64(n))
 		if len(bad) > 0 {
-			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a frame buffer: "+strings.Join(bad, "; ")))
+			f.reject(famFrameBuf, "escape", "a frame buffer", bad)
 		}
 		n, bad = ssacheck.ReadOnlyBytes(fn, f.roConvs, f.m.p.verifyEnv())
 		f.m.vc.ROConv.Add(int64(n))
 		if len(bad) > 0 {
-			f.fail(fn.Pos(), "%s", ssacheck.Reject("escape", "a []byte(s) view of a string: "+strings.Join(bad, "; ")))
+			f.reject(famROConv, "escape", "a []byte(s) view of a string", bad)
 		}
 	}
 	if f.m.p.passcheck.On("noptr") && wasmGOOS(f.m.p.opts.GOOS) && fn.Pkg != nil && runtimePkg(fn.Pkg.Pkg.Path()) {
 		n, bad := ssacheck.AddrInts(fn)
 		f.m.vc.Noptr.Add(int64(n))
 		if len(bad) > 0 {
-			f.fail(fn.Pos(), "%s", ssacheck.Reject("noptr", "an address in a runtime integer: "+strings.Join(bad, "; ")))
+			f.reject(0, "noptr", "an address in a runtime integer", bad)
 		}
 	}
 	if f.m.p.passcheck.On("bigval") {
@@ -488,12 +497,12 @@ func (f *funcGen) gen(sym string, shared bool) {
 		n, bad := ssacheck.BigVal(sym, text, f.bigTemps, params)
 		f.m.vc.Bigval.Add(int64(n))
 		if len(bad) > 0 {
-			f.fail(fn.Pos(), "%s", ssacheck.Reject("bigval", "a big value copy: "+strings.Join(bad, "; ")))
+			f.reject(0, "bigval", "a big value copy", bad)
 		}
 		n, bad = ssacheck.BigRead(fn, f.bigReads, f.tm.isBig)
 		f.m.vc.BigRead.Add(int64(n))
 		if len(bad) > 0 {
-			f.fail(fn.Pos(), "%s", ssacheck.Reject("bigval", "a big value read in place: "+strings.Join(bad, "; ")))
+			f.reject(famBigRead, "bigval", "a big value read in place", bad)
 		}
 	}
 	out := &f.m.defs
@@ -939,7 +948,7 @@ func (f *funcGen) instr(instr ssa.Instruction) {
 	case *ssa.Slice:
 		f.slice(v)
 	case *ssa.Convert:
-		if bs, ok := v.Type().Underlying().(*types.Slice); ok && isString(v.X.Type()) && !isRuneElem(bs.Elem()) && f.m.p.readOnlyBytes(v) {
+		if bs, ok := v.Type().Underlying().(*types.Slice); ok && isString(v.X.Type()) && !isRuneElem(bs.Elem()) && !f.safe(famROConv) && f.m.p.readOnlyBytes(v) {
 			x := f.value(v.X)
 			n := f.extractRaw(x, tString, 1)
 			f.vals[v] = f.build(tSlice, f.extractRaw(x, tString, 0), n, n) // no copy
@@ -1284,7 +1293,7 @@ func (f *funcGen) unop(v *ssa.UnOp) string {
 		if needsNilCheck(v.X) && !f.envPointer(v.X) {
 			f.nilCheckOf(v.X, x)
 		}
-		if f.tm.isBig(v.Type()) && f.readInPlace(v) {
+		if f.tm.isBig(v.Type()) && !f.safe(famBigRead) && f.readInPlace(v) {
 			// Nothing writes *v.X while the value is live (bigread.go).
 			if f.m.p.passcheck.On("bigval") {
 				f.bigReads = append(f.bigReads, v)

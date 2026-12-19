@@ -692,6 +692,14 @@ func (b *build) run1() (string, error) {
 	mods = append(mods, b.parts...)
 	b.modKeys = append(b.modKeys, b.partKeys...)
 	b.logf("generated %d modules", len(mods))
+	if fbs := cg.Fallbacks(); len(fbs) > 0 {
+		reportFallbacks(cfg.Stderr, fbs)
+		names := make([]string, len(pkgs))
+		for i, p := range pkgs {
+			names[i] = p.Pkg.Path()
+		}
+		b.forgetFallbacks(fbs, names, pkgKeys, cacheable)
+	}
 
 	out := cfg.Output
 	if out == "" {

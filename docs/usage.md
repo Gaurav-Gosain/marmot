@@ -1151,6 +1151,27 @@ to `allowAssumptions` to allow it in every function. `-write-policy` on some pac
 baseline of those packages only. A new function has no baseline. The policy knows a function by
 its full name, so a renamed function also has no baseline until you write the policy again.
 
+### Optimization checkers
+
+A `-release` build checks some optimization decisions again while it compiles: values kept in
+the stack frame, pointer-free variables, and copies of big values. Each checker has its own rules
+and shares no code with the optimization. `MARMOT_PASSCHECK` selects the checkers: `escape`,
+`noptr`, `bigval`, `all`, or `0` for none.
+
+When a checker rejects a decision in a function, marmot compiles that function again without
+this kind of optimization. The build then prints a warning that names the function and the
+decision:
+
+```text
+marmot: warning: the escape checker rejects a stack decision: ... in example.com/app.parse (parse.go:41). marmot compiles example.com/app.parse without this optimization. This is a compiler bug. Report it at https://github.com/Gaurav-Gosain/marmot/issues.
+```
+
+A build prints at most 10 of these warnings, then the number of other functions. The program is
+correct, but the function can be slower. Each build prints the warning again until the bug is
+fixed. Some decisions cross functions, for example a capture by value. A reject of such a decision
+stops the build with an internal error. Set `MARMOT_PASSCHECK_STRICT=1` to stop the build on
+every reject.
+
 ### Exploring schedules
 
 `marmot test -explore` runs the tests that use `testing/synctest` under many schedules: one

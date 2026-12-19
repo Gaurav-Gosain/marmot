@@ -144,7 +144,7 @@ func (f *funcGen) deferStmt(v *ssa.Defer) {
 	fv, wrapped := f.callClosure(&v.Call, true)
 	own := v.DeferStack == nil || f.isOwnDeferStack(v.DeferStack)
 	var rec string
-	if inLoop(v.Block()) || !own {
+	if inLoop(v.Block()) || !own || f.safe(famDeferRec) {
 		// The record must outlive this frame (or this iteration).
 		rec = f.newObject(deferRecordType)
 	} else {

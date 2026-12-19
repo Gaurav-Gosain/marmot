@@ -66,15 +66,23 @@ func (p *Program) GenerateInstances() (mod Module, ok bool, err error) {
 	if len(want) == 0 {
 		return Module{}, false, nil
 	}
-	m := p.newModule(nil)
-	m.static = &staticInit{}
-	m.instances = true
 	fns := make([]*ssa.Function, 0, len(want))
 	for fn := range want {
 		fns = append(fns, fn)
 	}
 	// Deterministic text: by symbol.
 	sort.Slice(fns, func(i, j int) bool { return p.symbol(fns[i]) < p.symbol(fns[j]) })
+	mod, err = p.withFallback(func(safe map[*ssa.Function]family) (Module, error) {
+		return p.generateInstances(fns, safe)
+	})
+	return mod, true, err
+}
+
+// generateInstances emits fns, the instances of GenerateInstances.
+func (p *Program) generateInstances(fns []*ssa.Function, safe map[*ssa.Function]family) (Module, error) {
+	m := p.newModule(nil).withSafe(safe)
+	m.static = &staticInit{}
+	m.instances = true
 	// Strong definitions, which the other modules declare. Marked first,
 	// so that a reference from one of them does not queue a linkonce_odr
 	// copy instead (LLVM could drop that once inlined here).
@@ -85,6 +93,5 @@ func (p *Program) GenerateInstances() (mod Module, ok bool, err error) {
 		m.function(fn, false)
 	}
 	m.drain()
-	mod, err = m.finish("marmot:instances")
-	return mod, true, err
+	return m.finish("marmot:instances")
 }

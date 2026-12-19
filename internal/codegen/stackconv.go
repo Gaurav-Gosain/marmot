@@ -27,6 +27,8 @@ func (f *funcGen) frameBufOff() string {
 		return "frame buffers for conversions and small makes are off (MARMOT_STACKCONV=0)"
 	case f.region != "":
 		return "the function allocates in its caller's region, which uses no frame buffers"
+	case f.safe(famFrameBuf):
+		return "the frame buffer checker rejected a frame buffer of this function"
 	case len(f.reuseAppend) > 0:
 		// In-place reuse frees an old backing array on growth; it must
 		// never see a frame buffer.
