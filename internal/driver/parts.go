@@ -184,7 +184,11 @@ func parseModuleHeader(r *bufio.Reader) (esc string, nparts int, ok bool) {
 		if rest, found := strings.CutPrefix(line, escHeader); found {
 			esc = strings.TrimSpace(rest)
 		} else if rest, found := strings.CutPrefix(line, partsHeader); found {
-			nparts, _ = strconv.Atoi(strings.TrimSpace(rest))
+			n, err := strconv.Atoi(strings.TrimSpace(rest))
+			if err != nil || n < 1 || n > maxModuleParts {
+				return "", 0, false
+			}
+			nparts = n
 		} else {
 			break
 		}
