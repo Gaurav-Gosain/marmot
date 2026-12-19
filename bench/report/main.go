@@ -46,6 +46,7 @@ type Result struct {
 	Noisy        bool    `json:"noisy"`
 	Instructions int64   `json:"instructions"`
 	Cycles       int64   `json:"cycles"`
+	WarmDiffers  bool    `json:"warm_differs"`
 }
 
 type Meta struct {
@@ -64,6 +65,7 @@ type Meta struct {
 	GitRev    string            `json:"git_rev"`
 	Arch      string            `json:"arch"`
 	Hyperfine string            `json:"hyperfine"`
+	RSSMethod string            `json:"rss_method"`
 	Notes     string            `json:"notes"`
 }
 
@@ -397,7 +399,20 @@ func generate(paths []string) {
 	w("- Expected output for each program is stored in `bench/expected/` and was produced by stock Go. Regenerate with `go run ./bench/cmd/bench -update-expected`.\n")
 	w("- Cold build clears the Go build cache and runs `tinygo clean` before each sample, so the standard library is rebuilt. For marmot, cold means `-nocache`.\n")
 	w("- Warm build repeats the same command with caches populated. Go still links each time.\n")
-	w("- Peak RSS is the median of three `/usr/bin/time -l` runs.\n")
+	if f.Meta.RSSMethod != "" {
+		w("- Peak RSS: %s.\n", f.Meta.RSSMethod)
+	} else {
+		w("- Peak RSS: the results file does not record the method.\n")
+	}
+	var differs []string
+	for _, r := range f.Results {
+		if r.WarmDiffers {
+			differs = append(differs, r.Program+" ("+r.Toolchain+")")
+		}
+	}
+	if len(differs) > 0 {
+		w("- The warm build gave another binary than the cold build: %s. Check the cache keys or the determinism of these builds.\n", strings.Join(differs, ", "))
+	}
 	w("- TinyGo uses its default scheduler and GC for the host target. Programs that need more of the language than TinyGo supports are listed as failures.\n")
 	check(os.WriteFile(filepath.Join(root, "bench", "REPORT"+sfx+".md"), []byte(md.String()), 0o644))
 

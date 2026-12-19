@@ -32,7 +32,9 @@ import (
 type Toolchain struct {
 	Name string
 	// Build returns the argv for building pkg into out. nocache asks for a cold build where the
-	// tool supports a flag for it.
+	// tool supports a flag for it. Warm builds always pass false (warmArgv): the marmot cache keys
+	// include the env switches of a toolchain (MARMOT_SPEC, MARMOT_BACKEND_FLAGS and the other
+	// code switches), so toolchains that differ only in Env do not share objects.
 	Build func(root, pkg, out string, nocache bool) []string
 	// Clean returns a shell command that makes the next build cold, or "" if none is needed.
 	Clean func(root, work string) string
@@ -170,6 +172,8 @@ type Result struct {
 	// BinSHA256 is the hash of the built binary. Toolchains that differ only in hidden flags must
 	// produce different binaries where the flags matter; the hash lets that be checked.
 	BinSHA256 string `json:"bin_sha256,omitempty"`
+	// WarmDiffers is set when the warm build gave another binary than the last cold build.
+	WarmDiffers bool `json:"warm_differs,omitempty"`
 	// Rev is the marmot commit (and snapshot) this row was measured with.
 	Rev string `json:"rev,omitempty"`
 }
@@ -449,7 +453,8 @@ func measure(p Program, t Toolchain) Result {
 	}
 
 	if *sizeOnly || *rssOnly {
-		c := exec.Command(t.Build(root, p.Pkg, out, len(t.Env) > 0)[0], t.Build(root, p.Pkg, out, len(t.Env) > 0)[1:]...)
+		argv := warmArgv(t, root, p.Pkg, out)
+		c := exec.Command(argv[0], argv[1:]...)
 		c.Dir, c.Env = dirOf, env
 		if o, err := runGroup(c, 10*time.Minute); err != nil {
 			r.Status, r.Error = "build_failed", trunc(fmt.Sprintf("%v: %s", err, o))
@@ -468,6 +473,7 @@ func measure(p Program, t Toolchain) Result {
 		return r
 	}
 	// Cold build. Each sample cleans first, so the stdlib is rebuilt too.
+	var coldSHA string
 	runs, limit := *coldRuns, 10*time.Minute
 	if p.Tier == "real" {
 		runs, limit = *realCold, 30*time.Minute
@@ -481,9 +487,10 @@ func measure(p Program, t Toolchain) Result {
 			return r
 		}
 		r.BuildCold, r.BuildPeakRSS = st, peak
+		coldSHA = fileSHA(out)
 	}
 	// Warm build. One warmup populates the caches.
-	argv := t.Build(root, p.Pkg, out, len(t.Env) > 0)
+	argv := warmArgv(t, root, p.Pkg, out)
 	st, peak, err := timeBuild(argv, dirOf, "", *warmRuns, 1, env, limit)
 	if err != nil {
 		r.Status, r.Error = "build_failed", trunc(err.Error())
@@ -500,6 +507,9 @@ func measure(p Program, t Toolchain) Result {
 	}
 	r.Size = fi.Size()
 	r.BinSHA256 = fileSHA(out)
+	// A warm build that gives another binary than the cold build read a cache entry of another
+	// configuration, or the build is not deterministic. The report lists these rows.
+	r.WarmDiffers = coldSHA != "" && r.BinSHA256 != "" && coldSHA != r.BinSHA256
 	r.SizeStripped = strippedSize(out)
 	if p.Tier == "real" {
 		r.Status = "ok" // built, not run: a real program is not a benchmark
@@ -1169,4 +1179,9 @@ func measureTier1(p Program, t Toolchain, r Result, out string, env []string) Re
 	r.Instructions, r.Cycles, r.Footprint = counters(out)
 	r.Status = "ok"
 	return r
+}
+
+// warmArgv is the command of a warm build of pkg with toolchain t: the cache stays on.
+func warmArgv(t Toolchain, root, pkg, out string) []string {
+	return t.Build(root, pkg, out, false)
 }
