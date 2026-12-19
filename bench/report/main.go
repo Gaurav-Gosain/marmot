@@ -48,6 +48,7 @@ type Result struct {
 	Cycles       int64   `json:"cycles"`
 	WarmDiffers  bool    `json:"warm_differs"`
 	RunSpread    float64 `json:"run_spread"`
+	RunFresh     *Stat   `json:"run_fresh_ms"`
 }
 
 type Meta struct {
@@ -257,6 +258,20 @@ func generate(paths []string) {
 				return ms(r.RSS), true
 			}, Fmt: fmtBytes},
 	}
+	anyFresh := false
+	for _, r := range f.Results {
+		anyFresh = anyFresh || r.RunFresh != nil
+	}
+	if anyFresh {
+		metrics = append(metrics, Metric{Key: "fresh_run", Title: "Fresh run time against Go (lower is faster)", Base: "go",
+			Series: []string{"tinygo-O2", fast},
+			Get: func(r Result) (float64, bool) {
+				if r.RunFresh == nil || r.Status != "ok" {
+					return 0, false
+				}
+				return r.RunFresh.Median, true
+			}, Fmt: fmtMS})
+	}
 
 	get := func(m Metric, prog, tool string) (float64, bool) {
 		r, ok := idx[prog+"|"+tool]
@@ -412,6 +427,9 @@ func generate(paths []string) {
 		if r.WarmDiffers {
 			differs = append(differs, r.Program+" ("+r.Toolchain+")")
 		}
+	}
+	if anyFresh {
+		w("- Fresh run time: each run starts a new copy of the program whose pages are not in the page cache, as the first run after an install. The shared libraries stay in the page cache. The run time table does not include these runs.\n")
 	}
 	if f.Meta.Repeats > 1 {
 		w("- Repeats: %d. Each repeat shuffles the programs (seed %d) and rotates the toolchain order. The run time is the median of the repeat medians. Builds are timed in the first repeat only.\n", f.Meta.Repeats, f.Meta.Seed)

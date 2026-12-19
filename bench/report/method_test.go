@@ -29,7 +29,7 @@ func TestMethodNotes(t *testing.T) {
  "rss_method": "rusage maxrss through rsswrap (fork from a small helper), median of 3 untimed runs", "repeats": 3, "seed": 7},
 "results": [
  {"program": "fib", "tier": "small", "toolchain": "go", "status": "ok", "run_ms": {"median": 10}, "peak_rss_bytes": 1000},
- {"program": "fib", "tier": "small", "toolchain": "marmot-release-spec", "status": "ok", "run_ms": {"median": 9}, "peak_rss_bytes": 1000, "warm_differs": true, "run_spread": 0.12}]}`
+ {"program": "fib", "tier": "small", "toolchain": "marmot-release-spec", "status": "ok", "run_ms": {"median": 9}, "peak_rss_bytes": 1000, "warm_differs": true, "run_spread": 0.12, "run_fresh_ms": {"median": 30}}]}`
 	if err := os.WriteFile(res, []byte(data), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -45,6 +45,8 @@ func TestMethodNotes(t *testing.T) {
 		"another binary than the cold build: fib (marmot-release-spec)",
 		"- Repeats: 3. Each repeat shuffles the programs (seed 7)",
 		"differ by more than 5%: fib (marmot-release-spec) 12%.",
+		"- Fresh run time: each run starts a new copy of the program",
+		"## Fresh run time against Go",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("REPORT.md has no %q", want)

@@ -179,6 +179,10 @@ type Result struct {
 	// combineRepeats. RunSpread is the range of the repeat medians over their median.
 	RunRepeats []*Stat `json:"run_repeats_ms,omitempty"`
 	RunSpread  float64 `json:"run_spread,omitempty"`
+	// RunFresh times runs of a new copy of the binary whose pages are not in the page cache
+	// (freshCopy). FreshError says why there is no RunFresh.
+	RunFresh   *Stat  `json:"run_fresh_ms,omitempty"`
+	FreshError string `json:"fresh_error,omitempty"`
 	// Rev is the marmot commit (and snapshot) this row was measured with.
 	Rev string `json:"rev,omitempty"`
 }
@@ -250,6 +254,7 @@ var (
 	realProgs  = flag.Bool("real", false, "also measure the real programs (tier real: tests/world, and cmd/tuios of MARMOT_TUIOS_SRC): cold and warm builds, size and build memory, no run")
 	realCold   = flag.Int("real-cold-runs", 1, "cold build samples of a real program")
 	repeats    = flag.Int("repeats", 3, "repeat the run timing this many times, with the programs shuffled and the toolchain order rotated each time; builds are timed in the first repeat only")
+	freshRuns  = flag.Int("fresh-runs", 3, "time this many runs of a new copy of each binary that is not in the page cache (Linux), reported apart; 0 turns them off")
 	seed       = flag.Int64("seed", 0, "seed of the program order (default: from the clock); the run prints it")
 )
 
@@ -617,8 +622,40 @@ func timeProgram(p Program, r Result, out string) Result {
 		}
 	}
 	r.Instructions, r.Cycles, r.Footprint = counters(out)
+	if *freshRuns > 0 && !repeatRun && freshSupported {
+		r.RunFresh, r.FreshError = timeFresh(out, wantOut)
+	}
 	r.Status = "ok"
 	return r
+}
+
+// timeFresh times -fresh-runs runs, each of a new copy of out whose pages were dropped from the
+// page cache. The copies are made first, so making them is not timed.
+func timeFresh(out, want string) (*Stat, string) {
+	var copies []string
+	defer func() {
+		for _, c := range copies {
+			os.Remove(c)
+		}
+	}()
+	for i := range *freshRuns {
+		c, err := freshCopy(out, i+1)
+		if err != nil {
+			return nil, trunc(err.Error())
+		}
+		copies = append(copies, c)
+	}
+	next := 0
+	mk := func() *exec.Cmd {
+		c := exec.Command(copies[next])
+		next++
+		return c
+	}
+	st, _, err := timeRuns(mk, "", len(copies), 0, os.Environ(), time.Duration(*timeoutSec)*time.Second, true, &want)
+	if err != nil {
+		return nil, trunc(err.Error())
+	}
+	return st, ""
 }
 
 // runOnce runs the binary and returns stdout and stderr in a labelled form so that println
