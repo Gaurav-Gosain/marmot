@@ -38,6 +38,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -199,7 +200,7 @@ func build(marmot, p, mode string, v variant, out string) error {
 // tier-0 or its tier-1 module: all of its files (the object, the rest part,
 // the pc table fragments) come from the same tier.
 func tierAxis(marmot, root, p, dir string) error {
-	objs := func(tier string) (map[string][32]byte, error) {
+	objs := func(tier string) (map[string]map[string][32]byte, error) {
 		cmd := exec.Command(marmot, "build", "-work", "--trimpath", "-buildvcs=false", "-o", filepath.Join(dir, p+".tier"), ".")
 		cmd.Dir = filepath.Join(*flPrograms, p)
 		cmd.Env = append(os.Environ(), "MARMOT_TIER1="+tier)
@@ -220,7 +221,7 @@ func tierAxis(marmot, root, p, dir string) error {
 		// Every file of a module: its object, the rest part (.1.o) and the
 		// pc table fragments (.pcln), keyed by the module (mNNN.o).
 		files, _ := filepath.Glob(filepath.Join(work, "m*.o*"))
-		parts := map[string][]string{}
+		m := map[string]map[string][32]byte{}
 		for _, f := range files {
 			d, err := os.ReadFile(f)
 			if err != nil {
@@ -228,12 +229,10 @@ func tierAxis(marmot, root, p, dir string) error {
 			}
 			name := filepath.Base(f)
 			mod, _, _ := strings.Cut(name, ".o")
-			parts[mod+".o"] = append(parts[mod+".o"], fmt.Sprintf("%s %x", name, sha256.Sum256(d)))
-		}
-		m := map[string][32]byte{}
-		for mod, ps := range parts {
-			slices.Sort(ps)
-			m[mod] = sha256.Sum256([]byte(strings.Join(ps, "\n")))
+			if m[mod+".o"] == nil {
+				m[mod+".o"] = map[string][32]byte{}
+			}
+			m[mod+".o"][name] = sha256.Sum256(d)
 		}
 		if len(m) == 0 {
 			return nil, fmt.Errorf("build MARMOT_TIER1=%s: no module files in %s", tier, work)
@@ -267,9 +266,9 @@ func tierAxis(marmot, root, p, dir string) error {
 		if err != nil {
 			return err
 		}
-		for name, h := range got {
-			if h != t0[name] && h != t1[name] {
-				bad = append(bad, fmt.Sprintf("build %d %s", round+1, name))
+		for mod, fs := range got {
+			if !maps.Equal(fs, t0[mod]) && !maps.Equal(fs, t1[mod]) {
+				bad = append(bad, fmt.Sprintf("build %d %s [%s]", round+1, mod, whichTier(fs, t0[mod], t1[mod])))
 			}
 		}
 	}
@@ -277,6 +276,27 @@ func tierAxis(marmot, root, p, dir string) error {
 		return fmt.Errorf("modules of neither tier: %s", strings.Join(bad, " "))
 	}
 	return nil
+}
+
+// whichTier names, for each file of a module, the tier whose file it equals.
+func whichTier(fs, t0, t1 map[string][32]byte) string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(fs)) {
+		w := "neither"
+		switch fs[name] {
+		case t0[name]:
+			w = "t0"
+		case t1[name]:
+			w = "t1"
+		}
+		out = append(out, name+"="+w)
+	}
+	for _, name := range slices.Sorted(maps.Keys(t0)) {
+		if _, ok := fs[name]; !ok {
+			out = append(out, name+"=missing(t0 has it)")
+		}
+	}
+	return strings.Join(out, " ")
 }
 
 func run(name, dir string, args ...string) error {
