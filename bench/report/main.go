@@ -47,6 +47,7 @@ type Result struct {
 	Instructions int64   `json:"instructions"`
 	Cycles       int64   `json:"cycles"`
 	WarmDiffers  bool    `json:"warm_differs"`
+	RunSpread    float64 `json:"run_spread"`
 }
 
 type Meta struct {
@@ -66,6 +67,8 @@ type Meta struct {
 	Arch      string            `json:"arch"`
 	Hyperfine string            `json:"hyperfine"`
 	RSSMethod string            `json:"rss_method"`
+	Repeats   int               `json:"repeats"`
+	Seed      int64             `json:"seed"`
 	Notes     string            `json:"notes"`
 }
 
@@ -408,6 +411,18 @@ func generate(paths []string) {
 	for _, r := range f.Results {
 		if r.WarmDiffers {
 			differs = append(differs, r.Program+" ("+r.Toolchain+")")
+		}
+	}
+	if f.Meta.Repeats > 1 {
+		w("- Repeats: %d. Each repeat shuffles the programs (seed %d) and rotates the toolchain order. The run time is the median of the repeat medians. Builds are timed in the first repeat only.\n", f.Meta.Repeats, f.Meta.Seed)
+		var wide []string
+		for _, r := range f.Results {
+			if r.RunSpread > spreadLimit {
+				wide = append(wide, fmt.Sprintf("%s (%s) %.0f%%", r.Program, r.Toolchain, 100*r.RunSpread))
+			}
+		}
+		if len(wide) > 0 {
+			w("- The repeat medians of these rows differ by more than %.0f%%: %s. Their run times are less certain.\n", 100*spreadLimit, strings.Join(wide, ", "))
 		}
 	}
 	if len(differs) > 0 {
@@ -1015,3 +1030,6 @@ func dedupe(s ...string) []string {
 	}
 	return out
 }
+
+// spreadLimit is the spread of the repeat medians above which the report names a row.
+const spreadLimit = 0.05

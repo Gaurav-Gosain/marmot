@@ -175,6 +175,10 @@ type Result struct {
 	BinSHA256 string `json:"bin_sha256,omitempty"`
 	// WarmDiffers is set when the warm build gave another binary than the last cold build.
 	WarmDiffers bool `json:"warm_differs,omitempty"`
+	// RunRepeats holds the run time summary of each repeat (-repeats). Run combines them: see
+	// combineRepeats. RunSpread is the range of the repeat medians over their median.
+	RunRepeats []*Stat `json:"run_repeats_ms,omitempty"`
+	RunSpread  float64 `json:"run_spread,omitempty"`
 	// Rev is the marmot commit (and snapshot) this row was measured with.
 	Rev string `json:"rev,omitempty"`
 }
@@ -201,6 +205,11 @@ type Meta struct {
 	// MachineStart and MachineEnd are the machine state when the run starts and when it ends.
 	MachineStart *Machine `json:"machine_start,omitempty"`
 	MachineEnd   *Machine `json:"machine_end,omitempty"`
+	// Repeats is the number of repeats. Seed orders the programs of each repeat (schedule).
+	// MachineRepeats is the machine state at the start of each repeat.
+	Repeats        int       `json:"repeats,omitempty"`
+	Seed           int64     `json:"seed,omitempty"`
+	MachineRepeats []Machine `json:"machine_repeats,omitempty"`
 	// ExpectedGo is the Go that wrote bench/expected (its VERSION file).
 	ExpectedGo string `json:"expected_go,omitempty"`
 	Notes      string `json:"notes"`
@@ -240,6 +249,8 @@ var (
 	noSnapshot = flag.Bool("no-snapshot", false, "use the live tree for marmot instead of a snapshot (do not use for long runs)")
 	realProgs  = flag.Bool("real", false, "also measure the real programs (tier real: tests/world, and cmd/tuios of MARMOT_TUIOS_SRC): cold and warm builds, size and build memory, no run")
 	realCold   = flag.Int("real-cold-runs", 1, "cold build samples of a real program")
+	repeats    = flag.Int("repeats", 3, "repeat the run timing this many times, with the programs shuffled and the toolchain order rotated each time; builds are timed in the first repeat only")
+	seed       = flag.Int64("seed", 0, "seed of the program order (default: from the clock); the run prints it")
 )
 
 func main() {
@@ -335,19 +346,53 @@ func main() {
 			}
 		}
 	}
-	for _, p := range progs {
-		for _, t := range tcl {
-			if done[p.Name+"|"+t.Name] || (*prune && pruned(p, t)) {
-				continue
+	nrep := max(*repeats, 1)
+	if *sizeOnly || *rssOnly {
+		nrep = 1 // nothing is timed
+	}
+	sd := *seed
+	if sd == 0 {
+		sd = time.Now().UnixNano()
+	}
+	file.Meta.Repeats, file.Meta.Seed = nrep, sd
+	fmt.Fprintf(os.Stderr, "%d repeats, seed %d (-seed %d gives this order again)\n", nrep, sd, sd)
+	row := map[string]int{} // program|toolchain to its index in file.Results
+	for rep := range nrep {
+		repeatRun = rep > 0
+		if runtime.GOOS == "linux" {
+			file.Meta.MachineRepeats = append(file.Meta.MachineRepeats, readMachine("/"))
+		}
+		po, to := schedule(len(progs), len(tcl), rep, sd)
+		for _, pi := range po {
+			p := progs[pi]
+			for _, ti := range to {
+				t := tcl[ti]
+				key := p.Name + "|" + t.Name
+				if done[key] || (*prune && pruned(p, t)) {
+					continue
+				}
+				i, seen := row[key]
+				if rep > 0 && (!seen || p.Tier == "real" || file.Results[i].Status != "ok" || file.Results[i].Run == nil) {
+					continue // nothing to time again
+				}
+				fmt.Fprintf(os.Stderr, "== %d/%d %s / %s\n", rep+1, nrep, p.Name, t.Name)
+				r := measureQuiet(p, t)
+				fmt.Fprintf(os.Stderr, "   %s run=%s size=%d\n", r.Status, fmtStat(r.Run), r.Size)
+				if seen {
+					mergeRepeat(&file.Results[i], r)
+				} else {
+					if r.Run != nil {
+						r.RunRepeats = []*Stat{r.Run}
+					}
+					row[key] = len(file.Results)
+					file.Results = append(file.Results, r)
+				}
+				// Write after every result so a crash or ctrl-c keeps the partial data.
+				writeJSON(path, file)
 			}
-			fmt.Fprintf(os.Stderr, "== %s / %s\n", p.Name, t.Name)
-			r := measureQuiet(p, t)
-			fmt.Fprintf(os.Stderr, "   %s run=%s size=%d\n", r.Status, fmtStat(r.Run), r.Size)
-			file.Results = append(file.Results, r)
-			// Write after every result so a crash or ctrl-c keeps the partial data.
-			writeJSON(path, file)
 		}
 	}
+	repeatRun = false
 	if runtime.GOOS == "linux" {
 		me := readMachine("/")
 		file.Meta.MachineEnd = &me
@@ -451,7 +496,6 @@ func measure(p Program, t Toolchain) Result {
 	dir := filepath.Join(work, "out", t.Name)
 	check(os.MkdirAll(dir, 0o755))
 	out := filepath.Join(dir, p.Name)
-	os.Remove(out)
 	// marmot builds with its default job count (one per CPU), as go build uses every core.
 	env := append(append(os.Environ(), "GOCACHE="+gocacheDir(), "MARMOT_CACHE_MAX_MB=512"), append(tier1Off(), t.Env...)...)
 	env = append(env, p.Env...)
@@ -460,8 +504,18 @@ func measure(p Program, t Toolchain) Result {
 		dirOf = p.Dir
 	}
 	if t.Tier1 {
+		os.Remove(out)
 		return measureTier1(p, t, r, out, env)
 	}
+	if repeatRun {
+		// A later repeat times the runs of the binary the first repeat built.
+		if _, err := os.Stat(out); err != nil {
+			r.Status, r.Error = "build_failed", "the binary of the first repeat is gone"
+			return r
+		}
+		return timeProgram(p, r, out)
+	}
+	os.Remove(out)
 
 	if *sizeOnly || *rssOnly {
 		argv := warmArgv(t, root, p.Pkg, out)
@@ -526,7 +580,14 @@ func measure(p Program, t Toolchain) Result {
 		r.Status = "ok" // built, not run: a real program is not a benchmark
 		return r
 	}
+	return timeProgram(p, r, out)
+}
 
+// repeatRun is set during the repeats after the first: measure then only times the runs.
+var repeatRun bool
+
+// timeProgram checks the output of the built program out and times its runs.
+func timeProgram(p Program, r Result, out string) Result {
 	// Output check against the stock Go reference.
 	got, err := runOnce(out)
 	if err != nil {
