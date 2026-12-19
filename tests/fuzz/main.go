@@ -953,7 +953,8 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 	do := func(p *prog, m mode, tag string, extra ...string) build {
 		exe := filepath.Join(p.dir, "cov-"+tag)
 		args := append(append([]string{"build", "-o", exe}, m.args...), filepath.Join(p.dir, "p.go"))
-		env := append(append([]string{"MARMOT_ROOT=" + rn.mroot, "MARMOT_CACHE_MAX_MB=" + covCacheMB}, tier1Off()...), extra...)
+		// MARMOT_KEEP_SYMBOLS keeps the symbol table for mainSig.
+		env := append(append([]string{"MARMOT_ROOT=" + rn.mroot, "MARMOT_CACHE_MAX_MB=" + covCacheMB, "MARMOT_KEEP_SYMBOLS=1"}, tier1Off()...), extra...)
 		b, bad := sh(5*time.Minute, rn.root, env, rn.marmot, args...)
 		defer os.Remove(exe)
 		if bad != "" || b.code != 0 {
@@ -994,6 +995,11 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 		}
 		each(func(p *prog) {
 			b1, b2 := do(p, m, mn+"-a"), do(p, m, mn+"-b")
+			if b1.ok && b1.sig == [32]byte{} {
+				// Without main.* symbols every count with * would be 0.
+				fmt.Fprintf(os.Stderr, "fuzz: -coverage: %s: the %s executable has no main.* function symbols\n", filepath.Join(p.dir, "p.go"), mn)
+				os.Exit(2)
+			}
 			if b1.ok && b2.ok && b1.exe == b2.exe {
 				mu.Lock()
 				p.base[mn] = b1
