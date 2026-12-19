@@ -42,6 +42,7 @@ const (
 	famFrameBuf                       // frame buffers (stackconv.go)
 	famROConv                         // []byte(s) views of a string
 	famBigRead                        // big values read in place (bigread.go)
+	famStaticLoad                     // static loads in a package init (staticglobal.go), by the init's symbol
 )
 
 // Fallback is a function compiled without a kind of decision that a

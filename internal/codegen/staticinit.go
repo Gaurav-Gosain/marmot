@@ -46,6 +46,12 @@ type staticInit struct {
 	// package init; candVal holds the static value of each candidate store.
 	analysis bool
 	candVal  map[*ssa.Store]cv
+	// staticLoads are the loads of package variables read as static values
+	// (staticglobal.go), for the checker (ssacheck.StaticLoads); noLoads
+	// turns static loads off after the checker rejected one (fallback.go).
+	staticLoads []*ssa.UnOp
+	loadSeen    map[*ssa.UnOp]bool
+	noLoads     bool
 }
 
 // memImage is the static content of a memory object of Go type t.
@@ -159,6 +165,7 @@ func (m *moduleGen) analyzeStaticInit(pkg *ssa.Package) *staticInit {
 	if init == nil {
 		return s
 	}
+	s.noLoads = m.safe[m.p.symbol(init)]&famStaticLoad != 0
 	blocks := runOnceBlocks(init)
 	once := map[*ssa.BasicBlock]bool{}
 	for _, b := range blocks {
@@ -573,6 +580,7 @@ func (s *staticInit) objSym(a *ssa.Alloc) string {
 
 // emitObjects defines the static literal objects.
 func (s *staticInit) emitObjects() {
+	s.checkLoads()
 	// Sorted by symbol so the module text is deterministic (object cache).
 	allocs := make([]*ssa.Alloc, 0, len(s.objSyms))
 	for a := range s.objSyms {

@@ -100,6 +100,7 @@ var programKeys = map[string][2]string{
 	"globalRead":      {"neutral: not computed in separate builds", "key: PackageKey"},
 	"liveFuncs":       {"neutral: not computed in separate builds", "neutral: input of the MARMOT_PASSCHECK dead initializer check, which changes no output"},
 	"deadInitUses":    {"neutral: not computed in separate builds", "neutral: input of the MARMOT_PASSCHECK dead initializer check, which changes no output"},
+	"allUses":         {"neutral: input of the MARMOT_PASSCHECK static load check; a reject leaves no module in the cache (driver forgetFallbacks)", "neutral: input of the MARMOT_PASSCHECK static load check; a reject leaves no module in the cache (driver forgetFallbacks)"},
 
 	// Escape, region and slot analyses: summaries of code the module may
 	// look into (sameUnit), with the switches in the key base.

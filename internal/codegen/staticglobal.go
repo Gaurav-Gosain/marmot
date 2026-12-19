@@ -1,11 +1,15 @@
 package codegen
 
 import (
+	"fmt"
 	"go/token"
 	"go/types"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/ssa/ssautil"
+
+	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 )
 
 // Loads of static package variables as static values (MARMOT_MAPLIT_ALL=1).
@@ -39,7 +43,7 @@ func (s *staticInit) staticGlobalLoad(g *ssa.Global, load *ssa.UnOp) (cv, bool) 
 	if s.analysis {
 		st = s
 	}
-	if st == nil || st.dynamic[g] || (!s.analysis && st.images[g] == nil) {
+	if st == nil || st.noLoads || st.dynamic[g] || (!s.analysis && st.images[g] == nil) {
 		return cv{}, false
 	}
 	fn := load.Parent()
@@ -54,7 +58,11 @@ func (s *staticInit) staticGlobalLoad(g *ssa.Global, load *ssa.UnOp) (cv, bool) 
 		return cv{}, false // not in the run-once part
 	}
 	if s.analysis {
-		return st.storedValue(g, pos)
+		v, ok := st.storedValue(g, pos)
+		if ok {
+			st.noteLoad(load)
+		}
+		return v, ok
 	}
 	for store, root := range st.cand {
 		if root == ssa.Value(g) && st.order[store] > pos {
@@ -64,7 +72,57 @@ func (s *staticInit) staticGlobalLoad(g *ssa.Global, load *ssa.UnOp) (cv, bool) 
 	if !st.onlyLoaded(g) {
 		return cv{}, false
 	}
+	st.noteLoad(load)
 	return st.value(st.images[g]), true
+}
+
+// noteLoad records a load read as a static value, for the checker.
+func (s *staticInit) noteLoad(load *ssa.UnOp) {
+	if s.loadSeen == nil {
+		s.loadSeen = map[*ssa.UnOp]bool{}
+	}
+	if !s.loadSeen[load] {
+		s.loadSeen[load] = true
+		s.staticLoads = append(s.staticLoads, load)
+	}
+}
+
+// checkLoads runs the static load checker (ssacheck.StaticLoads, with the
+// escape checkers) over the loads of this package's init read as static
+// values. A reject turns static loads off for this init in the next pass
+// (fallback.go), or fails the build when that cannot help.
+func (s *staticInit) checkLoads() {
+	p := s.m.p
+	if len(s.staticLoads) == 0 || !p.passcheck.On("escape") {
+		return
+	}
+	init := s.staticLoads[0].Parent()
+	uses := p.allUses.Get(func() []*ssa.Function {
+		fns := make([]*ssa.Function, 0, 1024)
+		for fn := range ssautil.AllFunctions(p.prog) {
+			fns = append(fns, fn)
+		}
+		return fns
+	})
+	linked := func(g *ssa.Global) bool {
+		return p.varLinkname[g.Pkg.Pkg.Path()+"."+g.Name()] || p.varLinkname[s.m.globalSym(g)]
+	}
+	n, bad := ssacheck.StaticLoads(init, s.staticLoads, uses, linked)
+	s.m.vc.StaticLoad.Add(int64(n))
+	if len(bad) == 0 {
+		return
+	}
+	what := "a static load: " + strings.Join(bad, "; ")
+	if p.fb.strict || s.noLoads {
+		s.m.errorf(p.errorf(init.Pos(), "%s", ssacheck.Reject("escape", what)))
+		return
+	}
+	pos := ""
+	if q := p.fset.Position(init.Pos()); q.IsValid() {
+		pos = fmt.Sprintf("%s:%d", q.Filename, q.Line)
+	}
+	s.m.fb = append(s.m.fb, fallbackReq{sym: p.symbol(init), fam: famStaticLoad,
+		fb: Fallback{Func: init.String(), Pos: pos, Checker: "escape", What: what}})
 }
 
 // storedValue returns the value of g's one store during the analysis: a
