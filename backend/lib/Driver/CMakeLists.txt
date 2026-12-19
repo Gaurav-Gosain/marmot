@@ -4,6 +4,7 @@ add_library(MarmotPcln STATIC Pcln.cpp PclnDwarf.cpp)
 # the target registry).
 
 add_library(MarmotDriver STATIC
+  CardStack.cpp
   CardStub.cpp
   CpuOps.cpp
   Directives.cpp

@@ -9,6 +9,7 @@
 #include "marmot/Driver/RuntimeBitcode.h"
 #include "marmot/Driver/Targets.h"
 #include "marmot/Driver/Gpu.h"
+#include "marmot/Driver/CardStack.h"
 #include "marmot/Driver/CpuOps.h"
 #include "marmot/Driver/Directives.h"
 #include "marmot/Driver/VecForm.h"
@@ -549,6 +550,10 @@ void runLLVMPipeline(llvm::Module &m, llvm::TargetMachine &tm, char level,
         [](llvm::ModulePassManager &mpm, llvm::OptimizationLevel) { mpm.addPass(TargetCopiesPass()); });
     pb.registerVectorizerStartEPCallback(
         [](llvm::FunctionPassManager &fpm, llvm::OptimizationLevel) { fpm.addPass(FastMathPass()); });
+    // Card marks of stack slots go before the second SROA of the function
+    // simplification pipeline (CardStack.h).
+    pb.registerPeepholeEPCallback(
+        [](llvm::FunctionPassManager &fpm, llvm::OptimizationLevel) { fpm.addPass(CardStackPass()); });
     if (lopts.enable)
       loops::registerLLVMPasses(pb, lopts);
     // GPU kernels start from the scalar outlined bodies: extract them right
