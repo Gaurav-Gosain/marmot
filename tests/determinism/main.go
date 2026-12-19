@@ -199,12 +199,16 @@ func build(marmot, p, mode string, v variant, out string) error {
 // still work. Every object (mNNN.o, and the rest part mNNN.o.1.o) must be the
 // data of a backend cache entry, and its pc table fragment (.pcln) must be
 // the fragment of the same key: the tier-0 or the tier-1 object of its key
-// with its own table, never a third kind.
+// with its own table, never a third kind. A module linked from two keys of
+// one tier fails too: its text changed between the builds.
 func tierAxis(marmot, root, p, dir string) error {
 	if err := cleanCache(marmot, root); err != nil {
 		return err
 	}
 	var bad []string
+	// The keys each module object was linked from, by tier: two keys of one
+	// tier mean that the text of the module changed between the builds.
+	seen := map[string]map[string]map[string]bool{}
 	for round := range 4 {
 		cmd := exec.Command(marmot, "build", "-work", "--trimpath", "-buildvcs=false", "-o", filepath.Join(dir, p+".tier"), ".")
 		cmd.Dir = filepath.Join(*flPrograms, p)
@@ -232,7 +236,7 @@ func tierAxis(marmot, root, p, dir string) error {
 			hashes[filepath.Base(f)] = sha256.Sum256(d)
 		}
 		_ = os.RemoveAll(work)
-		keys, frags, err := cacheIndex(filepath.Join(root, "build", "cache", "backend"))
+		keys, frags, t0keys, err := cacheIndex(filepath.Join(root, "build", "cache", "backend"))
 		if err != nil {
 			return err
 		}
@@ -247,6 +251,22 @@ func tierAxis(marmot, root, p, dir string) error {
 				bad = append(bad, fmt.Sprintf("build %d %s: not a cache entry", round+1, name))
 				continue
 			}
+			// The tier of the key: a tier-0 entry has a t0parts file. A rest
+			// part (.1.o) has a key of its own.
+			kind := "tier 1"
+			switch {
+			case strings.HasSuffix(name, ".1.o"):
+				kind = "rest"
+			case slices.ContainsFunc(ks, func(k string) bool { return t0keys[k] }):
+				kind = "tier 0"
+			}
+			if seen[name] == nil {
+				seen[name] = map[string]map[string]bool{}
+			}
+			if seen[name][kind] == nil {
+				seen[name][kind] = map[string]bool{}
+			}
+			seen[name][kind][strings.Join(ks, ",")] = true
 			ph, ok := hashes[name+".pcln"]
 			if !ok {
 				continue
@@ -257,6 +277,13 @@ func tierAxis(marmot, root, p, dir string) error {
 		}
 		if n == 0 {
 			return fmt.Errorf("build %d: no module objects in %s", round+1, work)
+		}
+	}
+	for name, kinds := range seen {
+		for kind, ks := range kinds {
+			if len(ks) > 1 {
+				bad = append(bad, fmt.Sprintf("%s: the module text changed between the builds (%d %s keys)", name, len(ks), kind))
+			}
 		}
 	}
 	if len(bad) > 0 {
@@ -292,15 +319,19 @@ func cleanCache(marmot, root string) error {
 // data and a check of 20 bytes that ends in MCK1 (WholeProgram.cpp
 // withCheck). It returns the keys of each object by the hash of its data,
 // and the hash of the fragment of each key.
-func cacheIndex(dir string) (map[[32]byte][]string, map[string][32]byte, error) {
+func cacheIndex(dir string) (map[[32]byte][]string, map[string][32]byte, map[string]bool, error) {
 	keys := map[[32]byte][]string{}
 	frags := map[string][32]byte{}
+	t0 := map[string]bool{}
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
 			return nil
 		}
 		name := d.Name()
 		key, kind, ok := strings.Cut(name, ".")
+		if ok && kind == "t0parts" {
+			t0[key] = true
+		}
 		if !ok || (kind != "o" && kind != "pcln") {
 			return nil
 		}
@@ -316,7 +347,7 @@ func cacheIndex(dir string) (map[[32]byte][]string, map[string][32]byte, error) 
 		}
 		return nil
 	})
-	return keys, frags, err
+	return keys, frags, t0, err
 }
 
 func run(name, dir string, args ...string) error {
