@@ -1,5 +1,5 @@
 // Map literals whose constant entries are not all before the run-time ones
-// (codegen maplit.go: with MARMOT_MAPLIT_ALL=1 the constant entries of a
+// (codegen maplit.go: with MARMOT_MAPLIT_ALL, on by default the constant entries of a
 // literal whose keys are all constants fold wherever they are), a literal
 // with a run-time key (only the constant prefix folds), and a literal whose
 // values are package variables set at init (static loads, staticglobal.go),

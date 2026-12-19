@@ -18,7 +18,7 @@ import (
 // that is not constant (a run-time key may equal a constant one, and the
 // later update wins) run as the loop, at the place of the last of them. Off with MARMOT_LITCOPY=0 (litcopy.go).
 //
-// MARMOT_MAPLIT_ALL=1: when every entry of the literal has a Go constant
+// MARMOT_MAPLIT_ALL, on by default: when every entry of the literal has a Go constant
 // key and no two keys are equal, all the constant entries fold, also those
 // after a run-time value (ultraviolet's buildKeysTable starts with one, so
 // nothing folded). No entry overwrites another, so the order of the
@@ -84,7 +84,7 @@ func (f *funcGen) constMap(s *staticInit, mm *ssa.MakeMap, done map[ssa.Instruct
 			seen[constKey(c)] = true
 		}
 	}
-	whole := optMapLitAll && constKeys // MARMOT_MAPLIT_ALL=1 (lifetime.go)
+	whole := optMapLitAll && constKeys // MARMOT_MAPLIT_ALL, on by default (lifetime.go)
 	for _, u := range all {
 		k, ok := s.staticValue(u.Key)
 		var v cv
@@ -168,7 +168,7 @@ func (f *funcGen) mapLitLoop(m string, mapType types.Type, ml *mapLit) {
 	}
 	next := f.op("llvm.add %s, %s : i64", i, one)
 	more := f.op("llvm.icmp \"ult\" %s, %s : i64", next, n)
-	// MARMOT_MAPLIT_ALL=1: not unrolled. The loop is there for size, and
+	// MARMOT_MAPLIT_ALL, on by default: not unrolled. The loop is there for size, and
 	// LLVM unrolls a short one back into a mapassign call per entry.
 	if optMapLitAll {
 		f.emit("llvm.cond_br %s, %s(%s : i64), %s {loop_annotation = #llvm.loop_annotation<unroll = #llvm.loop_unroll<disable = true>>}", more, loop, next, done)

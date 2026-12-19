@@ -447,7 +447,7 @@ func (s *staticInit) refersDynamic(v ssa.Value) bool {
 		if a, ok := x.X.(*ssa.Alloc); ok {
 			return s.dynamic[a] || s.images[a] == nil
 		}
-		if g, ok := x.X.(*ssa.Global); ok && optMapLitAll { // a static load (staticglobal.go; MARMOT_MAPLIT_ALL=1)
+		if g, ok := x.X.(*ssa.Global); ok && optMapLitAll { // a static load (staticglobal.go; MARMOT_MAPLIT_ALL, on by default)
 			return s.dynamic[g]
 		}
 	}
@@ -513,7 +513,7 @@ func (s *staticInit) staticValue(v ssa.Value) (cv, bool) {
 		return cAddr(s.objSym(x)), true
 	case *ssa.UnOp:
 		if g, ok := x.X.(*ssa.Global); ok && optMapLitAll {
-			return s.staticGlobalLoad(g, x) // staticglobal.go; MARMOT_MAPLIT_ALL=1
+			return s.staticGlobalLoad(g, x) // staticglobal.go; MARMOT_MAPLIT_ALL, on by default
 		}
 		// *t of a local composite literal: its image, once complete.
 		a, ok := x.X.(*ssa.Alloc)

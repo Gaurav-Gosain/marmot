@@ -12,7 +12,7 @@ import (
 	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 )
 
-// Loads of static package variables as static values (MARMOT_MAPLIT_ALL=1).
+// Loads of static package variables as static values (MARMOT_MAPLIT_ALL, on by default).
 // unicode's Categories is map[string]*RangeTable{"C": C, "Cc": Cc, ...}:
 // each value is a load of a package variable that static init already made
 // a global initializer (C = _C), so the load is a constant, but the map
