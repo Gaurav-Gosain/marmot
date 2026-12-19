@@ -54,3 +54,14 @@ run/sched/raw_syscall_keeps_p@wasm  # wasip1 has no raw system calls (syscall.SY
 run/sched/gomaxprocs_retired_runq@wasm  # wasip1 has no syscall.Pipe (gc has none on wasip1 either), and one P: GOMAXPROCS does not change
 run/sched/timer_wake_idle_p@wasm  # wasm runs one thread without preemption: the spinning goroutine never lets the second one run
 run/gc/atomicwb_pull@wasm  # wasm: uintptr is 8 bytes and a pointer 4; the 8-byte atomic store over a pointer slot writes past it (target layout, wasm owns the fix)
+run/gc/dead_slice_frame@native/dev  # tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+run/gc/dead_slice_frame@native/gcstress  # tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+run/gc/dead_slice_frame@native/poison  # tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+run/gc/dead_slice_frame@native/stress  # tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+run/gc/dead_slice_frame@native/lifetime  # tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+run/gc/dead_slice_frame@native/evalorder  # tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+run/gc/dead_slice_frame@native/cardstub  # tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+run/gc/dead_slice_frame@native/O0  # tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+run/gc/dead_slice_frame@native/Os  # LLVM at -Os keeps the dead slice in a frame slot, and native frames have no stack maps; open, no step owns it yet
+run/gc/dead_slice_frame@native/Oz  # LLVM at -Oz keeps the dead slice in a frame slot, and native frames have no stack maps; open, no step owns it yet
+run/gc/dead_slice_frame@wasm  # the wasm shadow stack is scanned whole, so a dead slot keeps the slice; the wasm dead-slot step removes this line
