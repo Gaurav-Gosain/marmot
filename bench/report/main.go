@@ -1,15 +1,19 @@
 // Command report turns a bench results file into REPORT.md, report.html and chart images.
 //
-//	go run ./bench/report [-in bench/results/FILE.json] [-nopng]
+//	go run ./bench/report [-in bench/runs/FILE.json.gz] [-nopng]
 //
-// With no -in it uses the newest file in bench/results.
+// It reads one run: with no -in, the newest run file in bench/runs. A results file of
+// bench/results (.json) works too.
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"html"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -91,7 +95,7 @@ type Metric struct {
 }
 
 var (
-	in    = flag.String("in", "", "results file (default: newest in bench/results)")
+	in    = flag.String("in", "", "one run file or results file (default: the newest run file in bench/runs)")
 	nopng = flag.Bool("nopng", false, "skip PNG conversion")
 	root  string
 )
@@ -103,28 +107,24 @@ func main() {
 	flag.Parse()
 	root = findRoot()
 	var paths []string
-	if *in != "" {
-		paths = strings.Split(*in, ",")
-	} else {
-		m, _ := filepath.Glob(filepath.Join(root, "bench", "results", "*.json"))
-		if len(m) == 0 {
-			fatal("no results files")
+	switch {
+	case strings.Contains(*in, ","):
+		fatal("-in takes one file: the report shows one run, so its rows come from one machine at one time")
+	case *in != "":
+		paths = []string{*in}
+	default:
+		p := newestRun(filepath.Join(root, "bench", "runs"))
+		if p == "" {
+			fatal("no run files in bench/runs: run the bench, or give -in")
 		}
-		// Merge every file, oldest first by modification time, so the newest row for each
-		// program and toolchain wins.
-		sort.Slice(m, func(i, j int) bool {
-			a, _ := os.Stat(m[i])
-			b, _ := os.Stat(m[j])
-			return a.ModTime().Before(b.ModTime())
-		})
-		paths = m
+		paths = []string{p}
 	}
 	// Results from different machines are never mixed: each machine gets its own tables,
 	// charts, REPORT and TARGETS files (Apple arm64 has no suffix, others get -linux-ARCH).
 	groups := map[string][]string{}
 	var keys []string
 	for _, p := range paths {
-		data, err := os.ReadFile(p)
+		data, err := readRun(p)
 		check(err)
 		var g File
 		check(json.Unmarshal(data, &g))
@@ -152,7 +152,7 @@ func generate(paths []string) {
 	var f File
 	pos := map[string]int{}
 	for i, p := range paths {
-		data, err := os.ReadFile(p)
+		data, err := readRun(p)
 		check(err)
 		var g File
 		check(json.Unmarshal(data, &g))
@@ -1051,3 +1051,28 @@ func dedupe(s ...string) []string {
 
 // spreadLimit is the spread of the repeat medians above which the report names a row.
 const spreadLimit = 0.05
+
+// newestRun is the newest run file in dir. Run files are named DATE-CPUSLUG.json.gz, so the
+// newest date sorts last. It is "" when dir has none.
+func newestRun(dir string) string {
+	m, _ := filepath.Glob(filepath.Join(dir, "*.json.gz"))
+	if len(m) == 0 {
+		return ""
+	}
+	sort.Strings(m)
+	return m[len(m)-1]
+}
+
+// readRun reads a run file (gzipped) or a results file (plain JSON).
+func readRun(p string) ([]byte, error) {
+	data, err := os.ReadFile(p)
+	if err != nil || !strings.HasSuffix(p, ".gz") {
+		return data, err
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %v", p, err)
+	}
+	defer zr.Close()
+	return io.ReadAll(zr)
+}

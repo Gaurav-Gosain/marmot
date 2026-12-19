@@ -133,9 +133,9 @@ func readMachine(sys string) Machine {
 	return m
 }
 
-// privateStrings returns an error when data holds a home path or the host name. A results file
-// is committed, so it must not name the machine or its users.
-func privateStrings(data []byte, host string) error {
+// privateStrings returns an error when data holds a home path, the host name or the user name.
+// A run file is committed, so it must not name the machine or its users.
+func privateStrings(data []byte, host, user string) error {
 	for _, s := range []string{"/home/", "/Users/", "/root/"} {
 		if bytes.Contains(data, []byte(s)) {
 			return fmt.Errorf("the results file has a home path (%s)", s)
@@ -143,6 +143,9 @@ func privateStrings(data []byte, host string) error {
 	}
 	if host = strings.TrimSpace(host); len(host) >= 3 && bytes.Contains(bytes.ToLower(data), []byte(strings.ToLower(host))) {
 		return fmt.Errorf("the results file has the host name")
+	}
+	if user = strings.TrimSpace(user); len(user) >= 3 && bytes.Contains(bytes.ToLower(data), []byte(strings.ToLower(user))) {
+		return fmt.Errorf("the results file has the user name")
 	}
 	return nil
 }

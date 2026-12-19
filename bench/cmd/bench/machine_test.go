@@ -65,7 +65,7 @@ func TestReadMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := privateStrings(data, "benchhost"); err != nil {
+	if err := privateStrings(data, "benchhost", "alice"); err != nil {
 		t.Errorf("%v: %s", err, data)
 	}
 	for _, s := range []string{"alice", "BOOT_IMAGE", "UUID"} {
@@ -75,7 +75,7 @@ func TestReadMachine(t *testing.T) {
 	}
 }
 
-// TestPrivateStrings: the check finds home paths and the host name, in any case.
+// TestPrivateStrings: the check finds home paths, the host name and the user name, in any case.
 func TestPrivateStrings(t *testing.T) {
 	for _, c := range []struct {
 		data string
@@ -86,8 +86,9 @@ func TestPrivateStrings(t *testing.T) {
 		{`{"notes": "/Users/alice/x"}`, true},
 		{`{"notes": "/root/go"}`, true},
 		{`{"notes": "built on BenchHost"}`, true},
+		{`{"notes": "run by Alice"}`, true},
 	} {
-		if err := privateStrings([]byte(c.data), "benchhost"); (err != nil) != c.bad {
+		if err := privateStrings([]byte(c.data), "benchhost", "alice"); (err != nil) != c.bad {
 			t.Errorf("%s: err %v, want bad %v", c.data, err, c.bad)
 		}
 	}

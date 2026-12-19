@@ -255,6 +255,8 @@ var (
 	realCold   = flag.Int("real-cold-runs", 1, "cold build samples of a real program")
 	repeats    = flag.Int("repeats", 3, "repeat the run timing this many times, with the programs shuffled and the toolchain order rotated each time; builds are timed in the first repeat only")
 	freshRuns  = flag.Int("fresh-runs", 3, "time this many runs of a new copy of each binary that is not in the page cache (Linux), reported apart; 0 turns them off")
+	runFile    = flag.Bool("run-file", true, "after a timed run, write the run file DATE-CPUSLUG.json.gz into -runs-dir for the repository")
+	runsDir    = flag.String("runs-dir", "", "directory of the run files (default bench/runs)")
 	seed       = flag.Int64("seed", 0, "seed of the program order (default: from the clock); the run prints it")
 )
 
@@ -404,6 +406,23 @@ func main() {
 		writeJSON(path, file)
 	}
 	fmt.Fprintln(os.Stderr, "wrote", path)
+	if *runFile && !*sizeOnly && !*rssOnly {
+		rd := *runsDir
+		if rd == "" {
+			rd = filepath.Join(root, "bench", "runs")
+		}
+		home, _ := os.UserHomeDir()
+		host, _ := os.Hostname()
+		user := os.Getenv("USER")
+		if u := os.Getenv("LOGNAME"); user == "" {
+			user = u
+		}
+		if rf, err := writeRunFile(rd, file, root, home, host, user); err != nil {
+			fmt.Fprintln(os.Stderr, "bench:", err)
+		} else {
+			fmt.Fprintln(os.Stderr, "wrote the run file", rf)
+		}
+	}
 	// The loss list: marmot run time or peak RSS (run and build) more than 2 percent above go.
 	// It goes last, so the tail of a night run log shows it.
 	defer writeLosses(os.Stderr, file.Results)
