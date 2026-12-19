@@ -307,15 +307,21 @@ Listed in `tests/known_failures.txt`; a test that passes is removed from the lis
 - `run/core/linkname_ugorji@wasm`: wasip1: FuncForPC of a linknamed runtime.growslice gives an empty name (no pc table on wasm)
 - `run/core/linkname_phuslu@wasm`: wasip1: findfunc finds nothing (no pc table on wasm), so file, line and name are empty
 - `run/frames/frames_calls`: frame differential against gc: gc calls init.N from runtime.doInit1, marmot from main.init (and dev hides main.init above a package variable initializer); release/O2 turn self recursion into a loop unless MARMOT_KEEP_RECURSION=1; wasm has no pc table
+- `run/frames/panic_site@release`: release merges the panic calls of the checks of one function, so they report one line; MARMOT_PANICSITE=1 fixes it, known until the switch is on by default
 - `run/frames/stack_offset@release`: release puts a nil dereference that panics through a deferred call on the closing line of the function (line 20, gc says 18), so runtime.Stack prints the wrong line; the +0x offset is right. Go test issue27201 fails at release for the same reason
 - `run/frames/frames_defer@wasm`: wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames)
+- `run/opt/target_large@wasm`: wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames)
 - `run/frames/frames_go@wasm`: wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames)
 - `run/std/runtime/finalizer_gc@release`: 20 of 21: the object of the closure inlined into run stays in a dead slot of its frame, which the release stack scan still reads, until a later store overwrites it
 - `run/std/runtime/finalizer_gc@O2`: same as release
 - `run/std/runtime/finalizer_gc@cards`: same as release (conform -modes cards builds at O2)
+- `run/std/runtime/finalizer_gc@O1`: same as release
+- `run/std/runtime/finalizer_gc@O3`: same as release
 - `run/sched/deep_recursion_goroutine@wasm/dev`: wasip1 dev: the 100000-deep recursion overflows the call stack of node (RangeError: Maximum call stack size exceeded) and wasmtime
+- `run/std/runtime/memprofile_sites`: the heap profile samples the allocation that refills a span (one site of a pattern gets every sample) and starts its stacks in the allocator. MARMOT_MSAMPLE=1 fixes it, known until the switch is on by default
 - `run/std/runtime/pprof_idle@wasm`: wasip1: no getrusage and no CPU profiling
 - `run/std/runtime/caller_fileline_rt@wasm`: wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames)
+- `run/std/runtime/callers_deep@wasm`: wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames); tests/wasm/deepcallers runs it with the host stack imports
 - `run/std/runtime/callers_bottom@wasm`: wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames)
 - `run/std/runtime/callers_inline@wasm`: wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames)
 - `run/std/runtime/callers_panicstack@wasm`: wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames)
@@ -326,6 +332,32 @@ Listed in `tests/known_failures.txt`; a test that passes is removed from the lis
 - `run/std/runtime/goroutines_gc@wasm`: wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames)
 - `run/std/runtime/stack_parked_rt@wasm`: wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames)
 - `run/std/runtime/pprof_short@wasm`: wasip1: no CPU profiling
-- `run/std/runtime/blockprof@gcstress`: wrong output under gcstress on main fe66a5c7 (pre-existing, seen 2026-12-05)
+- `run/std/runtime/blockprof@wasm`: wasip1: no pc table on wasm (Callers gives 0 frames on a plain WASI host, so every block record has an empty stack); the wasm frame chain (MARMOT_WASM_FRAMES) fixes it
 - `run/std/runtime/preempt_alloc@gcstress`: wrong output under gcstress on main fe66a5c7 (pre-existing, seen 2026-12-05)
-- `run/std/runtime/pinned_lock_gc@gcstress`: times out under gcstress on main fe66a5c7 (pre-existing, seen 2026-12-05)
+- `run/std/runtime/pinned_lock_gc@gcstress`: times out: every allocation collects, so its 200 rounds take over 20 s (pre-existing)
+- `run/std/runtime/pinned_lock_gc@stress`: same as gcstress
+- `run/std/runtime/gc_loop_progress@gcstress`: every allocation collects, so it counts far more than 200 cycles a round
+- `run/std/runtime/gc_loop_progress@stress`: same as gcstress
+- `run/std/runtime/preempt_alloc@stress`: wrong output under stress on main 0aec089d and d043a6d1 (pre-existing, seen 2026-12-14)
+- `run/gc/gogc_small_heap@gcstress`: GOGC=400 does not collect less than GOGC=100 when every allocation collects (pre-existing, seen 2026-12-14)
+- `run/gc/gogc_small_heap@stress`: same as gcstress
+- `run/std/debug/setgcpercent@gcstress`: every allocation collects, so 256 MiB with GOGC off still collects (pre-existing)
+- `run/std/debug/setgcpercent@stress`: same as gcstress
+- `run/sched/wait_reasons_io@wasm`: wasip1 has no os.Pipe (gc has none on wasip1 either)
+- `run/sched/exec_fork_child@wasm`: wasip1 has no processes: os/exec cannot start a child
+- `run/sched/lockosthread_deadlock@wasm`: the case runs in a child process, and wasip1 has no os/exec
+- `run/sched/raw_syscall_keeps_p@wasm`: wasip1 has no raw system calls (syscall.SYS_WAIT4 is undefined)
+- `run/sched/gomaxprocs_retired_runq@wasm`: wasip1 has no syscall.Pipe (gc has none on wasip1 either), and one P: GOMAXPROCS does not change
+- `run/sched/timer_wake_idle_p@wasm`: wasm runs one thread without preemption: the spinning goroutine never lets the second one run
+- `run/gc/atomicwb_pull@wasm`: wasm: uintptr is 8 bytes and a pointer 4; the 8-byte atomic store over a pointer slot writes past it (target layout, wasm owns the fix)
+- `run/gc/dead_slice_frame@native/dev`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/gcstress`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/poison`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/stress`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/lifetime`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/evalorder`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/cardstub`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/O0`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/Os`: LLVM at -Os keeps the dead slice in a frame slot, and native frames have no stack maps; open, no step owns it yet
+- `run/gc/dead_slice_frame@native/Oz`: LLVM at -Oz keeps the dead slice in a frame slot, and native frames have no stack maps; open, no step owns it yet
+- `run/gc/dead_slice_frame@wasm`: the wasm shadow stack is scanned whole, so a dead slot keeps the slice; the wasm dead-slot step removes this line
