@@ -12,6 +12,14 @@
 //
 // Generated programs never panic and never exceed constant ranges: divisors are forced odd,
 // shift counts are reduced modulo a bound, loops have fixed small bounds.
+//
+// -interp also runs each program with the go/ssa interpreter (tests/fuzz/interp) on the SSA
+// that marmot reads, and names the side of a difference: "lowering" when the interpreter
+// agrees with stock Go (the bug is in marmot's code generation), "ssa or front end" when it
+// does not (the SSA itself, or the code both share). A difference of the interpreter alone is
+// never a failure: it is reported, and tests/fuzz/interp_known.txt lists the known limits of
+// the interpreter. The programs of -interp import only math, so -ext2 and -ext3 are off, and
+// floats print as their bits (the interpreter prints floats with %v).
 package main
 
 import (
@@ -46,6 +54,7 @@ var (
 	flExt  = flag.Bool("ext", true, "also generate maps, strings, floats and goroutines")
 	flExt3 = flag.Bool("ext3", true, "with -ext2: also generate defers, panics and recover, closures, interfaces, generics, select and Goexit")
 	flMode = flag.String("modes", "", "comma list of marmot builds to compare with stock Go: dev, O2, release, race; empty: one build with -O and -release")
+	flIntp = flag.Bool("interp", false, "also run each program with the go/ssa interpreter and name the side of each difference (turns -ext2 off)")
 )
 
 type ivar struct {
@@ -324,6 +333,10 @@ func program(seed int64) string {
 	} else {
 		g.emit("package main")
 		g.emit("")
+		if *flIntp && *flExt {
+			g.emit("import \"math\"")
+			g.emit("")
+		}
 	}
 	for _, t := range types {
 		g.emit("var z_%s %s", t.typ, t.typ)
@@ -361,7 +374,11 @@ func program(seed int64) string {
 		g.emit("for k := 0; k < 8; k++ {")
 		g.emit("\tprintln(k, m[k])")
 		g.emit("}")
-		g.emit("println(len(m), s, len(s), f)")
+		if *flIntp {
+			g.emit("println(len(m), s, len(s), math.Float64bits(f))")
+		} else {
+			g.emit("println(len(m), s, len(s), f)")
+		}
 	}
 	if *flExt3 && *flExt2 && g.r.Intn(8) == 0 {
 		g.ext3Final()
@@ -405,8 +422,35 @@ func sh(timeout time.Duration, dir string, env []string, name string, args ...st
 
 type runner struct {
 	root, mroot, work, marmot string
+	interp, std               string // -interp: the interpreter binary and its standard library
 	mu                        sync.Mutex
 	n                         int
+}
+
+// interpResult is the interpreter's run of a program under -interp: why it differs from
+// stock Go ("" when it agrees) and the text for a log.
+type interpResult struct {
+	ran          bool
+	why, detail  string
+	stdout, errs string
+}
+
+// runInterp runs file with the interpreter and compares the run with want.
+func (rn *runner) runInterp(dir, file string, want outcome) interpResult {
+	got, bad := sh(time.Minute, dir, nil, rn.interp, "-std", rn.std, file)
+	r := interpResult{ran: true, stdout: got.stdout, errs: got.stderr}
+	r.detail = fmt.Sprintf("== interp run: exit %d %s\n-- stdout\n%s-- stderr\n%s", got.code, bad, got.stdout, got.stderr)
+	switch {
+	case bad != "":
+		r.why = "run: " + bad
+	case got.code != want.code:
+		r.why = fmt.Sprintf("exit %d, want %d: %s", got.code, want.code, firstLine(got.stderr))
+	case got.stdout != want.stdout:
+		r.why = "stdout differs: " + diffLine(want.stdout, got.stdout)
+	case normStderr(got.stderr) != normStderr(want.stderr):
+		r.why = "stderr differs: " + diffLine(normStderr(want.stderr), normStderr(got.stderr))
+	}
+	return r
 }
 
 // mode is one marmot build of a program: its name in -modes and its build flags.
@@ -449,13 +493,21 @@ func parseModes(s string) ([]mode, error) {
 // description of the first difference, or "" when they agree or when stock Go rejects the
 // program.
 func (rn *runner) check(src string, ms []mode) string {
-	why, _, _ := rn.checkLog(src, ms)
+	why, _, _, _ := rn.checkLog3(src, ms, false)
 	return why
 }
 
-// checkLog is check that also returns the mode that differed and, for the failure log
-// (failLog), the full output of that marmot build and of both runs.
+// checkLog is checkLog3 without the interpreter.
 func (rn *runner) checkLog(src string, ms []mode) (why, detail string, failed mode) {
+	why, detail, failed, _ = rn.checkLog3(src, ms, false)
+	return
+}
+
+// checkLog3 is check that also returns the mode that differed and, for the failure log
+// (failLog), the full output of that marmot build and of both runs. With interp (and
+// -interp), it also runs the interpreter: a marmot difference names its side, and the
+// interpreter's own difference comes back in ir.
+func (rn *runner) checkLog3(src string, ms []mode, interp bool) (why, detail string, failed mode, ir interpResult) {
 	rn.mu.Lock()
 	rn.n++
 	id := rn.n
@@ -467,21 +519,32 @@ func (rn *runner) checkLog(src string, ms []mode) (why, detail string, failed mo
 	os.WriteFile(file, []byte(src), 0o644)
 	ref, bad := sh(2*time.Minute, rn.root, nil, "go", "build", "-o", filepath.Join(dir, "ref"), file)
 	if bad != "" || ref.code != 0 {
-		return "", "", mode{}
+		return "", "", mode{}, ir
 	}
 	want, bad := sh(10*time.Second, dir, nil, filepath.Join(dir, "ref"))
 	if bad != "" {
-		return "", "", mode{}
+		return "", "", mode{}, ir
+	}
+	if interp && rn.interp != "" {
+		ir = rn.runInterp(dir, file, want)
 	}
 	for _, m := range ms {
 		if why, detail := rn.checkMode(dir, file, m, want); why != "" {
 			if m.name != "" {
 				why = m.name + ": " + why
 			}
-			return why, detail, m
+			if ir.ran {
+				side := "lowering"
+				if ir.why != "" {
+					side = "ssa or front end"
+				}
+				why = side + ": " + why
+				detail += "\n" + ir.detail
+			}
+			return why, detail, m, ir
 		}
 	}
-	return "", "", mode{}
+	return "", "", mode{}, ir
 }
 
 // checkMode builds file with marmot in mode m, runs it and compares the run with want.
@@ -650,6 +713,9 @@ func main() {
 	// JSON under coding agents).
 	os.Setenv("MARMOT_OUTPUT", "plain")
 	flag.Parse()
+	if *flIntp {
+		*flExt2 = false // the interpreter's standard library has no fmt, json, sort or strings
+	}
 	modes, err := parseModes(*flMode)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "fuzz:", err)
@@ -685,6 +751,16 @@ func main() {
 		}
 	}
 	rn := &runner{root: root, mroot: mroot, work: work, marmot: marmot}
+	var known []string
+	if *flIntp {
+		var err error
+		if rn.interp, rn.std, err = buildInterp(root, work); err != nil {
+			fmt.Fprintln(os.Stderr, "fuzz:", err)
+			os.Exit(2)
+		}
+		known = interpKnown(filepath.Join(root, "tests", "fuzz", "interp_known.txt"))
+	}
+	ionly, iknown := 0, 0
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, min(max(*flJ, 1), 4))
 	var mu sync.Mutex
@@ -700,14 +776,30 @@ func main() {
 			if *flKeep {
 				os.WriteFile(filepath.Join(work, fmt.Sprintf("seed%d.go", seed)), []byte(src), 0o644)
 			}
-			why, detail, failed := rn.checkLog(src, modes)
+			why, detail, failed, ir := rn.checkLog3(src, modes, *flIntp)
+			if why == "" && ir.why != "" {
+				// The interpreter alone differs: never a failure.
+				k := knownLimit(known, ir)
+				mu.Lock()
+				defer mu.Unlock()
+				if k != "" {
+					iknown++
+					return
+				}
+				ionly++
+				path := filepath.Join(work, fmt.Sprintf("interp_seed%d.go", seed))
+				os.WriteFile(path, []byte(src), 0o644)
+				os.WriteFile(filepath.Join(work, fmt.Sprintf("interp_seed%d.log", seed)), []byte(ir.detail), 0o644)
+				fmt.Printf("interp only, seed %d: %s\n  program: %s\n  This is not a failure. Add the limit to tests/fuzz/interp_known.txt, or report an interpreter bug.\n", seed, ir.why, path)
+				return
+			}
 			if why == "" {
 				return
 			}
 			var swhy, sdetail string
 			if *flShr {
 				src = rn.shrink(src, []mode{failed})
-				swhy, sdetail, _ = rn.checkLog(src, []mode{failed})
+				swhy, sdetail, _, _ = rn.checkLog3(src, []mode{failed}, *flIntp)
 			}
 			path := filepath.Join(work, fmt.Sprintf("fail_seed%d.go", seed))
 			os.WriteFile(path, []byte(src), 0o644)
@@ -720,10 +812,57 @@ func main() {
 		}()
 	}
 	wg.Wait()
+	if *flIntp {
+		fmt.Printf("interpreter: %d differences of the interpreter alone (%d known limits, %d new)\n", ionly+iknown, iknown, ionly)
+	}
 	fmt.Printf("%d programs, %d differences\n", *flN, fails)
 	if fails > 0 {
 		os.Exit(1)
 	}
+}
+
+// buildInterp builds tests/fuzz/interp into work and finds the interpreter's standard
+// library in the module cache copy of golang.org/x/tools.
+func buildInterp(root, work string) (bin, std string, err error) {
+	bin = filepath.Join(work, "interp")
+	if o, bad := sh(5*time.Minute, root, nil, "go", "build", "-o", bin, "./tests/fuzz/interp"); bad != "" || o.code != 0 {
+		return "", "", fmt.Errorf("go build ./tests/fuzz/interp: %s%s%s", bad, o.stdout, o.stderr)
+	}
+	o, bad := sh(time.Minute, root, nil, "go", "list", "-m", "-f", "{{.Dir}}", "golang.org/x/tools")
+	if bad != "" || o.code != 0 {
+		return "", "", fmt.Errorf("go list -m golang.org/x/tools: %s%s%s", bad, o.stdout, o.stderr)
+	}
+	std = filepath.Join(strings.TrimSpace(o.stdout), "go", "ssa", "interp", "testdata", "src")
+	if _, err := os.Stat(filepath.Join(std, "runtime")); err != nil {
+		return "", "", fmt.Errorf("the interpreter's standard library is not in %s", std)
+	}
+	return bin, std, nil
+}
+
+// interpKnown reads the known limits of the interpreter: one text per line, matched
+// against the interpreter's difference and its stderr. # starts a comment.
+func interpKnown(path string) []string {
+	b, _ := os.ReadFile(path)
+	var out []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if i := strings.Index(l, "#"); i >= 0 {
+			l = l[:i]
+		}
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// knownLimit returns the known limit that explains the interpreter's difference, or "".
+func knownLimit(known []string, ir interpResult) string {
+	for _, k := range known {
+		if strings.Contains(ir.why, k) || strings.Contains(ir.errs, k) {
+			return k
+		}
+	}
+	return ""
 }
 
 // killGroupOnCancel runs cmd in its own process group and kills the whole group when the

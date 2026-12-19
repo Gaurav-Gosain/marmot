@@ -1,0 +1,4 @@
+# Known limits of the go/ssa interpreter (tests/fuzz -interp). A difference of the
+# interpreter alone that contains one of these texts, in the difference or in the
+# interpreter's stderr, is counted as known and not reported. Such a difference is never
+# a failure: this list only keeps the report short. One text per line, then # and the reason.
