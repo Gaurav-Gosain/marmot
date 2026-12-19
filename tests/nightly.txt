@@ -1,0 +1,3 @@
+# Nightly checks for linux/amd64. Run each line from the root of a private tree
+# after a native build. One command per line. A nonzero exit is a failure.
+go run ./tests/floors
