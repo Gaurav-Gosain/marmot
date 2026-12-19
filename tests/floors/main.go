@@ -42,6 +42,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -52,7 +53,7 @@ import (
 var (
 	flMarmot   = flag.String("marmot", "build/bin/marmot", "the marmot to check")
 	flPrograms = flag.String("programs", "bench/programs", "the bench programs")
-	flFile     = flag.String("file", "tests/floors/floors.txt", "the floors and ceilings")
+	flFile     = flag.String("file", defaultFile, "the floors and ceilings")
 	flSet      = flag.String("set", "land", "the programs: land, all, or a comma list")
 	flUpdate   = flag.Bool("update", false, "write the measured counts of the programs as their lines")
 	flJobs     = flag.Int("j", 2, "builds at the same time")
@@ -68,6 +69,12 @@ const slack = 0.05
 // landSet is the set the land gates run: small and large programs, defers,
 // closures, interfaces, maps, goroutines, reflection (json) and a big init.
 var landSet = []string{"closure", "deferloop", "fmtout", "hellostd", "iface", "initbig", "jsonenc", "mapstruct", "regexpbench", "sha256", "wordfreq", "workerpool"}
+
+// defaultFile holds the lines of platform.
+const (
+	defaultFile = "tests/floors/floors.txt"
+	platform    = "linux/amd64"
+)
 
 // mode is the build the lines describe; the file has a column for it so that
 // other modes can join later.
@@ -102,6 +109,9 @@ func (l line) String() string {
 
 func main() {
 	flag.Parse()
+	if p := runtime.GOOS + "/" + runtime.GOARCH; p != platform && *flFile == defaultFile {
+		fail(fmt.Errorf("%s holds the counts of %s, and this is %s. Give -file for another platform", defaultFile, platform, p))
+	}
 	progs, err := programs()
 	if err != nil {
 		fail(err)
