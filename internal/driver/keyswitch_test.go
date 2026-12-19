@@ -55,6 +55,10 @@ func TestCodegenSwitchesInKeys(t *testing.T) {
 		if strings.HasPrefix(name, "MARMOT_DEBUG_") {
 			continue
 		}
+		// Unset first (TestMain sets MARMOT_PASSCHECK_STRICT); t.Setenv
+		// restores the value after the test.
+		t.Setenv(name, "")
+		os.Unsetenv(name)
 		b := &build{}
 		b.initKeyBase()
 		before := b.keyBase
