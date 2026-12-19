@@ -189,3 +189,17 @@ func TestInterpProgramsTypeCheck(t *testing.T) {
 		t.Errorf("%d programs use only %v of the gen4 statements", n, seen)
 	}
 }
+
+// The coverage table lists every switch with its count per mode and names as blind spots the
+// switches that change no program in any mode.
+func TestCoverageTable(t *testing.T) {
+	ms := []mode{{"", nil}, {"release", []string{"-release"}}}
+	hits := map[string]map[string]int{"dev": {"MARMOT_A": 2}, "release": {"MARMOT_B": 1}}
+	used := map[string]int{"dev": 3, "release": 3}
+	got := coverageTable([]string{"MARMOT_A", "MARMOT_B", "MARMOT_C"}, ms, hits, used)
+	for _, want := range []string{"MARMOT_A                            2/3        0/3", "MARMOT_B                            0/3        1/3", "blind spots: 1 of 3 switches change no program\n  MARMOT_C\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the table lacks %q:\n%s", want, got)
+		}
+	}
+}

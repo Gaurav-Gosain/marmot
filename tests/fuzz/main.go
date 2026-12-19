@@ -31,6 +31,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"flag"
 	"fmt"
 	"math/rand"
@@ -63,6 +64,7 @@ var (
 	flExt3  = flag.Bool("ext3", true, "with -ext2: also generate defers, panics and recover, closures, interfaces, generics, select and Goexit (with -interp: the shapes of gen4.go)")
 	flMode  = flag.String("modes", "", "comma list of marmot builds to compare with stock Go: dev, O2, release, race; empty: one build with -O and -release")
 	flCause = flag.Bool("cause", true, "after a difference, rebuild with each default-on switch set to 0 (internal/envtab) and name the switches that make it pass")
+	flCov   = flag.Int("coverage", 0, "build this many programs with each default-on switch set to 0 and print the switches that change no program")
 	flFile  = flag.String("file", "", "check this program instead of generated ones (-n and -seed are ignored)")
 	flIntp  = flag.Bool("interp", false, "also run each program with the go/ssa interpreter and name the side of each difference (turns -ext2 off)")
 )
@@ -817,6 +819,10 @@ func main() {
 		}
 	}
 	rn := &runner{root: root, mroot: mroot, work: work, marmot: marmot}
+	if *flCov > 0 {
+		rn.coverage(*flCov, *flSeed, modes)
+		return
+	}
 	var known []string
 	if *flIntp {
 		var err error
@@ -907,6 +913,134 @@ func main() {
 	if fails > 0 {
 		os.Exit(1)
 	}
+}
+
+// coverage builds programs seed0..seed0+n-1 once per mode with the defaults and once with each
+// default-on switch (internal/envtab) set to 0, and prints for each switch the number of programs
+// whose executable bytes change. A switch that changes no program is a blind spot: no generated
+// program reaches the code it guards. The switch is the outer loop, so the standard library is
+// built once per switch and mode. Each base build is done twice: a program whose two base builds
+// differ is left out (the build is not deterministic).
+func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
+	type prog struct {
+		seed int64
+		dir  string
+		base map[string][32]byte // by mode name
+	}
+	var progs []*prog
+	for i := 0; i < n; i++ {
+		p := &prog{seed: seed0 + int64(i), dir: filepath.Join(rn.work, fmt.Sprintf("cov%d", seed0+int64(i))), base: map[string][32]byte{}}
+		os.MkdirAll(p.dir, 0o755)
+		os.WriteFile(filepath.Join(p.dir, "p.go"), []byte(program(p.seed)), 0o644)
+		progs = append(progs, p)
+	}
+	build := func(p *prog, m mode, tag string, extra ...string) ([32]byte, bool) {
+		exe := filepath.Join(p.dir, "cov-"+tag)
+		args := append(append([]string{"build", "-o", exe}, m.args...), filepath.Join(p.dir, "p.go"))
+		env := append(append([]string{"MARMOT_ROOT=" + rn.mroot, "MARMOT_CACHE_MAX_MB=" + covCacheMB}, tier1Off()...), extra...)
+		b, bad := sh(5*time.Minute, rn.root, env, rn.marmot, args...)
+		if bad != "" || b.code != 0 {
+			return [32]byte{}, false
+		}
+		data, err := os.ReadFile(exe)
+		os.Remove(exe)
+		if err != nil {
+			return [32]byte{}, false
+		}
+		return sha256.Sum256(data), true
+	}
+	each := func(f func(p *prog)) {
+		var wg sync.WaitGroup
+		sem := make(chan bool, *flJ)
+		for _, p := range progs {
+			wg.Add(1)
+			sem <- true
+			go func() {
+				defer wg.Done()
+				f(p)
+				<-sem
+			}()
+		}
+		wg.Wait()
+	}
+	switches := defaultOnSwitches()
+	hits := map[string]map[string]int{} // mode, switch: programs that change
+	used := map[string]int{}            // mode: programs with a stable base
+	var mu sync.Mutex
+	for _, m := range ms {
+		mn := m.name
+		if mn == "" {
+			mn = "dev"
+		}
+		hits[mn] = map[string]int{}
+		each(func(p *prog) {
+			h1, ok1 := build(p, m, mn+"-a")
+			h2, ok2 := build(p, m, mn+"-b")
+			if ok1 && ok2 && h1 == h2 {
+				mu.Lock()
+				p.base[mn] = h1
+				used[mn]++
+				mu.Unlock()
+			}
+		})
+		for _, s := range switches {
+			each(func(p *prog) {
+				mu.Lock()
+				base, ok := p.base[mn]
+				mu.Unlock()
+				if !ok {
+					return
+				}
+				if h, ok := build(p, m, mn+"-s", s+"=0"); ok && h != base {
+					mu.Lock()
+					hits[mn][s]++
+					mu.Unlock()
+				}
+			})
+			fmt.Fprintf(os.Stderr, "coverage: %s %s: %d of %d programs change\n", mn, s, hits[mn][s], used[mn])
+		}
+	}
+	fmt.Print(coverageTable(switches, ms, hits, used))
+}
+
+// covCacheMB is the cache size for -coverage: it keeps the standard library of every switch.
+const covCacheMB = "8192"
+
+// coverageTable formats the result of coverage: one row per switch with the programs that change
+// in each mode, then the blind spots (no program changes in any mode).
+func coverageTable(switches []string, ms []mode, hits map[string]map[string]int, used map[string]int) string {
+	var s strings.Builder
+	var names []string
+	for _, m := range ms {
+		if m.name == "" {
+			names = append(names, "dev")
+		} else {
+			names = append(names, m.name)
+		}
+	}
+	fmt.Fprintf(&s, "%-28s", "switch")
+	for _, n := range names {
+		fmt.Fprintf(&s, " %10s", n)
+	}
+	s.WriteString("\n")
+	var blind []string
+	for _, sw := range switches {
+		fmt.Fprintf(&s, "%-28s", sw)
+		total := 0
+		for _, n := range names {
+			fmt.Fprintf(&s, " %10s", fmt.Sprintf("%d/%d", hits[n][sw], used[n]))
+			total += hits[n][sw]
+		}
+		s.WriteString("\n")
+		if total == 0 {
+			blind = append(blind, sw)
+		}
+	}
+	fmt.Fprintf(&s, "blind spots: %d of %d switches change no program\n", len(blind), len(switches))
+	for _, b := range blind {
+		fmt.Fprintf(&s, "  %s\n", b)
+	}
+	return s.String()
 }
 
 // defaultOnSwitches returns the switches that are on by default (internal/envtab), each of
