@@ -25,8 +25,10 @@
 #if defined(__linux__) && UINTPTR_MAX == 0xffffffffffffffffu
 
 #include <dlfcn.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 // ---- Vulkan declarations (vulkan_core.h) ----
 
@@ -605,6 +607,7 @@ typedef struct VkFenceCreateInfo {
 #define VK_STRUCTURE_TYPE_FENCE_CREATE_INFO 8
 #define VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU 2
 #define VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU 1
+#define VK_PHYSICAL_DEVICE_TYPE_CPU 4
 #define VK_QUEUE_COMPUTE_BIT 0x00000002
 #define VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT 0x00000001
 #define VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT 0x00000002
@@ -723,6 +726,7 @@ static VkFence fence;
 static VkPhysicalDeviceProperties props;
 static VkPhysicalDeviceMemoryProperties memprops;
 static uint32_t vk_flags; // RT_VK_DENORM: float controls keep 32-bit subnormals
+static char vk_why[200];  // why there is no device, when one was asked for
 
 #define RT_VK_DENORM 1u
 
@@ -737,6 +741,8 @@ static bool usable(VkPhysicalDevice p, uint32_t *family) {
   vkGetPhysicalDeviceProperties2(p, &p2);
   if (p2.properties.apiVersion < ((1u << 22) | (3u << 12)))
     return false;
+  if (p2.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU)
+    return false; // a CPU driver (llvmpipe): the CPU device is faster
   if (!fc.shaderSignedZeroInfNanPreserveFloat32 ||
       !fc.shaderRoundingModeRTEFloat32)
     return false;
@@ -761,11 +767,35 @@ static bool usable(VkPhysicalDevice p, uint32_t *family) {
   return false;
 }
 
+// gpu_nodes reports whether the machine has a GPU device node: a DRM render
+// node or the NVIDIA control device. Without one no driver can offer a GPU,
+// and loading the Vulkan drivers to find that out costs 35 to 45 MB and
+// 20 to 30 ms (each driver maps its libraries).
+static bool gpu_nodes(void) {
+  if (access("/dev/nvidiactl", F_OK) == 0)
+    return true;
+  char p[] = "/dev/dri/renderD128";
+  for (int i = 128; i < 192; i++) {
+    p[16] = (char)('0' + i / 100);
+    p[17] = (char)('0' + i / 10 % 10);
+    p[18] = (char)('0' + i % 10);
+    if (access(p, F_OK) == 0)
+      return true;
+  }
+  return false;
+}
+
 static bool vk_init(void) {
   const char *e = rt_getenv("MARMOT_GPU");
   if (e && e[0] == '0')
     return false;
+  if (!gpu_nodes()) {
+    snprintf(vk_why, sizeof vk_why, "this machine has no GPU device node (/dev/dri/renderD*, /dev/nvidiactl)");
+    return false;
+  }
   void *lib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+  if (!lib)
+    snprintf(vk_why, sizeof vk_why, "libvulkan.so.1 is not installed");
   if (!lib)
     return false;
   *(void **)&vkGetInstanceProcAddr = dlsym(lib, "vkGetInstanceProcAddr");
@@ -797,8 +827,10 @@ static bool vk_init(void) {
     return false;
   VkPhysicalDevice ps[16];
   uint32_t np = 16;
-  if (vkEnumeratePhysicalDevices(inst, &np, ps) < 0 || np == 0)
+  if (vkEnumeratePhysicalDevices(inst, &np, ps) < 0 || np == 0) {
+    snprintf(vk_why, sizeof vk_why, "the Vulkan drivers offer no device");
     return false;
+  }
   uint32_t family = 0, pick = np;
   const char *want = rt_getenv("MARMOT_GPU_VULKAN_DEVICE");
   if (want && want[0]) {
@@ -807,8 +839,16 @@ static bool vk_init(void) {
       n = n * 10 + (uint32_t)(*c - '0');
     if (n < np && usable(ps[n], &family))
       pick = n;
-    if (pick == np)
-      return false; // the device asked for is not there: no device
+    if (pick == np) { // the device asked for is not there: no device
+      if (n < np) {
+        VkPhysicalDeviceProperties2 p2 = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+        vkGetPhysicalDeviceProperties2(ps[n], &p2);
+        snprintf(vk_why, sizeof vk_why, "Vulkan device %u (%s) lacks what the kernels need", n, p2.properties.deviceName);
+      } else
+        snprintf(vk_why, sizeof vk_why, "MARMOT_GPU_VULKAN_DEVICE=%u, but the Vulkan drivers offer %u device%s", n, np, np == 1 ? "" : "s");
+      return false;
+    }
   } else {
     for (int pass = 0; pass < 2 && pick == np; pass++)
       for (uint32_t i = 0; i < np && pick == np; i++) {
@@ -820,8 +860,10 @@ static bool vk_init(void) {
             usable(ps[i], &family))
           pick = i;
       }
-    if (pick == np)
+    if (pick == np) {
+      snprintf(vk_why, sizeof vk_why, "no Vulkan device has what the kernels need");
       return false;
+    }
   }
   phys = ps[pick];
   VkPhysicalDeviceFloatControlsProperties fc = {
@@ -935,6 +977,13 @@ static void say(char *buf, int32_t n, const char *s, VkResult r) {
 }
 
 RT_API int32_t rt_vk_available(void) { return vk_enter() ? 1 : 0; }
+
+// rt_vk_why copies into out why there is no device, or "" when there is
+// one or nothing to report (MARMOT_GPU=0, a failed driver call).
+RT_API void rt_vk_why(char *out, int32_t len) {
+  if (len > 0)
+    snprintf(out, (size_t)len, "%s", vk_why);
+}
 
 // rt_vk_props fills out[0..6] with the device's flags (RT_VK_DENORM), the
 // largest block (threads), its largest x, y and z, and the largest grid x

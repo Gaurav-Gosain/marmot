@@ -16,6 +16,9 @@ import (
 //go:linkname rt_vk_available rt_vk_available
 func rt_vk_available() int32
 
+//go:linkname rt_vk_why rt_vk_why
+func rt_vk_why(out unsafe.Pointer, len int32)
+
 //go:linkname rt_vk_props rt_vk_props
 func rt_vk_props(out unsafe.Pointer, name unsafe.Pointer, namelen int32) int32
 
@@ -42,7 +45,19 @@ func rt_vk_launch(p uintptr, gx, gy, gz uint32, bufs unsafe.Pointer, nbufs int32
 func platformDevice() *Device {
 	// A -race build runs kernels on the CPU device, so the race detector
 	// checks every thread (race.go), as on CUDA and Metal.
-	if raceEnabled || rt_vk_available() == 0 {
+	if raceEnabled {
+		return nil
+	}
+	if rt_vk_available() == 0 {
+		// A device the user named that is not there gets one line, as a
+		// kernel Metal cannot compile does; the default search stays quiet.
+		if os.Getenv("MARMOT_GPU_VULKAN_DEVICE") != "" {
+			why := make([]byte, 256)
+			rt_vk_why(unsafe.Pointer(&why[0]), int32(len(why)))
+			if s := cString(why); s != "" {
+				fmt.Fprintf(os.Stderr, "gpu: kernels run on the CPU: %s\n", s)
+			}
+		}
 		return nil
 	}
 	var props [7]uint32
