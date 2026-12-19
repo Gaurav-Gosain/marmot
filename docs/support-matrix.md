@@ -361,3 +361,6 @@ Listed in `tests/known_failures.txt`; a test that passes is removed from the lis
 - `run/gc/dead_slice_frame@native/Os`: LLVM at -Os keeps the dead slice in a frame slot, and native frames have no stack maps; open, no step owns it yet
 - `run/gc/dead_slice_frame@native/Oz`: LLVM at -Oz keeps the dead slice in a frame slot, and native frames have no stack maps; open, no step owns it yet
 - `run/gc/dead_slice_frame@wasm`: the wasm shadow stack is scanned whole, so a dead slot keeps the slice; the wasm dead-slot step removes this line
+- `run/gc/adapt_steady_cycles@native/cards`: MARMOT_GC_CONC: the adapt rule halves GOGC on a steady heap, about 110 cycles where GOGC=100 gives 50; kept for its lower peak (bintrees 32 MB against 41 MB)
+- `run/gc/adapt_steady_cycles@native/cardstub`: MARMOT_GC_CONC: the adapt rule halves GOGC on a steady heap, about 110 cycles where GOGC=100 gives 50; kept for its lower peak (bintrees 32 MB against 41 MB)
+- `run/gc/adapt_steady_cycles@native/cardstub-release`: MARMOT_GC_CONC: the adapt rule halves GOGC on a steady heap, about 110 cycles where GOGC=100 gives 50; kept for its lower peak (bintrees 32 MB against 41 MB)
