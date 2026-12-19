@@ -28,7 +28,7 @@ func TestPeakRSSNoFloor(t *testing.T) {
 	for i := range ballast {
 		ballast[i] = 1
 	}
-	_, old, err := timeRuns(func() *exec.Cmd { return exec.Command("/bin/true") }, "", 1, 0, os.Environ(), time.Minute, false)
+	_, old, err := timeRuns(func() *exec.Cmd { return exec.Command("/bin/true") }, "", 1, 0, os.Environ(), time.Minute, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

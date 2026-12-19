@@ -144,7 +144,7 @@ func rssOnlyRow(r Result, out string) Result {
 		r.RSS, err = peakRSS(out, os.Environ(), timeout)
 	} else {
 		var rss []int64
-		_, rss, err = timeRuns(func() *exec.Cmd { return exec.Command(out) }, "", rssRuns, 0, os.Environ(), timeout, false)
+		_, rss, err = timeRuns(func() *exec.Cmd { return exec.Command(out) }, "", rssRuns, 0, os.Environ(), timeout, false, nil)
 		r.RSS = medianInt(rss)
 	}
 	if err != nil {

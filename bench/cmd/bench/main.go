@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -197,8 +198,10 @@ type Meta struct {
 	Hyperfine  string            `json:"hyperfine"`
 	RSSMethod  string            `json:"rss_method,omitempty"`
 	MarmotJobs string            `json:"marmot_jobs,omitempty"`
-	Notes      string            `json:"notes"`
-	TimeoutSec int               `json:"program_timeout_sec"`
+	// ExpectedGo is the Go that wrote bench/expected (its VERSION file).
+	ExpectedGo string `json:"expected_go,omitempty"`
+	Notes      string `json:"notes"`
+	TimeoutSec int    `json:"program_timeout_sec"`
 }
 
 // File is the JSON document.
@@ -531,9 +534,10 @@ func measure(p Program, t Toolchain) Result {
 	}
 
 	var rss []int64
-	r.Run, rss, err = timeRuns(func() *exec.Cmd { return exec.Command(out) }, "", *runRuns, 1, os.Environ(), time.Duration(*timeoutSec)*time.Second, true)
+	wantOut := string(want)
+	r.Run, rss, err = timeRuns(func() *exec.Cmd { return exec.Command(out) }, "", *runRuns, 1, os.Environ(), time.Duration(*timeoutSec)*time.Second, true, &wantOut)
 	if err != nil {
-		r.Status, r.Error = "run_failed", trunc(err.Error())
+		r.Status, r.Error = runStatus(err), trunc(err.Error())
 		return r
 	}
 	r.RSS = medianInt(rss)
@@ -564,7 +568,10 @@ func runOnce(bin string) (string, error) {
 // here, with no external tools: wall time from the clock, CPU time and peak RSS from the child's
 // rusage. prepare, if not empty, is a shell command run before every run (not timed). The command
 // runs in its own process group with a timeout. rss holds the peak RSS in bytes of each run.
-func timeRuns(mk func() *exec.Cmd, prepare string, runs, warmup int, env []string, timeout time.Duration, hold bool) (st *Stat, rss []int64, err error) {
+// want, if not nil, is the expected output (stdout then stderr, as runOnce joins them): every run,
+// the warmup too, must print it, or timeRuns fails. A program that prints the right output only
+// on its first run would otherwise get a time for wrong work.
+func timeRuns(mk func() *exec.Cmd, prepare string, runs, warmup int, env []string, timeout time.Duration, hold bool, want *string) (st *Stat, rss []int64, err error) {
 	var wall, cpu []float64
 	var release func()
 	var heldAt time.Time
@@ -593,11 +600,20 @@ func timeRuns(mk func() *exec.Cmd, prepare string, runs, warmup int, env []strin
 			c.Dir = root
 		}
 		c.Env = env
+		var so, se bytes.Buffer
+		if want != nil {
+			c.Stdout, c.Stderr = &so, &se
+		}
 		t0 := time.Now()
 		out, err := runGroup(c, timeout)
 		d := time.Since(t0)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%v: %s", err, trunc(string(out)))
+		}
+		if want != nil {
+			if got := so.String() + se.String(); got != *want {
+				return nil, nil, &outputError{run: i + 1, got: got, want: *want}
+			}
 		}
 		if i < warmup {
 			continue
@@ -672,7 +688,7 @@ func timeBuild(argv []string, dir, clean string, runs, warmup int, env []string,
 		c := exec.Command(argv[0], argv[1:]...)
 		c.Dir = dir
 		return c
-	}, clean, runs, warmup, env, timeout, false)
+	}, clean, runs, warmup, env, timeout, false, nil)
 	return st, slices.Max(append(rss, 0)), err
 }
 
@@ -696,6 +712,10 @@ func strippedSize(bin string) int64 {
 func updateExpected(progs []Program) {
 	dir := filepath.Join(root, "bench", "expected")
 	check(os.MkdirAll(dir, 0o755))
+	// VERSION names the Go that wrote the files, so a run can say when its Go is another one.
+	v, err := goVersion()
+	check(err)
+	check(os.WriteFile(filepath.Join(dir, "VERSION"), []byte(v+"\n"), 0o644))
 	for _, p := range progs {
 		out := filepath.Join(work, "ref-"+p.Name)
 		b := exec.Command("go", "build", "-o", out, p.Pkg)
@@ -750,6 +770,13 @@ func collectMeta(tcl []Toolchain) Meta {
 	m.RSSMethod = rssMethod()
 	m.MarmotJobs = marmotJobs()
 	m.Versions["go"] = sh("go", "version")
+	if cur, err := goVersion(); err == nil {
+		var warn string
+		m.ExpectedGo, warn = expectedGo(filepath.Join(root, "bench", "expected"), cur)
+		if warn != "" {
+			fmt.Fprintln(os.Stderr, "bench: "+warn)
+		}
+	}
 	m.Versions["tinygo"] = sh("tinygo", "version")
 	if v := sh(marmotBin(root), "version"); v != "" {
 		m.Versions["marmot"] = v
@@ -1170,9 +1197,10 @@ func measureTier1(p Program, t Toolchain, r Result, out string, env []string) Re
 		return r
 	}
 	var rss []int64
-	r.Run, rss, err = timeRuns(func() *exec.Cmd { return exec.Command(out) }, "", *runRuns, 1, os.Environ(), time.Duration(*timeoutSec)*time.Second, true)
+	wantOut := string(want)
+	r.Run, rss, err = timeRuns(func() *exec.Cmd { return exec.Command(out) }, "", *runRuns, 1, os.Environ(), time.Duration(*timeoutSec)*time.Second, true, &wantOut)
 	if err != nil {
-		r.Status, r.Error = "run_failed", trunc(err.Error())
+		r.Status, r.Error = runStatus(err), trunc(err.Error())
 		return r
 	}
 	r.RSS = medianInt(rss)
@@ -1184,4 +1212,43 @@ func measureTier1(p Program, t Toolchain, r Result, out string, env []string) Re
 // warmArgv is the command of a warm build of pkg with toolchain t: the cache stays on.
 func warmArgv(t Toolchain, root, pkg, out string) []string {
 	return t.Build(root, pkg, out, false)
+}
+
+// outputError is a timed run whose output is not the expected output.
+type outputError struct {
+	run       int
+	got, want string
+}
+
+func (e *outputError) Error() string {
+	return fmt.Sprintf("run %d printed other output than bench/expected:\ngot:\n%s\nwant:\n%s", e.run, trunc(e.got), trunc(e.want))
+}
+
+// runStatus is the status of a row whose timed runs failed with err.
+func runStatus(err error) string {
+	var oe *outputError
+	if errors.As(err, &oe) {
+		return "mismatch"
+	}
+	return "run_failed"
+}
+
+// goVersion is the version of the go command on PATH, as go env GOVERSION prints it.
+func goVersion() (string, error) {
+	out, err := exec.Command("go", "env", "GOVERSION").Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+// expectedGo compares bench/expected/VERSION with the go on PATH. It returns the recorded version
+// and a warning when they differ or the file is missing. The output check still decides each row.
+func expectedGo(dir, cur string) (rec, warn string) {
+	b, err := os.ReadFile(filepath.Join(dir, "VERSION"))
+	if err != nil {
+		return "", "bench/expected has no VERSION file: run with -update-expected"
+	}
+	rec = strings.TrimSpace(string(b))
+	if rec != cur {
+		warn = fmt.Sprintf("bench/expected was written by %s, and go is %s: an output mismatch can come from the Go version", rec, cur)
+	}
+	return rec, warn
 }
