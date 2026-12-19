@@ -2,3 +2,4 @@
 # after a native build. One command per line. A nonzero exit is a failure.
 go run ./tests/floors
 go run ./tests/determinism
+go run ./tests/fuzz -interp -n 300 -release
