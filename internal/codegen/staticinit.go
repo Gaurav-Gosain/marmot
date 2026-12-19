@@ -498,6 +498,20 @@ func (s *staticInit) staticValue(v ssa.Value) (cv, bool) {
 			return cv{}, false
 		}
 		return cAddr(m.funcValueSym(x)), true
+	case *ssa.ChangeType:
+		// A conversion between types with the same underlying type keeps the
+		// bits: scan: scanCode in a literal is changetype scanFunc <- func(...)
+		// (glint's langTable). Only of operands that name no literal object:
+		// an object's uses (allocUsesStatic) do not follow a ChangeType.
+		switch x.X.(type) {
+		case *ssa.Function, *ssa.Global, *ssa.Const:
+			v, ok := s.staticValue(x.X)
+			if ok {
+				v.typ = mt
+			}
+			return v, ok
+		}
+		return cv{}, false
 	case *ssa.Global:
 		if m.p.opts.Sizes.Sizeof(x.Type().(*types.Pointer).Elem()) == 0 {
 			return cAddr(m.zeroBase()), true
