@@ -112,10 +112,14 @@ func (s *staticInit) checkLoads() {
 	if len(bad) == 0 {
 		return
 	}
-	what := "a static load: " + strings.Join(bad, "; ")
 	if p.fb.strict || s.noLoads {
-		s.m.errorf(p.errorf(init.Pos(), "%s", ssacheck.Reject("escape", what)))
+		s.m.errorf(p.errorf(init.Pos(), "%s", ssacheck.Reject("escape", strings.Join(bad, "; "))))
 		return
+	}
+	// The warning names init itself (Fallback.Message): drop it from the reason.
+	what := strings.TrimPrefix(bad[0], init.String()+": ")
+	if len(bad) > 1 {
+		what += fmt.Sprintf(" (and %d more)", len(bad)-1)
 	}
 	pos := ""
 	if q := p.fset.Position(init.Pos()); q.IsValid() {
