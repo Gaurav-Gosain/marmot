@@ -63,6 +63,8 @@ make -C runtime/core LLVM="$LLVM_PREFIX" CFLAGS="-O2 $map"
 # The trace build of it, for MARMOT_TRACE_V2=1 builds and marmot top (build/lib/tracev2).
 make -C runtime/core LLVM="$LLVM_PREFIX" CFLAGS="-O2 $map" tracev2
 # The wasip1/wasm runtime, for -target wasip1/wasm, web and workers (build/lib/wasip1-wasm).
-make -C runtime/core LLVM="$LLVM_PREFIX" CFLAGS="-O2 $map" GOOS=wasip1 GOARCH=wasm
+# WASMLD: the Makefile defaults to the Homebrew lld@22 on macOS, which a release machine
+# need not have. The release has its own wasm-ld.
+make -C runtime/core LLVM="$LLVM_PREFIX" WASMLD="$LLVM_PREFIX/bin/wasm-ld" CFLAGS="-O2 $map" GOOS=wasip1 GOARCH=wasm
 
 scripts/dist/pack.sh "$VERSION" "$DATE"
