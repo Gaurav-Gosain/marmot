@@ -20,6 +20,11 @@
 // never a failure: it is reported, and tests/fuzz/interp_known.txt lists the known limits of
 // the interpreter. The programs of -interp import only math, so -ext2 and -ext3 are off, and
 // floats print as their bits (the interpreter prints floats with %v).
+//
+// After a difference, -cause (on by default) rebuilds the shrunk program once with each
+// switch that is on by default (internal/envtab) set to 0, and for a -release difference
+// once at -O 2. The FAIL line names the switches whose =0 makes the program pass. -file
+// checks one saved program, such as a fail_seedN.go.
 package main
 
 import (
@@ -36,25 +41,29 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/Gaurav-Gosain/marmot/internal/envtab"
 )
 
 var (
-	flN    = flag.Int("n", 100, "number of programs")
-	flSeed = flag.Int64("seed", 1, "first seed; program i uses seed+i")
-	flJ    = flag.Int("j", 4, "parallel jobs")
-	flO    = flag.String("O", "", "marmot -O level")
-	flKeep = flag.Bool("keep", false, "keep all generated programs under .work/fuzz")
-	flShr  = flag.Bool("shrink", true, "shrink failing programs")
-	flExt2 = flag.Bool("ext2", true, "also generate loops over slices, structs, fmt verbs, json round trips, sorts and struct-keyed maps")
-	flMem  = flag.Bool("mem", true, "include append chains, retained slices and tree builders that hunt use-after-free")
-	flStr  = flag.Bool("stress", false, "build and run with MARMOT_GCSTRESS=1")
-	flRel  = flag.Bool("release", false, "build with marmot -release")
-	flRoot = flag.String("root", "", "MARMOT_ROOT to use (a snapshot made by tests/snapshot.sh); default is the live tree")
-	flGen  = flag.Int64("print", 0, "print the program for this seed and exit")
-	flExt  = flag.Bool("ext", true, "also generate maps, strings, floats and goroutines")
-	flExt3 = flag.Bool("ext3", true, "with -ext2: also generate defers, panics and recover, closures, interfaces, generics, select and Goexit")
-	flMode = flag.String("modes", "", "comma list of marmot builds to compare with stock Go: dev, O2, release, race; empty: one build with -O and -release")
-	flIntp = flag.Bool("interp", false, "also run each program with the go/ssa interpreter and name the side of each difference (turns -ext2 off)")
+	flN     = flag.Int("n", 100, "number of programs")
+	flSeed  = flag.Int64("seed", 1, "first seed; program i uses seed+i")
+	flJ     = flag.Int("j", 4, "parallel jobs")
+	flO     = flag.String("O", "", "marmot -O level")
+	flKeep  = flag.Bool("keep", false, "keep all generated programs under .work/fuzz")
+	flShr   = flag.Bool("shrink", true, "shrink failing programs")
+	flExt2  = flag.Bool("ext2", true, "also generate loops over slices, structs, fmt verbs, json round trips, sorts and struct-keyed maps")
+	flMem   = flag.Bool("mem", true, "include append chains, retained slices and tree builders that hunt use-after-free")
+	flStr   = flag.Bool("stress", false, "build and run with MARMOT_GCSTRESS=1")
+	flRel   = flag.Bool("release", false, "build with marmot -release")
+	flRoot  = flag.String("root", "", "MARMOT_ROOT to use (a snapshot made by tests/snapshot.sh); default is the live tree")
+	flGen   = flag.Int64("print", 0, "print the program for this seed and exit")
+	flExt   = flag.Bool("ext", true, "also generate maps, strings, floats and goroutines")
+	flExt3  = flag.Bool("ext3", true, "with -ext2: also generate defers, panics and recover, closures, interfaces, generics, select and Goexit")
+	flMode  = flag.String("modes", "", "comma list of marmot builds to compare with stock Go: dev, O2, release, race; empty: one build with -O and -release")
+	flCause = flag.Bool("cause", true, "after a difference, rebuild with each default-on switch set to 0 (internal/envtab) and name the switches that make it pass")
+	flFile  = flag.String("file", "", "check this program instead of generated ones (-n and -seed are ignored)")
+	flIntp  = flag.Bool("interp", false, "also run each program with the go/ssa interpreter and name the side of each difference (turns -ext2 off)")
 )
 
 type ivar struct {
@@ -548,19 +557,19 @@ func (rn *runner) checkLog3(src string, ms []mode, interp bool) (why, detail str
 }
 
 // checkMode builds file with marmot in mode m, runs it and compares the run with want.
-func (rn *runner) checkMode(dir, file string, m mode, want outcome) (why, detail string) {
+func (rn *runner) checkMode(dir, file string, m mode, want outcome, extra ...string) (why, detail string) {
 	exe := filepath.Join(dir, "got")
 	if m.name != "" {
 		exe += "-" + m.name
 	}
 	args := append(append([]string{"build", "-o", exe}, m.args...), file)
-	env := append(append([]string{"MARMOT_ROOT=" + rn.mroot, "MARMOT_CACHE_MAX_MB=512"}, tier1Off()...), stressEnv()...)
+	env := append(append(append([]string{"MARMOT_ROOT=" + rn.mroot, "MARMOT_CACHE_MAX_MB=512"}, tier1Off()...), stressEnv()...), extra...)
 	b, bad := sh(2*time.Minute, rn.root, env, rn.marmot, args...)
 	build := fmt.Sprintf("marmot %s\nenv %s\nexit %d %s\n%s%s", strings.Join(args, " "), strings.Join(env, " "), b.code, bad, b.stdout, b.stderr)
 	if bad != "" || b.code != 0 {
 		return "compile error: " + firstLine(b.stdout+b.stderr+bad), build
 	}
-	got, bad := sh(10*time.Second, dir, stressEnv(), exe)
+	got, bad := sh(10*time.Second, dir, append(stressEnv(), extra...), exe)
 	runs := func() string {
 		return fmt.Sprintf("%s\n== go run: exit %d\n-- stdout\n%s-- stderr\n%s\n== marmot run: exit %d %s\n-- stdout\n%s-- stderr\n%s",
 			build, want.code, want.stdout, want.stderr, got.code, bad, got.stdout, got.stderr)
@@ -798,6 +807,16 @@ func main() {
 	sem := make(chan struct{}, min(max(*flJ, 1), 4))
 	var mu sync.Mutex
 	fails := 0
+	var fileSrc string
+	if *flFile != "" {
+		b, err := os.ReadFile(*flFile)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "fuzz:", err)
+			os.Exit(2)
+		}
+		fileSrc = string(b)
+		*flN = 1
+	}
 	for i := 0; i < *flN; i++ {
 		seed := *flSeed + int64(i)
 		wg.Add(1)
@@ -806,6 +825,9 @@ func main() {
 			defer wg.Done()
 			defer func() { <-sem }()
 			src := program(seed)
+			if fileSrc != "" {
+				src = fileSrc
+			}
 			if *flKeep {
 				os.WriteFile(filepath.Join(work, fmt.Sprintf("seed%d.go", seed)), []byte(src), 0o644)
 			}
@@ -834,13 +856,22 @@ func main() {
 				src = rn.shrink(src, []mode{failed}, why)
 				swhy, sdetail, _, _ = rn.checkLog3(src, []mode{failed}, *flIntp)
 			}
+			cause := ""
+			if *flCause {
+				cause = rn.cause(src, failed)
+			}
 			path := filepath.Join(work, fmt.Sprintf("fail_seed%d.go", seed))
 			os.WriteFile(path, []byte(src), 0o644)
 			logPath := filepath.Join(work, fmt.Sprintf("fail_seed%d.log", seed))
-			os.WriteFile(logPath, failLog(seed, why, detail, swhy, sdetail), 0o644)
+			log := failLog(seed, why, detail, swhy, sdetail)
+			if cause != "" {
+				log = append([]byte(cause+"\n"), log...)
+				cause = "\n  " + cause
+			}
+			os.WriteFile(logPath, log, 0o644)
 			mu.Lock()
 			fails++
-			fmt.Printf("FAIL seed %d: %s\n  program: %s (%d lines)\n  log: %s\n", seed, why, path, strings.Count(src, "\n"), logPath)
+			fmt.Printf("FAIL seed %d: %s%s\n  program: %s (%d lines)\n  log: %s\n", seed, why, cause, path, strings.Count(src, "\n"), logPath)
 			mu.Unlock()
 		}()
 	}
@@ -852,6 +883,61 @@ func main() {
 	if fails > 0 {
 		os.Exit(1)
 	}
+}
+
+// defaultOnSwitches returns the switches that are on by default (internal/envtab), each of
+// which =0 turns off. New switches join on their own.
+func defaultOnSwitches() []string {
+	var out []string
+	for _, v := range envtab.Table {
+		if v.Kind == envtab.Switch && v.Default == "on" {
+			out = append(out, v.Name)
+		}
+	}
+	return out
+}
+
+// cause rebuilds src in mode m once with each default-on switch set to 0 and names the
+// switches that make the difference go away. For a -release difference it also tries -O 2.
+// "" when stock Go rejects the program or src no longer differs.
+func (rn *runner) cause(src string, m mode) string {
+	rn.mu.Lock()
+	rn.n++
+	id := rn.n
+	rn.mu.Unlock()
+	dir := filepath.Join(rn.work, fmt.Sprint("c", id))
+	os.MkdirAll(dir, 0o755)
+	defer os.RemoveAll(dir)
+	file := filepath.Join(dir, "p.go")
+	os.WriteFile(file, []byte(src), 0o644)
+	if ref, bad := sh(2*time.Minute, rn.root, nil, "go", "build", "-o", filepath.Join(dir, "ref"), file); bad != "" || ref.code != 0 {
+		return ""
+	}
+	want, bad := sh(10*time.Second, dir, nil, filepath.Join(dir, "ref"))
+	if bad != "" {
+		return ""
+	}
+	if why, _ := rn.checkMode(dir, file, m, want); why == "" {
+		return ""
+	}
+	var off []string
+	for _, s := range defaultOnSwitches() {
+		if why, _ := rn.checkMode(dir, file, m, want, s+"=0"); why == "" {
+			off = append(off, s)
+		}
+	}
+	c := "cause: no default-on switch (the base code generation)"
+	if len(off) > 0 {
+		c = "cause: " + strings.Join(off, ", ") + " (passes with =0)"
+	}
+	if slices.Contains(m.args, "-release") {
+		if why, _ := rn.checkMode(dir, file, mode{"O2", []string{"-O", "2"}}, want); why == "" {
+			c += "; passes at -O 2"
+		} else {
+			c += "; fails at -O 2 too"
+		}
+	}
+	return c
 }
 
 // buildInterp builds tests/fuzz/interp into work and finds the interpreter's standard

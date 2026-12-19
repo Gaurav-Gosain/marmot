@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	gotypes "go/types"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -128,6 +129,25 @@ func TestShrinkKeepsSide(t *testing.T) {
 	for why, want := range map[string]string{"lowering: x": "lowering", "ssa or front end: dev: y": "ssa or front end", "stdout differs": "", "": ""} {
 		if s := sideOf(why); s != want {
 			t.Errorf("sideOf(%q) = %q, want %q", why, s, want)
+		}
+	}
+}
+
+// -cause reads its switches from internal/envtab. An empty list would make every cause read
+// "no default-on switch", so the test fails when the table yields none.
+func TestDefaultOnSwitches(t *testing.T) {
+	sw := defaultOnSwitches()
+	if len(sw) == 0 {
+		t.Fatal("internal/envtab lists no switch that is on by default")
+	}
+	for _, s := range sw {
+		if !strings.HasPrefix(s, "MARMOT_") {
+			t.Errorf("switch %q has no MARMOT_ prefix", s)
+		}
+	}
+	for _, want := range []string{"MARMOT_DEADINIT", "MARMOT_MAPLIT_ALL"} {
+		if !slices.Contains(sw, want) {
+			t.Errorf("the switches lack %s: %v", want, sw)
 		}
 	}
 }
