@@ -13,7 +13,9 @@ import "fmt"
 // MARMOT_CTORSLOT: a constructor that returns one fresh pointer-free object (or nil) builds it in
 // a slot of a caller that keeps the result in its frame. newCt and newCt2 (which calls newCt)
 // are such constructors. ctLoop calls newCtPart in a loop and changes a field that the
-// constructor leaves zero, so a slot that is not zeroed before each call shows.
+// constructor leaves zero, so a slot that is not zeroed before each call shows. newCtChain
+// allocates in a loop and reads the last object when it builds the next one, so it must not be
+// a slot constructor: one slot would hold both objects.
 //
 // MARMOT_APPENDMAKE: append(s, make([]T, n)...) extends s by n zeroed elements without the
 // temporary. amGrow appends into spare capacity that holds old values, so the new elements must
@@ -81,6 +83,27 @@ func (g *gen) shapeDecls() []string {
 	g.emit("func newCt2(a int) *ctPoint { return newCt(a, a+1) }")
 	g.emit("")
 	g.emit("func newCtPart(a int) *ctPoint { return &ctPoint{x: a} }")
+	g.emit("")
+	g.emit("func newCtChain(n int) *ctPoint {")
+	g.emit("\tvar last *ctPoint")
+	g.emit("\tfor i := 0; i < n; i++ {")
+	g.emit("\t\tq := &ctPoint{x: i + 1}")
+	g.emit("\t\tif last != nil {")
+	g.emit("\t\t\tq.y = last.x + last.y")
+	g.emit("\t\t\tq.z = last.z*2 + 1")
+	g.emit("\t\t}")
+	g.emit("\t\tlast = q")
+	g.emit("\t}")
+	g.emit("\treturn last")
+	g.emit("}")
+	g.emit("")
+	g.emit("func ctChain(n int) int {")
+	g.emit("\tp := newCtChain(n)")
+	g.emit("\tif p == nil {")
+	g.emit("\t\treturn -1")
+	g.emit("\t}")
+	g.emit("\treturn p.x*10000 + p.y*100 + p.z")
+	g.emit("}")
 	g.emit("")
 	g.emit("func ctUse(a, b int) int {")
 	g.emit("\tp := newCt(a, b)")
@@ -242,6 +265,6 @@ func (g *gen) shapeDecls() []string {
 		"for i := range rgT {", fmt.Sprintf("\trgT[i] = i*%d + 1", 1+g.r.Intn(7)), "}",
 		fmt.Sprintf("println(\"rg\", rgIdx(&[16]int{%d, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, %d), rgIdx(&[16]int{}, %d))", g.r.Intn(50), g.r.Intn(16), 16+g.r.Intn(16)),
 		fmt.Sprintf("println(\"pc\", pcSum(pcMix(pcMix(pcS{}, %d), %d)))", g.r.Intn(100), g.r.Intn(100)),
-		fmt.Sprintf("println(\"ct\", ctUse(%d, %d), ctUse(%d, %d), ctLoop(%d))", g.r.Intn(200)-20, g.r.Intn(200), g.r.Intn(200), g.r.Intn(200), 2+g.r.Intn(6)),
+		fmt.Sprintf("println(\"ct\", ctUse(%d, %d), ctUse(%d, %d), ctLoop(%d), ctChain(%d))", g.r.Intn(200)-20, g.r.Intn(200), g.r.Intn(200), g.r.Intn(200), 2+g.r.Intn(6), 2+g.r.Intn(6)),
 	}
 }
