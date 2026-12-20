@@ -118,7 +118,11 @@ type pkgMeta struct {
 	APIHash string `json:",omitempty"`
 	// GenericAPI: the API exposes generic code (genapi.Exposed), so
 	// importers may compile instances of it.
-	GenericAPI  bool `json:",omitempty"`
+	GenericAPI bool `json:",omitempty"`
+	// GenHash (genHash) keys what dependents compile from the generic
+	// code: set with GenericAPI. A meta without it (an older cache entry)
+	// keys by the package's whole source instead.
+	GenHash     string `json:",omitempty"`
 	Generic     bool
 	Facts       *Facts
 	GenericDeps []string `json:",omitempty"` // packages whose generics this package instantiates
@@ -240,7 +244,10 @@ func (st *incrState) apiKeyOf(p *packages.Package, m *pkgMeta) {
 	fmt.Fprintf(h, "api v1 %s\n%s\n%s\n", p.PkgPath, api, facts)
 	g := sha256.New()
 	fmt.Fprintf(g, "gen v1 %s\n", p.PkgPath)
-	if m.GenericAPI || (m.APIHash == "" && m.Generic) {
+	switch {
+	case m.GenericAPI && m.GenHash != "":
+		fmt.Fprintf(g, "generic code %s\n", m.GenHash)
+	case m.GenericAPI || (m.APIHash == "" && m.Generic):
 		fmt.Fprintf(g, "generic %s\n", st.srcKeys[p])
 	}
 	for _, path := range sortedImports(p) {
@@ -963,6 +970,9 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 	st.mu.Unlock()
 	p.Types, p.TypesInfo, p.Syntax, p.Fset, p.TypesSizes = tpkg, info, files, st.fset, st.sizes
 	nm := &pkgMeta{Generic: hasGenerics(tpkg), GenericAPI: genapi.Exposed(tpkg), Facts: factsOf(p, files)}
+	if nm.GenericAPI {
+		nm.GenHash = genHash(st.fset, files)
+	}
 	reflectUses(p, info, nm.Facts)
 	nm.GenericDeps, nm.GenericDepsG = genericDeps(tpkg, info, files)
 	needCode := !cached || (st.needSrc != nil && st.needSrc(p, k))
@@ -987,6 +997,10 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 		// Same key, same export data; writing it again could change its
 		// hash (export data is not byte-stable) and so every importer's key.
 		nm.ExportHash, nm.APIHash = m.ExportHash, m.APIHash
+		// And the stored GenHash, empty in an older entry: a package
+		// loaded from export data reads that one, and both loads must
+		// give dependents the same key.
+		nm.GenHash = m.GenHash
 	} else {
 		// Writing export data only reads the type-checked package, so
 		// packages write theirs in parallel.
