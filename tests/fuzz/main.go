@@ -1010,8 +1010,9 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 		hits[mn], viaStd[mn] = map[string]int{}, map[string]bool{}
 		c1, c2 := do(ctl, m, mn+"-a"), do(ctl, m, mn+"-b")
 		if !c1.ok || c1.exe != c2.exe {
-			fmt.Fprintf(os.Stderr, "coverage: %s: the control program does not build the same twice\n", mn)
-			continue
+			// Without the control, no count can be trusted: stop.
+			fmt.Fprintf(os.Stderr, "fuzz: -coverage: %s: the control program does not build, or not the same twice\n", mn)
+			os.Exit(2)
 		}
 		each(func(p *prog) {
 			b1, b2 := do(p, m, mn+"-a"), do(p, m, mn+"-b")
@@ -1027,6 +1028,11 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 				mu.Unlock()
 			}
 		})
+		if used[mn]*2 < len(progs) {
+			// A generator that writes programs that do not build makes every switch look blind.
+			fmt.Fprintf(os.Stderr, "fuzz: -coverage: %s: only %d of %d programs build the same twice\n", mn, used[mn], len(progs))
+			os.Exit(2)
+		}
 		for _, s := range switches {
 			std := do(ctl, m, mn+"-s", s+"=0").exe != c1.exe
 			viaStd[mn][s] = std
