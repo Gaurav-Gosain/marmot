@@ -72,6 +72,9 @@ void readDwarf(const llvm::object::ObjectFile &obj, unsigned version, Table &t);
 // a function with a name and no lines (C and assembly code), so the range of
 // the function before it ends there.
 void addTextSymbols(const llvm::object::ObjectFile &obj, Table &t);
+// The LLVM stack maps of a linked ELF binary's functions
+// (.debug_marmot_smaps, MARMOT_STACKMAPS_LLVM), after addTextSymbols.
+void addStackMaps(const llvm::object::ObjectFile &obj, Table &t);
 // The same from text symbols already read: address -> name, section end.
 void addTextSymbols(std::map<uint64_t, std::pair<std::string, uint64_t>> &syms, Table &t);
 

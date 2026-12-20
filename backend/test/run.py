@@ -131,6 +131,7 @@ def tool_path(sub, name):
 SUBST = [
     ("%backend", os.path.join(TOOLS, "marmot-backend")),
     ("%marmot-opt", os.path.join(TOOLS, "marmot-opt")),
+    ("%marmot-smaps-mir", os.path.join(TOOLS, "marmot-smaps-mir")),
     # marmot through the backend under test (after %marmot-opt, which it
     # prefixes); use it instead of a path to build/bin/marmot.
     ("%marmot", "env MARMOT_ROOT=" + MARMOT_ROOT_DIR + " " +

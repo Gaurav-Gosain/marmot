@@ -836,6 +836,7 @@ void sched_each_slot(void (*f)(void *v));
 // World stopped: some running thread stopped by signal, not at a call.
 bool sched_any_sigstop(void);
 extern bool sm_check;
+extern bool sm_poison;
 extern sm_excl *sm_ex;
 extern uint32_t sm_nex;
 

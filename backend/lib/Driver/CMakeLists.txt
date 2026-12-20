@@ -11,6 +11,7 @@ add_library(MarmotDriver STATIC
   IRStats.cpp
   LoopNFAlign.cpp
   ParkClear.cpp
+  StackMapsLLVM.cpp
   Pipeline.cpp
   RuntimeBitcode.cpp
   Targets.cpp

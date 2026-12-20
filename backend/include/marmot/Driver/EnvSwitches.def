@@ -59,6 +59,8 @@ MARMOT_ENV_KEY(MARMOT_TIER0_LOOPINV)
 MARMOT_ENV_KEY(MARMOT_TIER0_EDGESTUB)
 MARMOT_ENV_KEY(MARMOT_TIER0_INLCONST)
 MARMOT_ENV_KEY(MARMOT_STACKMAPS)
+// Stack maps for LLVM-compiled functions (StackMapsLLVM.cpp).
+MARMOT_ENV_KEY(MARMOT_STACKMAPS_LLVM)
 // pc table fragments of ELF objects take functions from the symbol table (Pcln.cpp).
 MARMOT_ENV_KEY(MARMOT_PCLN_SYMFUNCS)
 // splitModule names a module without an external definition by its definitions (WholeProgram.cpp).

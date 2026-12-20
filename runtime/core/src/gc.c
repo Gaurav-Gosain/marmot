@@ -2504,6 +2504,7 @@ void gc_init(void) {
   if (gc_trace_go && !gc_trace) gc_trace = 1;
   const char *smc = rt_getenv("MARMOT_STACKMAPS_CHECK");
   sm_check = smc && *smc == '1';
+  sm_poison = smc && *smc == 'p';  // poison: no report, the words are overwritten
   const char *v = rt_getenv("MARMOT_GC_VERIFY");
   gc_verify = v && *v == '1';
 #if !RT_OS_WASI

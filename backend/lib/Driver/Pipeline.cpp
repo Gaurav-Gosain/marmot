@@ -142,6 +142,7 @@ struct RaceScopePass : llvm::PassInfoMixin<RaceScopePass> {
 // reports whether the pass is on (MARMOT_PARKCLEAR=0 turns it off).
 bool marmotParkClearLinked();
 bool marmotLoopNFAlignLinked();
+void marmotStackMapsLLVMMark(llvm::Module &m);
 // CardStub.cpp: marmot.card calls become stub calls in inline asm.
 bool marmotLowerCardStubs(llvm::Module &m);
 bool marmotWasmFrames(llvm::Module &m);      // WasmFrames.cpp
@@ -1666,6 +1667,7 @@ bool optimizeAndEmit(llvm::Module &lmod, llvm::TargetMachine &tm, const std::str
       llvm::legacy::PassManager cg;
       (void)marmotParkClearLinked(); // registers the park clear pass (ParkClear.cpp)
       (void)marmotLoopNFAlignLinked(); // MARMOT_LOOPNF_ALIGN (LoopNFAlign.cpp)
+      marmotStackMapsLLVMMark(lmod); // MARMOT_STACKMAPS_LLVM (StackMapsLLVM.cpp)
       auto ft = opts.emit == Emit::Obj ? llvm::CodeGenFileType::ObjectFile
                                        : llvm::CodeGenFileType::AssemblyFile;
       if (tm.addPassesToEmitFile(cg, bos, nullptr, ft))

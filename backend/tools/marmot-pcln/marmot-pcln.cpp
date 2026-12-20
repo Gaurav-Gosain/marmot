@@ -769,6 +769,7 @@ int main(int argc, char **argv) {
   pcln::addTextSymbols(obj, t);
   if (baseBin.getBinary())
     pcln::addTextSymbols(*baseBin.getBinary(), t);
+  pcln::addStackMaps(obj, t);
   if (int rc = writeDwarfDir(t, quantumOf(obj), obj))
     return rc;
   markWrappers(t);

@@ -3149,6 +3149,16 @@ uint64_t sched_progress(void) {
 // after the mark the collector reports those whose object nobody else kept
 // (gc.c, stackmap_check) and keeps them alive.
 RT_DATA bool sm_check;
+// MARMOT_STACKMAPS_CHECK=poison: each word a stack map leaves out is
+// overwritten with a value that faults as an address (no report: a report
+// names words that may well be dead). A map only
+// leaves out words whose values the code no longer reads, so a word it
+// leaves out wrongly turns into a crash (or a wrong result) at its next use
+// instead of a heap object freed under a live pointer, which stays silent
+// until the memory is reused. Save slots skipped by the save-area rule keep
+// their values: they can hold a live non-pointer of the owner.
+RT_DATA bool sm_poison;
+#define SM_POISON ((uintptr_t)0xbad0bad0bad0bad0ull)
 RT_ROOT sm_excl *sm_ex;
 RT_DATA uint32_t sm_nex;
 #define SM_EXCL_MAX 65536
@@ -3261,8 +3271,9 @@ static void scan_frames(uintptr_t lo, uintptr_t hi, uintptr_t fp, uintptr_t pc,
         bool sk = f->skip && skipped(f, a);
         if (!sk && (f->bits[w / 8] >> (w % 8) & 1)) {
           scan(a, a + 8);
-        } else if (UNLIKELY(sm_check)) {
-          sm_record(a, f->pc, ffp, sk ? 2 : 1);
+        } else if (UNLIKELY(sm_check | sm_poison)) {
+          if (sm_check) sm_record(a, f->pc, ffp, sk ? 2 : 1);
+          if (sm_poison && !sk) *(uintptr_t *)a = SM_POISON;
         }
       }
       cur = ffp;  // the frame record (saved fp and return address) holds no heap pointer

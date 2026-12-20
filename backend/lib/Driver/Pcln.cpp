@@ -1,12 +1,15 @@
 // Pcln.cpp: see Pcln.h.
 #include "marmot/Driver/Pcln.h"
 
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/DebugInfo/DWARF/DWARFContext.h"
 #include "llvm/Object/ELFObjectFile.h"
 #include "llvm/Object/MachO.h"
 #include "llvm/Object/ObjectFile.h"
+#include "llvm/Support/Endian.h"
 #include "llvm/Support/FileSystem.h"
+#include "llvm/Support/LEB128.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/SHA1.h"
@@ -17,6 +20,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #ifdef __APPLE__
 #include <fcntl.h>
 #include <sys/clonefile.h>
@@ -244,6 +248,114 @@ std::vector<Raw> objectFunctions(const ObjectFile &obj) {
 
 } // namespace
 
+// Stack maps of LLVM functions (StackMapsLLVM.cpp, MARMOT_STACKMAPS_LLVM),
+// in a section that no loaded segment holds: ELF .debug_marmot_smaps (the
+// linker keeps it, so the table builder reads it from the linked binary,
+// and strip removes it), Mach-O __DWARF,__marmot_smaps (the linker drops
+// it: fragments carry the maps). Per function: uleb name length, the name of
+// its symbol, uleb maps, per map uleb words and its bytes, uleb sites, per
+// site a 4-byte little-endian offset of the return address from the
+// function start and uleb map index.
+struct SmapsFn {
+  std::string name;
+  std::vector<StackMap> maps;
+  std::vector<std::pair<uint64_t, uint32_t>> sites;
+};
+
+static bool readSmaps(const ObjectFile &obj, std::vector<SmapsFn> &out, std::string &err) {
+  for (const SectionRef &sec : obj.sections()) {
+    Expected<StringRef> sn = sec.getName();
+    if (!sn) {
+      consumeError(sn.takeError());
+      continue;
+    }
+    if (*sn != ".debug_marmot_smaps" && *sn != "__marmot_smaps")
+      continue;
+    Expected<StringRef> data = sec.getContents();
+    if (!data) {
+      err = toString(data.takeError());
+      return false;
+    }
+    const uint8_t *p = data->bytes_begin(), *end = data->bytes_end();
+    bool bad = false;
+    auto uleb = [&]() -> uint64_t {
+      unsigned n = 0;
+      const char *e = nullptr;
+      uint64_t v = decodeULEB128(p, &n, end, &e);
+      if (e) {
+        bad = true;
+        return 0;
+      }
+      p += n;
+      return v;
+    };
+    while (p < end && !bad) {
+      SmapsFn s;
+      uint64_t nl = uleb();
+      if (bad || nl > uint64_t(end - p)) {
+        bad = true;
+        break;
+      }
+      s.name.assign(reinterpret_cast<const char *>(p), nl);
+      p += nl;
+      uint64_t nmaps = uleb();
+      for (uint64_t k = 0; k < nmaps && !bad; k++) {
+        StackMap m;
+        uint64_t nw = uleb(), nb = (nw + 7) / 8;
+        if (bad || nb > uint64_t(end - p)) {
+          bad = true;
+          break;
+        }
+        m.nwords = uint32_t(nw);
+        m.bits.assign(reinterpret_cast<const char *>(p), nb);
+        p += nb;
+        s.maps.push_back(std::move(m));
+      }
+      uint64_t nsites = uleb();
+      for (uint64_t k = 0; k < nsites && !bad; k++) {
+        if (end - p < 4) {
+          bad = true;
+          break;
+        }
+        uint32_t off = support::endian::read32le(p);
+        p += 4;
+        uint64_t id = uleb();
+        if (id >= s.maps.size())
+          bad = true;
+        s.sites.push_back({off, uint32_t(id)});
+      }
+      if (!bad)
+        out.push_back(std::move(s));
+    }
+    if (bad) {
+      err = "bad " + sn->str() + " section";
+      return false;
+    }
+  }
+  return true;
+}
+
+// The symbols of obj by name: section index and address. A name that two
+// symbols at different addresses carry maps to address UINT64_MAX.
+static std::map<std::string, std::pair<uint64_t, uint64_t>, std::less<>> symbolsByName(const ObjectFile &obj) {
+  std::map<std::string, std::pair<uint64_t, uint64_t>, std::less<>> at;
+  for (const SymbolRef &sym : obj.symbols()) {
+    auto name = sym.getName();
+    auto addr = sym.getAddress();
+    auto ssec = sym.getSection();
+    if (!name || !addr || !ssec || *ssec == obj.section_end()) {
+      consumeError(name.takeError());
+      consumeError(addr.takeError());
+      consumeError(ssec.takeError());
+      continue;
+    }
+    auto [it, fresh] = at.try_emplace(name->str(), (*ssec)->getIndex(), *addr);
+    if (!fresh && (it->second.first != (*ssec)->getIndex() || it->second.second != *addr))
+      it->second.second = UINT64_MAX;
+  }
+  return at;
+}
+
 void readDwarf(const ObjectFile &obj, unsigned version, Table &t) {
   std::unique_ptr<DWARFContext> dwarf = DWARFContext::create(obj);
   std::vector<Raw> raws;
@@ -259,6 +371,43 @@ void readDwarf(const ObjectFile &obj, unsigned version, Table &t) {
       continue;
     }
     t.funcs[r.lo] = std::move(r.f);
+  }
+}
+
+// Stack maps from a linked ELF binary: after addTextSymbols, since the
+// functions of line-tables-only DWARF come from the symbol table. Two
+// records for one function (a function the linker folded) must agree, or
+// it keeps no maps.
+void addStackMaps(const ObjectFile &obj, Table &t) {
+  std::vector<SmapsFn> smaps;
+  if (std::string err; !readSmaps(obj, smaps, err)) {
+    errs() << "marmot-pcln: " << err << ": no stack maps\n";
+    return;
+  }
+  if (smaps.empty())
+    return;
+  auto symAt = symbolsByName(obj);
+  std::set<uint64_t> conflict;
+  for (SmapsFn &s : smaps) {
+    auto it = symAt.find(s.name);
+    if (it == symAt.end() || it->second.second == UINT64_MAX)
+      continue;
+    auto fit = t.funcs.find(it->second.second);
+    if (fit == t.funcs.end() || conflict.count(fit->first))
+      continue;
+    Func &f = fit->second;
+    if (!f.maps.empty() || !f.sites.empty()) {
+      bool same = f.sites == s.sites && f.maps.size() == s.maps.size();
+      for (size_t k = 0; same && k < f.maps.size(); k++)
+        same = f.maps[k].nwords == s.maps[k].nwords && f.maps[k].bits == s.maps[k].bits;
+      if (!same) {
+        f.maps.clear(), f.sites.clear();
+        conflict.insert(fit->first);
+      }
+      continue;
+    }
+    f.maps = std::move(s.maps);
+    f.sites = std::move(s.sites);
   }
 }
 
@@ -399,6 +548,29 @@ bool makeFragment(MemoryBufferRef object, unsigned version, std::string &out,
         r.f.name = it->second;
     }
   }
+  // Stack maps of LLVM functions: they become the function's M and S lines.
+  std::map<const Raw *, std::string> smLines;
+  std::vector<SmapsFn> smaps;
+  if (!readSmaps(**objOr, smaps, err))
+    return false;
+  if (!smaps.empty()) {
+    auto symAt = symbolsByName(**objOr);
+    for (SmapsFn &s : smaps) {
+      auto it = symAt.find(s.name);
+      if (it == symAt.end() || it->second.second == UINT64_MAX)
+        continue;  // no symbol, or two: the function keeps no maps (scanned whole)
+      std::string lines;
+      for (const StackMap &m : s.maps)
+        lines += "M\t" + std::to_string(m.nwords) + "\t" + toHex(m.bits, true) + "\n";
+      for (auto &[off, id] : s.sites)
+        lines += "S\t" + std::to_string(off) + "\t" + std::to_string(id) + "\n";
+      for (const Raw &r : raws)
+        if (r.lo == it->second.second && (!elfObject || r.sec == it->second.first)) {
+          smLines[&r] += lines;
+          break;
+        }
+    }
+  }
   raw_string_ostream os(out);
   for (const std::string &f : files)
     os << "P\t" << f << "\n";
@@ -420,6 +592,8 @@ bool makeFragment(MemoryBufferRef object, unsigned version, std::string &out,
       for (auto &[a, b] : in.ranges)
         os << "G\t" << (a - r.lo) << "\t" << (b - r.lo) << "\n";
     }
+    if (auto it = smLines.find(&r); it != smLines.end())
+      os << it->second;
   }
   return true;
 }

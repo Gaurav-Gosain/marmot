@@ -1,0 +1,231 @@
+# Hand-written x86-64 MIR, one function per kind of frame access the LLVM
+# stack map pass (StackMapsLLVM.cpp) classifies (llvm-stackmaps-kinds.mlir).
+# Slot 0 is an 8-byte spill slot; buf is a 16-byte stack object.
+--- |
+  target triple = "x86_64-unknown-linux-gnu"
+
+  declare void @g()
+
+  define void @def_dead() #0 gc "marmot-maps" {
+    ret void
+  }
+  define void @rmw() #0 gc "marmot-maps" {
+    ret void
+  }
+  define void @partial() #0 gc "marmot-maps" {
+    ret void
+  }
+  define void @opaque() #0 gc "marmot-maps" {
+    ret void
+  }
+  define void @asm() #0 gc "marmot-maps" {
+    ret void
+  }
+  define void @nommo() #0 gc "marmot-maps" {
+    ret void
+  }
+  define void @unplaced(ptr %p) #0 gc "marmot-maps" {
+    ret void
+  }
+  define void @unknown() #0 gc "marmot-maps" {
+    ret void
+  }
+
+  define void @objects() #0 gc "marmot-maps" {
+    %buf = alloca [16 x i8], align 8
+    ret void
+  }
+
+  define void @objaddr() #0 gc "marmot-maps" {
+    %buf = alloca [16 x i8], align 8
+    ret void
+  }
+
+  attributes #0 = { "frame-pointer"="all" }
+...
+---
+name: def_dead
+tracksRegLiveness: false
+noVRegs: true
+frameInfo:
+  stackSize: 24
+  maxAlignment: 8
+  adjustsStack: true
+  hasCalls: true
+stack:
+  - { id: 0, type: spill-slot, offset: -24, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    MOV64mr $rbp, 1, $noreg, -8, $noreg, $rbx :: (store (s64) into %stack.0)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    $rax = MOV64rm $rbp, 1, $noreg, -8, $noreg :: (load (s64) from %stack.0)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    RET64
+...
+---
+name: rmw
+tracksRegLiveness: false
+noVRegs: true
+frameInfo:
+  stackSize: 24
+  maxAlignment: 8
+  adjustsStack: true
+  hasCalls: true
+stack:
+  - { id: 0, type: spill-slot, offset: -24, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    MOV64mi32 $rbp, 1, $noreg, -8, $noreg, 0 :: (store (s64) into %stack.0)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    ADD64mi32 $rbp, 1, $noreg, -8, $noreg, 2, implicit-def dead $eflags :: (store (s64) into %stack.0)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    $rax = MOV64rm $rbp, 1, $noreg, -8, $noreg :: (load (s64) from %stack.0)
+    RET64
+...
+---
+name: partial
+tracksRegLiveness: false
+noVRegs: true
+frameInfo:
+  stackSize: 24
+  maxAlignment: 8
+  adjustsStack: true
+  hasCalls: true
+stack:
+  - { id: 0, type: spill-slot, offset: -24, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    MOV64mr $rbp, 1, $noreg, -8, $noreg, $rbx :: (store (s64) into %stack.0)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    MOV32mr $rbp, 1, $noreg, -8, $noreg, $eax :: (store (s32) into %stack.0)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    $rax = MOV64rm $rbp, 1, $noreg, -8, $noreg :: (load (s64) from %stack.0)
+    RET64
+...
+---
+name: opaque
+tracksRegLiveness: false
+noVRegs: true
+frameInfo:
+  stackSize: 24
+  maxAlignment: 8
+  adjustsStack: true
+  hasCalls: true
+stack:
+  - { id: 0, type: spill-slot, offset: -24, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    MOV64mr $rbp, 1, $noreg, -8, $noreg, $rbx :: (store (s64) into %stack.0)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    INLINEASM &"", 17 /* sideeffect maystore attdialect */ :: (store (s64) into %stack.0)
+    RET64
+...
+---
+name: asm
+tracksRegLiveness: false
+noVRegs: true
+frameInfo:
+  stackSize: 24
+  maxAlignment: 8
+  adjustsStack: true
+  hasCalls: true
+stack:
+  - { id: 0, type: spill-slot, offset: -24, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    MOV64mr $rbp, 1, $noreg, -8, $noreg, $rbx :: (store (s64) into %stack.0)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    INLINEASM &"", 1 /* sideeffect attdialect */
+    RET64
+...
+---
+name: nommo
+tracksRegLiveness: false
+noVRegs: true
+frameInfo:
+  stackSize: 24
+  maxAlignment: 8
+  adjustsStack: true
+  hasCalls: true
+stack:
+  - { id: 0, type: spill-slot, offset: -24, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    MOV64mr $rbp, 1, $noreg, -8, $noreg, $rbx :: (store (s64) into %stack.0)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    MOV64mr $rbp, 1, $noreg, -8, $noreg, $rax
+    RET64
+...
+---
+name: unplaced
+tracksRegLiveness: false
+noVRegs: true
+frameInfo:
+  stackSize: 24
+  maxAlignment: 8
+  adjustsStack: true
+  hasCalls: true
+stack:
+  - { id: 0, type: spill-slot, offset: -24, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    MOV64mr $rbp, 1, $noreg, -8, $noreg, $rbx :: (store (s64) into %stack.0)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    MOV64mr $rbp, 1, $noreg, -8, $noreg, $rax :: (store (s64) into %ir.p)
+    RET64
+...
+---
+name: unknown
+tracksRegLiveness: false
+noVRegs: true
+frameInfo:
+  stackSize: 24
+  maxAlignment: 8
+  adjustsStack: true
+  hasCalls: true
+stack:
+  - { id: 0, type: spill-slot, offset: -24, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    MOV64mr $rbp, 1, $noreg, -8, $noreg, $rbx :: (store (s64) into %stack.0)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    MOV64mr $rdi, 1, $noreg, 0, $noreg, $rax :: (store (s64))
+    RET64
+...
+---
+name: objects
+tracksRegLiveness: false
+noVRegs: true
+frameInfo:
+  stackSize: 24
+  maxAlignment: 8
+  adjustsStack: true
+  hasCalls: true
+stack:
+  - { id: 0, name: buf, type: default, offset: -40, size: 16, alignment: 8 }
+body: |
+  bb.0:
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    MOV64mr $rbp, 1, $noreg, -24, $noreg, $rax :: (store (s64) into %ir.buf)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    RET64
+...
+---
+name: objaddr
+tracksRegLiveness: false
+noVRegs: true
+frameInfo:
+  stackSize: 24
+  maxAlignment: 8
+  adjustsStack: true
+  hasCalls: true
+stack:
+  - { id: 0, name: buf, type: default, offset: -40, size: 16, alignment: 8 }
+body: |
+  bb.0:
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    $rdi = LEA64r $rbp, 1, $noreg, -24, $noreg
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    RET64
+...
