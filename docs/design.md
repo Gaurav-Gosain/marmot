@@ -138,7 +138,9 @@ A fast compiler is only useful if its output is right. marmot is checked in thre
   and the output and exit status must match. A fuzzer generates more programs at random.
   With `-interp`, the fuzzer also runs each program with the go/ssa interpreter, on the same
   SSA that marmot compiles. When marmot differs from Go and the interpreter agrees with Go,
-  the fault is in marmot's code generation.
+  the fault is in marmot's code generation. Once a week, `-coverage` turns off each default
+  optimization in turn and lists the ones that change no generated program. A new generator
+  shape closes each gap.
 - **Review of every optimization.** Each optimization is switched on by default only after its
   rule is written down and it passes the whole suite with the optimization forced on.
 - **Proofs.** The rules behind the riskier optimizations (bounds check removal, loop

@@ -1,0 +1,4 @@
+# Weekly checks for linux/amd64. Run each line from the root of a private tree
+# after a native build. One command per line. A nonzero exit is a failure.
+go run ./tests/fuzz -coverage 12 -modes dev,release
+go run ./tests/fuzz -interp -coverage 8 -seed 300 -modes dev,release

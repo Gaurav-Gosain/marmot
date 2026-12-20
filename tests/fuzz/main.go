@@ -1047,6 +1047,67 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 		}
 	}
 	fmt.Print(coverageTable(switches, ms, hits, viaStd, used))
+	allow, err := coverageAllow(filepath.Join(rn.root, "tests", "fuzz", "coverage_allow.txt"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "fuzz:", err)
+		os.Exit(2)
+	}
+	if bad := coverageCheck(switches, hits, allow); len(bad) > 0 {
+		for _, b := range bad {
+			fmt.Println(b)
+		}
+		os.Exit(1)
+	}
+}
+
+// coverageAllow reads tests/fuzz/coverage_allow.txt: a switch and a reason per line.
+func coverageAllow(path string) (map[string]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	on := defaultOnSwitches()
+	allow := map[string]string{}
+	for i, l := range strings.Split(string(data), "\n") {
+		if l = strings.TrimSpace(l); l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		name, reason, _ := strings.Cut(l, " ")
+		switch {
+		case strings.TrimSpace(reason) == "":
+			return nil, fmt.Errorf("%s:%d: %s has no reason", path, i+1, name)
+		case !slices.Contains(on, name):
+			return nil, fmt.Errorf("%s:%d: %s is not a default-on switch in internal/envtab", path, i+1, name)
+		case allow[name] != "":
+			return nil, fmt.Errorf("%s:%d: %s is listed twice", path, i+1, name)
+		}
+		allow[name] = reason
+	}
+	return allow, nil
+}
+
+// coverageCheck returns a FAIL line for each switch that changes no program and is not in the
+// allow file, and a note for each listed switch that changes a program.
+func coverageCheck(switches []string, hits map[string]map[string]int, allow map[string]string) []string {
+	var out []string
+	fails := false
+	for _, s := range switches {
+		n := 0
+		for _, h := range hits {
+			n += h[s]
+		}
+		switch _, ok := allow[s]; {
+		case n == 0 && !ok:
+			out = append(out, "FAIL coverage: "+s+" changes no program, and coverage_allow.txt does not list it")
+			fails = true
+		case n > 0 && ok:
+			out = append(out, fmt.Sprintf("note coverage: %s changes %d programs: remove its line from coverage_allow.txt", s, n))
+		}
+	}
+	if !fails {
+		return nil
+	}
+	return out
 }
 
 // covCacheMB is the cache size for -coverage: it keeps the standard library of every switch.

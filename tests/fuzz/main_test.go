@@ -229,3 +229,23 @@ func TestControlProgram(t *testing.T) {
 	defer func() { *flExt2, *flIntp = old2, oldI }()
 	check("interp")
 }
+
+// Every line of coverage_allow.txt names a default-on switch and gives a reason, and the check
+// fails only for a blind switch that the file does not list.
+func TestCoverageAllow(t *testing.T) {
+	allow, err := coverageAllow("coverage_allow.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allow) == 0 {
+		t.Fatal("coverage_allow.txt lists no switch")
+	}
+	hits := map[string]map[string]int{"dev": {"MARMOT_DEADINIT": 3}}
+	if bad := coverageCheck([]string{"MARMOT_DEADINIT", "MARMOT_GPU_METAL"}, hits, allow); bad != nil {
+		t.Errorf("a hit switch and a listed blind switch fail: %v", bad)
+	}
+	bad := coverageCheck([]string{"MARMOT_DEADINIT"}, map[string]map[string]int{}, allow)
+	if len(bad) != 1 || !strings.Contains(bad[0], "FAIL coverage: MARMOT_DEADINIT") {
+		t.Errorf("a blind switch that the file does not list passes: %v", bad)
+	}
+}
