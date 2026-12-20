@@ -385,7 +385,8 @@ func program(seed int64) string {
 	g.emit("")
 	var dataReads []string
 	if *flExt3 {
-		dataReads = g.dataDecls() // gen5.go
+		dataReads = g.dataDecls()                        // gen5.go
+		dataReads = append(dataReads, g.shapeDecls()...) // gen6.go
 	}
 	g.emit("func main() {")
 	g.ind = 1
