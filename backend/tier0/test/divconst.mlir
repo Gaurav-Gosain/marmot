@@ -380,184 +380,184 @@ module {
   llvm.func @urem32_4294967295(%x: i32) -> i32 { %c = llvm.mlir.constant(-1 : i32) : i32
     %r = llvm.urem %x, %c : i32
     llvm.return %r : i32 }
-  llvm.func @sdiv16_2(%x: i16) -> i16 { %c = llvm.mlir.constant(2 : i16) : i16
+  llvm.func @sdiv16_2(%x: i16 {llvm.signext}) -> (i16 {llvm.signext}) { %c = llvm.mlir.constant(2 : i16) : i16
     %r = llvm.sdiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @sdiv16_3(%x: i16) -> i16 { %c = llvm.mlir.constant(3 : i16) : i16
+  llvm.func @sdiv16_3(%x: i16 {llvm.signext}) -> (i16 {llvm.signext}) { %c = llvm.mlir.constant(3 : i16) : i16
     %r = llvm.sdiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @sdiv16_7(%x: i16) -> i16 { %c = llvm.mlir.constant(7 : i16) : i16
+  llvm.func @sdiv16_7(%x: i16 {llvm.signext}) -> (i16 {llvm.signext}) { %c = llvm.mlir.constant(7 : i16) : i16
     %r = llvm.sdiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @sdiv16_10(%x: i16) -> i16 { %c = llvm.mlir.constant(10 : i16) : i16
+  llvm.func @sdiv16_10(%x: i16 {llvm.signext}) -> (i16 {llvm.signext}) { %c = llvm.mlir.constant(10 : i16) : i16
     %r = llvm.sdiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @sdiv16_100(%x: i16) -> i16 { %c = llvm.mlir.constant(100 : i16) : i16
+  llvm.func @sdiv16_100(%x: i16 {llvm.signext}) -> (i16 {llvm.signext}) { %c = llvm.mlir.constant(100 : i16) : i16
     %r = llvm.sdiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @sdiv16_16384(%x: i16) -> i16 { %c = llvm.mlir.constant(16384 : i16) : i16
+  llvm.func @sdiv16_16384(%x: i16 {llvm.signext}) -> (i16 {llvm.signext}) { %c = llvm.mlir.constant(16384 : i16) : i16
     %r = llvm.sdiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @sdiv16_32767(%x: i16) -> i16 { %c = llvm.mlir.constant(32767 : i16) : i16
+  llvm.func @sdiv16_32767(%x: i16 {llvm.signext}) -> (i16 {llvm.signext}) { %c = llvm.mlir.constant(32767 : i16) : i16
     %r = llvm.sdiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @udiv16_2(%x: i16) -> i16 { %c = llvm.mlir.constant(2 : i16) : i16
+  llvm.func @udiv16_2(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(2 : i16) : i16
     %r = llvm.udiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @udiv16_3(%x: i16) -> i16 { %c = llvm.mlir.constant(3 : i16) : i16
+  llvm.func @udiv16_3(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(3 : i16) : i16
     %r = llvm.udiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @udiv16_7(%x: i16) -> i16 { %c = llvm.mlir.constant(7 : i16) : i16
+  llvm.func @udiv16_7(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(7 : i16) : i16
     %r = llvm.udiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @udiv16_10(%x: i16) -> i16 { %c = llvm.mlir.constant(10 : i16) : i16
+  llvm.func @udiv16_10(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(10 : i16) : i16
     %r = llvm.udiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @udiv16_100(%x: i16) -> i16 { %c = llvm.mlir.constant(100 : i16) : i16
+  llvm.func @udiv16_100(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(100 : i16) : i16
     %r = llvm.udiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @udiv16_16384(%x: i16) -> i16 { %c = llvm.mlir.constant(16384 : i16) : i16
+  llvm.func @udiv16_16384(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(16384 : i16) : i16
     %r = llvm.udiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @udiv16_32767(%x: i16) -> i16 { %c = llvm.mlir.constant(32767 : i16) : i16
+  llvm.func @udiv16_32767(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(32767 : i16) : i16
     %r = llvm.udiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @udiv16_40000(%x: i16) -> i16 { %c = llvm.mlir.constant(-25536 : i16) : i16
+  llvm.func @udiv16_40000(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(-25536 : i16) : i16
     %r = llvm.udiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @udiv16_65535(%x: i16) -> i16 { %c = llvm.mlir.constant(-1 : i16) : i16
+  llvm.func @udiv16_65535(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(-1 : i16) : i16
     %r = llvm.udiv %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @srem16_2(%x: i16) -> i16 { %c = llvm.mlir.constant(2 : i16) : i16
+  llvm.func @srem16_2(%x: i16 {llvm.signext}) -> (i16 {llvm.signext}) { %c = llvm.mlir.constant(2 : i16) : i16
     %r = llvm.srem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @srem16_3(%x: i16) -> i16 { %c = llvm.mlir.constant(3 : i16) : i16
+  llvm.func @srem16_3(%x: i16 {llvm.signext}) -> (i16 {llvm.signext}) { %c = llvm.mlir.constant(3 : i16) : i16
     %r = llvm.srem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @srem16_7(%x: i16) -> i16 { %c = llvm.mlir.constant(7 : i16) : i16
+  llvm.func @srem16_7(%x: i16 {llvm.signext}) -> (i16 {llvm.signext}) { %c = llvm.mlir.constant(7 : i16) : i16
     %r = llvm.srem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @srem16_10(%x: i16) -> i16 { %c = llvm.mlir.constant(10 : i16) : i16
+  llvm.func @srem16_10(%x: i16 {llvm.signext}) -> (i16 {llvm.signext}) { %c = llvm.mlir.constant(10 : i16) : i16
     %r = llvm.srem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @srem16_100(%x: i16) -> i16 { %c = llvm.mlir.constant(100 : i16) : i16
+  llvm.func @srem16_100(%x: i16 {llvm.signext}) -> (i16 {llvm.signext}) { %c = llvm.mlir.constant(100 : i16) : i16
     %r = llvm.srem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @srem16_16384(%x: i16) -> i16 { %c = llvm.mlir.constant(16384 : i16) : i16
+  llvm.func @srem16_16384(%x: i16 {llvm.signext}) -> (i16 {llvm.signext}) { %c = llvm.mlir.constant(16384 : i16) : i16
     %r = llvm.srem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @srem16_32767(%x: i16) -> i16 { %c = llvm.mlir.constant(32767 : i16) : i16
+  llvm.func @srem16_32767(%x: i16 {llvm.signext}) -> (i16 {llvm.signext}) { %c = llvm.mlir.constant(32767 : i16) : i16
     %r = llvm.srem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @urem16_2(%x: i16) -> i16 { %c = llvm.mlir.constant(2 : i16) : i16
+  llvm.func @urem16_2(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(2 : i16) : i16
     %r = llvm.urem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @urem16_3(%x: i16) -> i16 { %c = llvm.mlir.constant(3 : i16) : i16
+  llvm.func @urem16_3(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(3 : i16) : i16
     %r = llvm.urem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @urem16_7(%x: i16) -> i16 { %c = llvm.mlir.constant(7 : i16) : i16
+  llvm.func @urem16_7(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(7 : i16) : i16
     %r = llvm.urem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @urem16_10(%x: i16) -> i16 { %c = llvm.mlir.constant(10 : i16) : i16
+  llvm.func @urem16_10(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(10 : i16) : i16
     %r = llvm.urem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @urem16_100(%x: i16) -> i16 { %c = llvm.mlir.constant(100 : i16) : i16
+  llvm.func @urem16_100(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(100 : i16) : i16
     %r = llvm.urem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @urem16_16384(%x: i16) -> i16 { %c = llvm.mlir.constant(16384 : i16) : i16
+  llvm.func @urem16_16384(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(16384 : i16) : i16
     %r = llvm.urem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @urem16_32767(%x: i16) -> i16 { %c = llvm.mlir.constant(32767 : i16) : i16
+  llvm.func @urem16_32767(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(32767 : i16) : i16
     %r = llvm.urem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @urem16_40000(%x: i16) -> i16 { %c = llvm.mlir.constant(-25536 : i16) : i16
+  llvm.func @urem16_40000(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(-25536 : i16) : i16
     %r = llvm.urem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @urem16_65535(%x: i16) -> i16 { %c = llvm.mlir.constant(-1 : i16) : i16
+  llvm.func @urem16_65535(%x: i16 {llvm.zeroext}) -> (i16 {llvm.zeroext}) { %c = llvm.mlir.constant(-1 : i16) : i16
     %r = llvm.urem %x, %c : i16
     llvm.return %r : i16 }
-  llvm.func @sdiv8_2(%x: i8) -> i8 { %c = llvm.mlir.constant(2 : i8) : i8
+  llvm.func @sdiv8_2(%x: i8 {llvm.signext}) -> (i8 {llvm.signext}) { %c = llvm.mlir.constant(2 : i8) : i8
     %r = llvm.sdiv %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @sdiv8_3(%x: i8) -> i8 { %c = llvm.mlir.constant(3 : i8) : i8
+  llvm.func @sdiv8_3(%x: i8 {llvm.signext}) -> (i8 {llvm.signext}) { %c = llvm.mlir.constant(3 : i8) : i8
     %r = llvm.sdiv %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @sdiv8_7(%x: i8) -> i8 { %c = llvm.mlir.constant(7 : i8) : i8
+  llvm.func @sdiv8_7(%x: i8 {llvm.signext}) -> (i8 {llvm.signext}) { %c = llvm.mlir.constant(7 : i8) : i8
     %r = llvm.sdiv %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @sdiv8_10(%x: i8) -> i8 { %c = llvm.mlir.constant(10 : i8) : i8
+  llvm.func @sdiv8_10(%x: i8 {llvm.signext}) -> (i8 {llvm.signext}) { %c = llvm.mlir.constant(10 : i8) : i8
     %r = llvm.sdiv %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @sdiv8_100(%x: i8) -> i8 { %c = llvm.mlir.constant(100 : i8) : i8
+  llvm.func @sdiv8_100(%x: i8 {llvm.signext}) -> (i8 {llvm.signext}) { %c = llvm.mlir.constant(100 : i8) : i8
     %r = llvm.sdiv %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @sdiv8_127(%x: i8) -> i8 { %c = llvm.mlir.constant(127 : i8) : i8
+  llvm.func @sdiv8_127(%x: i8 {llvm.signext}) -> (i8 {llvm.signext}) { %c = llvm.mlir.constant(127 : i8) : i8
     %r = llvm.sdiv %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @udiv8_2(%x: i8) -> i8 { %c = llvm.mlir.constant(2 : i8) : i8
+  llvm.func @udiv8_2(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(2 : i8) : i8
     %r = llvm.udiv %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @udiv8_3(%x: i8) -> i8 { %c = llvm.mlir.constant(3 : i8) : i8
+  llvm.func @udiv8_3(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(3 : i8) : i8
     %r = llvm.udiv %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @udiv8_7(%x: i8) -> i8 { %c = llvm.mlir.constant(7 : i8) : i8
+  llvm.func @udiv8_7(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(7 : i8) : i8
     %r = llvm.udiv %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @udiv8_10(%x: i8) -> i8 { %c = llvm.mlir.constant(10 : i8) : i8
+  llvm.func @udiv8_10(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(10 : i8) : i8
     %r = llvm.udiv %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @udiv8_100(%x: i8) -> i8 { %c = llvm.mlir.constant(100 : i8) : i8
+  llvm.func @udiv8_100(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(100 : i8) : i8
     %r = llvm.udiv %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @udiv8_127(%x: i8) -> i8 { %c = llvm.mlir.constant(127 : i8) : i8
+  llvm.func @udiv8_127(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(127 : i8) : i8
     %r = llvm.udiv %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @udiv8_200(%x: i8) -> i8 { %c = llvm.mlir.constant(-56 : i8) : i8
+  llvm.func @udiv8_200(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(-56 : i8) : i8
     %r = llvm.udiv %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @udiv8_255(%x: i8) -> i8 { %c = llvm.mlir.constant(-1 : i8) : i8
+  llvm.func @udiv8_255(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(-1 : i8) : i8
     %r = llvm.udiv %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @srem8_2(%x: i8) -> i8 { %c = llvm.mlir.constant(2 : i8) : i8
+  llvm.func @srem8_2(%x: i8 {llvm.signext}) -> (i8 {llvm.signext}) { %c = llvm.mlir.constant(2 : i8) : i8
     %r = llvm.srem %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @srem8_3(%x: i8) -> i8 { %c = llvm.mlir.constant(3 : i8) : i8
+  llvm.func @srem8_3(%x: i8 {llvm.signext}) -> (i8 {llvm.signext}) { %c = llvm.mlir.constant(3 : i8) : i8
     %r = llvm.srem %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @srem8_7(%x: i8) -> i8 { %c = llvm.mlir.constant(7 : i8) : i8
+  llvm.func @srem8_7(%x: i8 {llvm.signext}) -> (i8 {llvm.signext}) { %c = llvm.mlir.constant(7 : i8) : i8
     %r = llvm.srem %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @srem8_10(%x: i8) -> i8 { %c = llvm.mlir.constant(10 : i8) : i8
+  llvm.func @srem8_10(%x: i8 {llvm.signext}) -> (i8 {llvm.signext}) { %c = llvm.mlir.constant(10 : i8) : i8
     %r = llvm.srem %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @srem8_100(%x: i8) -> i8 { %c = llvm.mlir.constant(100 : i8) : i8
+  llvm.func @srem8_100(%x: i8 {llvm.signext}) -> (i8 {llvm.signext}) { %c = llvm.mlir.constant(100 : i8) : i8
     %r = llvm.srem %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @srem8_127(%x: i8) -> i8 { %c = llvm.mlir.constant(127 : i8) : i8
+  llvm.func @srem8_127(%x: i8 {llvm.signext}) -> (i8 {llvm.signext}) { %c = llvm.mlir.constant(127 : i8) : i8
     %r = llvm.srem %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @urem8_2(%x: i8) -> i8 { %c = llvm.mlir.constant(2 : i8) : i8
+  llvm.func @urem8_2(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(2 : i8) : i8
     %r = llvm.urem %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @urem8_3(%x: i8) -> i8 { %c = llvm.mlir.constant(3 : i8) : i8
+  llvm.func @urem8_3(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(3 : i8) : i8
     %r = llvm.urem %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @urem8_7(%x: i8) -> i8 { %c = llvm.mlir.constant(7 : i8) : i8
+  llvm.func @urem8_7(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(7 : i8) : i8
     %r = llvm.urem %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @urem8_10(%x: i8) -> i8 { %c = llvm.mlir.constant(10 : i8) : i8
+  llvm.func @urem8_10(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(10 : i8) : i8
     %r = llvm.urem %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @urem8_100(%x: i8) -> i8 { %c = llvm.mlir.constant(100 : i8) : i8
+  llvm.func @urem8_100(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(100 : i8) : i8
     %r = llvm.urem %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @urem8_127(%x: i8) -> i8 { %c = llvm.mlir.constant(127 : i8) : i8
+  llvm.func @urem8_127(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(127 : i8) : i8
     %r = llvm.urem %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @urem8_200(%x: i8) -> i8 { %c = llvm.mlir.constant(-56 : i8) : i8
+  llvm.func @urem8_200(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(-56 : i8) : i8
     %r = llvm.urem %x, %c : i8
     llvm.return %r : i8 }
-  llvm.func @urem8_255(%x: i8) -> i8 { %c = llvm.mlir.constant(-1 : i8) : i8
+  llvm.func @urem8_255(%x: i8 {llvm.zeroext}) -> (i8 {llvm.zeroext}) { %c = llvm.mlir.constant(-1 : i8) : i8
     %r = llvm.urem %x, %c : i8
     llvm.return %r : i8 }
 }

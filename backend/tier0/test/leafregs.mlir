@@ -93,10 +93,10 @@ module {
     llvm.br ^h(%i2, %acc2 : i64, i64)
   ^e:
     llvm.return %acc : i64 }
-  llvm.func @fshl8(%a: i8, %b: i8, %c: i8) -> i8 {
+  llvm.func @fshl8(%a: i8, %b: i8, %c: i8) -> (i8 {llvm.zeroext}) {
     %r = llvm.call_intrinsic "llvm.fshl.i8"(%a, %b, %c) : (i8, i8, i8) -> i8
     llvm.return %r : i8 }
-  llvm.func @fshr16(%a: i16, %b: i16, %c: i16) -> i16 {
+  llvm.func @fshr16(%a: i16, %b: i16, %c: i16) -> (i16 {llvm.zeroext}) {
     %r = llvm.call_intrinsic "llvm.fshr.i16"(%a, %b, %c) : (i16, i16, i16) -> i16
     llvm.return %r : i16 }
   llvm.func @fshl32(%a: i32, %b: i32, %c: i32) -> i32 {
