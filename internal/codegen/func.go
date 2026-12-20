@@ -97,6 +97,7 @@ type funcGen struct {
 	mapLits           map[*ssa.MapUpdate]*mapLit // constant map literals: the loop at their last update (maplit.go)
 	mapLitChecks      []ssacheck.MapLit          // the folded map literals, for the checker (maplit.go)
 	appendMake        map[*ssa.MakeSlice]bool    // append(s, make([]T, n)...): no temporary
+	appendMakeChecks  []ssacheck.AppendMake      // the fused appends of make, for the checker (memory.go)
 	skipInstr         map[ssa.Instruction]bool   // instructions folded into others
 	forceUnsafe       bool                       // the access goes through a locally punned pointer
 	implicitRunDefers bool
@@ -308,6 +309,13 @@ func (f *funcGen) gen(sym string, shared bool) {
 	f.frameUsed = f.callResultSlots(fn)
 	f.findAppendElems()
 	f.findAppendMake()
+	if f.m.p.passcheck.On("escape") && len(f.appendMakeChecks) > 0 {
+		n, bad := ssacheck.AppendMakes(f.appendMakeChecks)
+		f.m.vc.AppendMake.Add(int64(n))
+		if len(bad) > 0 {
+			f.reject(famAppendMake, "escape", "a fused append of make", bad)
+		}
+	}
 	f.stackOK = f.m.p.stackAllocs(fn)
 	if f.safe(famStack) {
 		f.stackOK = map[ssa.Value]bool{}

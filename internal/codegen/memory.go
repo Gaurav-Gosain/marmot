@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
+	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -448,7 +449,7 @@ func (f *funcGen) appendValues(sv ssa.Value, elems []ssa.Value) string {
 // findAppendMake finds append(s, make([]T, n)...) whose make has no other
 // use: gc extends s by n zeroed elements without the temporary slice.
 func (f *funcGen) findAppendMake() {
-	if !optAppendMake {
+	if !optAppendMake || f.safe(famAppendMake) {
 		return
 	}
 	for _, b := range f.fn.Blocks {
@@ -490,6 +491,7 @@ func (f *funcGen) findAppendMake() {
 			}
 			f.appendMake[ms] = true
 			f.skipInstr[ms] = true
+			f.appendMakeChecks = append(f.appendMakeChecks, ssacheck.AppendMake{Make: ms, Call: c})
 		}
 	}
 }
