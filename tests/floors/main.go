@@ -287,8 +287,10 @@ func measure(marmot, p, dir string) (map[string]int64, error) {
 	return c, nil
 }
 
-// runEnv is the whole environment of the runs of runCounts.
-var runEnv = []string{"PATH=/usr/bin:/bin", "LC_ALL=C"}
+// runEnv is the whole environment of the runs of runCounts. GOMAXPROCS is
+// pinned: the runtime allocates per P, so the counts would follow the
+// number of cores of the host.
+var runEnv = []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "GOMAXPROCS=4"}
 
 // runCounts builds p with the tag marmot_allocstats (lib/src/runtime/allocstats.go),
 // runs it n times, and sets the largest mallocs and bytes of the runs. The
