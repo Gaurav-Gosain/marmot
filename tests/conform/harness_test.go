@@ -88,11 +88,9 @@ func TestDiscoverErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(w, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644)
-	os.WriteFile(filepath.Join(w, "go.mod"), []byte("module w\n\ngo 1.24\n\nrequire example.invalid/none v1.0.0\n"), 0o644)
-	t.Setenv("GOPROXY", "off")
-	t.Setenv("GOFLAGS", "-mod=mod")
+	os.WriteFile(filepath.Join(w, "requires"), []byte("# a requirement that is never met\nfalse\n"), 0o644)
 	out, skips, err := discover(dir, "", nil)
-	if err != nil || len(out) != 0 || len(skips) != 1 || !strings.HasPrefix(skips[0], "world/w: ") {
-		t.Errorf("discover with an unavailable world module = %q, skips %q, %v; want no test and one skip", out, skips, err)
+	if err != nil || len(out) != 0 || len(skips) != 1 || !strings.HasPrefix(skips[0], "world/w: needs ") {
+		t.Errorf("discover with a requirement that is not met = %q, skips %q, %v; want no test and one skip", out, skips, err)
 	}
 }
