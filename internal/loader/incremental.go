@@ -916,7 +916,11 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 		base = st.modBase(p, own)
 		st.mu.Unlock()
 	}
-	source := !cached || (st.needSrc != nil && st.needSrc(p, base)) || st.forceSrc[p.PkgPath]
+	// needCode: this load compiles p's code again; else p is from source
+	// only for its generic bodies (forceSrc). Asked once, with the module
+	// key, as the first pass did when it chose what to force.
+	needCode := !cached || (st.needSrc != nil && st.needSrc(p, base))
+	source := needCode || st.forceSrc[p.PkgPath]
 	if !source {
 		exportMu.Lock()
 		st.mu.Lock()
@@ -975,7 +979,6 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 	}
 	reflectUses(p, info, nm.Facts)
 	nm.GenericDeps, nm.GenericDepsG = genericDeps(tpkg, info, files)
-	needCode := !cached || (st.needSrc != nil && st.needSrc(p, k))
 	deps := nm.GenericDeps
 	if !needCode {
 		deps = nm.GenericDepsG // loaded for its generic bodies only
