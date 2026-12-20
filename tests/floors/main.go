@@ -86,6 +86,12 @@ const mode = "release"
 // escape_skipped is not one: it counts decisions the checker could not check.
 var decisions = []string{"escape", "defer", "deferelide", "deadinit", "staticload", "buf", "roconv", "byvalue", "region", "noptr", "bigval", "bigread"}
 
+// counted reports whether floors measures count: a line on any other name
+// would read 0 forever, and a ceiling on it would never fail.
+func counted(count string) bool {
+	return slices.Contains(decisions, count) || slices.Contains([]string{"stack_sites", "heap_sites", "region_sites", "static_sites", "mallocs", "bytes"}, count)
+}
+
 // runs returns the runs of each program for the run-time ceilings.
 func runs() int {
 	switch {
@@ -170,7 +176,7 @@ func main() {
 	for i, p := range progs {
 		n := 0
 		for _, l := range old {
-			if l.prog != p || l.mode != mode {
+			if l.prog != p {
 				continue
 			}
 			runtime := l.count == "mallocs" || l.count == "bytes"
@@ -250,6 +256,9 @@ func programs() ([]string, error) {
 			if e.IsDir() {
 				out = append(out, e.Name())
 			}
+		}
+		if len(out) == 0 {
+			return nil, fmt.Errorf("no programs in %s", *flPrograms)
 		}
 		return out, nil
 	}
@@ -389,6 +398,10 @@ func allocCounts(path string, c map[string]int64) error {
 		if err := json.Unmarshal(sc.Bytes(), &rec); err != nil {
 			return fmt.Errorf("%s: %v", path, err)
 		}
+		if rec.Where == "" {
+			// A renamed field would leave every _sites count at 0.
+			return fmt.Errorf("%s: a record without \"where\": %s", path, sc.Bytes())
+		}
 		c[rec.Where+"_sites"]++
 	}
 	return sc.Err()
@@ -429,6 +442,12 @@ func readLines(path string) ([]line, error) {
 		n, err := strconv.ParseInt(f[4], 10, 64)
 		if err != nil {
 			return nil, fmt.Errorf("%s:%d: %v", path, i+1, err)
+		}
+		if f[1] != mode {
+			return nil, fmt.Errorf("%s:%d: mode %s: floors checks %s only", path, i+1, f[1], mode)
+		}
+		if !counted(f[2]) {
+			return nil, fmt.Errorf("%s:%d: floors does not measure %s", path, i+1, f[2])
 		}
 		out = append(out, line{f[0], f[1], f[2], f[3], n})
 	}
