@@ -111,13 +111,15 @@ func measured(path string) string {
 	return ""
 }
 
+// load reads a results file. It returns nil when the file cannot be read or
+// parsed, or has no results: a page from zero results would read "0 of 0 pass".
 func load(path string) *report {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
 	var r report
-	if json.Unmarshal(b, &r) != nil {
+	if json.Unmarshal(b, &r) != nil || len(r.Results) == 0 {
 		return nil
 	}
 	return &r
@@ -193,7 +195,7 @@ func main() {
 	if *flStrip != "" {
 		r := load(*flStrip)
 		if r == nil {
-			fail("%s: cannot read the results", *flStrip)
+			fail("%s: cannot read the results, or it has none", *flStrip)
 		}
 		type row struct {
 			Name   string `json:"name"`
@@ -219,7 +221,7 @@ func main() {
 	for _, f := range strings.Split(*flResults, ",") {
 		r := load(f)
 		if r == nil {
-			fmt.Fprintln(os.Stderr, "support: cannot read", f)
+			fmt.Fprintln(os.Stderr, "support: cannot read the results of", f, "or it has none")
 			os.Exit(1)
 		}
 		shas = append(shas, r.Git)
@@ -335,6 +337,10 @@ func main() {
 				}
 			}
 		}
+		if c.total == 0 && !*flPartial {
+			// A pattern that matches no test (a typo, a moved directory) would show "untested".
+			fail("the feature %q matches no test: fix its patterns", f.name)
+		}
 		st := "untested"
 		switch {
 		case c.total > 0 && c.pass == c.total:
@@ -364,7 +370,7 @@ func main() {
 		}
 		parts := strings.Split(n, "/")
 		if len(parts) < 4 {
-			continue
+			fail("%s is directly under tests/run/std: move it to a package directory", n)
 		}
 		t := bydir[parts[2]]
 		if t == nil {
@@ -444,7 +450,7 @@ func main() {
 	if *flLinux == "none" {
 		// left out on purpose
 	} else if lr := load(*flLinux); lr == nil {
-		fail("%s: cannot read the linux results", *flLinux)
+		fail("%s: cannot read the linux results, or it has none", *flLinux)
 	} else {
 		c := tally{}
 		for _, r := range lr.Results {
@@ -454,6 +460,9 @@ func main() {
 					c.pass++
 				}
 			}
+		}
+		if c.total == 0 {
+			fail("%s: no dev results for the linux row", *flLinux)
 		}
 		w("| linux/amd64 | built and run natively on a Linux test host (scripts/linux/at.sh). Executables link with ld.lld when it is installed; `MARMOT_LD=bfd` selects GNU ld. | %d of %d conformance tests pass (tree `%s`) |\n", c.pass, c.total, lr.Git)
 	}
