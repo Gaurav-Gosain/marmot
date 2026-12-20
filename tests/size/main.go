@@ -202,7 +202,17 @@ func main() {
 		dir, _ := filepath.Abs(*flTuios)
 		jobs = append(jobs, job{"tuios", dir, "./cmd/tuios", []string{"CGO_ENABLED=0", "GOFLAGS=-mod=readonly"}})
 	}
-	ents, _ := os.ReadDir(*flWorld)
+	ents, err := os.ReadDir(*flWorld)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "size:", err)
+		os.Exit(1)
+	}
+	for _, m := range want {
+		if modes[m].marmot && !exists(*flMarmot) {
+			fmt.Fprintf(os.Stderr, "size: no marmot at %s\n", *flMarmot)
+			os.Exit(1)
+		}
+	}
 	for _, e := range ents {
 		dir, _ := filepath.Abs(filepath.Join(*flWorld, e.Name()))
 		if !e.IsDir() || !exists(filepath.Join(dir, "main.go")) {
@@ -232,6 +242,19 @@ func main() {
 		}
 		rec.Programs = append(rec.Programs, p)
 	}
+	if len(rec.Programs) == 0 {
+		// An empty report would replace the last good one.
+		fmt.Fprintln(os.Stderr, "size: no program matches -only and -world; the report is not written")
+		os.Exit(1)
+	}
+	failed := 0
+	for _, p := range rec.Programs {
+		for _, b := range p.Builds {
+			if !b.OK {
+				failed++
+			}
+		}
+	}
 	if err := os.WriteFile(*flOut, []byte(report(rec, want)), 0o644); err != nil {
 		fmt.Fprintln(os.Stderr, "size:", err)
 		os.Exit(1)
@@ -242,6 +265,10 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Fprintf(os.Stderr, "size: wrote %s and %s\n", *flOut, *flJSON)
+	if failed > 0 {
+		fmt.Fprintf(os.Stderr, "size: %d builds failed\n", failed)
+		os.Exit(1)
+	}
 }
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
