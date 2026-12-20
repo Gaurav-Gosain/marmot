@@ -1068,7 +1068,7 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 		fmt.Fprintln(os.Stderr, "fuzz:", err)
 		os.Exit(2)
 	}
-	bad := coverageCheck(switches, hits, allow)
+	bad, failed := coverageCheck(switches, hits, allow)
 	for _, b := range bad {
 		if *flIntp {
 			// The -interp generators leave out the -ext2 shapes, so they reach fewer
@@ -1077,7 +1077,7 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 		}
 		fmt.Println(b)
 	}
-	if len(bad) > 0 && !*flIntp {
+	if failed && !*flIntp {
 		os.Exit(1)
 	}
 }
@@ -1109,10 +1109,8 @@ func coverageAllow(path string) (map[string]string, error) {
 }
 
 // coverageCheck returns a FAIL line for each switch that changes no program and is not in the
-// allow file, and a note for each listed switch that changes a program.
-func coverageCheck(switches []string, hits map[string]map[string]int, allow map[string]string) []string {
-	var out []string
-	fails := false
+// allow file, and a note for each listed switch that changes a program. failed reports a FAIL line.
+func coverageCheck(switches []string, hits map[string]map[string]int, allow map[string]string) (out []string, failed bool) {
 	for _, s := range switches {
 		n := 0
 		for _, h := range hits {
@@ -1121,15 +1119,12 @@ func coverageCheck(switches []string, hits map[string]map[string]int, allow map[
 		switch _, ok := allow[s]; {
 		case n == 0 && !ok:
 			out = append(out, "FAIL coverage: "+s+" changes no program, and coverage_allow.txt does not list it")
-			fails = true
+			failed = true
 		case n > 0 && ok:
 			out = append(out, fmt.Sprintf("note coverage: %s changes %d programs: remove its line from coverage_allow.txt", s, n))
 		}
 	}
-	if !fails {
-		return nil
-	}
-	return out
+	return out, failed
 }
 
 // covCacheMB is the cache size for -coverage: it keeps the standard library of every switch.

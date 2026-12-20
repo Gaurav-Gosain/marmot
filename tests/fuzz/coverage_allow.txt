@@ -22,6 +22,5 @@ MARMOT_BUILDINFO changes the standard library or the link, not the code or data 
 MARMOT_NOPTR changes the standard library or the link, not the code or data of main
 MARMOT_GCVARS changes the standard library or the link, not the code or data of main
 MARMOT_SPLIT_ASSOC changes the standard library or the link, not the code or data of main
-MARMOT_MAPLIT_ALL changes init code, which -release inlines into a symbol outside main: catcher M2 covers gen5
 MARMOT_PCLN_SYMFUNCS changes only the pc table rows of tier 1 objects and tier0 fallback functions, and fuzz builds turn tier 1 off
 MARMOT_TIER0_STABLENAMES renames local symbols only in a module that has tier0 fallback functions, and no generated function falls back

@@ -231,7 +231,8 @@ func TestControlProgram(t *testing.T) {
 }
 
 // Every line of coverage_allow.txt names a default-on switch and gives a reason, and the check
-// fails only for a blind switch that the file does not list.
+// fails only for a blind switch that the file does not list. A listed switch that changes a
+// program gets a note, also in a run that passes.
 func TestCoverageAllow(t *testing.T) {
 	allow, err := coverageAllow("coverage_allow.txt")
 	if err != nil {
@@ -241,11 +242,15 @@ func TestCoverageAllow(t *testing.T) {
 		t.Fatal("coverage_allow.txt lists no switch")
 	}
 	hits := map[string]map[string]int{"dev": {"MARMOT_DEADINIT": 3}}
-	if bad := coverageCheck([]string{"MARMOT_DEADINIT", "MARMOT_GPU_METAL"}, hits, allow); bad != nil {
+	if bad, failed := coverageCheck([]string{"MARMOT_DEADINIT", "MARMOT_GPU_METAL"}, hits, allow); failed || bad != nil {
 		t.Errorf("a hit switch and a listed blind switch fail: %v", bad)
 	}
-	bad := coverageCheck([]string{"MARMOT_DEADINIT"}, map[string]map[string]int{}, allow)
-	if len(bad) != 1 || !strings.Contains(bad[0], "FAIL coverage: MARMOT_DEADINIT") {
+	bad, failed := coverageCheck([]string{"MARMOT_DEADINIT"}, map[string]map[string]int{}, allow)
+	if !failed || len(bad) != 1 || !strings.Contains(bad[0], "FAIL coverage: MARMOT_DEADINIT") {
 		t.Errorf("a blind switch that the file does not list passes: %v", bad)
+	}
+	bad, failed = coverageCheck([]string{"MARMOT_GPU_METAL"}, map[string]map[string]int{"dev": {"MARMOT_GPU_METAL": 1}}, allow)
+	if failed || len(bad) != 1 || !strings.Contains(bad[0], "note coverage: MARMOT_GPU_METAL changes 1 programs") {
+		t.Errorf("a listed switch that changes a program gets no note in a passing run: %v", bad)
 	}
 }
