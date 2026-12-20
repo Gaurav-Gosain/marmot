@@ -23,12 +23,5 @@ MARMOT_NOPTR changes the standard library or the link, not the code or data of m
 MARMOT_GCVARS changes the standard library or the link, not the code or data of main
 MARMOT_SPLIT_ASSOC changes the standard library or the link, not the code or data of main
 MARMOT_MAPLIT_ALL changes init code, which -release inlines into a symbol outside main: catcher M2 covers gen5
-MARMOT_PCLN_SYMFUNCS open: no program changes, and the cause is not known yet
-MARMOT_TIER0_STABLENAMES open: no program changes, and the cause is not known yet
-MARMOT_CTORSLOT no generator shape yet
-MARMOT_BIGREAD no generator shape yet
-MARMOT_DEFERELIDE no generator shape yet
-MARMOT_DEVIRT1 no generator shape yet
-MARMOT_APPENDMAKE no generator shape yet
-MARMOT_TIER0_PIECES64 no generator shape yet
-MARMOT_TIER0_RANGES no generator shape yet
+MARMOT_PCLN_SYMFUNCS changes only the pc table rows of tier 1 objects and tier0 fallback functions, and fuzz builds turn tier 1 off
+MARMOT_TIER0_STABLENAMES renames local symbols only in a module that has tier0 fallback functions, and no generated function falls back
