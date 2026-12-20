@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/printer"
 	"go/token"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,7 +28,9 @@ import (
 //     constants, variables with their values, and function signatures;
 //   - every compiler directive (//go:noinline, //go:linkname, //go:embed,
 //     ...) with the declaration it is attached to, and the cgo preamble:
-//     they change what a caller compiles.
+//     they change what a caller compiles;
+//   - for generic functions, the file base name and the line of each node
+//     (lines): instances carry the lines of the generic body.
 //
 // Files are taken in name order so that the hash does not depend on how
 // the package was listed.
@@ -75,12 +78,32 @@ func genHash(fset *token.FileSet, files []*ast.File) string {
 				c.Doc = nil
 				if !isGenericFunc(d) {
 					c.Body = nil
+				} else {
+					h.Write([]byte(lines(fset, d)))
 				}
 				h.Write([]byte(directives(d.Doc) + nodeText(fset, &c) + "\n"))
 			}
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil))[:32]
+}
+
+// lines records where a generic function's code sits: the file's base name
+// and the line of every node of the declaration. Instances carry these
+// lines (pcln, runtime.Caller, panics), so a line added above the
+// function, a line break inside it or a move to another file must change
+// the hash, though the code does not change.
+func lines(fset *token.FileSet, d *ast.FuncDecl) string {
+	var b strings.Builder
+	b.WriteString("at " + filepath.Base(fset.Position(d.Pos()).Filename))
+	ast.Inspect(d, func(n ast.Node) bool {
+		if n != nil {
+			b.WriteString(" " + strconv.Itoa(fset.Position(n.Pos()).Line))
+		}
+		return true
+	})
+	b.WriteString("\n")
+	return b.String()
 }
 
 func isDirective(text string) bool {
