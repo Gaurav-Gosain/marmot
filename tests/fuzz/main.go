@@ -1052,10 +1052,16 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 		fmt.Fprintln(os.Stderr, "fuzz:", err)
 		os.Exit(2)
 	}
-	if bad := coverageCheck(switches, hits, allow); len(bad) > 0 {
-		for _, b := range bad {
-			fmt.Println(b)
+	bad := coverageCheck(switches, hits, allow)
+	for _, b := range bad {
+		if *flIntp {
+			// The -interp generators leave out the -ext2 shapes, so they reach fewer
+			// switches: only the run with the default generators fails.
+			b = strings.Replace(b, "FAIL coverage:", "note coverage (-interp):", 1)
 		}
+		fmt.Println(b)
+	}
+	if len(bad) > 0 && !*flIntp {
 		os.Exit(1)
 	}
 }

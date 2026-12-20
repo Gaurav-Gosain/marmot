@@ -1,6 +1,7 @@
 # Switches that -coverage may find in no program. Each line is a switch that is on by default
 # (internal/envtab), then the reason. -coverage fails when any other switch changes no program,
-# and notes a listed switch that changes one. Remove a line when a generator shape reaches it.
+# and notes a listed switch that changes one. With -interp, it only prints notes. Remove a line
+# when a generator shape reaches it.
 MARMOT_FASTSTART build speed only: it memoizes go env
 MARMOT_API_KEYS build speed only: incremental module keys
 MARMOT_VCS_CACHE build speed only: the stamp is the same
