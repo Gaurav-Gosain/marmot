@@ -30,6 +30,10 @@ func shared(s []int, n int) ([]int, []int) {
 
 func capped(s []int, n int) []int { return append(s, make([]int, n, n+1)...) }
 
+type nat []uint
+
+func named(s nat, n int) nat { return append(s, make([]uint, n)...) }
+
 func other(s []int, n int) []int {
 	t := make([]int, n)
 	return append(append(s, 1), t...)
@@ -66,6 +70,7 @@ func TestAppendMakes(t *testing.T) {
 		want string // "" accepts, else a part of the reason
 	}{
 		{"fused", ""},
+		{"named", ""},
 		{"between", "not append(s, make(...)...)"},
 		{"storeBetween", "runs between the make and the append"},
 		{"shared", "also uses the make"},

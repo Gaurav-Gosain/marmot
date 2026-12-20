@@ -13,7 +13,8 @@ package ssacheck
 // The rules, for a MakeSlice m and a Call c:
 //
 //	append    c calls the builtin append with two arguments, and the second is m
-//	type      m has the type of c (so the elements are the same)
+//	type      m's elements have the type of c's elements (the slice types may differ: in
+//	          slices.Grow, c has the named type S and m the type []E)
 //	length    m's length is its capacity: the same value, or no capacity of its own
 //	place     m is in c's block, and the next instruction after m, DebugRefs aside, is c:
 //	          nothing runs between the make's length check and the append
@@ -52,8 +53,10 @@ func appendMake(a AppendMake) string {
 	if b, ok := c.Call.Value.(*ssa.Builtin); !ok || b.Name() != "append" || len(c.Call.Args) != 2 || c.Call.Args[1] != ssa.Value(m) {
 		return "it is not append(s, make(...)...)"
 	}
-	if !types.Identical(m.Type(), c.Type()) {
-		return "the make has another type"
+	ms, ok1 := m.Type().Underlying().(*types.Slice)
+	cs, ok2 := c.Type().Underlying().(*types.Slice)
+	if !ok1 || !ok2 || !types.Identical(ms.Elem(), cs.Elem()) {
+		return "the make has another element type"
 	}
 	if m.Cap != nil && m.Cap != m.Len {
 		return "the make has a capacity of its own"
