@@ -27,6 +27,14 @@ import "fmt"
 // escape summaries. dvOne calls Put of *dvT, which does not keep its argument, so the buffer can
 // stay on the stack. dvTwo1 and dvTwo2 merge *dvT with dvR, whose Put keeps the buffer in dvKeep,
 // so the buffer must go to the heap; dvJunk then writes the stack before main reads dvKeep.
+//
+// MARMOT_TIER0_RANGES (dev): an unsigned compare that the value's range decides needs no
+// branch. rgIdx indexes a [16]int with i&15 and a byte table with byte(i) (no bounds check
+// needed), and with i&16, which can be 16: that bounds check must stay, and its panic is
+// recovered.
+//
+// MARMOT_TIER0_PIECES64 (dev): a function with an aggregate of 33 to 64 pieces builds in MIR.
+// pcMix takes and returns a struct of 40 int32 pieces.
 
 // shapeDecls emits the declarations and returns the statements of main that use them.
 func (g *gen) shapeDecls() []string {
@@ -191,6 +199,35 @@ func (g *gen) shapeDecls() []string {
 	g.emit("\treturn t")
 	g.emit("}")
 	g.emit("")
+	g.emit("var rgT [256]int")
+	g.emit("")
+	g.emit("func rgIdx(a *[16]int, i int) (r int) {")
+	g.emit("\tdefer func() {")
+	g.emit("\t\tif recover() != nil {")
+	g.emit("\t\t\tr = -1")
+	g.emit("\t\t}")
+	g.emit("\t}()")
+	g.emit("\tr = a[i&15] + rgT[byte(i)]")
+	g.emit("\treturn r + a[i&16]")
+	g.emit("}")
+	g.emit("")
+	g.emit("type pcS struct{ a [40]int32 }")
+	g.emit("")
+	g.emit("func pcMix(s pcS, k int) pcS {")
+	g.emit("\tfor i := range s.a {")
+	g.emit("\t\ts.a[i] = s.a[i]*3 + int32(i^k)")
+	g.emit("\t}")
+	g.emit("\treturn s")
+	g.emit("}")
+	g.emit("")
+	g.emit("func pcSum(s pcS) int {")
+	g.emit("\tt := 0")
+	g.emit("\tfor i, x := range s.a {")
+	g.emit("\t\tt = t*7 + int(x)*(i+1)")
+	g.emit("\t}")
+	g.emit("\treturn t")
+	g.emit("}")
+	g.emit("")
 	k := 1 + g.r.Intn(4)
 	ak := g.r.Intn(8)
 	dn := g.r.Intn(100)
@@ -202,6 +239,9 @@ func (g *gen) shapeDecls() []string {
 		"for i := range brA {", fmt.Sprintf("\tbrA[i] = i*%d + %d", 1+g.r.Intn(9), g.r.Intn(50)), "}",
 		fmt.Sprintf("println(\"br\", brPlain(), brWrite(%d, %d), brPlain())", g.r.Intn(40), g.r.Intn(40)),
 		fmt.Sprintf("println(\"dv\", dvOne(%d), dvTwo1(%d), dvJunk(%d), dvSum(), dvTwo2(%d), dvJunk(%d), dvSum())", dn, 2*dn+1, dn, 2*dn+2, dn+1),
+		"for i := range rgT {", fmt.Sprintf("\trgT[i] = i*%d + 1", 1+g.r.Intn(7)), "}",
+		fmt.Sprintf("println(\"rg\", rgIdx(&[16]int{%d, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, %d), rgIdx(&[16]int{}, %d))", g.r.Intn(50), g.r.Intn(16), 16+g.r.Intn(16)),
+		fmt.Sprintf("println(\"pc\", pcSum(pcMix(pcMix(pcS{}, %d), %d)))", g.r.Intn(100), g.r.Intn(100)),
 		fmt.Sprintf("println(\"ct\", ctUse(%d, %d), ctUse(%d, %d), ctLoop(%d))", g.r.Intn(200)-20, g.r.Intn(200), g.r.Intn(200), g.r.Intn(200), 2+g.r.Intn(6)),
 	}
 }
