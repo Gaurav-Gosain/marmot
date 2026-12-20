@@ -25,7 +25,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -74,6 +76,7 @@ var (
 	flRoot    = flag.String("root", "", "the marmot root to test (its build/bin, build/lib and lib; default this tree)")
 	flTarget  = flag.String("target", "", "build every program with -target (wasip1/wasm programs run under node tests/wasm/run.mjs)")
 	flWasmRun = flag.String("wasm-runner", "node", "with -target wasip1/...: run the programs under node (tests/wasm/run.mjs) or wasmtime (from PATH)")
+	flSkips   = flag.Int("max-skips", 0, "world tests that may be skipped (modules not in the cache and offline, or a missing requirement) before the run fails; -1: no limit")
 )
 
 func main() {
@@ -126,10 +129,20 @@ func main() {
 		filter, err = regexp.Compile(*flRun)
 		check(err)
 	}
-	tests := discover(testsDir, *flDir, filter)
+	tests, skips, err := discover(testsDir, *flDir, filter)
+	check(err)
+	for _, s := range skips {
+		fmt.Println("skip " + s)
+	}
+	if *flSkips >= 0 && len(skips) > *flSkips {
+		// A skipped test is not a pass: a gate that skips tests checks less than it says.
+		fmt.Fprintf(os.Stderr, "conform: %d world tests skipped, more than -max-skips %d. Fill the module cache, or set -max-skips.\n", len(skips), *flSkips)
+		os.Exit(1)
+	}
 	if len(tests) == 0 {
-		fmt.Println("no tests found")
-		return
+		// A run that tests nothing is not a pass (a typo in -run or -dir).
+		fmt.Fprintln(os.Stderr, "conform: no test matches -run and -dir")
+		os.Exit(1)
 	}
 
 	if *flUpdate {
@@ -155,7 +168,11 @@ func main() {
 	}
 	known := loadKnown(filepath.Join(testsDir, "known_failures.txt"))
 
-	configs := buildConfigs()
+	configs, err := buildConfigs(*flModes, *flMatrix, *flBFlags, *flO)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "conform:", err)
+		os.Exit(2)
+	}
 	type job struct {
 		test string
 		cfg  config
@@ -258,13 +275,16 @@ func repoRoot() (string, error) {
 	}
 }
 
-// discover returns test names relative to tests/, without the .go suffix, sorted.
-func discover(testsDir, dir string, filter *regexp.Regexp) []string {
-	var out []string
+// discover returns test names relative to tests/, without the .go suffix, sorted, and the world
+// tests it skips with the reason. A tree it cannot read is an error, not an empty tree.
+func discover(testsDir, dir string, filter *regexp.Regexp) (out, skips []string, err error) {
 	for _, tree := range []string{"run", "goroot"} {
 		base := filepath.Join(testsDir, tree)
-		filepath.WalkDir(base, func(p string, d os.DirEntry, err error) error {
-			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") {
+		err := filepath.WalkDir(base, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || !strings.HasSuffix(p, ".go") {
 				return nil
 			}
 			rel, _ := filepath.Rel(testsDir, p)
@@ -278,6 +298,9 @@ func discover(testsDir, dir string, filter *regexp.Regexp) []string {
 			out = append(out, rel)
 			return nil
 		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("reading the tests: %w", err)
+		}
 	}
 	// world tier: tests/world/NAME is a module directory with main.go and golden.* files.
 	if ents, err := os.ReadDir(filepath.Join(testsDir, "world")); err == nil {
@@ -296,18 +319,18 @@ func discover(testsDir, dir string, filter *regexp.Regexp) []string {
 				continue
 			}
 			if !modulesAvailable(filepath.Join(testsDir, rel)) {
-				fmt.Printf("skip %s: its modules are not in the module cache and cannot be downloaded (offline?)\n", rel)
+				skips = append(skips, rel+": its modules are not in the module cache and cannot be downloaded (offline?)")
 				continue
 			}
 			if missing := missingRequirement(filepath.Join(testsDir, rel)); missing != "" {
-				fmt.Printf("skip %s: needs %s\n", rel, missing)
+				skips = append(skips, rel+": needs "+missing)
 				continue
 			}
 			out = append(out, rel)
 		}
 	}
 	sort.Strings(out)
-	return out
+	return out, skips, nil
 }
 
 // goldenBase returns the path prefix of the golden files and the build target for a test.
@@ -487,10 +510,12 @@ func (c config) knownLabel() string {
 	return "dev"
 }
 
-func buildConfigs() []config {
-	if *flModes != "" {
+// buildConfigs returns the configs of -modes, -matrix with -bflags, or -O. A mode or a -bflags
+// entry it does not know is an error: a dropped mode would pass without running.
+func buildConfigs(modes string, matrix bool, bflags, o string) ([]config, error) {
+	if modes != "" {
 		var cs []config
-		for _, m := range strings.Split(*flModes, ",") {
+		for _, m := range strings.Split(modes, ",") {
 			switch {
 			case m == "dev":
 				cs = append(cs, config{label: "dev"})
@@ -519,22 +544,38 @@ func buildConfigs() []config {
 				cs = append(cs, config{label: m, release: m == "cardstub-release", env: []string{"MARMOT_WB=cardstub", "MARMOT_GC_CONC=1", "MARMOT_GC_VERIFY=1", "GOGC=10"}})
 			case m == "stress":
 				cs = append(cs, config{label: "stress", env: []string{"MARMOT_GCSTRESS=1", "MARMOT_POISON=1"}})
-			case strings.HasPrefix(m, "O"):
+			case slices.Contains([]string{"O0", "O1", "O2", "O3", "Os", "Oz"}, m):
 				cs = append(cs, config{label: m, o: strings.ToLower(m[1:])})
+			default:
+				return nil, fmt.Errorf("-modes: unknown mode %q (known: dev, release, gcstress, poison, stress, lifetime, evalorder, cards, cardstub, cardstub-release, O0, O1, O2, O3, Os, Oz)", m)
 			}
 		}
-		return cs
+		return cs, nil
 	}
-	if !*flMatrix {
-		return []config{{o: *flO}}
+	if !matrix {
+		return []config{{o: o}}, nil
 	}
 	cs := []config{{label: "O0", o: "0"}, {label: "O2", o: "2"}, {label: "Oz", o: "z"}}
-	for _, kv := range strings.Split(*flBFlags, ";") {
-		if label, flags, ok := strings.Cut(kv, "="); ok && label != "" {
-			cs = append(cs, config{label: label, o: "2", env: []string{"MARMOT_BACKEND_FLAGS=" + flags}})
+	for _, kv := range strings.Split(bflags, ";") {
+		if kv == "" {
+			continue
 		}
+		label, flags, ok := strings.Cut(kv, "=")
+		if !ok || label == "" {
+			return nil, fmt.Errorf("-bflags: %q is not LABEL=FLAGS", kv)
+		}
+		cs = append(cs, config{label: label, o: "2", env: []string{"MARMOT_BACKEND_FLAGS=" + flags}})
 	}
-	return cs
+	return cs, nil
+}
+
+// parseExit reads a .exit golden: one decimal exit code.
+func parseExit(b []byte) (int, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		return 0, fmt.Errorf("the .exit golden %q is not an exit code", strings.TrimSpace(string(b)))
+	}
+	return n, nil
 }
 
 func runOne(root, testsDir, work, marmot, name string, cfg config) result {
@@ -555,7 +596,10 @@ func runOne(root, testsDir, work, marmot, name string, cfg config) result {
 	wantErr, _ := os.ReadFile(golden(gbase, ".err"))
 	wantExit := 0
 	if b, err := os.ReadFile(golden(gbase, ".exit")); err == nil {
-		fmt.Sscanf(strings.TrimSpace(string(b)), "%d", &wantExit)
+		if wantExit, err = parseExit(b); err != nil {
+			r.Reason, r.Detail = "bad golden", err.Error()
+			return r
+		}
 	}
 
 	tdir := filepath.Join(work, strings.ReplaceAll(display, "/", "_"))
