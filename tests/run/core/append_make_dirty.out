@@ -1,0 +1,13 @@
+[100 101 102 103 0 0 0 0 0]
+[100 101 102 103]
+30 [100 101 102 103 104 105 106 107 108 109 0 0] 0
+false 1
+false 2
+true 0
+true 0
+true 0
+"aaz" "\x00\x00\x00" "\x00\x00\x00" "\x00\x00\x00" 
+runtime error: makeslice: len out of range
+runtime error: growslice: len out of range
+runtime error: makeslice: len out of range
+runtime error: growslice: len out of range
