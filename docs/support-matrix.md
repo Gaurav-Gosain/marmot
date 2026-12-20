@@ -307,6 +307,9 @@ Listed in `tests/known_failures.txt`; a test that passes is removed from the lis
 - `run/core/linkname_ugorji@wasm`: wasip1: FuncForPC of a linknamed runtime.growslice gives an empty name (no pc table on wasm)
 - `run/core/linkname_phuslu@wasm`: wasip1: findfunc finds nothing (no pc table on wasm), so file, line and name are empty
 - `run/frames/frames_calls`: frame differential against gc: gc calls init.N from runtime.doInit1, marmot from main.init (and dev hides main.init above a package variable initializer); release/O2 turn self recursion into a loop unless MARMOT_KEEP_RECURSION=1; wasm has no pc table
+- `run/frames/caller_tailcall@release`: release/O2 turn self recursion into a loop (LLVM TailCallElim), so runtime.Caller and runtime.Callers miss the frames of the recursion; MARMOT_KEEP_RECURSION=1 fixes it, known until the switch is on by default. Same cause as frames_calls
+- `run/frames/caller_tailcall@O2`: release/O2 turn self recursion into a loop (LLVM TailCallElim), so runtime.Caller and runtime.Callers miss the frames of the recursion; MARMOT_KEEP_RECURSION=1 fixes it, known until the switch is on by default. Same cause as frames_calls
+- `run/frames/caller_tailcall@wasm`: wasip1: no pc table on wasm (Callers, Caller)
 - `run/frames/panic_site@release`: release merges the panic calls of the checks of one function, so they report one line; MARMOT_PANICSITE=1 fixes it, known until the switch is on by default
 - `run/frames/stack_offset@release`: release puts a nil dereference that panics through a deferred call on the closing line of the function (line 20, gc says 18), so runtime.Stack prints the wrong line; the +0x offset is right. Go test issue27201 fails at release for the same reason
 - `run/frames/frames_defer@wasm`: wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames)
@@ -350,6 +353,16 @@ Listed in `tests/known_failures.txt`; a test that passes is removed from the lis
 - `run/sched/gomaxprocs_retired_runq@wasm`: wasip1 has no syscall.Pipe (gc has none on wasip1 either), and one P: GOMAXPROCS does not change
 - `run/sched/timer_wake_idle_p@wasm`: wasm runs one thread without preemption: the spinning goroutine never lets the second one run
 - `run/gc/atomicwb_pull@wasm`: wasm: uintptr is 8 bytes and a pointer 4; the 8-byte atomic store over a pointer slot writes past it (target layout, wasm owns the fix)
+- `run/gc/dead_slice_frame@native/dev`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/gcstress`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/poison`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/stress`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/lifetime`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/evalorder`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/cardstub`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/O0`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+- `run/gc/dead_slice_frame@native/Os`: LLVM at -Os keeps the dead slice in a frame slot, and native frames have no stack maps; open, no step owns it yet
+- `run/gc/dead_slice_frame@native/Oz`: LLVM at -Oz keeps the dead slice in a frame slot, and native frames have no stack maps; open, no step owns it yet
 - `run/gc/dead_slice_array@native/dev`: tier0 frames are scanned word by word (no stack maps by default), so the stale slice headers in the dead local array keep the slices alive; the stack maps step removes this line
 - `run/gc/dead_slice_array@native/gcstress`: tier0 frames are scanned word by word (no stack maps by default), so the stale slice headers in the dead local array keep the slices alive; the stack maps step removes this line
 - `run/gc/dead_slice_array@native/poison`: tier0 frames are scanned word by word (no stack maps by default), so the stale slice headers in the dead local array keep the slices alive; the stack maps step removes this line
@@ -361,16 +374,6 @@ Listed in `tests/known_failures.txt`; a test that passes is removed from the lis
 - `run/gc/dead_slice_array@native/Os`: LLVM at -Os keeps the local array in the frame after its last use, and native frames have no stack maps; the LLVM stack maps step removes this line
 - `run/gc/dead_slice_array@native/Oz`: LLVM at -Oz keeps the local array in the frame after its last use, and native frames have no stack maps; the LLVM stack maps step removes this line
 - `run/gc/dead_slice_array@wasm`: the wasm shadow stack is scanned whole, so the dead array keeps the slices; the wasm dead-slot step removes this line
-- `run/gc/dead_slice_frame@native/dev`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
-- `run/gc/dead_slice_frame@native/gcstress`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
-- `run/gc/dead_slice_frame@native/poison`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
-- `run/gc/dead_slice_frame@native/stress`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
-- `run/gc/dead_slice_frame@native/lifetime`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
-- `run/gc/dead_slice_frame@native/evalorder`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
-- `run/gc/dead_slice_frame@native/cardstub`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
-- `run/gc/dead_slice_frame@native/O0`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
-- `run/gc/dead_slice_frame@native/Os`: LLVM at -Os keeps the dead slice in a frame slot, and native frames have no stack maps; open, no step owns it yet
-- `run/gc/dead_slice_frame@native/Oz`: LLVM at -Oz keeps the dead slice in a frame slot, and native frames have no stack maps; open, no step owns it yet
 - `run/gc/dead_slice_frame@wasm`: the wasm shadow stack is scanned whole, so a dead slot keeps the slice; the wasm dead-slot step removes this line
 - `run/gc/dead_slice_stack@native/dev`: tier0 frames are scanned word by word (no stack maps by default), and inuse's MemStats holds the slice's stale pointer until it is written after its runtime.GC calls; the stack maps step removes this line
 - `run/gc/dead_slice_stack@native/poison`: tier0 frames are scanned word by word (no stack maps by default), and inuse's MemStats holds the slice's stale pointer until it is written after its runtime.GC calls; the stack maps step removes this line
