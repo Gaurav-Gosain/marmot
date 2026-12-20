@@ -35,10 +35,13 @@ func Other() int { return 1 }
 
 // TestGenHashModBase: an edit of a package that exposes generic code
 // changes the module key (ModBase) of a dependent exactly when the code the
-// dependent compiles from the generic code can change. A non-generic body
-// or a comment does not change it. A generic body, a helper's signature, a
-// constant or a struct type that a generic body uses does, and so does a
-// directive on a helper (//go:noinline changes how a call compiles).
+// dependent compiles from the generic code can change. A non-generic body,
+// a comment or lines added below the generic code do not change it. A
+// generic body, a helper's signature, a constant or a struct type that a
+// generic body uses does, and so does a directive on a helper
+// (//go:noinline changes how a call compiles), and so does anything that
+// moves the generic body's lines: instances carry them (pcln,
+// runtime.Caller). TestGenericLinesRebuild checks the moved file case.
 // Before GenHash, any edit of the package changed every dependent's key:
 // a body edit in tuios internal/config rebuilt 81 of 580 objects.
 func TestGenHashModBase(t *testing.T) {
@@ -78,7 +81,9 @@ func TestGenHashModBase(t *testing.T) {
 	}{
 		{"non-generic body", "return 1", "return 2", true},
 		{"comment", "func Other", "// Other is one.\nfunc Other", true},
-		{"moved declaration", "const k = 3\n", "\n\n\nconst k = 3\n", true},
+		{"lines added below", "func Other() int { return 1 }\n", "func Other() int { return 1 }\n\n\n// end\n", true},
+		{"lines added above", "const k = 3\n", "\n\n\nconst k = 3\n", false},
+		{"line break in generic body", "xs[i] = f(xs[i])", "xs[i] =\n\t\t\tf(xs[i])", false},
 		{"generic body", "xs[i] = f(xs[i])", "xs[i] = f(f(xs[i]))", false},
 		{"helper signature", "func step(x int) int { return x + k }", "func step(x int) int64 { return int64(x + k) }", false},
 		{"constant", "const k = 3", "const k = 4", false},
