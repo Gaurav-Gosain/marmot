@@ -61,7 +61,12 @@ func (f *funcGen) checkMapLits(s *staticInit) {
 	if len(f.mapLitChecks) == 0 || !f.m.p.passcheck.On("escape") {
 		return
 	}
-	n, bad := ssacheck.MapLits(f.mapLitChecks, func(ld *ssa.UnOp) bool { return s.loadSeen[ld] })
+	// The package's static loads are noted on m.static (staticGlobalLoad), or on s itself
+	// during the analysis.
+	seen := func(ld *ssa.UnOp) bool {
+		return s.loadSeen[ld] || f.m.static != nil && f.m.static.loadSeen[ld]
+	}
+	n, bad := ssacheck.MapLits(f.mapLitChecks, seen)
 	f.m.vc.MapLit.Add(int64(n))
 	if len(bad) > 0 {
 		f.reject(famMapLit, "escape", "folded map literals", bad)
