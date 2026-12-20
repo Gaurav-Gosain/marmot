@@ -14,6 +14,19 @@ import "fmt"
 // a slot of a caller that keeps the result in its frame. newCt and newCt2 (which calls newCt)
 // are such constructors. ctLoop calls newCtPart in a loop and changes a field that the
 // constructor leaves zero, so a slot that is not zeroed before each call shows.
+//
+// MARMOT_APPENDMAKE: append(s, make([]T, n)...) extends s by n zeroed elements without the
+// temporary. amGrow appends into spare capacity that holds old values, so the new elements must
+// be zeroed there.
+//
+// MARMOT_BIGREAD: a load of a big array that nothing writes while it is live reads in place.
+// brPlain ranges over the global brA with no write. brWrite writes brA inside its range loop,
+// so the range must see the copy made before the loop.
+//
+// MARMOT_DEVIRT1: an invoke on an interface value with one dynamic type uses that method's
+// escape summaries. dvOne calls Put of *dvT, which does not keep its argument, so the buffer can
+// stay on the stack. dvTwo1 and dvTwo2 merge *dvT with dvR, whose Put keeps the buffer in dvKeep,
+// so the buffer must go to the heap; dvJunk then writes the stack before main reads dvKeep.
 
 // shapeDecls emits the declarations and returns the statements of main that use them.
 func (g *gen) shapeDecls() []string {
@@ -81,11 +94,114 @@ func (g *gen) shapeDecls() []string {
 	g.emit("\treturn t")
 	g.emit("}")
 	g.emit("")
+	g.emit("var amBuf = make([]int, 16)")
+	g.emit("")
+	g.emit("func amGrow(k, n int) int {")
+	g.emit("\tfor i := range amBuf {")
+	g.emit("\t\tamBuf[i] = i*5 + 7")
+	g.emit("\t}")
+	g.emit("\ts := amBuf[:k]")
+	g.emit("\ts = append(s, make([]int, n)...)")
+	g.emit("\tt := len(s)*1000 + cap(s)")
+	g.emit("\tfor _, x := range s {")
+	g.emit("\t\tt = t*3 + x")
+	g.emit("\t}")
+	g.emit("\treturn t")
+	g.emit("}")
+	g.emit("")
+	g.emit("var brA [40]int")
+	g.emit("")
+	g.emit("func brPlain() int {")
+	g.emit("\tt := 0")
+	g.emit("\tfor _, x := range brA {")
+	g.emit("\t\tt = t*3 + x")
+	g.emit("\t}")
+	g.emit("\treturn t")
+	g.emit("}")
+	g.emit("")
+	g.emit("func brWrite(k, j int) int {")
+	g.emit("\tt := 0")
+	g.emit("\tfor i, x := range brA {")
+	g.emit("\t\tif i == k {")
+	g.emit("\t\t\tbrA[j] += 100")
+	g.emit("\t\t}")
+	g.emit("\t\tt = t*3 + x")
+	g.emit("\t}")
+	g.emit("\treturn t")
+	g.emit("}")
+	g.emit("")
+	g.emit("type dvPutter interface{ Put(b []byte) int }")
+	g.emit("")
+	g.emit("type dvT struct{ n int }")
+	g.emit("")
+	g.emit("func (d *dvT) Put(b []byte) int { return len(b) + d.n + int(b[0]) }")
+	g.emit("")
+	g.emit("type dvR struct{}")
+	g.emit("")
+	g.emit("var dvKeep []byte")
+	g.emit("")
+	g.emit("func (dvR) Put(b []byte) int { dvKeep = b; return len(b) }")
+	g.emit("")
+	g.emit("func newDv(n int) dvPutter { return &dvT{n} }")
+	g.emit("")
+	g.emit("func dvOne(n int) int {")
+	g.emit("\tb := make([]byte, 32)")
+	g.emit("\tb[0] = byte(n)")
+	g.emit("\treturn newDv(n).Put(b)")
+	g.emit("}")
+	g.emit("")
+	g.emit("func dvTwo1(n int) int {")
+	g.emit("\tvar p dvPutter = dvR{}")
+	g.emit("\tif n&1 == 0 {")
+	g.emit("\t\tp = &dvT{n}")
+	g.emit("\t}")
+	g.emit("\tb := make([]byte, 32)")
+	g.emit("\tfor i := range b {")
+	g.emit("\t\tb[i] = byte(n + i)")
+	g.emit("\t}")
+	g.emit("\treturn p.Put(b)")
+	g.emit("}")
+	g.emit("")
+	g.emit("func dvTwo2(n int) int {")
+	g.emit("\tvar p dvPutter = &dvT{n}")
+	g.emit("\tif n&1 == 0 {")
+	g.emit("\t\tp = dvR{}")
+	g.emit("\t}")
+	g.emit("\tb := make([]byte, 32)")
+	g.emit("\tfor i := range b {")
+	g.emit("\t\tb[i] = byte(n + i)")
+	g.emit("\t}")
+	g.emit("\treturn p.Put(b)")
+	g.emit("}")
+	g.emit("")
+	g.emit("//go:noinline")
+	g.emit("func dvJunk(n int) int {")
+	g.emit("\tvar a [64]byte")
+	g.emit("\tfor i := range a {")
+	g.emit("\t\ta[i] = byte(n * i)")
+	g.emit("\t}")
+	g.emit("\treturn int(a[n&63])")
+	g.emit("}")
+	g.emit("")
+	g.emit("func dvSum() int {")
+	g.emit("\tt := 0")
+	g.emit("\tfor _, x := range dvKeep {")
+	g.emit("\t\tt = t*3 + int(x)")
+	g.emit("\t}")
+	g.emit("\treturn t")
+	g.emit("}")
+	g.emit("")
 	k := 1 + g.r.Intn(4)
+	ak := g.r.Intn(8)
+	dn := g.r.Intn(100)
 	a, b := g.r.Intn(1<<20), g.r.Intn(1<<20)
 	return []string{
 		fmt.Sprintf("println(\"sd\", elideDefers(%d), elideDefers(%d))", a, b),
 		fmt.Sprintf("println(\"sd\", sdTry(make([]int, %d), %d), sdTry(make([]int, %d), %d), sdCount)", k, g.r.Intn(k), k, k+g.r.Intn(3)),
+		fmt.Sprintf("println(\"am\", amGrow(%d, %d), amGrow(%d, %d))", ak, g.r.Intn(16-ak), ak, 16-ak+g.r.Intn(4)),
+		"for i := range brA {", fmt.Sprintf("\tbrA[i] = i*%d + %d", 1+g.r.Intn(9), g.r.Intn(50)), "}",
+		fmt.Sprintf("println(\"br\", brPlain(), brWrite(%d, %d), brPlain())", g.r.Intn(40), g.r.Intn(40)),
+		fmt.Sprintf("println(\"dv\", dvOne(%d), dvTwo1(%d), dvJunk(%d), dvSum(), dvTwo2(%d), dvJunk(%d), dvSum())", dn, 2*dn+1, dn, 2*dn+2, dn+1),
 		fmt.Sprintf("println(\"ct\", ctUse(%d, %d), ctUse(%d, %d), ctLoop(%d))", g.r.Intn(200)-20, g.r.Intn(200), g.r.Intn(200), g.r.Intn(200), 2+g.r.Intn(6)),
 	}
 }
