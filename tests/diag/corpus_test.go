@@ -9,7 +9,12 @@
 //
 // go test ./tests/diag checks human.txt and json.txt against the marmot in
 // build/bin (or $MARMOT_BIN). -update rewrites all goldens, including go.txt
-// and rustc.txt when go and rustc are on PATH.
+// and rustc.txt when go and rustc are on PATH. Without a marmot binary the
+// tests fail, so that a run that checks nothing never reads "ok". Set
+// MARMOT_DIAG_SKIP=1 to skip them instead.
+//
+// The cases in hard/ stay out of go test on purpose: they have no goldens,
+// and only agentfix -hard uses them, to measure how well a model fixes them.
 package diagcorpus
 
 import (
@@ -44,7 +49,10 @@ func marmotBin(t *testing.T) (bin, root string) {
 		bin = filepath.Join(root, "build", "bin", "marmot")
 	}
 	if _, err := os.Stat(bin); err != nil {
-		t.Skipf("no marmot at %s", bin)
+		if os.Getenv("MARMOT_DIAG_SKIP") == "1" {
+			t.Skipf("no marmot at %s (MARMOT_DIAG_SKIP=1)", bin)
+		}
+		t.Fatalf("no marmot at %s: build it, set MARMOT_BIN, or set MARMOT_DIAG_SKIP=1 to skip", bin)
 	}
 	return bin, root
 }
