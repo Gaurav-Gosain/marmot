@@ -402,6 +402,7 @@ func (b *build) run1() (string, error) {
 		}
 	}
 	b.logf("lifetime transforms on: %s", codegen.LifetimeSummary())
+	b.setMemoryLimit()
 	if err := acquireSlot(b.logf); err != nil {
 		return "", err
 	}
