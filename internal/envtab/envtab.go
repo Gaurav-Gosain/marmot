@@ -176,7 +176,7 @@ var Table = []Var{
 	{Name: "MARMOT_TIER0_TIEPARAM", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "tied loop counters in the allocator"},
 	{Name: "MARMOT_PRUNE_METHODS", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-31", Note: "=1 records method pruning facts in each module of a separate build"},
 	{Name: "MARMOT_WASM_DWARF", Kind: Config, Default: "off", Area: "wasm", Note: "=1 keeps DWARF in wasm modules (not workers or web)"},
-	{Name: "MARMOT_WASM_WHOLE", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-19", Note: "=1 builds wasm dev and -O 2 with the whole program front end (method pruning)"},
+	{Name: "MARMOT_WASM_WHOLE", Kind: Switch, Default: "off", Area: "wasm", Due: "2027-01-31", Note: "=1 builds wasm dev and -O 2 with the whole program front end (method pruning). Flip needs: dev rebuilds reuse cached packages (today none), conform wasip1 and the /play bundle green with it on"},
 	{Name: "MARMOT_WASM_FRAMES", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-31", Note: "=1 a frame chain in the module (frames and lines on any host); =fn names only"},
 	{Name: "MARMOT_WASM_HOSTCALLERS", Kind: Config, Default: "off", Area: "wasm", Note: "=1 links the host-callers runtime build"},
 	{Name: "MARMOT_WASM_SMALL", Kind: Config, Default: "off", Area: "wasm", Note: "=1 small runtime: no panic report, short traces"},
