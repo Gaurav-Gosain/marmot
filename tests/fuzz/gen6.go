@@ -31,6 +31,11 @@ import "fmt"
 // stay on the stack. dvTwo1 and dvTwo2 merge *dvT with dvR, whose Put keeps the buffer in dvKeep,
 // so the buffer must go to the heap; dvJunk then writes the stack before main reads dvKeep.
 //
+// MARMOT_STACKCONV: string(b), []byte(s) and small makes whose result does not escape use a
+// frame buffer. scString changes b after string(b), so the string must be a copy. scBytes
+// changes []byte(s), so s must stay. scMake writes only some elements of a small make, so the
+// buffer must be zeroed.
+//
 // MARMOT_TIER0_RANGES (dev): an unsigned compare that the value's range decides needs no
 // branch. rgIdx indexes a [16]int with i&15 and a byte table with byte(i) (no bounds check
 // needed), and with i&16, which can be 16: that bounds check must stay, and its panic is
@@ -237,6 +242,34 @@ func (g *gen) shapeDecls() []string {
 	g.emit("\treturn t")
 	g.emit("}")
 	g.emit("")
+	g.emit("func scString(b []byte) int {")
+	g.emit("\ts := string(b)")
+	g.emit("\tb[0] = 'Z'")
+	g.emit("\treturn len(s)*1000 + int(s[0])*10 + int(b[0]&7)")
+	g.emit("}")
+	g.emit("")
+	g.emit("func scBytes(s string, k int) int {")
+	g.emit("\tb := []byte(s)")
+	g.emit("\tb[k%len(b)] ^= 0x20")
+	g.emit("\tt := 0")
+	g.emit("\tfor _, c := range b {")
+	g.emit("\t\tt = t*31 + int(c)")
+	g.emit("\t}")
+	g.emit("\treturn t*7 + int(s[k%len(s)])")
+	g.emit("}")
+	g.emit("")
+	g.emit("func scMake(n int) int {")
+	g.emit("\tx := make([]int, n)")
+	g.emit("\tfor i := 0; i < n; i += 2 {")
+	g.emit("\t\tx[i] = i + 1")
+	g.emit("\t}")
+	g.emit("\tt := 0")
+	g.emit("\tfor _, v := range x {")
+	g.emit("\t\tt = t*5 + v")
+	g.emit("\t}")
+	g.emit("\treturn t")
+	g.emit("}")
+	g.emit("")
 	g.emit("var rgT [256]int")
 	g.emit("")
 	g.emit("func rgIdx(a *[16]int, i int) (r int) {")
@@ -279,6 +312,7 @@ func (g *gen) shapeDecls() []string {
 		fmt.Sprintf("println(\"dv\", dvOne(%d), dvTwo1(%d), dvJunk(%d), dvSum(), dvTwo2(%d), dvJunk(%d), dvSum())", dn, 2*dn+1, dn, 2*dn+2, dn+1),
 		"for i := range rgT {", fmt.Sprintf("\trgT[i] = i*%d + 1", 1+g.r.Intn(7)), "}",
 		fmt.Sprintf("println(\"rg\", rgIdx(&[16]int{%d, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, %d), rgIdx(&[16]int{}, %d))", g.r.Intn(50), g.r.Intn(16), 16+g.r.Intn(16)),
+		fmt.Sprintf("println(\"sc\", scString([]byte(%q)), scBytes(%q, %d), scMake(%d))", fmt.Sprintf("q%dxyz", g.r.Intn(1000)), fmt.Sprintf("Hello, %d", g.r.Intn(1000)), g.r.Intn(20), 1+g.r.Intn(4)),
 		fmt.Sprintf("println(\"pc\", pcSum(pcMix(pcMix(pcS{}, %d), %d)))", g.r.Intn(100), g.r.Intn(100)),
 		fmt.Sprintf("println(\"ct\", ctUse(%d, %d), ctUse(%d, %d), ctLoop(%d), ctChain(%d), ctTwo(%d), ctTwo(%d))", g.r.Intn(200)-20, g.r.Intn(200), g.r.Intn(200), g.r.Intn(200), 2+g.r.Intn(6), 2+g.r.Intn(6), g.r.Intn(50), 51+g.r.Intn(50)),
 	}
