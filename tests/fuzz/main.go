@@ -67,6 +67,7 @@ var (
 	flMode  = flag.String("modes", "", "comma list of marmot builds to compare with stock Go: dev, O2, release, race; empty: one build with -O and -release")
 	flCause = flag.Bool("cause", true, "after a difference, rebuild with each default-on switch set to 0 (internal/envtab) and name the switches that make it pass")
 	flCov   = flag.Int("coverage", 0, "build this many programs with each default-on switch set to 0 and print the switches that change no program")
+	flCovSw = flag.String("coverage-switches", "", "with -coverage: only these switches (a comma list; default: every default-on switch)")
 	flFile  = flag.String("file", "", "check this program instead of generated ones (-n and -seed are ignored)")
 	flIntp  = flag.Bool("interp", false, "also run each program with the go/ssa interpreter and name the side of each difference (turns -ext2 off)")
 )
@@ -981,6 +982,17 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 		wg.Wait()
 	}
 	switches := defaultOnSwitches()
+	if *flCovSw != "" {
+		var only []string
+		for s := range strings.SplitSeq(*flCovSw, ",") {
+			if !slices.Contains(switches, s) {
+				fmt.Fprintf(os.Stderr, "fuzz: -coverage-switches: %s is not a default-on switch in internal/envtab\n", s)
+				os.Exit(2)
+			}
+			only = append(only, s)
+		}
+		switches = only
+	}
 	hits := map[string]map[string]int{}    // mode, switch: programs that change
 	viaStd := map[string]map[string]bool{} // mode, switch: the control program changes
 	used := map[string]int{}               // mode: programs with a stable base
