@@ -457,6 +457,9 @@ func (b *build) run1() (string, error) {
 		return "", b.withMgoErrors(err)
 	}
 	b.logf("loaded %d packages", len(lp.All))
+	for _, p := range lp.All {
+		keepGenericInfo(p)
+	}
 	b.asmFuncs = loader.AsmFuncs(lp.All)
 	if len(lp.Packages) != 1 {
 		return "", fmt.Errorf("build of %d packages is not supported; name one main package", len(lp.Packages))
