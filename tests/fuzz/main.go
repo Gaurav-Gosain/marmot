@@ -475,12 +475,14 @@ type runner struct {
 	mu                        sync.Mutex
 	n                         int
 	goFails                   int // programs that stock Go does not build (a generator bug)
+	refFails                  int // programs whose stock Go run timed out or did not start
 }
 
 // interpResult is the interpreter's run of a program under -interp: why it differs from
 // stock Go ("" when it agrees) and the text for a log.
 type interpResult struct {
 	ran          bool
+	load         bool // the interpreter did not load the program (exit 2, "interp: ...")
 	why, detail  string
 	stdout, errs string
 }
@@ -493,6 +495,10 @@ func (rn *runner) runInterp(dir, file string, want outcome) interpResult {
 	switch {
 	case bad != "":
 		r.why = "run: " + bad
+	case got.code == 2 && strings.HasPrefix(got.stderr, "interp: "):
+		// A broken interpreter, not a limit of it: every program would differ.
+		r.load = true
+		r.why = "load: " + firstLine(got.stderr)
 	case got.code != want.code:
 		r.why = fmt.Sprintf("exit %d, want %d: %s", got.code, want.code, firstLine(got.stderr))
 	case got.stdout != want.stdout:
@@ -576,6 +582,10 @@ func (rn *runner) checkLog3(src string, ms []mode, interp bool) (why, detail str
 	}
 	want, bad := sh(10*time.Second, dir, nil, filepath.Join(dir, "ref"))
 	if bad != "" {
+		// The program was not compared: count it, so the run cannot pass on fewer programs.
+		rn.mu.Lock()
+		rn.refFails++
+		rn.mu.Unlock()
 		return "", "", mode{}, ir
 	}
 	if interp && rn.interp != "" {
@@ -841,6 +851,10 @@ func main() {
 		rn.coverage(*flCov, *flSeed, modes)
 		return
 	}
+	if *flN < 1 && *flFile == "" {
+		fmt.Fprintln(os.Stderr, "fuzz: -n must be 1 or more")
+		os.Exit(2)
+	}
 	var known []string
 	if *flIntp {
 		var err error
@@ -850,7 +864,7 @@ func main() {
 		}
 		known = interpKnown(filepath.Join(root, "tests", "fuzz", "interp_known.txt"))
 	}
-	ionly, iknown := 0, 0
+	ionly, iknown, iload := 0, 0, 0
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, min(max(*flJ, 1), 4))
 	var mu sync.Mutex
@@ -880,6 +894,13 @@ func main() {
 				os.WriteFile(filepath.Join(work, fmt.Sprintf("seed%d.go", seed)), []byte(src), 0o644)
 			}
 			why, detail, failed, ir := rn.checkLog3(src, modes, *flIntp)
+			if why == "" && ir.load {
+				mu.Lock()
+				defer mu.Unlock()
+				iload++
+				fmt.Printf("FAIL seed %d: the interpreter did not load the program: %s\n", seed, ir.why)
+				return
+			}
 			if why == "" && ir.why != "" {
 				// The interpreter alone differs: never a failure.
 				k := knownLimit(known, ir)
@@ -934,6 +955,14 @@ func main() {
 	if rn.goFails > 0 {
 		// Shrinking also builds programs that may not compile, so count only a clean run.
 		fmt.Printf("FAIL: stock Go does not build %d of the programs: the generator writes wrong Go\n", rn.goFails)
+		os.Exit(1)
+	}
+	if rn.refFails > 0 {
+		fmt.Printf("FAIL: the stock Go run of %d of the programs timed out or did not start, so they were not compared\n", rn.refFails)
+		os.Exit(1)
+	}
+	if iload > 0 {
+		fmt.Printf("FAIL: the interpreter did not load %d of the programs\n", iload)
 		os.Exit(1)
 	}
 }
@@ -1010,6 +1039,7 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 		}
 		switches = only
 	}
+	nobuild := 0                           // switch builds that fail
 	hits := map[string]map[string]int{}    // mode, switch: programs that change
 	viaStd := map[string]map[string]bool{} // mode, switch: the control program changes
 	used := map[string]int{}               // mode: programs with a stable base
@@ -1043,7 +1073,13 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 			os.Exit(2)
 		}
 		for _, s := range switches {
-			std := do(ctl, m, mn+"-s", s+"=0").exe != c1.exe
+			cs := do(ctl, m, mn+"-s", s+"=0")
+			if !cs.ok {
+				// An empty hash would read as "the control changes".
+				fmt.Fprintf(os.Stderr, "fuzz: -coverage: %s %s=0: the control program does not build\n", mn, s)
+				os.Exit(2)
+			}
+			std := cs.exe != c1.exe
 			viaStd[mn][s] = std
 			each(func(p *prog) {
 				mu.Lock()
@@ -1053,7 +1089,15 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 					return
 				}
 				b := do(p, m, mn+"-s", s+"=0")
-				if b.ok && (!std && b.exe != base.exe || std && b.sig != base.sig) {
+				if !b.ok {
+					// A build that fails is not "no change".
+					mu.Lock()
+					nobuild++
+					mu.Unlock()
+					fmt.Fprintf(os.Stderr, "fuzz: -coverage: %s %s=0: %s does not build\n", mn, s, filepath.Join(p.dir, "p.go"))
+					return
+				}
+				if !std && b.exe != base.exe || std && b.sig != base.sig {
 					mu.Lock()
 					hits[mn][s]++
 					mu.Unlock()
@@ -1069,6 +1113,10 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 		os.Exit(2)
 	}
 	bad, failed := coverageCheck(switches, hits, allow)
+	if nobuild > 0 {
+		fmt.Printf("FAIL coverage: %d builds with a switch at 0 fail\n", nobuild)
+		failed = true
+	}
 	for _, b := range bad {
 		if *flIntp {
 			// The -interp generators leave out the -ext2 shapes, so they reach fewer
@@ -1077,7 +1125,7 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 		}
 		fmt.Println(b)
 	}
-	if failed && !*flIntp {
+	if failed && (!*flIntp || nobuild > 0) {
 		os.Exit(1)
 	}
 }
