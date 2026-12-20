@@ -78,6 +78,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -145,6 +146,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "perfcmp: -a and -b are required")
 		os.Exit(exitUsage)
 	}
+	if *flRuns < 1 {
+		fmt.Fprintln(os.Stderr, "perfcmp: -runs must be 1 or more")
+		os.Exit(exitUsage)
+	}
 	var err error
 	if pinned, err = parseCPUs(*flCPUs); err != nil {
 		fmt.Fprintln(os.Stderr, "perfcmp:", err)
@@ -187,6 +192,8 @@ func main() {
 	if !*flKeep {
 		atExit(func() { os.RemoveAll(work) })
 	}
+	_, err = readLoad()
+	check(err)
 	sketchInput(abs(*flTuios), work)
 	if *flRSSWrap {
 		setupRSS(work)
@@ -205,7 +212,13 @@ func main() {
 		fmt.Printf("LLC check: off (%v)\n", err)
 	} else {
 		c.close()
+		countersOn = true
 		fmt.Printf("LLC check: on (a run with %d times the LLC misses of its side's least, and at least %d, runs again, at most %d times a program)\n", llcFactor, llcFloor, llcRetries)
+	}
+	if _, err := os.Stat(pressureLog); pressureLog == "" || err != nil {
+		fmt.Printf("memory hold check: off (no queue hold log %q)\n", pressureLog)
+	} else {
+		fmt.Printf("memory hold check: on (%s)\n", pressureLog)
 	}
 	fmt.Printf("SMT check: on where the kernel reports SMT siblings (a run of at least %v whose core had other work above %d%% of a CPU runs again, within the same %d retries a program)\n", smtMinWall, smtBusy, llcRetries)
 	if pinned != nil {
@@ -277,7 +290,9 @@ func main() {
 		atExit(release)
 		giveBack = release
 	}
-	waitSwap(os.Stdout)
+	if waitSwap(os.Stdout) < 0 {
+		fmt.Println("swap: off (the swap-in count cannot be read); perfcmp does not wait for swap")
+	}
 	// Time every mode, then time again the modes whose try was too noisy or too loaded to
 	// judge, with the same binaries, up to -retries more times. Only a conclusive try decides
 	// a mode; see outcome.verdict.
@@ -317,6 +332,8 @@ func main() {
 		var busy, used, wall float64 // -cpus: busy time of those CPUs, the runs' CPU time, wall time (s)
 		nIdent := 0                  // -skip-identical: programs left out as byte-identical
 		var disturbedRuns []string   // runs that shared the LLC or their core after their retries
+		var blind []string           // programs with fewer than 4 runs a side: no noise of their own
+		lost0 := countersLost.Load()
 		if n == 1 {
 			for _, l := range buildFails[mi] {
 				fmt.Println(l)
@@ -432,11 +449,18 @@ func main() {
 				continue
 			}
 			seeLoad()
+			few := false
 			for i := range got {
 				if len(got[i]) >= 4 {
 					ev, od := halves(got[i])
 					nw, nc = append(nw, ratio(od.wall, ev.wall)), append(nc, ratio(od.cpu, ev.cpu))
+				} else {
+					few = true
 				}
+			}
+			if few {
+				// Its ratio is in the geomean, but the noise line knows nothing of it.
+				blind = append(blind, p.name)
 			}
 			a, b := median(got[0]), median(got[1])
 			if rssHelper != "" {
@@ -471,7 +495,7 @@ func main() {
 			printLayout(os.Stdout, jit)
 		}
 		if len(lw) == 0 && nIdent > 0 && len(o.failed) == 0 {
-			fmt.Printf("%-12s every program measured is byte-identical on both sides: nothing to judge in %s\n", "geomean", mode)
+			fmt.Printf("%-12s every program measured (%d) is byte-identical on both sides: nothing to judge in %s\n", "geomean", nIdent, mode)
 			return try{n: n, start: start, gw: 1, gc: 1, gr: 1, ew: 1, ec: 1, load: modeLoad, ident: true}
 		}
 		gw, gc, gr := geomean(lw), geomean(lc), geomean(lr)
@@ -490,11 +514,18 @@ func main() {
 			ew, ec = max(ew, spread(gw)), max(ec, spread(gc))
 		}
 		fmt.Printf("%-12s %10s %10s %7.3f %10s %10s %7.3f\n", "noise", "", "", ew, "", "", ec)
+		lost := countersLost.Load() - lost0
+		if lost > 0 {
+			fmt.Printf("LLC check: off for %d runs (the perf counters did not open); this try of %s gives no verdict\n", lost, mode)
+		}
+		if len(blind) > 0 {
+			fmt.Printf("no noise for %s: fewer than 4 runs a side (raise -runs); this try of %s gives no verdict\n", strings.Join(blind, ", "), mode)
+		}
 		if pinned != nil && wall > 0 {
 			fmt.Printf("other work on CPUs %s during the timed runs: %.1f%% of one CPU (information only)\n", *flCPUs, 100*max(busy-used, 0)/wall)
 		}
 		t := try{n: n, start: start, gw: gw, gc: gc, gr: gr, ew: ew, ec: ec, load: modeLoad,
-			worse: mark == "WORSE", forced: n == 1 && testNoisy[mode], disturbed: disturbedRuns, held: heldDuring(start, time.Now())}
+			worse: mark == "WORSE", forced: n == 1 && testNoisy[mode], disturbed: disturbedRuns, held: heldDuring(start, time.Now()), blind: blind, lost: lost}
 		if t.held != "" {
 			fmt.Printf("memory hold: %s; this try of %s gives no verdict\n", t.held, mode)
 		}
@@ -573,7 +604,16 @@ type try struct {
 	disturbed  []string  // program, mode and side of a run that shared the LLC or its core after its retries
 	held       string    // the queue's host memory holds during the try ("" for none)
 	ident      bool      // -skip-identical left every program out: nothing to judge
+	blind      []string  // programs timed with fewer than 4 runs a side: the noise line does not cover them
+	lost       int64     // runs whose perf counters did not open although the LLC check is on
 }
+
+// countersOn: the perf counters opened at the start, so the header says the LLC check is on.
+// countersLost counts the runs whose counters did not open after that.
+var (
+	countersOn   bool
+	countersLost atomic.Int64
+)
 
 // retryNoise is the noise bar of a retry. The noise line comes from the same samples as
 // the ratios, so the first of several tries under a bar tends to underestimate its noise;
@@ -615,6 +655,12 @@ func (t try) result(cpus int, decides bool) string {
 	if t.held != "" {
 		why = append(why, "memory hold")
 	}
+	if len(t.blind) > 0 {
+		why = append(why, "too few runs: "+strings.Join(t.blind, ", "))
+	}
+	if t.lost > 0 {
+		why = append(why, fmt.Sprintf("LLC check off for %d runs", t.lost))
+	}
 	s := "no verdict: " + strings.Join(why, ", ")
 	if t.worse {
 		s += "; leaned WORSE"
@@ -624,7 +670,7 @@ func (t try) result(cpus int, decides bool) string {
 
 // conclusive: the try can judge 2%. Only a conclusive try gives a mode its verdict.
 func (t try) conclusive(cpus int) bool {
-	return t.ident || !t.noisy() && !t.loaded(cpus) && len(t.disturbed) == 0 && t.held == ""
+	return t.ident || !t.noisy() && !t.loaded(cpus) && len(t.disturbed) == 0 && t.held == "" && len(t.blind) == 0 && t.lost == 0
 }
 
 // outcome is what a run found; verdict turns it into the last line and the exit status.
@@ -978,7 +1024,8 @@ var lockOwner = sync.OnceValue(func() string {
 })
 
 // missingProgs are -programs names perfcmp cannot find (no such bench program, or
-// sketch and tuios without a tuios tree); each makes the verdict FAILED.
+// sketch and tuios without a tuios tree, named or in the default set); each makes
+// the verdict FAILED.
 var missingProgs []string
 
 func programs(repo string) []program {
@@ -989,11 +1036,15 @@ func programs(repo string) []program {
 	}
 	if _, err := os.Stat(filepath.Join(tu, "sketch", "cmd", "sketch")); err == nil {
 		all = append(all, program{name: "sketch", dir: filepath.Join(tu, "sketch"), pkg: "./cmd/sketch", args: []string{"@sketch.md", "-f", "svg"}, kind: "time"})
+	} else if *flProgs == "" && !wasmMode() {
+		// A default program that is not timed makes the verdict FAILED: name the
+		// programs with -programs to leave it out.
+		missingProgs = append(missingProgs, "sketch (no "+filepath.Join(tu, "sketch", "cmd", "sketch")+"; set -tuios or MARMOT_TUIOS_SRC, or name the programs with -programs)")
 	}
 	if _, err := os.Stat(filepath.Join(tu, "cmd", "tuios")); err == nil {
 		all = append(all, program{name: "tuios", dir: tu, pkg: "./cmd/tuios", args: []string{"--version"}, kind: "startup"})
-	} else {
-		fmt.Fprintf(os.Stderr, "perfcmp: no tuios tree at %s: sketch and tuios are left out (set -tuios or MARMOT_TUIOS_SRC)\n", tu)
+	} else if *flProgs == "" && !wasmMode() {
+		missingProgs = append(missingProgs, "tuios (no tuios tree at "+tu+"; set -tuios or MARMOT_TUIOS_SRC, or name the programs with -programs)")
 	}
 	if wasmMode() {
 		all = slices.DeleteFunc(all, func(p program) bool { return !wasmProgram(p) })
@@ -1107,7 +1158,11 @@ func runOnce(s side, p program, bin string) (sample, error) {
 	// (no perf, or not Linux) cycles and llc stay 0 and the LLC check is off.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	pc, _ := openCounters()
+	pc, err := openCounters()
+	if err != nil && countersOn {
+		// The header said the LLC check is on: a run without it is not checked.
+		countersLost.Add(1)
+	}
 	defer pc.close()
 	k0 := cpuTicks()
 	c0, l0 := pc.read()
@@ -1318,7 +1373,11 @@ func abs(p string) string {
 func loadavg() string {
 	if runtime.GOOS == "linux" {
 		b, _ := os.ReadFile("/proc/loadavg")
-		return strings.Join(strings.Fields(string(b))[:3], " ")
+		f := strings.Fields(string(b))
+		if len(f) < 3 {
+			return ""
+		}
+		return strings.Join(f[:3], " ")
 	}
 	out, _ := exec.Command("sysctl", "-n", "vm.loadavg").Output()
 	return strings.Trim(strings.TrimSpace(string(out)), "{} ")
@@ -1342,23 +1401,40 @@ func check(err error) {
 
 // sketchInput writes sketch.md into work: every pinned diagram of sketch's
 // tests as one Markdown file, a fixed input across runs and machines.
+// Without a sketch tree there is nothing to write (programs reports sketch as
+// missing). A sketch tree without its inputs is an error: sketch would time an
+// empty file.
 func sketchInput(tuios, work string) {
+	if _, err := os.Stat(filepath.Join(tuios, "sketch", "cmd", "sketch")); err != nil {
+		return
+	}
 	ms, _ := filepath.Glob(filepath.Join(tuios, "sketch", "text", "testdata", "pinned", "*.mmd"))
+	if len(ms) == 0 {
+		check(fmt.Errorf("no sketch input: %s matches no file", filepath.Join(tuios, "sketch", "text", "testdata", "pinned", "*.mmd")))
+	}
 	var b strings.Builder
 	for _, m := range ms {
 		src, err := os.ReadFile(m)
-		if err != nil {
-			continue
-		}
+		check(err)
 		fmt.Fprintf(&b, "```mermaid\n%s\n```\n\n", src)
 	}
 	check(os.WriteFile(filepath.Join(work, "sketch.md"), []byte(b.String()), 0o644))
 }
 
 func load1() float64 {
-	var l float64
-	fmt.Sscanf(loadavg(), "%f", &l)
+	l, _ := readLoad()
 	return l
+}
+
+// readLoad is the 1 minute load. Without it no try is ever "loaded", so main
+// stops when it cannot read it.
+func readLoad() (float64, error) {
+	s := loadavg()
+	var l float64
+	if _, err := fmt.Sscanf(s, "%f", &l); err != nil {
+		return 0, fmt.Errorf("cannot read the load average (%q)", s)
+	}
+	return l, nil
 }
 
 // healLock clears a timing lock its owner left behind: the owner file's last
