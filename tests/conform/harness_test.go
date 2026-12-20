@@ -42,6 +42,34 @@ func TestParseExit(t *testing.T) {
 	}
 }
 
+// A test outside tests/goroot with an empty .out and no .err or .exit checks only that the
+// program exits 0. It needs a real .out, or a line "// conform: empty output" in its source
+// that says the empty output is the check. (goroot tests panic when they fail.)
+func TestEmptyGoldens(t *testing.T) {
+	err := filepath.WalkDir("../run", func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".out") {
+			return err
+		}
+		b := strings.TrimSuffix(p, ".out")
+		if st, _ := os.Stat(p); st.Size() > 0 {
+			return nil
+		}
+		for _, ext := range []string{".err", ".exit"} {
+			if _, err := os.Stat(b + ext); err == nil {
+				return nil
+			}
+		}
+		if src, err := os.ReadFile(b + ".go"); err == nil && strings.Contains(string(src), "// conform: empty output") {
+			return nil
+		}
+		t.Errorf("%s is empty and has no .err or .exit: write a real .out, or add \"// conform: empty output\" to the source", p)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // discover fails on a tree it cannot read, and reports a world test it skips, so the caller can
 // count it (-max-skips).
 func TestDiscoverErrors(t *testing.T) {
