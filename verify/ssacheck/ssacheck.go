@@ -90,7 +90,7 @@ func Reject(checker, why string) string {
 
 // Counts holds the decisions checked in one module. Safe for concurrent use.
 type Counts struct {
-	Escape, EscapeSkipped, Defer, DeferElide, DeadInit, Region, Buf, ROConv, ByValue, Noptr, Bigval, BigRead, StaticLoad atomic.Int64
+	Escape, EscapeSkipped, Defer, DeferElide, DeadInit, Region, Buf, ROConv, ByValue, Noptr, Bigval, BigRead, StaticLoad, MapLit atomic.Int64
 }
 
 // Log appends the counts of module name to MARMOT_PASSCHECK_LOG, if set.
@@ -105,5 +105,5 @@ func Log(name string, c *Counts) {
 	}
 	defer fh.Close()
 	// One write per line: modules finish in parallel, O_APPEND keeps lines whole.
-	fmt.Fprintf(fh, "ssacheck %s escape=%d escape_skipped=%d defer=%d region=%d buf=%d roconv=%d byvalue=%d noptr=%d bigval=%d bigread=%d deferelide=%d deadinit=%d staticload=%d\n", name, c.Escape.Load(), c.EscapeSkipped.Load(), c.Defer.Load(), c.Region.Load(), c.Buf.Load(), c.ROConv.Load(), c.ByValue.Load(), c.Noptr.Load(), c.Bigval.Load(), c.BigRead.Load(), c.DeferElide.Load(), c.DeadInit.Load(), c.StaticLoad.Load())
+	fmt.Fprintf(fh, "ssacheck %s escape=%d escape_skipped=%d defer=%d region=%d buf=%d roconv=%d byvalue=%d noptr=%d bigval=%d bigread=%d deferelide=%d deadinit=%d staticload=%d maplit=%d\n", name, c.Escape.Load(), c.EscapeSkipped.Load(), c.Defer.Load(), c.Region.Load(), c.Buf.Load(), c.ROConv.Load(), c.ByValue.Load(), c.Noptr.Load(), c.Bigval.Load(), c.BigRead.Load(), c.DeferElide.Load(), c.DeadInit.Load(), c.StaticLoad.Load(), c.MapLit.Load())
 }

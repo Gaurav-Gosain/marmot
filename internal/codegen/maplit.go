@@ -5,6 +5,7 @@ import (
 	"go/types"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
+	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -39,6 +40,9 @@ type mapLit struct {
 // findConstMaps folds the constant map literals of f.fn. Stores into the
 // images it consumes go into done (litcopy.go).
 func (f *funcGen) findConstMaps(s *staticInit, done map[ssa.Instruction]bool) {
+	if f.safe(famMapLit) {
+		return // the map literal checker rejected a fold of this function
+	}
 	for _, b := range f.fn.Blocks {
 		for _, instr := range b.Instrs {
 			mm, ok := instr.(*ssa.MakeMap)
@@ -47,6 +51,20 @@ func (f *funcGen) findConstMaps(s *staticInit, done map[ssa.Instruction]bool) {
 			}
 			f.constMap(s, mm, done)
 		}
+	}
+	f.checkMapLits(s)
+}
+
+// checkMapLits runs the map literal checker (ssacheck.MapLits, with the escape checkers) over
+// the folded map literals of f.fn. A reject turns folding off in f.fn in the next pass.
+func (f *funcGen) checkMapLits(s *staticInit) {
+	if len(f.mapLitChecks) == 0 || !f.m.p.passcheck.On("escape") {
+		return
+	}
+	n, bad := ssacheck.MapLits(f.mapLitChecks, func(ld *ssa.UnOp) bool { return s.loadSeen[ld] })
+	f.m.vc.MapLit.Add(int64(n))
+	if len(bad) > 0 {
+		f.reject(famMapLit, "escape", "folded map literals", bad)
 	}
 }
 
@@ -117,6 +135,7 @@ func (f *funcGen) constMap(s *staticInit, mm *ssa.MakeMap, done map[ssa.Instruct
 		return sym
 	}
 	ml := &mapLit{keys: array(mt.Key(), keys), vals: array(mt.Elem(), vals), n: n, mt: mt}
+	f.mapLitChecks = append(f.mapLitChecks, ssacheck.MapLit{Map: mm, Folded: ups})
 	for _, u := range ups[:len(ups)-1] {
 		f.skip(u)
 		done[u] = true

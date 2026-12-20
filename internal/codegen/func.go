@@ -95,6 +95,7 @@ type funcGen struct {
 	cardDone          map[string]bool            // small objects whose card was marked since the last call (wb.go)
 	cardRoot          string                     // the small object the store being emitted writes into, or "" (wb.go)
 	mapLits           map[*ssa.MapUpdate]*mapLit // constant map literals: the loop at their last update (maplit.go)
+	mapLitChecks      []ssacheck.MapLit          // the folded map literals, for the checker (maplit.go)
 	appendMake        map[*ssa.MakeSlice]bool    // append(s, make([]T, n)...): no temporary
 	skipInstr         map[ssa.Instruction]bool   // instructions folded into others
 	forceUnsafe       bool                       // the access goes through a locally punned pointer
