@@ -350,6 +350,17 @@ Listed in `tests/known_failures.txt`; a test that passes is removed from the lis
 - `run/sched/gomaxprocs_retired_runq@wasm`: wasip1 has no syscall.Pipe (gc has none on wasip1 either), and one P: GOMAXPROCS does not change
 - `run/sched/timer_wake_idle_p@wasm`: wasm runs one thread without preemption: the spinning goroutine never lets the second one run
 - `run/gc/atomicwb_pull@wasm`: wasm: uintptr is 8 bytes and a pointer 4; the 8-byte atomic store over a pointer slot writes past it (target layout, wasm owns the fix)
+- `run/gc/dead_slice_array@native/dev`: tier0 frames are scanned word by word (no stack maps by default), so the stale slice headers in the dead local array keep the slices alive; the stack maps step removes this line
+- `run/gc/dead_slice_array@native/gcstress`: tier0 frames are scanned word by word (no stack maps by default), so the stale slice headers in the dead local array keep the slices alive; the stack maps step removes this line
+- `run/gc/dead_slice_array@native/poison`: tier0 frames are scanned word by word (no stack maps by default), so the stale slice headers in the dead local array keep the slices alive; the stack maps step removes this line
+- `run/gc/dead_slice_array@native/stress`: tier0 frames are scanned word by word (no stack maps by default), so the stale slice headers in the dead local array keep the slices alive; the stack maps step removes this line
+- `run/gc/dead_slice_array@native/lifetime`: tier0 frames are scanned word by word (no stack maps by default), so the stale slice headers in the dead local array keep the slices alive; the stack maps step removes this line
+- `run/gc/dead_slice_array@native/evalorder`: tier0 frames are scanned word by word (no stack maps by default), so the stale slice headers in the dead local array keep the slices alive; the stack maps step removes this line
+- `run/gc/dead_slice_array@native/cardstub`: tier0 frames are scanned word by word (no stack maps by default), so the stale slice headers in the dead local array keep the slices alive; the stack maps step removes this line
+- `run/gc/dead_slice_array@native/O0`: LLVM at -O0 keeps the local array in the frame after its last use, and native frames have no stack maps; the LLVM stack maps step removes this line
+- `run/gc/dead_slice_array@native/Os`: LLVM at -Os keeps the local array in the frame after its last use, and native frames have no stack maps; the LLVM stack maps step removes this line
+- `run/gc/dead_slice_array@native/Oz`: LLVM at -Oz keeps the local array in the frame after its last use, and native frames have no stack maps; the LLVM stack maps step removes this line
+- `run/gc/dead_slice_array@wasm`: the wasm shadow stack is scanned whole, so the dead array keeps the slices; the wasm dead-slot step removes this line
 - `run/gc/dead_slice_frame@native/dev`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
 - `run/gc/dead_slice_frame@native/gcstress`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
 - `run/gc/dead_slice_frame@native/poison`: tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
