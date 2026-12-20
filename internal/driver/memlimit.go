@@ -14,10 +14,10 @@ import (
 // backendJobReserve is the memory kept outside the Go limit for each
 // backend job: the backend compiles run in child processes, which the
 // cgroup counts but the Go runtime does not. Measured at the peak of cold
-// dev builds (MARMOT_DEBUG_MEMSPLIT probe): the marmot process itself holds
-// almost no memory outside Go, and its children held up to 84 MB per job
-// for cmd/marmot.
-const backendJobReserve = 128 << 20
+// dev builds with 4 jobs (MARMOT_DEBUG_MEMSPLIT probe): the marmot process
+// itself holds almost no memory outside Go; its children held at most
+// 335 MB for cmd/marmot and 650 MB for tuios, about 160 MB per job.
+const backendJobReserve = 192 << 20
 
 var (
 	memLimitOnce sync.Once
@@ -60,7 +60,7 @@ func memoryLimit(getenv func(string) string, readFile func(string) ([]byte, erro
 	}
 	reserve := int64(jobs) * backendJobReserve
 	limit := max(capBytes-reserve, capBytes/2)
-	return limit, fmt.Sprintf("memory limit: %s, from %s %s minus %d backend jobs at %s each", gib(limit), src, gib(capBytes), jobs, gib(backendJobReserve))
+	return limit, fmt.Sprintf("memory limit: %s, from %s %s minus %d backend jobs at %s each", size(limit), src, size(capBytes), jobs, size(backendJobReserve))
 }
 
 // memoryCap is the memory the process may use: the smallest memory.max or
@@ -102,7 +102,10 @@ func memoryCap(readFile func(string) ([]byte, error)) (int64, string) {
 	return 0, ""
 }
 
-// gib formats n bytes as GiB with one decimal.
-func gib(n int64) string {
+// size formats n bytes as GiB with one decimal, or as MiB below 1 GiB.
+func size(n int64) string {
+	if n < 1<<30 {
+		return strconv.FormatInt(n>>20, 10) + " MiB"
+	}
 	return strconv.FormatFloat(float64(n)/(1<<30), 'f', 1, 64) + " GiB"
 }
