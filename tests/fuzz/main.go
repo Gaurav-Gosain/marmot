@@ -929,7 +929,7 @@ func main() {
 // A switch that changes the standard library or the runtime changes every executable. So each
 // switch also builds a control program (the imports of the generated programs and an empty main).
 // When the control changes, a program counts only if the names and sizes of its main.* functions
-// change.
+// or data symbols change.
 func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 	type build struct {
 		exe, sig [32]byte // the executable; the names and sizes of the main.* functions
@@ -1047,10 +1047,10 @@ func controlProgram(src string) string {
 	return b.String()
 }
 
-// mainSig hashes the sorted names and sizes of the main.* functions of an executable. The sizes
-// do not depend on where the linker puts the code, so only a change in the code of the
-// generated program changes the hash. An executable without a symbol table hashes to the zero
-// value.
+// mainSig hashes the sorted names and sizes of the main.* functions and data symbols of an
+// executable. The sizes do not depend on where the linker puts them, so only a change in the
+// code or the static data of the generated program changes the hash. An executable without
+// main.* functions hashes to the zero value.
 func mainSig(exe string) [32]byte {
 	f, err := elf.Open(exe)
 	if err != nil {
@@ -1062,12 +1062,20 @@ func mainSig(exe string) [32]byte {
 		return [32]byte{}
 	}
 	var lines []string
+	funcs := 0
 	for _, s := range syms {
-		if elf.ST_TYPE(s.Info) == elf.STT_FUNC && strings.HasPrefix(s.Name, "main.") {
-			lines = append(lines, fmt.Sprintf("%s %d", s.Name, s.Size))
+		if !strings.HasPrefix(s.Name, "main.") {
+			continue
+		}
+		switch elf.ST_TYPE(s.Info) {
+		case elf.STT_FUNC:
+			lines = append(lines, fmt.Sprintf("F %s %d", s.Name, s.Size))
+			funcs++
+		case elf.STT_OBJECT:
+			lines = append(lines, fmt.Sprintf("D %s %d", s.Name, s.Size))
 		}
 	}
-	if len(lines) == 0 {
+	if funcs == 0 {
 		return [32]byte{}
 	}
 	slices.Sort(lines)
@@ -1105,7 +1113,7 @@ func coverageTable(switches []string, ms []mode, hits map[string]map[string]int,
 			blind = append(blind, sw)
 		}
 	}
-	s.WriteString("* the control program changes too: the count compares the names and sizes of main.* functions\n")
+	s.WriteString("* the control program changes too: the count compares the names and sizes of main.* functions and data\n")
 	fmt.Fprintf(&s, "blind spots: %d of %d switches change no program\n", len(blind), len(switches))
 	for _, b := range blind {
 		fmt.Fprintf(&s, "  %s\n", b)
