@@ -474,6 +474,7 @@ type runner struct {
 	interp, std               string // -interp: the interpreter binary and its standard library
 	mu                        sync.Mutex
 	n                         int
+	goFails                   int // programs that stock Go does not build (a generator bug)
 }
 
 // interpResult is the interpreter's run of a program under -interp: why it differs from
@@ -568,6 +569,9 @@ func (rn *runner) checkLog3(src string, ms []mode, interp bool) (why, detail str
 	os.WriteFile(file, []byte(src), 0o644)
 	ref, bad := sh(2*time.Minute, rn.root, nil, "go", "build", "-o", filepath.Join(dir, "ref"), file)
 	if bad != "" || ref.code != 0 {
+		rn.mu.Lock()
+		rn.goFails++
+		rn.mu.Unlock()
 		return "", "", mode{}, ir
 	}
 	want, bad := sh(10*time.Second, dir, nil, filepath.Join(dir, "ref"))
@@ -925,6 +929,11 @@ func main() {
 	}
 	fmt.Printf("%d programs, %d differences\n", *flN, fails)
 	if fails > 0 {
+		os.Exit(1)
+	}
+	if rn.goFails > 0 {
+		// Shrinking also builds programs that may not compile, so count only a clean run.
+		fmt.Printf("FAIL: stock Go does not build %d of the programs: the generator writes wrong Go\n", rn.goFails)
 		os.Exit(1)
 	}
 }
