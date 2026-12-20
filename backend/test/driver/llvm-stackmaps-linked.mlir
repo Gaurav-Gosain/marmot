@@ -1,0 +1,19 @@
+// LLVM stack maps on ELF, after the link: the input is llvm-stackmaps.mlir.
+// .debug_marmot_smaps is not loaded and survives the link. marmot-pcln reads
+// the maps from the linked binary, and strip removes the section. The link
+// uses ld.lld, so on a host without it (macOS with Apple ld only) the test
+// is skipped.
+// RUN: rm -rf %t && mkdir -p %t/on
+// RUN: env MARMOT_STACKMAPS_LLVM=1 %backend -O2 --target=x86_64-unknown-linux-gnu -o %t/on/l.o %S/llvm-stackmaps.mlir
+// RUN: %clang --ld-path=%ld.lld --target=x86_64-unknown-linux-gnu -nostdlib -static -no-pie -Wl,--unresolved-symbols=ignore-all -Wl,-e,f %t/on/l.o -o %t/on/l.exe
+// RUN: %pcln -table-version=3 -o %t/on/l.pcln %t/on/l.exe
+// RUN: python3 %S/Inputs/smaps_table.py %t/on/l.pcln | %FileCheck %s --check-prefix=LINKED
+// RUN: %llvm-objcopy --strip-all %t/on/l.exe %t/on/l.strip
+// RUN: %llvm-readobj --sections %t/on/l.strip | %FileCheck %s --check-prefix=OFFSEC
+// RUN: %llvm-objcopy --strip-debug %t/on/l.exe %t/on/l.strip2
+// RUN: %llvm-readobj --sections %t/on/l.strip2 | %FileCheck %s --check-prefix=OFFSEC
+// LINKED: table version 4
+// LINKED: f maps {{[1-9][0-9]*}} sites {{[1-9][0-9]*}}
+// LINKED: h maps {{[1-9][0-9]*}} sites {{[1-9][0-9]*}}
+// LINKED-NOT: {{^}}n maps
+// OFFSEC-NOT: marmot_smaps

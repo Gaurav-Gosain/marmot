@@ -6,8 +6,7 @@
 // it out. Each site must be the return address of a call (smaps_sites.py
 // reads the disassembly). @n has no call and gets no site. Without the switch
 // the object has no .debug_marmot_smaps section and the fragment no S lines.
-// On ELF the section is not loaded and survives the link: marmot-pcln reads
-// the maps from the linked binary (the DWARF path), and strip removes them.
+// llvm-stackmaps-linked.mlir links this file and reads the maps back.
 // The locations give the functions DWARF subprograms, which the fragment needs.
 // RUN: rm -rf %t && mkdir -p %t/on %t/off
 // RUN: printf '%s %t/on/f.o\n' > %t/on/jobs && printf '%s %t/off/f.o\n' > %t/off/jobs
@@ -19,14 +18,6 @@
 // RUN: %backend -O2 --target=x86_64-unknown-linux-gnu -batch %t/off/jobs -pcln-frags -cache-dir %t/off/cache
 // RUN: %FileCheck %s --check-prefix=OFF < %t/off/f.o.pcln
 // RUN: %llvm-readobj --sections %t/off/f.o | %FileCheck %s --check-prefix=OFFSEC
-// RUN: env MARMOT_STACKMAPS_LLVM=1 %backend -O2 --target=x86_64-unknown-linux-gnu -o %t/on/l.o %s
-// RUN: %clang --target=x86_64-unknown-linux-gnu -nostdlib -static -no-pie -Wl,--unresolved-symbols=ignore-all -Wl,-e,f %t/on/l.o -o %t/on/l.exe
-// RUN: %pcln -table-version=3 -o %t/on/l.pcln %t/on/l.exe
-// RUN: python3 %S/Inputs/smaps_table.py %t/on/l.pcln | %FileCheck %s --check-prefix=LINKED
-// RUN: %llvm-objcopy --strip-all %t/on/l.exe %t/on/l.strip
-// RUN: %llvm-readobj --sections %t/on/l.strip | %FileCheck %s --check-prefix=OFFSEC
-// RUN: %llvm-objcopy --strip-debug %t/on/l.exe %t/on/l.strip2
-// RUN: %llvm-readobj --sections %t/on/l.strip2 | %FileCheck %s --check-prefix=OFFSEC
 // CHECK: F	{{[0-9]+}}	f
 // CHECK: M	{{[0-9]+}}	{{[0-9a-f]+}}
 // CHECK: S	{{[0-9]+}}	0
@@ -41,10 +32,6 @@
 // SEC: Name: .debug_marmot_smaps
 // SEC-NEXT: Type: SHT_PROGBITS
 // SEC-NEXT: Flags [ (0x0)
-// LINKED: table version 4
-// LINKED: f maps {{[1-9][0-9]*}} sites {{[1-9][0-9]*}}
-// LINKED: h maps {{[1-9][0-9]*}} sites {{[1-9][0-9]*}}
-// LINKED-NOT: {{^}}n maps
 // OFF-NOT: {{^}}S	
 // OFFSEC-NOT: marmot_smaps
 module {

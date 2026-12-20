@@ -137,6 +137,8 @@ SUBST = [
     ("%marmot", "env MARMOT_ROOT=" + MARMOT_ROOT_DIR + " " +
      os.path.join(MARMOT_ROOT_DIR, "build", "bin", "marmot")),
     ("%clang", tool_path("%clang", "clang")),
+    # ELF links on any host (clang --ld-path=%ld.lld); macOS has no ld.lld by default.
+    ("%ld.lld", tool_path("%ld.lld", "ld.lld")),
     ("%opt", tool_path("%opt", "opt")),
     ("%FileCheck", tool_path("%FileCheck", "FileCheck")),
     ("%not", tool_path("%not", "not")),
