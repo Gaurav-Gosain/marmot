@@ -498,12 +498,25 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
   // buffer. A forward dataflow over the blocks: one bit per object.
   if (stackMapsOn() && !f.hasSetjmp && !f.objs.empty() && !plainCalls.empty()) {
     const unsigned no = unsigned(f.objs.size());
-    auto objOf = [&](VId v) -> int {
-      if (v == None) return -1;
-      uint32_t d = f.vals[v].def;
-      if (d == ~0u || f.insts[d].op != Op::Frame) return -1;
-      return int(f.insts[d].aux);
+    // The object a value points into: an Op::Frame, or an address derived
+    // from one by an Add of a non-address (an array element with an index
+    // known only at run time). Defs may come after uses in the instruction
+    // order (loops), so iterate to a fixed point.
+    std::vector<int> objIn(f.vals.size(), -1);
+    for (uint32_t i = 0; i < f.insts.size(); i++)
+      if (!f.insts[i].dead && f.insts[i].op == Op::Frame && f.insts[i].dst != None)
+        objIn[f.insts[i].dst] = int(f.insts[i].aux);
+    auto derivedAdd = [&](const Inst &in) -> int {  // the object of an Add's base, or -1
+      if (in.dead || in.op != Op::Add || in.dst == None) return -1;
+      int x = in.a != None ? objIn[in.a] : -1, y = in.b != None ? objIn[in.b] : -1;
+      return (x >= 0) == (y >= 0) ? -1 : std::max(x, y);
     };
+    for (bool changed = true; changed;) {
+      changed = false;
+      for (const Inst &in : f.insts)
+        if (int o = derivedAdd(in); o >= 0 && objIn[in.dst] != o) objIn[in.dst] = o, changed = true;
+    }
+    auto objOf = [&](VId v) -> int { return v == None ? -1 : objIn[v]; };
     auto touch = [&](const Inst &in, llvm::BitVector &s) {
       forUses(f, a, in, [&](VId v) {
         if (int o = objOf(v); o >= 0) s.set(unsigned(o));
@@ -527,16 +540,80 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
         if (s != out[bi]) out[bi] = s, changed = true;
       }
     }
+    std::vector<llvm::BitVector> dead(f.insts.size());
     for (unsigned bi = 0; bi < nb; bi++) {
       llvm::BitVector s = entryOf(bi);
       for (uint32_t i = f.blocks[bi].begin; i < f.blocks[bi].end; i++) {
         if (skip(i)) continue;
         touch(f.insts[i], s);  // the call's own arguments and result buffer are live in it
-        if (a.callMap[i])
-          for (unsigned o = 0; o < no; o++)
-            if (!s.test(o)) a.callDeadObjs[i].push_back(o);
+        if (a.callMap[i]) dead[i] = llvm::BitVector(s).flip();
       }
     }
+
+    // Frame objects after their last touch (the B note's rule 2), for the
+    // objects whose address does not escape: every use of their Op::Frame
+    // value, or of an address derived from it, is the address of a load, a
+    // store, a zeroing or a copy (or of a memmove), or the base of a derived
+    // address. No other value then points into the object, so once no path
+    // reaches another touch its words are never read again. A write counts
+    // as a touch too, which keeps the rule a plain backward liveness with no
+    // kills.
+    llvm::BitVector esc(no);
+    auto mark = [&](VId v) { if (int o = objOf(v); o >= 0) esc.set(unsigned(o)); };
+    for (uint32_t i = 0; i < f.insts.size(); i++) {
+      const Inst &in = f.insts[i];
+      if (in.dead) continue;
+      switch (in.op) {
+      case Op::Frame: case Op::Zero: case Op::Copy8: break;  // a (and b) are addresses
+      case Op::Load: case Op::Store: mark(in.b); mark(in.c); break;  // a is the address
+      case Op::MemCall: mark(in.c); if (in.aux == 1) mark(in.b); break;
+      case Op::Add:
+        if (derivedAdd(in) >= 0) break;  // a derived address: its uses are checked instead
+        forUses(f, a, in, mark);
+        break;
+      default:
+        if (a.fused[i]) break;  // its operands are its user's
+        forUses(f, a, in, mark);
+        break;
+      }
+    }
+    for (const CallRec &c : f.calls)
+      if (c.sretObj >= 0) esc.set(unsigned(c.sretObj));  // the callee writes it
+    if (!esc.all()) {
+      std::vector<std::vector<unsigned>> succs(nb);
+      for (unsigned bi = 0; bi < nb; bi++)
+        for (unsigned p : f.blocks[bi].preds) succs[p].push_back(bi);
+      std::vector<llvm::BitVector> liveIn(nb, llvm::BitVector(no));
+      auto exitOf = [&](unsigned bi) {
+        llvm::BitVector s(no);
+        for (unsigned q : succs[bi]) s |= liveIn[q];
+        return s;
+      };
+      for (bool changed = true; changed;) {
+        changed = false;
+        for (unsigned bi = nb; bi-- > 0;) {
+          llvm::BitVector s = exitOf(bi);
+          for (uint32_t i = f.blocks[bi].end; i-- > f.blocks[bi].begin;)
+            if (!skip(i)) touch(f.insts[i], s);
+          if (s != liveIn[bi]) liveIn[bi] = s, changed = true;
+        }
+      }
+      for (unsigned bi = 0; bi < nb; bi++) {
+        llvm::BitVector s = exitOf(bi);
+        for (uint32_t i = f.blocks[bi].end; i-- > f.blocks[bi].begin;) {
+          if (skip(i)) continue;
+          touch(f.insts[i], s);  // live in the call: its own uses too
+          if (a.callMap[i]) {
+            llvm::BitVector keep = s;
+            keep |= esc;
+            dead[i] |= keep.flip();  // not escaping and not live
+          }
+        }
+      }
+    }
+    for (uint32_t i = 0; i < f.insts.size(); i++)
+      if (a.callMap[i])
+        for (unsigned o : dead[i].set_bits()) a.callDeadObjs[i].push_back(o);
   }
 }
 

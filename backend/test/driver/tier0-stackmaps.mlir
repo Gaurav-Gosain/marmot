@@ -7,6 +7,9 @@
 // @h has no spill slot that matters but a 512-byte buffer that the first
 // call to @gc runs before: nothing has touched it, so that call's map leaves
 // it out and @h gets a site.
+// @k stores a pointer in a buffer whose address does not escape and reads it
+// back before its calls: after that read nothing touches the buffer, so the
+// maps of both calls leave it out and @k gets a site.
 // @g calls setjmp, so every value lives in a slot and a longjmp returns to
 // the call with the slots of another point: it gets no map at all.
 // RUN: rm -rf %t && mkdir -p %t/x %t/a %t/old
@@ -15,19 +18,24 @@
 // RUN: %FileCheck %s < %t/x/f.o.pcln
 // RUN: %FileCheck %s --check-prefix=SJ < %t/x/f.o.pcln
 // RUN: %FileCheck %s --check-prefix=H < %t/x/f.o.pcln
+// RUN: %FileCheck %s --check-prefix=K < %t/x/f.o.pcln
 // RUN: env MARMOT_STACKMAPS=1 %backend -tier0 -target arm64-apple-macosx14.0 -batch %t/a/jobs -pcln-frags -cache-dir %t/a/cache
 // RUN: %FileCheck %s < %t/a/f.o.pcln
 // RUN: %FileCheck %s --check-prefix=SJ < %t/a/f.o.pcln
 // RUN: %FileCheck %s --check-prefix=H < %t/a/f.o.pcln
+// RUN: %FileCheck %s --check-prefix=K < %t/a/f.o.pcln
 // RUN: env MARMOT_STACKMAPS=1 MARMOT_TIER0_MIR=0 %backend -tier0 --target=x86_64-unknown-linux-gnu -batch %t/old/jobs -pcln-frags -cache-dir %t/old/cache
 // RUN: %FileCheck %s --check-prefix=OLD --allow-empty < %t/old/f.o.pcln
-// STATS: tier0: 3 functions, 0 fallbacks
+// STATS: tier0: 4 functions, 0 fallbacks
 // CHECK: F	{{[0-9]+}}	f
 // CHECK: M	{{[0-9]+}}	{{[0-9a-f]+}}
 // CHECK: S	{{[0-9]+}}	0
 // H: F	{{[0-9]+}}	h
 // H: {{^}}S{{	}}
 // H: F	{{[0-9]+}}	g
+// K: F	{{[0-9]+}}	k
+// K: {{^}}S{{	}}
+// K: F	{{[0-9]+}}	g
 // SJ: F	{{[0-9]+}}	g
 // SJ-NOT: {{^}}S{{	}}
 // OLD-NOT: S	{{[0-9]+}}
@@ -76,6 +84,16 @@ module {
     %p = llvm.call @mk() : () -> !llvm.ptr
     llvm.store %p, %buf : !llvm.ptr, !llvm.ptr
     llvm.call @use(%buf) : (!llvm.ptr) -> ()
+    llvm.call @gc() : () -> ()
+    llvm.return
+  }
+  llvm.func @k() {
+    %one = llvm.mlir.constant(1 : i64) : i64
+    %buf = llvm.alloca %one x !llvm.array<64 x i64> : (i64) -> !llvm.ptr
+    %p = llvm.call @mk() : () -> !llvm.ptr
+    llvm.store %p, %buf : !llvm.ptr, !llvm.ptr
+    %q = llvm.load %buf : !llvm.ptr -> !llvm.ptr
+    llvm.call @use(%q) : (!llvm.ptr) -> ()
     llvm.call @gc() : () -> ()
     llvm.return
   }
