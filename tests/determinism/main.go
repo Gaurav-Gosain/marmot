@@ -94,6 +94,10 @@ func main() {
 		fail(err)
 	}
 	axes := strings.Split(*flAxes, ",")
+	if err := checkAxes(axes, strings.Split(*flModes, ","), *flSeeds); err != nil {
+		fmt.Fprintln(os.Stderr, "determinism:", err)
+		os.Exit(2)
+	}
 	vs := []variant{{name: "base", env: []string{"MARMOT_MAX_JOBS=8"}}}
 	if slices.Contains(axes, "jobs") {
 		vs = append(vs, variant{name: "jobs1", env: []string{"MARMOT_MAX_JOBS=1"}})
@@ -144,6 +148,9 @@ func main() {
 				t1, err := tierAxis(marmot, root, p, dir)
 				if err != nil {
 					diffs = append(diffs, "tier: "+err.Error())
+				} else if t1 == 0 {
+					// No tier-1 object linked: the axis compared nothing.
+					diffs = append(diffs, "tier: the 4 builds linked no tier-1 object, so the axis tested nothing")
 				}
 				tierNote = fmt.Sprintf(", %d tier-1 objects linked", t1)
 			}
@@ -162,6 +169,26 @@ func main() {
 	}
 }
 
+// checkAxes rejects an axis it does not know and a mode that no axis compares: such a run builds
+// each program once and reports "the same".
+func checkAxes(axes, modes []string, seeds int) error {
+	for _, a := range axes {
+		if !slices.Contains([]string{"jobs", "seed", "cache", "tier"}, a) {
+			return fmt.Errorf("-axes: unknown axis %q (known: jobs, seed, cache, tier)", a)
+		}
+	}
+	if slices.Contains(axes, "seed") && seeds < 1 {
+		return fmt.Errorf("-axes seed needs -seeds 1 or more")
+	}
+	builds := slices.ContainsFunc(axes, func(a string) bool { return a == "jobs" || a == "seed" || a == "cache" })
+	for _, m := range modes {
+		if !builds && !(m == "dev" && slices.Contains(axes, "tier")) {
+			return fmt.Errorf("no axis compares mode %s: the tier axis runs in dev only", m)
+		}
+	}
+	return nil
+}
+
 func programs() ([]string, error) {
 	switch *flSet {
 	case "land":
@@ -176,6 +203,9 @@ func programs() ([]string, error) {
 			if e.IsDir() {
 				out = append(out, e.Name())
 			}
+		}
+		if len(out) == 0 {
+			return nil, fmt.Errorf("no programs in %s", *flPrograms)
 		}
 		return out, nil
 	}
@@ -279,6 +309,7 @@ func tierAxis(marmot, root, p, dir string) (int, error) {
 			}
 			ph, ok := hashes[name+".pcln"]
 			if !ok {
+				bad = append(bad, fmt.Sprintf("build %d %s: no pc table fragment (.pcln) next to it", round+1, name))
 				continue
 			}
 			if !slices.ContainsFunc(ks, func(k string) bool { return frags[k] == ph }) {
@@ -367,13 +398,20 @@ func run(name, dir string, args ...string) error {
 func trimHalf(dir string) error {
 	var files []string
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() {
+		if err != nil {
+			return err
+		}
+		if d.Type().IsRegular() {
 			files = append(files, p)
 		}
 		return nil
 	})
 	if err != nil {
 		return err
+	}
+	if len(files) < 2 {
+		// The trimmed build would be the warm build again.
+		return fmt.Errorf("the cache %s has %d files, nothing to trim", dir, len(files))
 	}
 	slices.Sort(files)
 	rand.New(rand.NewPCG(1, 2)).Shuffle(len(files), func(a, b int) { files[a], files[b] = files[b], files[a] })
