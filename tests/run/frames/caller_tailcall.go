@@ -1,6 +1,6 @@
 // runtime.Caller and runtime.Callers must see every frame that go run sees. A call in tail
-// position (self, sibling or mutual recursion) keeps its frame. -release and -O 2 turn self
-// recursion into a loop unless MARMOT_KEEP_RECURSION=1 (known_failures.txt).
+// position (self, sibling or mutual recursion) keeps its frame. MARMOT_KEEP_RECURSION=0 lets
+// -release and -O 2 turn self recursion into a loop, and this program then fails.
 package main
 
 import (

@@ -10,9 +10,7 @@ goroot/cmp@release  # equal strings built at compile time share their bytes (all
 run/core/xsys_unix@wasm  # golang.org/x/sys/unix has no wasip1 port (gc cannot build it for wasip1 either)
 run/core/linkname_ugorji@wasm  # wasip1: FuncForPC of a linknamed runtime.growslice gives an empty name (no pc table on wasm); wasm owns the fix
 run/core/linkname_phuslu@wasm  # wasip1: findfunc finds nothing (no pc table on wasm), so file, line and name are empty; wasm owns the fix
-run/frames/frames_calls  # frame differential against gc: gc calls init.N from runtime.doInit1, marmot from main.init (and dev hides main.init above a package variable initializer); release/O2 turn self recursion into a loop unless MARMOT_KEEP_RECURSION=1; wasm has no pc table
-run/frames/caller_tailcall@release  # release/O2 turn self recursion into a loop (LLVM TailCallElim), so runtime.Caller and runtime.Callers miss the frames of the recursion; MARMOT_KEEP_RECURSION=1 fixes it, known until the switch is on by default. Same cause as frames_calls
-run/frames/caller_tailcall@O2  # release/O2 turn self recursion into a loop (LLVM TailCallElim), so runtime.Caller and runtime.Callers miss the frames of the recursion; MARMOT_KEEP_RECURSION=1 fixes it, known until the switch is on by default. Same cause as frames_calls
+run/frames/frames_calls  # frame differential against gc: gc calls init.N from runtime.doInit1, marmot from main.init (and dev hides main.init above a package variable initializer); wasm has no pc table
 run/frames/caller_tailcall@wasm  # wasip1: no pc table on wasm (Callers, Caller); wasm owns the fix
 run/frames/panic_site@release  # release merges the panic calls of the checks of one function, so they report one line; MARMOT_PANICSITE=1 fixes it, known until the switch is on by default. backend owns the fix
 run/frames/stack_offset@release  # release puts a nil dereference that panics through a deferred call on the closing line of the function (line 20, gc says 18), so runtime.Stack prints the wrong line; the +0x offset is right. Go test issue27201 fails at release for the same reason. backend owns the fix

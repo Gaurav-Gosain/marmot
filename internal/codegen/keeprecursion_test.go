@@ -30,7 +30,7 @@ func plain(n int) int { return n + 1 }
 // disable-tail-calls before the optimizer: those that call themselves (the
 // only recursion LLVM's TailCallElim turns into a loop), outside the
 // runtime and internal packages. The behavior is checked by
-// tests/run/frames (frames_calls's recursion) in -release with the switch.
+// tests/run/frames (caller_tailcall, frames_calls) in -release and -O 2.
 func TestKeepRecursion(t *testing.T) {
 	pkg, err := rvBuild(token.NewFileSet(), nil, "p.go", keepRecursionSrc)
 	if err != nil {

@@ -53,7 +53,7 @@ var Table = []Var{
 	{Name: "MARMOT_FRAME_REGIONS", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "frame regions (region-parametric callees)"},
 	{Name: "MARMOT_GCPTR", Kind: Switch, Default: "off", Area: "codegen", Due: "2027-03-31", Note: "=1 emits GC pointers (addrspace) for the backend strategy; flip needs a statepoint GC strategy in the runtime"},
 	{Name: "MARMOT_GCVARS_LIVE", Kind: Debug, Default: "off", Area: "codegen", Note: "=1 restores live_support on Mach-O gcvars records"},
-	{Name: "MARMOT_KEEP_RECURSION", Kind: Config, Default: "off", Area: "codegen", Note: "=1 keeps a frame per level of self recursion (no TailCallElim loop)"},
+	{Name: "MARMOT_KEEP_RECURSION", Kind: Config, Default: "on", Area: "codegen", Note: "keeps a frame per level of self recursion in -release and -O 2, as gc; =0 lets LLVM turn it into a loop"},
 	{Name: "MARMOT_CLOSURE_SIGS", Kind: Switch, Default: "off", Area: "codegen", Due: "2027-01-15", Note: "=1 the method closure follows func parameter and result types only when reflect In, Out, MakeFunc or Call is reachable"},
 	{Name: "MARMOT_INIT_SNAPSHOT", Kind: Switch, Default: "off", Area: "driver", Hold: "opt-in until real programs keep most of their init (recorded inputs, per-package rerun)", Note: "=1 stores the heap that package inits build in the executable"},
 	{Name: "MARMOT_LIFETIME", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "=all turns on every lifetime switch"},
