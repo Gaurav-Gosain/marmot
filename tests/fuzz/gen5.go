@@ -47,9 +47,31 @@ func (g *gen) dataDecls() []string {
 	g.emit("var dd8 = dd4[%q] + len(dd5)", fmt.Sprintf("k%d", g.r.Intn(n)))
 	g.emit("var dd9 = map[[2]int]int{{1, 2}: %d, {3, 4}: %d}", c(), c())
 	g.emit("")
+	// Map literals in a function, with updates right after them that look like part of the
+	// literal in SSA: ddUpd updates a key of the literal with a run-time value before the last
+	// constant update, and ddRead reads the map before its last update.
+	var kv3 []string
+	for i := range 9 {
+		kv3 = append(kv3, fmt.Sprintf("%q: %d", fmt.Sprintf("k%d", i), c()))
+	}
+	g.emit("func ddUpd(x int) map[string]int {")
+	g.emit("\tm := map[string]int{%s}", strings.Join(kv3, ", "))
+	g.emit("\tm[%q] = x", fmt.Sprintf("k%d", g.r.Intn(9)))
+	g.emit("\tm[\"k9\"] = %d", c())
+	g.emit("\treturn m")
+	g.emit("}")
+	g.emit("")
+	g.emit("func ddRead() int {")
+	g.emit("\tm := map[string]int{%s}", strings.Join(kv3, ", "))
+	g.emit("\tr := m[%q]", fmt.Sprintf("k%d", g.r.Intn(9)))
+	g.emit("\tm[\"k9\"] = %d", c())
+	g.emit("\treturn r*100 + len(m)")
+	g.emit("}")
+	g.emit("")
 	cands := []string{"dd0", "dd1", "dd2[0]", "dd2[2]", "dd3.a", "dd3.b",
 		fmt.Sprintf("dd4[%q]", fmt.Sprintf("k%d", g.r.Intn(n))), "len(dd4)",
-		fmt.Sprintf("dd5[%d]", key), "len(dd5)", "dd7[1]", "dd8", "dd9[[2]int{3, 4}]"}
+		fmt.Sprintf("dd5[%d]", key), "len(dd5)", "dd7[1]", "dd8", "dd9[[2]int{3, 4}]",
+		fmt.Sprintf("ddUpd(dd0)[%q]", fmt.Sprintf("k%d", g.r.Intn(9))), "ddRead()"}
 	var reads []string
 	for _, x := range cands {
 		if g.r.Intn(2) == 0 {
