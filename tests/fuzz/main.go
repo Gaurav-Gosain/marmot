@@ -383,6 +383,10 @@ func program(seed int64) string {
 		g.emit("var z_%s %s", t.typ, t.typ)
 	}
 	g.emit("")
+	var dataReads []string
+	if *flExt3 {
+		dataReads = g.dataDecls() // gen5.go
+	}
 	g.emit("func main() {")
 	g.ind = 1
 	nv := 4 + g.r.Intn(5)
@@ -392,6 +396,9 @@ func program(seed int64) string {
 		g.emit("var %s %s = %s", t.name, t.typ, g.lit(t))
 		g.emit("_ = %s", t.name)
 		g.vars = append(g.vars, t)
+	}
+	for _, r := range dataReads {
+		g.emit("%s", r)
 	}
 	if *flExt {
 		g.emit("m := map[int]int{}")
