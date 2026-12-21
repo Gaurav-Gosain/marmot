@@ -736,6 +736,12 @@ void rt_sha1_block(uint32_t h[5], const uint8_t *p, intptr_t n);
 // crypto/md5 block function, as rt_sha256_block: portable C on every
 // target (gc's assembly is scalar too).
 void rt_md5_block(uint32_t h[4], const uint8_t *p, intptr_t n);
+// P-256 field arithmetic in the Montgomery domain for nistec/fiat on x86-64
+// and arm64 (p256.c): out = a*b, a*a, a+b, a-b mod p. Constant time.
+void rt_p256_mul(uint64_t out[4], const uint64_t a[4], const uint64_t b[4]);
+void rt_p256_sqr(uint64_t out[4], const uint64_t a[4]);
+void rt_p256_add(uint64_t out[4], const uint64_t a[4], const uint64_t b[4]);
+void rt_p256_sub(uint64_t out[4], const uint64_t a[4], const uint64_t b[4]);
 // hash/crc32 Update for kind 0 (IEEE) or 1 (Castagnoli): crc in and out in
 // the public form (the function inverts). ARMv8 CRC32 instructions on
 // arm64; PCLMULQDQ folding and the SSE4.2 crc32 instruction on x86-64 when

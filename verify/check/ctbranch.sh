@@ -1,0 +1,77 @@
+#!/bin/sh
+# ctbranch.sh: check that the constant-time field code of the C runtime core is straight
+# line. It compiles runtime/core/src/p256.c at -O2 and -Os for x86-64 and arm64, then
+# disassembles the checked functions and fails on two patterns:
+#   - a conditional branch (its direction can depend on a secret value),
+#   - a call (a library routine, such as a 128-bit multiply, need not be constant time).
+#   verify/check/ctbranch.sh             check the objects of p256.c
+#   verify/check/ctbranch.sh -selftest   check verify/check/testdata/ctbranch_mutant.c:
+#                                        each of its functions must fail
+# CTBRANCH_FUNCS is the regular expression of the checked names. An object with fewer than
+# CTBRANCH_MIN of them (default 4: mul, sqr, add, sub) fails. Exit 1 on a finding, 2 on a
+# setup error.
+set -u
+cd "$(dirname "$0")/../.." || exit 2
+R=$(pwd)
+FUNCS=${CTBRANCH_FUNCS:-'^_?rt_p256_'}  # Mach-O names start with _
+MIN=${CTBRANCH_MIN:-4}
+if [ -n "${LLVM_BIN:-}" ]; then L=$LLVM_BIN
+elif [ -f "$R/build/llvm-bin" ]; then L=$(cat "$R/build/llvm-bin")
+elif [ "$(uname -s)" = Darwin ]; then L=/opt/homebrew/opt/llvm@22/bin  # as runtime/core/Makefile
+else L=/usr/bin; fi
+CC=$L/clang OBJDUMP=$L/llvm-objdump
+for t in "$CC" "$OBJDUMP"; do [ -x "$t" ] || { echo "ctbranch: no $t" >&2; exit 2; }; done
+W=$(mktemp -d) || exit 2
+trap 'rm -rf "$W"' EXIT
+
+# check FILE MIN: prints one line per finding and "checked N FILE"; exit 1 on a finding.
+check() {
+	"$OBJDUMP" -d --no-show-raw-insn "$1" > "$W/dis" || { echo "ctbranch: objdump $1 failed" >&2; return 2; }
+	awk -v funcs="$FUNCS" -v file="$1" -v min="$2" '
+	/^[0-9a-f]+ <.*>:$/ {
+		name = $2; gsub(/[<>:]/, "", name)
+		in_fn = name ~ funcs
+		if (in_fn) n++
+		next
+	}
+	!in_fn || NF < 2 { next }
+	{
+		line = $0; sub(/^[ \t]*[0-9a-f]+:[ \t]*/, "", line)
+		split(line, w, /[ \t]+/); op = w[1]
+		if (op ~ /^j/ && op != "jmp" && op != "jmpq") { print file ": " name ": conditional branch: " line; bad = 1 }
+		else if (op ~ /^b\./ || op == "cbz" || op == "cbnz" || op == "tbz" || op == "tbnz") { print file ": " name ": conditional branch: " line; bad = 1 }
+		else if (op == "call" || op == "callq" || op == "bl" || op == "blr") { print file ": " name ": call: " line; bad = 1 }
+	}
+	END {
+		printf "checked %d functions in %s\n", n, file
+		if (n < min) { print file ": fewer than " min " checked functions"; exit 1 }
+		exit bad
+	}' "$W/dis"
+}
+
+flags() { echo "-target $1 -ffreestanding -fno-stack-protector -I runtime/core/include -I runtime/core/src -c"; }
+
+if [ "${1:-}" = -selftest ]; then
+	st=0
+	for t in x86_64-linux-gnu aarch64-linux-gnu; do
+		"$CC" $(flags $t) -O2 -o "$W/m.o" verify/check/testdata/ctbranch_mutant.c || exit 2
+		for f in rt_p256_mutant_loop rt_p256_mutant_call; do
+			if CTBRANCH_FUNCS="^_?$f$" CTBRANCH_MIN=1 check "$W/m.o" 1 > "$W/out"; then
+				echo "selftest $f $t: not caught"; st=1
+			else
+				echo "ok selftest $f $t: $(grep -c -e branch -e call: "$W/out") findings"
+			fi
+		done
+	done
+	exit $st
+fi
+
+st=0
+for t in x86_64-linux-gnu aarch64-linux-gnu; do
+	for o in -O2 -Os; do
+		obj=$W/p256-$t$o.o
+		"$CC" $(flags $t) $o -o "$obj" runtime/core/src/p256.c || { echo "ctbranch: compile $t $o failed" >&2; exit 2; }
+		check "$obj" "$MIN" || st=1
+	done
+done
+exit $st

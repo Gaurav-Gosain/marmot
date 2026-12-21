@@ -13,7 +13,7 @@ crypto/internal/fips140/aes * security table-based AES rounds and key expansion
 # Constant-time fallbacks, slower than gc's assembly.
 crypto/internal/fips140/bigmod * perf Nat arithmetic with masks and choice values, no secret branches
 crypto/internal/fips140/edwards25519/field linux/amd64 perf 51-bit limb arithmetic, constant-time selects
-crypto/internal/fips140/nistec * perf fiat-crypto field code, constant-time table selects
+crypto/internal/fips140/nistec * perf fiat field code (on the C core for P-256), constant-time table selects
 crypto/internal/fips140/sha3 * perf Keccak rounds on fixed state indexes
 crypto/internal/fips140/subtle * perf XOR of whole words, no branches on data
 crypto/md5 * overlay
