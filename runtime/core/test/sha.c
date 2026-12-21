@@ -86,5 +86,10 @@ void marmot_main(void) {
       a = rt_crc32_update(a, big + len / 2, len - len / 2, kind);
       CHECK(a == ~crc32_generic(~0u, big, len, kind));
     }
+  // Every alignment and the lengths around the 16- and 64-byte fold steps.
+  for (int kind = 0; kind < 2; kind++)
+    for (int off = 0; off < 16; off++)
+      for (intptr_t len = 0; len < 400; len++)
+        CHECK(rt_crc32_update(0x5a5a5a5au, big + off, len, kind) == ~crc32_generic(~0x5a5a5a5au, big + off, len, kind));
   out("ok\n");
 }

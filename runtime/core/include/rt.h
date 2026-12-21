@@ -731,7 +731,8 @@ void rt_sha256_block(uint32_t h[8], const uint8_t *p, intptr_t n);
 void rt_sha512_block(uint64_t h[8], const uint8_t *p, intptr_t n);
 // hash/crc32 Update for kind 0 (IEEE) or 1 (Castagnoli): crc in and out in
 // the public form (the function inverts). ARMv8 CRC32 instructions on
-// arm64, a byte table elsewhere.
+// arm64; PCLMULQDQ folding and the SSE4.2 crc32 instruction on x86-64 when
+// the CPU has them; a byte table elsewhere.
 uint32_t rt_crc32_update(uint32_t crc, const uint8_t *p, intptr_t n, int32_t kind);
 
 // AES and GCM building blocks. Round keys are bytes, 16 * (nr + 1) of them.

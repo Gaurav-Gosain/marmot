@@ -429,9 +429,99 @@ __attribute__((target("crc"))) static uint32_t crc32_arm(uint32_t crc, const uin
 
 // hash/crc32 Update: crc is the public (non-inverted) value; kind 0 is IEEE,
 // 1 is Castagnoli.
+#if defined(__x86_64__)
+// x86-64: carry-less multiply folding (Intel, "Fast CRC Computation for
+// Generic Polynomials Using PCLMULQDQ"), as gc's ieeeCLMUL, for both
+// polynomials. The constants are reflect32(x^n mod P) << 1 for n = 544, 480
+// (fold by 64 bytes), 160, 96 (fold by 16 bytes) and 64 (to 64 bits), then P
+// and floor(x^64 / P) reflected to 33 bits for the Barrett reduction. The IEEE
+// set equals gc's (crc32_amd64.s); the Castagnoli set comes from the same
+// formula. Castagnoli tails use the SSE4.2 crc32 instruction.
+static const uint64_t CRC_FOLD[2][7] = {
+    {0x154442bd4, 0x1c6e41596, 0x1751997d0, 0x0ccaa009e, 0x163cd6124, 0x1db710641, 0x1f7011641},
+    {0x0740eef02, 0x09e4addf8, 0x0f20c0dfe, 0x14cd00bd6, 0x0dd45aab8, 0x105ec76f1, 0x0dea713f1},
+};
+
+RT_DATA static int crc_x86_state;  // 0 unknown; else 1 | 2 (PCLMULQDQ and SSE4.1) | 4 (SSE4.2)
+
+static int crc_x86(void) {
+  int s = __atomic_load_n(&crc_x86_state, __ATOMIC_RELAXED);
+  if (!s) {
+    unsigned a, b, c, d;
+    s = 1;
+    if (__get_cpuid(1, &a, &b, &c, &d)) {
+      if ((c & (1u << 1)) && (c & (1u << 19))) s |= 2;
+      if (c & (1u << 20)) s |= 4;
+    }
+    __atomic_store_n(&crc_x86_state, s, __ATOMIC_RELAXED);
+  }
+  return s;
+}
+
+#define CRC_CLMUL __attribute__((target("pclmul,sse4.1")))
+
+CRC_CLMUL static inline __m128i crc_fold(__m128i a, __m128i k, __m128i d) {
+  return _mm_xor_si128(_mm_xor_si128(_mm_clmulepi64_si128(a, k, 0x00), _mm_clmulepi64_si128(a, k, 0x11)), d);
+}
+
+// crc32_clmul: n >= 64 and a multiple of 16; crc is the inverted state, as
+// crc32_generic takes it.
+CRC_CLMUL static uint32_t crc32_clmul(uint32_t crc, const uint8_t *p, intptr_t n, int kind) {
+  const uint64_t *k = CRC_FOLD[kind ? 1 : 0];
+  __m128i x1 = _mm_xor_si128(_mm_loadu_si128((const __m128i *)p), _mm_cvtsi32_si128((int)crc));
+  __m128i x2 = _mm_loadu_si128((const __m128i *)(p + 16));
+  __m128i x3 = _mm_loadu_si128((const __m128i *)(p + 32));
+  __m128i x4 = _mm_loadu_si128((const __m128i *)(p + 48));
+  p += 64, n -= 64;
+  const __m128i k12 = _mm_set_epi64x((long long)k[1], (long long)k[0]);
+  for (; n >= 64; p += 64, n -= 64) {
+    x1 = crc_fold(x1, k12, _mm_loadu_si128((const __m128i *)p));
+    x2 = crc_fold(x2, k12, _mm_loadu_si128((const __m128i *)(p + 16)));
+    x3 = crc_fold(x3, k12, _mm_loadu_si128((const __m128i *)(p + 32)));
+    x4 = crc_fold(x4, k12, _mm_loadu_si128((const __m128i *)(p + 48)));
+  }
+  const __m128i k34 = _mm_set_epi64x((long long)k[3], (long long)k[2]);
+  x1 = crc_fold(x1, k34, x2);
+  x1 = crc_fold(x1, k34, x3);
+  x1 = crc_fold(x1, k34, x4);
+  for (; n >= 16; p += 16, n -= 16) x1 = crc_fold(x1, k34, _mm_loadu_si128((const __m128i *)p));
+  // 128 bits to 64, then the Barrett reduction to 32.
+  const __m128i mask = _mm_set_epi32(0, -1, 0, -1);
+  x1 = _mm_xor_si128(_mm_srli_si128(x1, 8), _mm_clmulepi64_si128(k34, x1, 0x01));
+  __m128i x2r = _mm_srli_si128(x1, 4);
+  x1 = _mm_xor_si128(_mm_clmulepi64_si128(_mm_and_si128(x1, mask), _mm_set_epi64x(0, (long long)k[4]), 0x00), x2r);
+  const __m128i pu = _mm_set_epi64x((long long)k[6], (long long)k[5]);
+  __m128i t = _mm_and_si128(_mm_clmulepi64_si128(_mm_and_si128(x1, mask), pu, 0x10), mask);
+  t = _mm_xor_si128(_mm_clmulepi64_si128(t, pu, 0x00), x1);
+  return (uint32_t)_mm_extract_epi32(t, 1);
+}
+
+__attribute__((target("sse4.2"))) static uint32_t crc32c_sse42(uint32_t crc, const uint8_t *p, intptr_t n) {
+  uint64_t c = crc;
+  for (; n >= 8; p += 8, n -= 8) {
+    uint64_t v;
+    __builtin_memcpy(&v, p, 8);
+    c = _mm_crc32_u64(c, v);
+  }
+  uint32_t c32 = (uint32_t)c;
+  for (; n > 0; p++, n--) c32 = _mm_crc32_u8(c32, *p);
+  return c32;
+}
+#endif
+
 RT_API uint32_t rt_crc32_update(uint32_t crc, const uint8_t *p, intptr_t n, int32_t kind) {
 #if defined(__aarch64__)
   return ~crc32_arm(~crc, p, n, kind);
+#elif defined(__x86_64__)
+  uint32_t c = ~crc;
+  int f = crc_x86();
+  if (n >= 64 && (f & 2)) {
+    intptr_t m = n & ~(intptr_t)15;
+    c = crc32_clmul(c, p, m, kind);
+    p += m, n -= m;
+  }
+  if (kind && (f & 4)) return ~crc32c_sse42(c, p, n);
+  return ~crc32_generic(c, p, n, kind);
 #else
   return ~crc32_generic(~crc, p, n, kind);
 #endif

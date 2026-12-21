@@ -1,0 +1,22 @@
+check cbf43926 e3069283
+ieee 1024 ca765b97
+ieee 1500 d02fcbc6
+ieee 4096 26d0fdad
+ieee 4097 7d2e243c
+ieee 8191 31693fde
+ieee 8999 0a5fa553
+ieee: 9600 sums ead0fd33, 0 split mismatches
+castagnoli 1024 039f0fdf
+castagnoli 1500 a16bdd4d
+castagnoli 4096 fef08875
+castagnoli 4097 d17074d7
+castagnoli 8191 34e681af
+castagnoli 8999 5d0e2544
+castagnoli: 9600 sums 54a4a2f2, 0 split mismatches
+koopman 1024 5c5054a3
+koopman 1500 3c4592ed
+koopman 4096 7e57c9da
+koopman 4097 b8163d26
+koopman 8191 2cb6b7a3
+koopman 8999 e7a34650
+koopman: 9600 sums 0480332c, 0 split mismatches
