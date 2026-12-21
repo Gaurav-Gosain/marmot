@@ -29,7 +29,8 @@ func TestRunInterpLoadError(t *testing.T) {
 func TestRefTimeoutCounted(t *testing.T) {
 	root, _ := filepath.Abs("../..")
 	rn := &runner{root: root, work: t.TempDir()}
-	why, _, _, _ := rn.checkLog3("package main\n\nfunc main() { select {} }\n", nil, false)
+	// select {} would end at once: the runtime reports the deadlock.
+	why, _, _, _ := rn.checkLog3("package main\n\nimport \"time\"\n\nfunc main() { time.Sleep(time.Hour) }\n", nil, false)
 	if why != "" || rn.refFails != 1 || rn.goFails != 0 {
 		t.Errorf("checkLog3 of a program that never ends: why %q, refFails %d, goFails %d; want refFails 1", why, rn.refFails, rn.goFails)
 	}
