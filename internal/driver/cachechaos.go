@@ -16,7 +16,7 @@ import (
 var cacheChaos = os.Getenv("MARMOT_TEST_CACHE_CHAOS")
 
 func init() {
-	if cacheChaos == "" {
+	if cacheChaos == "" || cacheChaos == "trim" {
 		return
 	}
 	var n atomic.Int64
@@ -35,4 +35,17 @@ func init() {
 			_ = os.Rename(tmp, p)
 		}
 	}
+}
+
+// chaosTrim, for TestCgoCacheTrim only: MARMOT_TEST_CACHE_CHAOS=trim runs
+// a forced trim of the cache once the C side of the cgo packages is ready,
+// as a concurrent build's trim may run between this build's lookup of a
+// cache entry and its use: the backend reads the runtime bitcode and the
+// link reads the objects later, by path. A build must still succeed.
+func (b *build) chaosTrim() {
+	if cacheChaos != "trim" {
+		return
+	}
+	before, after, err := rootdir.TrimCache(b.cfg.Root, true)
+	b.logf("cache chaos: trim %d -> %d bytes (%v)", before, after, err)
 }

@@ -27,6 +27,7 @@ import (
 
 // prepareCgo compiles the C side of the cgo packages before code generation.
 func (b *build) prepareCgo(pkgs map[string]*cgo.Package) error {
+	defer b.chaosTrim()
 	objs, bcs, ldflags, err := b.cgoObjects(pkgs, b.cfg.Release)
 	if err != nil {
 		return err

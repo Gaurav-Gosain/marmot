@@ -226,7 +226,7 @@ var Table = []Var{
 	{Name: "MARMOT_CHECK_LINKS", Kind: Debug, Default: "off", Area: "driver", Note: "=1 checks link order records of symbol copies; fails the build"},
 	{Name: "MARMOT_DEBUG_TAGS", Kind: Debug, Default: "off", Area: "driver", Note: "=FILE logs escape tag loading"},
 	{Name: "MARMOT_LINKMAP", Kind: Debug, Default: "off", Area: "driver", Note: "=FILE darwin linker map"},
-	{Name: "MARMOT_TEST_CACHE_CHAOS", Kind: Debug, Default: "off", Area: "driver", Note: "test hook: removes cache entries after lookup (TestCacheStress)"},
+	{Name: "MARMOT_TEST_CACHE_CHAOS", Kind: Debug, Default: "off", Area: "driver", Note: "test hook: removes cache entries after lookup (TestCacheStress); trim: trims the cache after cgo (TestCgoCacheTrim)"},
 	{Name: "MARMOT_TEST_INCREMENTAL_MISS", Kind: Debug, Default: "0", Area: "driver", Note: "test hook: first N tries fail as a cache miss"},
 	{Name: "MARMOT_CPUPROFILE", Kind: Debug, Default: "off", Area: "cmd", Note: "=FILE CPU profile of marmot"},
 	{Name: "MARMOT_MEMPROFILE", Kind: Debug, Default: "off", Area: "cmd", Note: "=FILE allocation profile of marmot"},
