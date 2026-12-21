@@ -6,11 +6,14 @@
 // keeps generic (its runtime marks sha2 on those functions).
 // RUN: %backend -target arm64-apple-macosx14.0 -mcpu=generic -emit=asm -o - %s | %FileCheck %s
 // RUN: %backend -target arm64-apple-macosx14.0 -mcpu=generic -emit=llvm -o - %s | %FileCheck %s --check-prefix=LL
-// RUN: %backend -target arm64-apple-macosx14.0 -emit=llvm -o - %s | %FileCheck %s --check-prefix=LL
+// Without -mcpu the host CPU is kept when it is above the floor: an Apple
+// M3 host gives apple-m3, a Linux host or a VM gives the floor.
+// RUN: %backend -target arm64-apple-macosx14.0 -emit=llvm -o - %s | %FileCheck %s --check-prefix=HOST
 // RUN: %backend -target aarch64-unknown-linux-gnu -mcpu=generic -emit=llvm -o - %s | %FileCheck %s --check-prefix=LINUX
 // CHECK: sha256h
 // LL: "target-cpu"="apple-m1"
 // LINUX: "target-cpu"="generic"
+// HOST: "target-cpu"="apple-m{{[1-9][0-9]*}}"
 module {
   llvm.func @block(%a: vector<4xi32>, %b: vector<4xi32>, %k: vector<4xi32>) -> vector<4xi32> {
     %r = llvm.call_intrinsic "llvm.aarch64.crypto.sha256h"(%a, %b, %k) : (vector<4xi32>, vector<4xi32>, vector<4xi32>) -> vector<4xi32>

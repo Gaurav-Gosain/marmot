@@ -10,8 +10,10 @@
 // RUN: %backend -O2 -target linux/amd64 -batch %t.jobs -wpo -time 2> %t.time
 // RUN: %FileCheck %s --check-prefix=STATS < %t.time
 // RUN: %llvm-nm %t.b.o | %FileCheck %s --check-prefix=B
-// RUN: %clang %t.b.o %t.a.o %S/Inputs/wpo_import_tlinks_main.c -Wl,--gc-sections -Wl,-z,start-stop-gc -o %t.exe
-// RUN: %t.exe; test $? -eq 42
+// The link and run need a linux/amd64 host: the objects are ELF x86-64 and
+// the flags are GNU ld's (on macOS: "ld: unknown options: --gc-sections -z").
+// RUN: [ "$(uname -sm)" != "Linux x86_64" ] || %clang %t.b.o %t.a.o %S/Inputs/wpo_import_tlinks_main.c -Wl,--gc-sections -Wl,-z,start-stop-gc -o %t.exe
+// RUN: [ "$(uname -sm)" != "Linux x86_64" ] || { %t.exe; test $? -eq 42; }
 // STATS: {{[1-9][0-9]*}} imported
 // B: marmot.tlink.import
 module {

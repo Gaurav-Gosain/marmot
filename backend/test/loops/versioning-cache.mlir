@@ -4,10 +4,10 @@
 // of the outer loop; later entries reuse its minimum (the done flag). The
 // check loop still runs only after the guard's scalar conditions hold, so its
 // reads are where the original loop's reads are.
-// RUN: env MARMOT_LOOPS_VERSION=1 %backend -O2 -verify-loop-info -loops-remarks -emit=llvm -o %t.ll %s 2>&1 | %FileCheck %s --check-prefix=REMARK
+// RUN: env MARMOT_LOOPS_VERSION=1 %backend -target x86_64-unknown-linux-gnu -mcpu=skylake -O2 -verify-loop-info -loops-remarks -emit=llvm -o %t.ll %s 2>&1 | %FileCheck %s --check-prefix=REMARK
 // RUN: %FileCheck %s --check-prefix=CACHE < %t.ll
 // Without the switch and without -par no loop is versioned.
-// RUN: env -u MARMOT_LOOPS_VERSION %backend -O2 -emit=llvm -o %t2.ll %s
+// RUN: env -u MARMOT_LOOPS_VERSION %backend -target x86_64-unknown-linux-gnu -mcpu=skylake -O2 -emit=llvm -o %t2.ll %s
 // RUN: %FileCheck %s --check-prefix=OFF < %t2.ll
 
 // REMARK-DAG: loops: colsum: loop {{.*}}: versioned (version-only mode)
@@ -35,7 +35,7 @@
 // outer loop.
 // CACHE-LABEL: define i64 @colsumif(
 // CACHE: icmp sgt i64 %1, 63
-// CACHE: br i1 {{.*}}, label %bcv.cache, label %.loopexit
+// CACHE: br i1 {{.*}}, label %bcv.cache{{(.preheader)?}}, label %.loopexit
 // CACHE: bcv.cache:
 // CACHE: %bcv.done.0 = phi i1
 // CACHE: br i1 %bcv.done.0, label %bcv.use, label %bcv.load

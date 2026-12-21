@@ -15,8 +15,10 @@
 // RUN: for o in $(cat %t.a.o.parts); do %llvm-nm $o; done > %t.syms
 // RUN: grep -c ' [VWRDvwrd] type:\*T$' %t.syms | %FileCheck %s --check-prefix=DEFS
 // RUN: grep -c ' [VWBDvwbd] main.lv$' %t.syms | %FileCheck %s --check-prefix=DEFS
-// RUN: %clang $(cat %t.a.o.parts) %S/Inputs/split_typelinks_main.c -Wl,--gc-sections -Wl,-z,start-stop-gc -o %t.exe
-// RUN: %t.exe; test $? -eq 42
+// The link and run need a linux/amd64 host: the objects are ELF x86-64 and
+// the flags are GNU ld's (on macOS: "ld: unknown options: --gc-sections -z").
+// RUN: [ "$(uname -sm)" != "Linux x86_64" ] || %clang $(cat %t.a.o.parts) %S/Inputs/split_typelinks_main.c -Wl,--gc-sections -Wl,-z,start-stop-gc -o %t.exe
+// RUN: [ "$(uname -sm)" != "Linux x86_64" ] || { %t.exe; test $? -eq 42; }
 // DEFS: {{^1$}}
 module {
   llvm.mlir.global linkonce_odr constant @"type:*T"(7 : i64) : i64

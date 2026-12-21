@@ -10,11 +10,15 @@
 // RUN: printf '%s %t/a.o\n%S/Inputs/ctors_b.mlir %t/b.o\n' > %t/jobs
 // RUN: %backend -O2 -batch %t/jobs
 // RUN: printf '#include <stdio.h>\nint main(void) { putchar(10); return 0; }\n' > %t/main.c
-// RUN: %clang %t/a.o %t/b.o %t/main.c -o %t/exe && %t/exe | %FileCheck %s
+// Mach-O has no constructor priorities (macOS ran them as edcafb): there
+// the test checks that all six ran, in any order.
+// RUN: %clang %t/a.o %t/b.o %t/main.c -o %t/exe && %t/exe > %t/out
+// RUN: if [ "$(uname)" = Linux ]; then %FileCheck %s < %t/out; else fold -w1 %t/out | sort | tr -d '\n' | %FileCheck %s --check-prefix=ALL; fi
 // RUN: [ "$(uname)" != Linux ] || { %not grep -a -q '[.]ctors' %t/a.o && %not grep -a -q '[.]ctors' %t/b.o; }
 // RUN: [ "$(uname)" != Linux ] || { %clang -fuse-ld=bfd %t/a.o %t/b.o %t/main.c -o %t/exe.bfd && %t/exe.bfd | %FileCheck %s; }
 // RUN: [ "$(uname)" != Linux ] || { %clang -fuse-ld=lld %t/a.o %t/b.o %t/main.c -o %t/exe.lld && %t/exe.lld | %FileCheck %s; }
 // CHECK: {{^}}abcdef{{$}}
+// ALL: {{^}}abcdef{{$}}
 module {
   llvm.func @putchar(i32) -> i32
   llvm.mlir.global_ctors ctors = [@a_hi, @a_lo, @a_def, @a_def2], priorities = [200 : i32, 100 : i32, 65535 : i32, 65535 : i32], data = [#llvm.zero, #llvm.zero, #llvm.zero, #llvm.zero]
