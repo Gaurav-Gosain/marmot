@@ -1,0 +1,10 @@
+-aes_amd64.s
+-aes_arm64.s
+-aes_asm.go
+-aes_noasm.go
+-aes_ppc64x.s
+-aes_s390x.s
+-ctr_amd64.s
+-ctr_arm64.s
+-ctr_asm.go
+-ctr_noasm.go

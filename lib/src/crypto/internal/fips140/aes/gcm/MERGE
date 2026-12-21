@@ -1,0 +1,6 @@
+-gcm_amd64.s
+-gcm_arm64.s
+-gcm_asm.go
+-gcm_noasm.go
+-gcm_ppc64x.s
+-gcm_s390x.s

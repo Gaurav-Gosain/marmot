@@ -1,12 +1,65 @@
-// aes.c: AES block cipher, GCM counter mode and GHASH.
-// ARMv8 AES and PMULL instructions on arm64; portable C elsewhere (table
-// based, not constant time, like the gc runtime's generic code).
+// aes.c: AES block cipher, counter modes and GHASH for the marmot overlays of
+// crypto/internal/fips140/aes and aes/gcm. AES-NI and PCLMULQDQ on x86-64, ARMv8
+// AES and PMULL on arm64; portable C elsewhere (table based, not constant time,
+// like gc's generic code: the overlays use gc's Go code when rt_aes_hw reports
+// no instructions, so the portable C serves only the C tests).
+//
+// The instruction paths are constant time: no table lookups, no branches or
+// addresses that depend on key or data. verify/check/ctaes.sh checks the
+// compiled code of every function named aesni_*, clmul_*, aesarm_* or pmull_*,
+// so each of them is noinline and holds only constant-time code; the rt_*
+// entry points only dispatch on the CPU.
 
 #include "internal.h"
 
 #if defined(__aarch64__)
 #include <arm_neon.h>
+#if defined(__linux__)
+// getauxval of <sys/auxv.h>, declared here so verify/check/ctaes.sh can
+// compile this file for linux/arm64 without a sysroot.
+unsigned long getauxval(unsigned long type);
+#define AES_AT_HWCAP 16
 #endif
+#elif defined(__x86_64__)
+#include <cpuid.h>
+#include <immintrin.h>
+#endif
+
+#define CT_FN __attribute__((noinline))
+
+// ---- CPU features ----
+
+RT_DATA static int aes_hw_state = -1;  // -1 unknown, else the rt_aes_hw bits
+
+static int aes_hw_compute(void) {
+#if defined(__x86_64__)
+  unsigned a, b, c, d;
+  if (!__get_cpuid(1, &a, &b, &c, &d)) return 0;
+  // gc's supportsAES: AES-NI, SSE4.1, SSSE3; supportsAESGCM adds PCLMULQDQ.
+  bool aes = (c & (1u << 25)) && (c & (1u << 19)) && (c & (1u << 9));
+  return aes ? (1 | ((c & (1u << 1)) ? 2 : 0)) : 0;
+#elif defined(__aarch64__) && defined(__APPLE__)
+  return 3;  // every Apple arm64 CPU has AES and PMULL
+#elif defined(__aarch64__) && defined(__linux__)
+  unsigned long hw = getauxval(AES_AT_HWCAP);
+  bool aes = hw & (1ul << 3), pmull = hw & (1ul << 4);  // HWCAP_AES, HWCAP_PMULL
+  return aes ? (1 | (pmull ? 2 : 0)) : 0;
+#else
+  return 0;
+#endif
+}
+
+// rt_aes_hw: bit 0, the AES instructions; bit 1, carry-less multiply as well
+// (GHASH). The overlays use the rt_aes_* and rt_ghash functions only when the
+// bit is set.
+RT_API int32_t rt_aes_hw(void) {
+  int s = __atomic_load_n(&aes_hw_state, __ATOMIC_RELAXED);
+  if (s < 0) {
+    s = aes_hw_compute();
+    __atomic_store_n(&aes_hw_state, s, __ATOMIC_RELAXED);
+  }
+  return s;
+}
 
 static const uint8_t SBOX[256] = {
     0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
@@ -56,7 +109,9 @@ static void inv_mix(uint8_t *k) {
   }
 }
 
-RT_API int32_t rt_aes_expand(const uint8_t *key, int32_t keylen, uint8_t *enc, uint8_t *dec) {
+// Table based (SBOX lookups indexed by key bytes): only where the CPU has no
+// AES instructions.
+int32_t aes_expand_generic(const uint8_t *key, int32_t keylen, uint8_t *enc, uint8_t *dec) {
   int nk = keylen / 4;
   if (keylen != 16 && keylen != 24 && keylen != 32) return 0;
   int nr = nk + 6;
@@ -84,6 +139,94 @@ RT_API int32_t rt_aes_expand(const uint8_t *key, int32_t keylen, uint8_t *enc, u
     for (int r = 1; r < nr; r++) inv_mix(dec + 16 * r);
   }
   return nr;
+}
+
+// ---- constant-time key expansion ----
+//
+// FIPS-197 KeyExpansion with SubWord done by the AES instruction on a vector
+// whose four columns hold the same word (so ShiftRows has no effect). Every
+// word stays in a vector register: no table, and no branch or address that
+// depends on the key. The decryption keys are those of the equivalent inverse
+// cipher, as aes_expand_generic makes them.
+
+#if defined(__x86_64__)
+#define AESNI __attribute__((target("aes,pclmul,sse4.1,ssse3")))
+
+AESNI CT_FN static int32_t aesni_expand(const uint8_t *key, int32_t keylen, uint8_t *enc,
+                                        uint8_t *dec) {
+  int nk = keylen / 4, nr = nk + 6, words = 4 * (nr + 1);
+  __m128i w[60];
+  for (int i = 0; i < nk; i++) w[i] = _mm_loadu_si32(key + 4 * i);
+  int rcon = 1;
+  for (int i = nk; i < words; i++) {
+    __m128i t = w[i - 1];
+    if (i % nk == 0) {
+      // Dword 1 of aeskeygenassist is RotWord(SubWord(dword 1 of its input)).
+      __m128i a = _mm_aeskeygenassist_si128(_mm_shuffle_epi32(t, 0), 0);
+      t = _mm_xor_si128(_mm_shuffle_epi32(a, 0x55), _mm_cvtsi32_si128(rcon));
+      rcon = ((rcon << 1) ^ ((rcon >> 7) * 0x11b)) & 0xff;
+    } else if (nk > 6 && i % nk == 4) {
+      t = _mm_aeskeygenassist_si128(_mm_shuffle_epi32(t, 0), 0);  // dword 0: SubWord
+    }
+    w[i] = _mm_xor_si128(w[i - nk], t);
+  }
+  for (int i = 0; i < words; i++) _mm_storeu_si32(enc + 4 * i, w[i]);
+  if (dec) {
+    _mm_storeu_si128((__m128i *)dec, _mm_loadu_si128((const __m128i *)(enc + 16 * nr)));
+    for (int r = 1; r < nr; r++)
+      _mm_storeu_si128((__m128i *)(dec + 16 * r),
+                       _mm_aesimc_si128(_mm_loadu_si128((const __m128i *)(enc + 16 * (nr - r)))));
+    _mm_storeu_si128((__m128i *)(dec + 16 * nr), _mm_loadu_si128((const __m128i *)enc));
+  }
+  return nr;
+}
+#endif
+
+#if defined(__aarch64__)
+__attribute__((target("aes"))) static inline uint32x4_t subword_arm(uint32x4_t t) {
+  return vreinterpretq_u32_u8(vaeseq_u8(vreinterpretq_u8_u32(t), vdupq_n_u8(0)));
+}
+
+__attribute__((target("aes"))) CT_FN static int32_t aesarm_expand(const uint8_t *key, int32_t keylen,
+                                                                  uint8_t *enc, uint8_t *dec) {
+  int nk = keylen / 4, nr = nk + 6, words = 4 * (nr + 1);
+  uint32_t kw[8];
+  __builtin_memcpy(kw, key, (size_t)keylen);
+  uint32x4_t w[60];  // every lane holds the word
+  for (int i = 0; i < nk; i++) w[i] = vld1q_dup_u32(kw + i);
+  uint32_t rcon = 1;
+  for (int i = nk; i < words; i++) {
+    uint32x4_t t = w[i - 1];
+    if (i % nk == 0) {
+      uint32x4_t s = subword_arm(t);
+      // RotWord: bytes a0 a1 a2 a3 become a1 a2 a3 a0 (a right rotation of the
+      // little-endian word).
+      t = veorq_u32(vorrq_u32(vshrq_n_u32(s, 8), vshlq_n_u32(s, 24)), vdupq_n_u32(rcon));
+      rcon = ((rcon << 1) ^ ((rcon >> 7) * 0x11b)) & 0xff;
+    } else if (nk > 6 && i % nk == 4) {
+      t = subword_arm(t);
+    }
+    w[i] = veorq_u32(w[i - nk], t);
+  }
+  for (int i = 0; i < words; i++) vst1q_lane_u32((uint32_t *)(void *)(enc + 4 * i), w[i], 0);
+  if (dec) {
+    vst1q_u8(dec, vld1q_u8(enc + 16 * nr));
+    for (int r = 1; r < nr; r++) vst1q_u8(dec + 16 * r, vaesimcq_u8(vld1q_u8(enc + 16 * (nr - r))));
+    vst1q_u8(dec + 16 * nr, vld1q_u8(enc));
+  }
+  return nr;
+}
+#endif
+
+// rt_aes_expand returns nr (10, 12, 14) or 0 for a bad key length.
+RT_API int32_t rt_aes_expand(const uint8_t *key, int32_t keylen, uint8_t *enc, uint8_t *dec) {
+  if (keylen != 16 && keylen != 24 && keylen != 32) return 0;
+#if defined(__x86_64__)
+  if (rt_aes_hw() & 1) return aesni_expand(key, keylen, enc, dec);
+#elif defined(__aarch64__)
+  if (rt_aes_hw() & 1) return aesarm_expand(key, keylen, enc, dec);
+#endif
+  return aes_expand_generic(key, keylen, enc, dec);
 }
 
 // ---- portable block cipher ----
@@ -134,7 +277,7 @@ __attribute__((target("aes"))) static inline uint8x16_t enc_arm(int nr, const ui
   return veorq_u8(s, vld1q_u8(rk + 16 * nr));
 }
 
-__attribute__((target("aes"))) static void enc_blocks_arm(int nr, const uint8_t *rk, uint8_t *dst,
+__attribute__((target("aes"))) CT_FN static void aesarm_enc_blocks(int nr, const uint8_t *rk, uint8_t *dst,
                                                            const uint8_t *src, intptr_t n) {
   intptr_t i = 0;
   for (; i + 4 <= n; i += 4) {
@@ -156,7 +299,7 @@ __attribute__((target("aes"))) static void enc_blocks_arm(int nr, const uint8_t 
   for (; i < n; i++) vst1q_u8(dst + 16 * i, enc_arm(nr, rk, vld1q_u8(src + 16 * i)));
 }
 
-__attribute__((target("aes"))) static void dec_blocks_arm(int nr, const uint8_t *dk, uint8_t *dst,
+__attribute__((target("aes"))) CT_FN static void aesarm_dec_blocks(int nr, const uint8_t *dk, uint8_t *dst,
                                                            const uint8_t *src, intptr_t n) {
   for (intptr_t i = 0; i < n; i++) {
     uint8x16_t s = vld1q_u8(src + 16 * i);
@@ -168,7 +311,7 @@ __attribute__((target("aes"))) static void dec_blocks_arm(int nr, const uint8_t 
 
 // Counter mode, eight blocks at a time; counters are built by inserting the
 // byte-swapped 32-bit count into lane 3.
-__attribute__((target("aes"))) static void ctr32_arm(int nr, const uint8_t *rk, uint8_t ctr[16],
+__attribute__((target("aes"))) CT_FN static void aesarm_ctr32(int nr, const uint8_t *rk, uint8_t ctr[16],
                                                       uint8_t *dst, const uint8_t *src, intptr_t n) {
   uint32_t c = (uint32_t)ctr[12] << 24 | (uint32_t)ctr[13] << 16 | (uint32_t)ctr[14] << 8 | ctr[15];
   uint32x4_t base = vreinterpretq_u32_u8(vld1q_u8(ctr));
@@ -198,9 +341,10 @@ __attribute__((target("aes"))) static void ctr32_arm(int nr, const uint8_t *rk, 
       src += 16;
       n -= 16;
     } else {
-      uint8_t tmp[16];
-      vst1q_u8(tmp, ks);
-      for (intptr_t i = 0; i < n; i++) dst[i] = src[i] ^ tmp[i];
+      uint8_t tmp[16] = {0};
+      __builtin_memcpy(tmp, src, (size_t)n);
+      vst1q_u8(tmp, veorq_u8(vld1q_u8(tmp), ks));
+      __builtin_memcpy(dst, tmp, (size_t)n);
       n = 0;
     }
     c++;
@@ -212,11 +356,148 @@ __attribute__((target("aes"))) static void ctr32_arm(int nr, const uint8_t *rk, 
 }
 #endif
 
+// ---- x86-64 AES-NI ----
+
+#if defined(__x86_64__)
+#define AESNI_ROUNDS(B, N)                                                \
+  do {                                                                    \
+    for (int j = 0; j < (N); j++) B[j] = _mm_xor_si128(B[j], k[0]);       \
+    for (int r = 1; r < nr; r++)                                          \
+      for (int j = 0; j < (N); j++) B[j] = _mm_aesenc_si128(B[j], k[r]);  \
+    for (int j = 0; j < (N); j++) B[j] = _mm_aesenclast_si128(B[j], k[nr]); \
+  } while (0)
+
+AESNI CT_FN static void aesni_enc_blocks(int nr, const uint8_t *rk, uint8_t *dst, const uint8_t *src,
+                                         intptr_t n) {
+  __m128i k[15];
+  for (int r = 0; r <= nr; r++) k[r] = _mm_loadu_si128((const __m128i *)(rk + 16 * r));
+  for (; n >= 8; n -= 8, src += 128, dst += 128) {
+    __m128i b[8];
+    for (int j = 0; j < 8; j++) b[j] = _mm_loadu_si128((const __m128i *)(src + 16 * j));
+    AESNI_ROUNDS(b, 8);
+    for (int j = 0; j < 8; j++) _mm_storeu_si128((__m128i *)(dst + 16 * j), b[j]);
+  }
+  for (; n > 0; n--, src += 16, dst += 16) {
+    __m128i b[1] = {_mm_loadu_si128((const __m128i *)src)};
+    AESNI_ROUNDS(b, 1);
+    _mm_storeu_si128((__m128i *)dst, b[0]);
+  }
+}
+
+AESNI CT_FN static void aesni_dec_blocks(int nr, const uint8_t *dk, uint8_t *dst, const uint8_t *src,
+                                         intptr_t n) {
+  __m128i k[15];
+  for (int r = 0; r <= nr; r++) k[r] = _mm_loadu_si128((const __m128i *)(dk + 16 * r));
+  for (; n >= 4; n -= 4, src += 64, dst += 64) {
+    __m128i b[4];
+    for (int j = 0; j < 4; j++) b[j] = _mm_xor_si128(_mm_loadu_si128((const __m128i *)(src + 16 * j)), k[0]);
+    for (int r = 1; r < nr; r++)
+      for (int j = 0; j < 4; j++) b[j] = _mm_aesdec_si128(b[j], k[r]);
+    for (int j = 0; j < 4; j++) _mm_storeu_si128((__m128i *)(dst + 16 * j), _mm_aesdeclast_si128(b[j], k[nr]));
+  }
+  for (; n > 0; n--, src += 16, dst += 16) {
+    __m128i b = _mm_xor_si128(_mm_loadu_si128((const __m128i *)src), k[0]);
+    for (int r = 1; r < nr; r++) b = _mm_aesdec_si128(b, k[r]);
+    _mm_storeu_si128((__m128i *)dst, _mm_aesdeclast_si128(b, k[nr]));
+  }
+}
+
+// GCM counter mode: the last four bytes of ctr are a big-endian count that
+// wraps at 2^32. The count is public; the keystream stays in vector registers.
+AESNI CT_FN static void aesni_ctr32(int nr, const uint8_t *rk, uint8_t ctr[16], uint8_t *dst,
+                                    const uint8_t *src, intptr_t n) {
+  __m128i k[15];
+  for (int r = 0; r <= nr; r++) k[r] = _mm_loadu_si128((const __m128i *)(rk + 16 * r));
+  uint32_t c = (uint32_t)ctr[12] << 24 | (uint32_t)ctr[13] << 16 | (uint32_t)ctr[14] << 8 | ctr[15];
+  __m128i base = _mm_loadu_si128((const __m128i *)ctr);
+  for (; n >= 128; n -= 128, src += 128, dst += 128, c += 8) {
+    __m128i b[8];
+    for (int j = 0; j < 8; j++) b[j] = _mm_insert_epi32(base, (int)__builtin_bswap32(c + (uint32_t)j), 3);
+    AESNI_ROUNDS(b, 8);
+    for (int j = 0; j < 8; j++)
+      _mm_storeu_si128((__m128i *)(dst + 16 * j),
+                       _mm_xor_si128(b[j], _mm_loadu_si128((const __m128i *)(src + 16 * j))));
+  }
+  for (; n > 0; c++) {
+    __m128i b[1] = {_mm_insert_epi32(base, (int)__builtin_bswap32(c), 3)};
+    AESNI_ROUNDS(b, 1);
+    if (n >= 16) {
+      _mm_storeu_si128((__m128i *)dst, _mm_xor_si128(b[0], _mm_loadu_si128((const __m128i *)src)));
+      n -= 16, src += 16, dst += 16;
+    } else {
+      uint8_t tmp[16] = {0};
+      __builtin_memcpy(tmp, src, (size_t)n);
+      _mm_storeu_si128((__m128i *)tmp, _mm_xor_si128(b[0], _mm_loadu_si128((const __m128i *)tmp)));
+      __builtin_memcpy(dst, tmp, (size_t)n);
+      n = 0;
+    }
+  }
+  ctr[12] = (uint8_t)(c >> 24);
+  ctr[13] = (uint8_t)(c >> 16);
+  ctr[14] = (uint8_t)(c >> 8);
+  ctr[15] = (uint8_t)c;
+}
+
+// AES-CTR as crypto/cipher counts: a 128-bit big-endian counter ivhi:ivlo,
+// whole blocks.
+AESNI CT_FN static void aesni_ctr128(int nr, const uint8_t *rk, uint8_t *dst, const uint8_t *src,
+                                     intptr_t nblocks, uint64_t ivlo, uint64_t ivhi) {
+  __m128i k[15];
+  for (int r = 0; r <= nr; r++) k[r] = _mm_loadu_si128((const __m128i *)(rk + 16 * r));
+  while (nblocks > 0) {
+    int m = nblocks >= 8 ? 8 : 1;
+    __m128i b[8];
+    for (int j = 0; j < m; j++) {
+      b[j] = _mm_set_epi64x((long long)__builtin_bswap64(ivlo), (long long)__builtin_bswap64(ivhi));
+      ivhi += (++ivlo == 0);
+    }
+    if (m == 8) {
+      AESNI_ROUNDS(b, 8);
+    } else {
+      AESNI_ROUNDS(b, 1);
+    }
+    for (int j = 0; j < m; j++)
+      _mm_storeu_si128((__m128i *)(dst + 16 * j),
+                       _mm_xor_si128(b[j], _mm_loadu_si128((const __m128i *)(src + 16 * j))));
+    nblocks -= m, src += 16 * m, dst += 16 * m;
+  }
+}
+#endif
+
+#if defined(__aarch64__)
+__attribute__((target("aes"))) CT_FN static void aesarm_ctr128(int nr, const uint8_t *rk, uint8_t *dst,
+                                                                const uint8_t *src, intptr_t nblocks,
+                                                                uint64_t ivlo, uint64_t ivhi) {
+  while (nblocks > 0) {
+    int m = nblocks >= 8 ? 8 : 1;
+    uint8x16_t b[8];
+    for (int j = 0; j < m; j++) {
+      b[j] = vreinterpretq_u8_u64(vcombine_u64(vcreate_u64(__builtin_bswap64(ivhi)), vcreate_u64(__builtin_bswap64(ivlo))));
+      ivhi += (++ivlo == 0);
+    }
+    for (int r = 0; r < nr - 1; r++) {
+      uint8x16_t k = vld1q_u8(rk + 16 * r);
+      for (int j = 0; j < m; j++) b[j] = vaesmcq_u8(vaeseq_u8(b[j], k));
+    }
+    uint8x16_t kl = vld1q_u8(rk + 16 * (nr - 1)), kf = vld1q_u8(rk + 16 * nr);
+    for (int j = 0; j < m; j++)
+      vst1q_u8(dst + 16 * j, veorq_u8(vld1q_u8(src + 16 * j), veorq_u8(vaeseq_u8(b[j], kl), kf)));
+    nblocks -= m, src += 16 * m, dst += 16 * m;
+  }
+}
+#endif
+
 RT_API void rt_aes_encrypt_blocks(int32_t nr, const uint8_t *rk, uint8_t *dst, const uint8_t *src,
                                   intptr_t nblocks) {
 #if defined(__aarch64__)
-  enc_blocks_arm(nr, rk, dst, src, nblocks);
+  aesarm_enc_blocks(nr, rk, dst, src, nblocks);
 #else
+#if defined(__x86_64__)
+  if (rt_aes_hw() & 1) {
+    aesni_enc_blocks(nr, rk, dst, src, nblocks);
+    return;
+  }
+#endif
   for (intptr_t i = 0; i < nblocks; i++) aes_enc_generic(nr, rk, dst + 16 * i, src + 16 * i);
 #endif
 }
@@ -224,8 +505,14 @@ RT_API void rt_aes_encrypt_blocks(int32_t nr, const uint8_t *rk, uint8_t *dst, c
 RT_API void rt_aes_decrypt_blocks(int32_t nr, const uint8_t *dk, uint8_t *dst, const uint8_t *src,
                                   intptr_t nblocks) {
 #if defined(__aarch64__)
-  dec_blocks_arm(nr, dk, dst, src, nblocks);
+  aesarm_dec_blocks(nr, dk, dst, src, nblocks);
 #else
+#if defined(__x86_64__)
+  if (rt_aes_hw() & 1) {
+    aesni_dec_blocks(nr, dk, dst, src, nblocks);
+    return;
+  }
+#endif
   for (intptr_t i = 0; i < nblocks; i++) aes_dec_generic(nr, dk, dst + 16 * i, src + 16 * i);
 #endif
 }
@@ -233,8 +520,14 @@ RT_API void rt_aes_decrypt_blocks(int32_t nr, const uint8_t *dk, uint8_t *dst, c
 RT_API void rt_aes_ctr32(int32_t nr, const uint8_t *rk, uint8_t ctr[16], uint8_t *dst,
                          const uint8_t *src, intptr_t n) {
 #if defined(__aarch64__)
-  ctr32_arm(nr, rk, ctr, dst, src, n);
+  aesarm_ctr32(nr, rk, ctr, dst, src, n);
 #else
+#if defined(__x86_64__)
+  if (rt_aes_hw() & 1) {
+    aesni_ctr32(nr, rk, ctr, dst, src, n);
+    return;
+  }
+#endif
   uint32_t c = (uint32_t)ctr[12] << 24 | (uint32_t)ctr[13] << 16 | (uint32_t)ctr[14] << 8 | ctr[15];
   while (n > 0) {
     uint8_t blk[16], ks[16];
@@ -256,6 +549,31 @@ RT_API void rt_aes_ctr32(int32_t nr, const uint8_t *rk, uint8_t ctr[16], uint8_t
   ctr[14] = (uint8_t)(c >> 8);
   ctr[15] = (uint8_t)c;
 #endif
+}
+
+// rt_aes_ctr128: dst = src ^ AES(ivhi:ivlo + i) for block i of nblocks, the
+// counter a 128-bit big-endian number (crypto/cipher's CTR).
+RT_API void rt_aes_ctr128(int32_t nr, const uint8_t *rk, uint8_t *dst, const uint8_t *src,
+                          intptr_t nblocks, uint64_t ivlo, uint64_t ivhi) {
+#if defined(__aarch64__)
+  aesarm_ctr128(nr, rk, dst, src, nblocks, ivlo, ivhi);
+  return;
+#elif defined(__x86_64__)
+  if (rt_aes_hw() & 1) {
+    aesni_ctr128(nr, rk, dst, src, nblocks, ivlo, ivhi);
+    return;
+  }
+#endif
+  for (intptr_t i = 0; i < nblocks; i++, src += 16, dst += 16) {
+    uint8_t blk[16], ks[16];
+    for (int j = 0; j < 8; j++) {
+      blk[j] = (uint8_t)(ivhi >> (56 - 8 * j));
+      blk[8 + j] = (uint8_t)(ivlo >> (56 - 8 * j));
+    }
+    aes_enc_generic(nr, rk, ks, blk);
+    for (int j = 0; j < 16; j++) dst[j] = src[j] ^ ks[j];
+    ivhi += (++ivlo == 0);
+  }
 }
 
 // ---- GHASH ----
@@ -294,27 +612,40 @@ typedef struct {
   uint64x2_t lo, mid, hi;
 } acc256;
 
+// pmull and pmull2 as inline assembly on vector types: the intrinsics return
+// poly128_t, a scalar type, and the compiler then moves products through
+// general registers (verify/check/ctaes.sh rejects that).
+__attribute__((target("aes"))) static inline uint64x2_t pmull_lo(uint64x2_t a, uint64x2_t b) {
+  uint64x2_t r;
+  __asm__("pmull %0.1q, %1.1d, %2.1d" : "=w"(r) : "w"(a), "w"(b));
+  return r;
+}
+
+__attribute__((target("aes"))) static inline uint64x2_t pmull_hi(uint64x2_t a, uint64x2_t b) {
+  uint64x2_t r;
+  __asm__("pmull2 %0.1q, %1.2d, %2.2d" : "=w"(r) : "w"(a), "w"(b));
+  return r;
+}
+
 __attribute__((target("aes"))) static inline void clmul_acc(acc256 *a, uint8x16_t x, uint8x16_t y) {
-  poly64x2_t xp = vreinterpretq_p64_u8(x), yp = vreinterpretq_p64_u8(y);
-  poly64x2_t ys = vextq_p64(yp, yp, 1);
-  a->lo = veorq_u64(a->lo, vreinterpretq_u64_p128(vmull_p64(vgetq_lane_p64(xp, 0), vgetq_lane_p64(yp, 0))));
-  a->hi = veorq_u64(a->hi, vreinterpretq_u64_p128(vmull_high_p64(xp, yp)));
-  a->mid = veorq_u64(a->mid, vreinterpretq_u64_p128(vmull_p64(vgetq_lane_p64(xp, 0), vgetq_lane_p64(ys, 0))));
-  a->mid = veorq_u64(a->mid, vreinterpretq_u64_p128(vmull_high_p64(xp, ys)));
+  uint64x2_t xp = vreinterpretq_u64_u8(x), yp = vreinterpretq_u64_u8(y);
+  uint64x2_t ys = vextq_u64(yp, yp, 1);
+  a->lo = veorq_u64(a->lo, pmull_lo(xp, yp));
+  a->hi = veorq_u64(a->hi, pmull_hi(xp, yp));
+  a->mid = veorq_u64(a->mid, pmull_lo(xp, ys));
+  a->mid = veorq_u64(a->mid, pmull_hi(xp, ys));
 }
 
 __attribute__((target("aes"))) static inline uint8x16_t reduce(acc256 a) {
   const uint64x2_t z = vdupq_n_u64(0);
-  const poly64x2_t k = vreinterpretq_p64_u64(vdupq_n_u64(0x87));
+  const uint64x2_t k = vdupq_n_u64(0x87);
   uint64x2_t lo = veorq_u64(a.lo, vextq_u64(z, a.mid, 1));  // p1:p0
   uint64x2_t hi = veorq_u64(a.hi, vextq_u64(a.mid, z, 1));  // p3:p2
   // Fold p3 into p2:p1, then p2 into p1:p0 (x^128 = 0x87).
-  uint64x2_t t = vreinterpretq_u64_p128(vmull_high_p64(vreinterpretq_p64_u64(hi), k));
+  uint64x2_t t = pmull_hi(hi, k);
   lo = veorq_u64(lo, vextq_u64(z, t, 1));
   hi = veorq_u64(hi, vextq_u64(t, z, 1));
-  uint64x2_t u = vreinterpretq_u64_p128(
-      vmull_p64(vgetq_lane_p64(vreinterpretq_p64_u64(hi), 0), vgetq_lane_p64(k, 0)));
-  return vreinterpretq_u8_u64(veorq_u64(lo, u));
+  return vreinterpretq_u8_u64(veorq_u64(lo, pmull_lo(hi, k)));
 }
 
 __attribute__((target("aes"))) static inline uint8x16_t gf_mul(uint8x16_t x, uint8x16_t y) {
@@ -326,7 +657,7 @@ __attribute__((target("aes"))) static inline uint8x16_t gf_mul(uint8x16_t x, uin
 // GCM byte order (byte 0 most significant) to little-endian polynomial.
 INLINE uint8x16_t gcm_to_poly(uint8x16_t v) { return vrbitq_u8(v); }
 
-__attribute__((target("aes"))) static void ghash_arm(const uint8_t h[16], uint8_t y[16],
+__attribute__((target("aes"))) CT_FN static void pmull_ghash(const uint8_t h[16], uint8_t y[16],
                                                       const uint8_t *p, intptr_t n) {
   uint8x16_t h1 = gcm_to_poly(vld1q_u8(h));
   uint8x16_t yp = gcm_to_poly(vld1q_u8(y));
@@ -346,11 +677,74 @@ __attribute__((target("aes"))) static void ghash_arm(const uint8_t h[16], uint8_
 }
 #endif
 
+#if defined(__x86_64__)
+// As on arm64: with the bits of each byte reversed, a GCM field element is a
+// little-endian polynomial. x86 has no byte bit reverse, so it is two nibble
+// lookups with pshufb (a register shuffle: no memory access by data).
+AESNI static inline __m128i bitrev8(__m128i x) {
+  const __m128i lut = _mm_setr_epi8(0x0, 0x8, 0x4, 0xc, 0x2, 0xa, 0x6, 0xe, 0x1, 0x9, 0x5, 0xd, 0x3, 0xb, 0x7, 0xf);
+  const __m128i m = _mm_set1_epi8(0x0f);
+  __m128i lo = _mm_and_si128(x, m), hi = _mm_and_si128(_mm_srli_epi16(x, 4), m);
+  return _mm_or_si128(_mm_slli_epi16(_mm_shuffle_epi8(lut, lo), 4), _mm_shuffle_epi8(lut, hi));
+}
+
+typedef struct {
+  __m128i lo, mid, hi;
+} acc256x;
+
+AESNI static inline void clmul_accx(acc256x *a, __m128i x, __m128i y) {
+  a->lo = _mm_xor_si128(a->lo, _mm_clmulepi64_si128(x, y, 0x00));
+  a->hi = _mm_xor_si128(a->hi, _mm_clmulepi64_si128(x, y, 0x11));
+  a->mid = _mm_xor_si128(a->mid, _mm_xor_si128(_mm_clmulepi64_si128(x, y, 0x01), _mm_clmulepi64_si128(x, y, 0x10)));
+}
+
+// Reduce modulo x^128 + x^7 + x^2 + x + 1, as reduce does on arm64.
+AESNI static inline __m128i reducex(acc256x a) {
+  const __m128i k = _mm_set_epi64x(0, 0x87);
+  __m128i lo = _mm_xor_si128(a.lo, _mm_slli_si128(a.mid, 8));
+  __m128i hi = _mm_xor_si128(a.hi, _mm_srli_si128(a.mid, 8));
+  __m128i t = _mm_clmulepi64_si128(hi, k, 0x01);  // p3 * 0x87
+  lo = _mm_xor_si128(lo, _mm_slli_si128(t, 8));
+  hi = _mm_xor_si128(hi, _mm_srli_si128(t, 8));
+  return _mm_xor_si128(lo, _mm_clmulepi64_si128(hi, k, 0x00));  // p2 * 0x87
+}
+
+AESNI static inline __m128i gf_mulx(__m128i x, __m128i y) {
+  acc256x a = {_mm_setzero_si128(), _mm_setzero_si128(), _mm_setzero_si128()};
+  clmul_accx(&a, x, y);
+  return reducex(a);
+}
+
+AESNI CT_FN static void clmul_ghash(const uint8_t h[16], uint8_t y[16], const uint8_t *p, intptr_t n) {
+  __m128i h1 = bitrev8(_mm_loadu_si128((const __m128i *)h));
+  __m128i yp = bitrev8(_mm_loadu_si128((const __m128i *)y));
+  if (n >= 64) {
+    __m128i h2 = gf_mulx(h1, h1), h3 = gf_mulx(h2, h1), h4 = gf_mulx(h3, h1);
+    for (; n >= 64; n -= 64, p += 64) {
+      acc256x a = {_mm_setzero_si128(), _mm_setzero_si128(), _mm_setzero_si128()};
+      clmul_accx(&a, _mm_xor_si128(yp, bitrev8(_mm_loadu_si128((const __m128i *)p))), h4);
+      clmul_accx(&a, bitrev8(_mm_loadu_si128((const __m128i *)(p + 16))), h3);
+      clmul_accx(&a, bitrev8(_mm_loadu_si128((const __m128i *)(p + 32))), h2);
+      clmul_accx(&a, bitrev8(_mm_loadu_si128((const __m128i *)(p + 48))), h1);
+      yp = reducex(a);
+    }
+  }
+  for (; n >= 16; n -= 16, p += 16) yp = gf_mulx(_mm_xor_si128(yp, bitrev8(_mm_loadu_si128((const __m128i *)p))), h1);
+  _mm_storeu_si128((__m128i *)y, bitrev8(yp));
+}
+#endif
+
 // y = (y ^ block) * H for each 16-byte block of p[0..n); n a multiple of 16.
 RT_API void rt_ghash(const uint8_t h[16], uint8_t y[16], const uint8_t *p, intptr_t n) {
 #if defined(__aarch64__)
-  ghash_arm(h, y, p, n);
+  pmull_ghash(h, y, p, n);
 #else
+#if defined(__x86_64__)
+  if (rt_aes_hw() & 2) {
+    clmul_ghash(h, y, p, n);
+    return;
+  }
+#endif
   for (; n >= 16; n -= 16, p += 16) {
     for (int i = 0; i < 16; i++) y[i] ^= p[i];
     ghash_mul_generic(y, h);

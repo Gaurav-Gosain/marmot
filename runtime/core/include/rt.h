@@ -740,9 +740,15 @@ uint32_t rt_crc32_update(uint32_t crc, const uint8_t *p, intptr_t n, int32_t kin
 // GCM's counter mode: the low 32 bits of ctr (big endian) count blocks and
 // ctr is updated past the last block used; n may be any length. rt_ghash:
 // y = (y ^ block) * H for each 16-byte block, n a multiple of 16 (GCM byte
-// order). ARMv8 AES and PMULL on arm64; table-based C elsewhere (not
-// constant time).
+// order). rt_aes_ctr128 is crypto/cipher's CTR over whole blocks: block i
+// uses the 128-bit big-endian counter ivhi:ivlo + i. rt_aes_hw: bit 0, AES
+// instructions; bit 1, carry-less multiply too. AES-NI and PCLMULQDQ on
+// x86-64 and ARMv8 AES and PMULL on arm64 (constant time); table-based C
+// elsewhere (not constant time).
+int32_t rt_aes_hw(void);
 int32_t rt_aes_expand(const uint8_t *key, int32_t keylen, uint8_t *enc, uint8_t *dec);
+void rt_aes_ctr128(int32_t nr, const uint8_t *rk, uint8_t *dst, const uint8_t *src, intptr_t nblocks,
+                   uint64_t ivlo, uint64_t ivhi);
 void rt_aes_encrypt_blocks(int32_t nr, const uint8_t *rk, uint8_t *dst, const uint8_t *src,
                            intptr_t nblocks);
 void rt_aes_decrypt_blocks(int32_t nr, const uint8_t *dk, uint8_t *dst, const uint8_t *src,
