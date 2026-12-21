@@ -36,7 +36,7 @@ static bool header(void) {
   if (!rt_pcln(&t, &len, &base) || len < 72 || __builtin_memcmp(t, "MRMTPCLN", 8) != 0) return false;
   pt = t, pt_len = (uintptr_t)len, pt_base = base;
   uint32_t version = pt_u32(8);
-  if (version < 2 || version > 5) return false;
+  if (version < 2 || version > 6) return false;
   pt_nfuncs = pt_u32(12), pt_nfiles = pt_u32(16), pt_ndirs = pt_u32(20), pt_npkgs = pt_u32(24);
   pt_quantum = pt_u32(28), pt_text_end = pt_u32(32), pt_func_off = pt_u32(36), pt_file_off = pt_u32(40);
   pt_dir_off = pt_u32(44), pt_pkg_off = pt_u32(48), pt_line_off = pt_u32(52), pt_str_off = pt_u32(56);

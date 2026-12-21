@@ -1374,7 +1374,9 @@ static void stackmap_check(void) {
     kept++;
     if (shown++ < 16) {
       rt_print("stackmaps check: ");
-      rt_print(e->rule == 1 ? "a word outside the frame's map" : "a word in a save area the caller's map skips");
+      rt_print(e->rule == 1   ? "a word outside the frame's map"
+           : e->rule == 3 ? "a word of a stack object no kept word reached"
+                          : "a word in a save area the caller's map skips");
       rt_print(" keeps an object nothing else does: pc ");
       rt_printx(e->pc);
       rt_print(" (offset ");

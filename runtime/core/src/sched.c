@@ -3186,11 +3186,63 @@ static void sm_record(uintptr_t a, uintptr_t pc, uintptr_t fp, uint8_t rule) {
 typedef struct {
   uintptr_t fp, pc;
   const uint8_t *bits;  // the map at pc, n words
-  uint32_t n, nsaved;   // nsaved: RT_SAVED_UNKNOWN when not recorded
+  const uint8_t *cbits; // the candidate map at pc, cn words (version 6)
+  uint32_t n, cn, nsaved;  // nsaved: RT_SAVED_UNKNOWN when not recorded
   uint32_t skip;        // bit j: saved[j]'s slot is not a root
   rt_saved_reg saved[16];
 } sframe;
 RT_ROOT static sframe sf[SF_MAX];
+
+// Candidates (pc table version 6): stack objects that a frame's code reaches
+// after its call only through a pointer. The walk collects their word ranges,
+// sorted by address, and scans one only when a word the walk scans points
+// into it (reach rule): every scanned word whose value lies in [cand_lo,
+// cand_hi) is looked up, and a hit is scanned the same way, once. Each word of
+// the stack is so scanned at most once, with one binary search per word that
+// points into a candidate: O(W log C) for W words and C candidates. On
+// overflow of the array, or when the goroutine has records the rule does not
+// cover (scan_g), every candidate is scanned (the scan before version 6).
+#define SC_MAX 1024
+typedef struct {
+  uintptr_t lo, hi;
+  uintptr_t fp, pc;  // its frame, for MARMOT_STACKMAPS_CHECK
+  bool kept;
+} scand;
+RT_NOTPTR static scand sc[SC_MAX];  // stack addresses, no heap pointers
+RT_DATA static uint32_t sc_max = SC_MAX;  // lowered by tests (sched_test_cand_max)
+RT_DATA static uint32_t nsc;
+RT_NOTPTR static uintptr_t cand_lo, cand_hi;
+RT_DATA static uint32_t sc_work[SC_MAX], nwork;
+RT_DATA static void (*sc_inner)(uintptr_t lo, uintptr_t hi);
+
+static bool in_cand(const sframe *f, uintptr_t a) {
+  if (!f->cn || a >= f->fp) return false;
+  uintptr_t w = (f->fp - a) / 8 - 1;
+  return w < f->cn && (f->cbits[w / 8] >> (w % 8) & 1);
+}
+
+// The words of [lo, hi) that point into a candidate not yet kept: keep it.
+static void cand_reach(uintptr_t lo, uintptr_t hi) {
+  for (uintptr_t a = (lo + 7) & ~(uintptr_t)7; a + 8 <= hi; a += 8) {
+    uintptr_t v = *(uintptr_t *)a;
+    if (v < cand_lo || v >= cand_hi) continue;
+    uint32_t l = 0, h = nsc;  // sc[l].lo <= v < sc[h].lo
+    while (h - l > 1) {
+      uint32_t m = l + (h - l) / 2;
+      if (sc[m].lo <= v) l = m;
+      else h = m;
+    }
+    if (v >= sc[l].lo && v < sc[l].hi && !sc[l].kept) {
+      sc[l].kept = true;
+      sc_work[nwork++] = l;
+    }
+  }
+}
+
+static void scan_reach(uintptr_t lo, uintptr_t hi) {
+  sc_inner(lo, hi);
+  cand_reach(lo, hi);
+}
 
 static bool skipped(const sframe *f, uintptr_t a) {
   for (uint32_t j = 0; f->skip >> j; j++)
@@ -3222,20 +3274,24 @@ static void scan_unskipped(uintptr_t lo, uintptr_t hi, const sframe *f,
 // owner is at a call site with a map (it keeps no GC pointer in a
 // callee-saved register across the call). Frames without save information
 // may save any register, so they own all of them as unmapped frames.
-static void scan_frames(uintptr_t lo, uintptr_t hi, uintptr_t fp, uintptr_t pc,
+// keepcand: scan every candidate (the goroutine has records that may point
+// into its stack that the reach rule does not follow).
+static void scan_frames(uintptr_t lo, uintptr_t hi, uintptr_t fp, uintptr_t pc, bool keepcand,
                         void (*scan)(uintptr_t lo, uintptr_t hi)) {
   uint32_t k = 0;
   bool deep = false;
+  nsc = 0;
   for (int i = 0; i < 100000 && !(fp & 7) && fp + 16 <= hi; i++) {
     if (k == SF_MAX) {
       deep = true;
       break;
     }
     sframe *f = &sf[k++];
-    f->fp = fp, f->pc = pc, f->skip = 0, f->nsaved = RT_SAVED_UNKNOWN;
+    f->fp = fp, f->pc = pc, f->skip = 0, f->nsaved = RT_SAVED_UNKNOWN, f->cn = 0;
     rt_saved_reg sv[RT_MAX_SAVED];
     uint32_t ns = RT_SAVED_UNKNOWN;
-    f->n = pc ? pcln_frameinfo(pc, &f->bits, sv, &ns) : 0;
+    f->n = pc ? pcln_frameinfo(pc, &f->bits, sv, &ns, &f->cbits, &f->cn) : 0;
+    if (!f->n || fp - lo < 8 * (uintptr_t)f->cn) f->cn = 0;  // candidates only inside the scanned stack
     if (ns != RT_SAVED_UNKNOWN && ns <= 16) {
       f->nsaved = ns;
       for (uint32_t j = 0; j < ns; j++) f->saved[j] = sv[j];
@@ -3265,6 +3321,34 @@ static void scan_frames(uintptr_t lo, uintptr_t hi, uintptr_t fp, uintptr_t pc,
       }
     }
   }
+  // Candidate ranges: runs of set bits, from the lowest address up (frames
+  // innermost first, words of a frame from the highest index down).
+  bool overflow = false;
+  for (uint32_t i = 0; i < k && !overflow; i++) {
+    sframe *f = &sf[i];
+    for (uint32_t w = f->cn; w-- > 0;) {
+      if (!(f->cbits[w / 8] >> (w % 8) & 1)) continue;
+      uint32_t top = w;
+      while (w > 0 && (f->cbits[(w - 1) / 8] >> ((w - 1) % 8) & 1)) w--;
+      uintptr_t rlo = f->fp - 8 * ((uintptr_t)top + 1), rhi = f->fp - 8 * (uintptr_t)w;
+      if (nsc && rlo < sc[nsc - 1].hi) {  // out of order: not a chain this rule knows
+        overflow = true;
+        break;
+      }
+      if (nsc == sc_max) {
+        overflow = true;
+        break;
+      }
+      sc[nsc++] = (scand){rlo, rhi, f->fp, f->pc, false};
+    }
+  }
+  bool rule = nsc > 0 && !overflow && !keepcand;  // else candidate words are scanned with their frame
+  if (rule) {
+    cand_lo = sc[0].lo, cand_hi = sc[nsc - 1].hi;
+    nwork = 0;
+    sc_inner = scan;
+    scan = scan_reach;
+  }
   uintptr_t cur = lo;
   for (uint32_t i = 0; i < k; i++) {
     sframe *f = &sf[i];
@@ -3279,6 +3363,8 @@ static void scan_frames(uintptr_t lo, uintptr_t hi, uintptr_t fp, uintptr_t pc,
         bool sk = f->skip && skipped(f, a);
         if (!sk && (f->bits[w / 8] >> (w % 8) & 1)) {
           scan(a, a + 8);
+        } else if (!sk && in_cand(f, a)) {
+          if (!rule) scan(a, a + 8);  // else scanned below when reached
         } else if (UNLIKELY(sm_check | sm_poison)) {
           if (sm_check) sm_record(a, f->pc, ffp, sk ? 2 : 1);
           if (sm_poison && !sk) *(uintptr_t *)a = SM_POISON;
@@ -3291,12 +3377,62 @@ static void scan_frames(uintptr_t lo, uintptr_t hi, uintptr_t fp, uintptr_t pc,
     }
   }
   scan(cur, hi);
+  if (rule) {
+    // Kept candidates, and those their words reach, once each.
+    while (nwork) {
+      scand *c = &sc[sc_work[--nwork]];
+      scan(c->lo, c->hi);
+    }
+    for (uint32_t i = 0; i < nsc; i++) {
+      if (sc[i].kept) continue;
+      for (uintptr_t a = sc[i].lo; a < sc[i].hi; a += 8) {
+        if (UNLIKELY(sm_check)) sm_record(a, sc[i].pc, sc[i].fp, 3);
+        if (UNLIKELY(sm_poison)) *(uintptr_t *)a = SM_POISON;
+      }
+    }
+  }
 }
 
 // Tests: scan_frames on a frame chain the test built.
 void sched_test_scan_frames(uintptr_t lo, uintptr_t hi, uintptr_t fp, uintptr_t pc,
                             void (*scan)(uintptr_t lo, uintptr_t hi)) {
-  scan_frames(lo, hi, fp, pc, scan);
+  scan_frames(lo, hi, fp, pc, false, scan);
+}
+void sched_test_scan_frames_keep(uintptr_t lo, uintptr_t hi, uintptr_t fp, uintptr_t pc,
+                                 void (*scan)(uintptr_t lo, uintptr_t hi)) {
+  scan_frames(lo, hi, fp, pc, true, scan);
+}
+// Tests: the size of the candidate array (0: the default).
+void sched_test_cand_max(uint32_t n) { sc_max = n && n <= SC_MAX ? n : SC_MAX; }
+
+// The Go runtime's g layout (rt_gc_glayout): where its defer and panic
+// records start. Unknown until the Go runtime registers it.
+RT_DATA static bool g_layout;
+RT_DATA static uintptr_t g_off_defer, g_off_panic;
+RT_API void rt_gc_glayout(uintptr_t off_defer, uintptr_t off_panic) {
+  g_off_defer = off_defer, g_off_panic = off_panic;
+  __atomic_store_n(&g_layout, true, __ATOMIC_RELEASE);
+}
+
+// Whether goroutine g (status s) may have pointers into its stack that the
+// reach rule does not follow, so every candidate of its stack is scanned:
+// defer and panic records (the Go g points at them, and they may sit in a
+// frame); a channel operation or a select in progress (its sudog points at
+// the value in the stack: a receiver copies from a parked sender's, a sender
+// writes into a parked receiver's); a cgo call or callback in progress (C code
+// may hold pointers). Each record leaves this list with a test that fails
+// without the rule that covers it.
+static bool keep_candidates(rt_g *g, uint32_t s) {
+  if (!__atomic_load_n(&g_layout, __ATOMIC_ACQUIRE)) return true;
+  if (g->slot) {
+    uintptr_t gg = (uintptr_t)g->slot;
+    if (*(void **)(gg + g_off_defer) || *(void **)(gg + g_off_panic)) return true;
+  }
+  if (s == G_WAITING && (g->waitreason == WAIT_CHAN_RECV || g->waitreason == WAIT_CHAN_SEND ||
+                         g->waitreason == WAIT_SELECT))
+    return true;
+  if (s == G_SYSCALL || g->lockedm || (g->m && g->m->incgo)) return true;
+  return false;
 }
 
 static void scan_g(rt_g *g, void (*scan)(uintptr_t lo, uintptr_t hi)) {
@@ -3343,7 +3479,7 @@ static void scan_g(rt_g *g, void (*scan)(uintptr_t lo, uintptr_t hi)) {
     }
   }
 #endif
-  if (fp) scan_frames(lo, g->stack_hi, fp, pc, scan);
+  if (fp) scan_frames(lo, g->stack_hi, fp, pc, keep_candidates(g, s), scan);
 #if RT_ARCH_WASM32
   else rt_ctx_scan_wasm(lo, g->stack_lo, g->stack_hi, scan);
 #else

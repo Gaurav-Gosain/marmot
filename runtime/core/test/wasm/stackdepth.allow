@@ -62,6 +62,9 @@ indirect timers_check sleep_wake,deadline_read,deadline_write internal timer fun
 indirect sched_each_g unused dump_g in fatal.c, not on wasm
 indirect sched_each_running_m unused dump_m in fatal.c, not on wasm
 indirect sched_test_scan_frames unused the C tests call it
+indirect sched_test_scan_frames_keep unused the C tests call it
+indirect scan_frames scan_reach,gc_scan_range the range scan, through the candidate reach rule or directly
+indirect scan_reach gc_scan_range the range scan
 indirect sched_each_slot unused the concurrent cycle's sudog walk, not on wasm
 
 # Recursion.

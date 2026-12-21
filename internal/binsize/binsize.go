@@ -170,7 +170,7 @@ func (b *Binary) fromSymbols(syms []symbol, end uint64) error {
 }
 
 // readPcln decodes the function list of a marmot pc table (versions 2 to
-// 5; 4 and 5 add stack maps after the same function list): start offsets
+// 6; 4 to 6 add stack maps after the same function list): start offsets
 // and names; sizes are the distance to the next start.
 func (b *Binary) readPcln(t []byte) error {
 	const hdr = 8 + 13*4
@@ -183,7 +183,7 @@ func (b *Binary) readPcln(t []byte) error {
 		}
 		return binary.LittleEndian.Uint32(t[off:])
 	}
-	if v := u32(8); v < 2 || v > 5 {
+	if v := u32(8); v < 2 || v > 6 {
 		return fmt.Errorf("pc table version %d", v)
 	}
 	nfuncs, npkgs := u32(12), u32(24)

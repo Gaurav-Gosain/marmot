@@ -60,16 +60,17 @@ func TestReadPcln(t *testing.T) {
 	put(funcOff+12, 0x180)
 	put(funcOff+16, nameX)
 	put(pkgOff, pkgStr)
-	// Versions 3 to 5 keep the function list of version 2 (4 and 5 add
-	// stack maps, which a tier0 build with MARMOT_STACKMAPS=1 writes).
-	for v := 2; v <= 6; v++ {
+	// Versions 3 to 6 keep the function list of version 2 (4 to 6 add
+	// stack maps, which a tier0 build with MARMOT_STACKMAPS=1 or an LLVM
+	// build with MARMOT_STACKMAPS_LLVM=1 writes).
+	for v := 2; v <= 7; v++ {
 		put(8, v)
 		table := append(t32, strs...)
 		var b Binary
 		err := b.readPcln(table)
-		if v == 6 {
+		if v == 7 {
 			if err == nil {
-				t.Errorf("version 6: no error")
+				t.Errorf("version 7: no error")
 			}
 			continue
 		}

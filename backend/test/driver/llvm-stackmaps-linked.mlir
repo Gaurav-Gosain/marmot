@@ -1,5 +1,5 @@
 // LLVM stack maps on ELF (x86-64 and aarch64), after the link: the input is llvm-stackmaps.mlir.
-// .debug_marmot_smaps is not loaded and survives the link. marmot-pcln reads
+// .debug_marmot_smap2 is not loaded and survives the link. marmot-pcln reads
 // the maps from the linked binary, and strip removes the section. The link
 // uses ld.lld, so on a host without it (macOS with Apple ld only) the test
 // is skipped.
@@ -17,8 +17,8 @@
 // RUN: %clang --ld-path=%ld.lld --target=aarch64-unknown-linux-gnu -nostdlib -static -Wl,--unresolved-symbols=ignore-all -Wl,-e,f %t/a64/l.o -o %t/a64/l.exe
 // RUN: %pcln -table-version=3 -o %t/a64/l.pcln %t/a64/l.exe
 // RUN: python3 %S/Inputs/smaps_table.py %t/a64/l.pcln | %FileCheck %s --check-prefix=LINKED
-// LINKED: table version 4
-// LINKED: f maps {{[1-9][0-9]*}} sites {{[1-9][0-9]*}}
-// LINKED: h maps {{[1-9][0-9]*}} sites {{[1-9][0-9]*}}
+// LINKED: table version 6
+// LINKED: f maps {{[1-9][0-9]*}} sites {{[1-9][0-9]*}} cand 0
+// LINKED: h maps {{[1-9][0-9]*}} sites {{[1-9][0-9]*}} cand 1
 // LINKED-NOT: {{^}}n maps
-// OFFSEC-NOT: marmot_smaps
+// OFFSEC-NOT: marmot_smap

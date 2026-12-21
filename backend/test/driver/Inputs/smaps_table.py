@@ -1,5 +1,6 @@
-# smaps_table.py TABLE: the functions of a marmot pc table (version 4) that
-# have stack maps: name, number of maps, number of sites.
+# smaps_table.py TABLE: the functions of a marmot pc table (version 4 or 6)
+# that have stack maps: name, number of maps, number of sites (version 6: and
+# the number of sites with candidates).
 import struct, sys
 
 t = open(sys.argv[1], "rb").read()
@@ -46,4 +47,12 @@ for a in range(nsm):
         nw, p = uv(t, p)
         p += (nw + 7) // 8
     ns, p = uv(t, p)
-    print("%s maps %d sites %d" % (fname(r32(func_off + 12 * fn + 4)), nm, ns))
+    nc = 0
+    for _ in range(ns):
+        _, p = uv(t, p)
+        _, p = uv(t, p)
+        if ver == 6:
+            c, p = uv(t, p)
+            nc += c != 0
+    extra = " cand %d" % nc if ver == 6 else ""
+    print("%s maps %d sites %d%s" % (fname(r32(func_off + 12 * fn + 4)), nm, ns, extra))

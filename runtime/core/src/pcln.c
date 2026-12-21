@@ -180,7 +180,7 @@ RT_API void **rt_typelinks(int64_t *n) {
 }
 #endif
 
-// ---- stack maps (pc table versions 4 and 5) ----
+// ---- stack maps (pc table versions 4, 5 and 6) ----
 //
 // Version 5 starts each function's blob with the callee-saved registers
 // its prologue saves: uvarint nsaved, then per register uvarint reg (DWARF
@@ -195,6 +195,12 @@ RT_API void **rt_typelinks(int64_t *n) {
 // by pc, uvarint delta of the return pc offset (from the function start for
 // the first site) and uvarint map id. Every read is bounds checked: a bad
 // table means no map (the frame is scanned conservatively).
+//
+// Version 6 is version 4 with a third uvarint per site: 0, or 1 + the id of
+// a map whose set bits are the frame's candidate words at that site (stack
+// objects the code reaches after the call only through a pointer). The site's
+// own map leaves them out; the frame scan scans them only when a word it keeps
+// points into them (sched.c, scan_frames).
 
 static uint32_t rd32(const uint8_t *t, uintptr_t off) {
   return (uint32_t)t[off] | (uint32_t)t[off + 1] << 8 | (uint32_t)t[off + 2] << 16 | (uint32_t)t[off + 3] << 24;
@@ -221,13 +227,17 @@ static bool rdvar(const uint8_t *t, uintptr_t end, uintptr_t *off, uint32_t *v) 
 // With saved (version 5, when not NULL): the registers the function
 // containing pc saves, at most RT_MAX_SAVED, and *nsaved their number;
 // *nsaved is RT_SAVED_UNKNOWN when the table records none for it.
-RT_API uint32_t rt_pcln_frameinfo(const uint8_t *t, intptr_t len, uintptr_t base, uintptr_t pc,
-                                  const uint8_t **bits, rt_saved_reg *saved, uint32_t *nsaved) {
+// With cbits (version 6, when not NULL): the candidate map at pc, *cn its
+// word count (0: none).
+RT_API uint32_t rt_pcln_frameinfo_c(const uint8_t *t, intptr_t len, uintptr_t base, uintptr_t pc,
+                                    const uint8_t **bits, rt_saved_reg *saved, uint32_t *nsaved,
+                                    const uint8_t **cbits, uint32_t *cn) {
   uintptr_t n = (uintptr_t)len;
   if (nsaved) *nsaved = RT_SAVED_UNKNOWN;
+  if (cn) *cn = 0;
   if (!t || n < 84 || __builtin_memcmp(t, "MRMTPCLN", 8) != 0) return 0;
   uint32_t version = rd32(t, 8);
-  if (version != 4 && version != 5) return 0;
+  if (version < 4 || version > 6) return 0;
   uint32_t nfuncs = rd32(t, 12), text_end = rd32(t, 32), func_off = rd32(t, 36);
   uint32_t nsm = rd32(t, 72), idx_off = rd32(t, 76), sm_off = rd32(t, 80);
   if (!nfuncs || !nsm || (uintptr_t)func_off + (uintptr_t)nfuncs * 12 > n ||
@@ -257,7 +267,7 @@ RT_API uint32_t rt_pcln_frameinfo(const uint8_t *t, intptr_t len, uintptr_t base
   }
   if (a >= nsm || rd32(t, idx_off + 8 * (uintptr_t)a) != fn) return 0;
   uintptr_t p = (uintptr_t)sm_off + rd32(t, idx_off + 8 * (uintptr_t)a + 4);
-  uint32_t nmaps, nw, nsites, d, id;
+  uint32_t nmaps, nw, nsites, d, id, cid = 0;
   if (version == 5) {
     uint32_t ns, reg, word;
     if (p >= n || !rdvar(t, n, &p, &ns)) return 0;
@@ -278,22 +288,34 @@ RT_API uint32_t rt_pcln_frameinfo(const uint8_t *t, intptr_t len, uintptr_t base
   uint32_t at = 0;
   for (uint32_t i = 0; i < nsites; i++) {
     if (!rdvar(t, n, &p, &d) || !rdvar(t, n, &p, &id)) return 0;
+    if (version == 6 && !rdvar(t, n, &p, &cid)) return 0;
     at += d;
     if (at > foff) return 0;  // sorted: no site at foff
     if (at < foff) continue;
-    if (id >= nmaps) return 0;
+    if (id >= nmaps || cid > nmaps) return 0;
+    uint32_t words = 0;
     p = maps;
-    for (uint32_t m = 0;; m++) {
+    for (uint32_t m = 0; m < nmaps; m++) {
       if (!rdvar(t, n, &p, &nw)) return 0;
+      if (p + ((uintptr_t)nw + 7) / 8 > n) return 0;
       if (m == id) {
-        if (p + ((uintptr_t)nw + 7) / 8 > n) return 0;
         *bits = t + p;
-        return nw;
+        words = nw;
+      }
+      if (cid && m == cid - 1 && cbits && cn) {
+        *cbits = t + p;
+        *cn = nw;
       }
       p += ((uintptr_t)nw + 7) / 8;
     }
+    return words;
   }
   return 0;
+}
+
+RT_API uint32_t rt_pcln_frameinfo(const uint8_t *t, intptr_t len, uintptr_t base, uintptr_t pc,
+                                  const uint8_t **bits, rt_saved_reg *saved, uint32_t *nsaved) {
+  return rt_pcln_frameinfo_c(t, len, base, pc, bits, saved, nsaved, NULL, NULL);
 }
 
 RT_API uint32_t rt_pcln_stackmap(const uint8_t *t, intptr_t len, uintptr_t base, uintptr_t pc,
@@ -301,7 +323,7 @@ RT_API uint32_t rt_pcln_stackmap(const uint8_t *t, intptr_t len, uintptr_t base,
   return rt_pcln_frameinfo(t, len, base, pc, bits, NULL, NULL);
 }
 
-// The running binary's table, when it has stack maps (version 4 or 5).
+// The running binary's table, when it has stack maps (version 4, 5 or 6).
 RT_DATA static int sm_state;  // 0 not looked, 1 no maps, 2 maps
 RT_ROOT static const uint8_t *sm_t;
 RT_NOTPTR static intptr_t sm_len;
@@ -314,7 +336,7 @@ bool pcln_has_stackmaps(void) {
     int64_t len;
     uintptr_t base;
     s = 1;
-    if (rt_pcln(&t, &len, &base) && len >= 84 && (rd32(t, 8) == 4 || rd32(t, 8) == 5)) {
+    if (rt_pcln(&t, &len, &base) && len >= 84 && rd32(t, 8) >= 4 && rd32(t, 8) <= 6) {
       sm_t = t, sm_len = len, sm_base = base;
       s = 2;
     }
@@ -334,6 +356,7 @@ void pcln_test_set(const uint8_t *t, intptr_t len, uintptr_t base) {
   __atomic_store_n(&sm_state, 2, __ATOMIC_RELEASE);
 }
 
-uint32_t pcln_frameinfo(uintptr_t pc, const uint8_t **bits, rt_saved_reg *saved, uint32_t *nsaved) {
-  return rt_pcln_frameinfo(sm_t, sm_len, sm_base, pc, bits, saved, nsaved);
+uint32_t pcln_frameinfo(uintptr_t pc, const uint8_t **bits, rt_saved_reg *saved, uint32_t *nsaved,
+                        const uint8_t **cbits, uint32_t *cn) {
+  return rt_pcln_frameinfo_c(sm_t, sm_len, sm_base, pc, bits, saved, nsaved, cbits, cn);
 }

@@ -3,15 +3,23 @@
 // hold, so some live in spill slots; all are dead at the second call to @gc,
 // whose map leaves those slots out. @h has a 512-byte buffer that its first
 // call to @gc runs before: nothing has touched it, so that call's map leaves
-// it out. Each site must be the return address of a call (smaps_sites.py
-// reads the disassembly). @n has no call and gets no site. Without the switch
-// the object has no .debug_marmot_smaps section and the fragment no S lines.
+// it out. At its last call the buffer is a candidate: touched before, and
+// reached after the call only through a pointer (it went to @use), so the
+// site lists it in a candidate map (third field of the S line). Each site
+// must be the return address of a call (smaps_sites.py reads the
+// disassembly). @n has no call and gets no site. Without the switch the
+// object has no .debug_marmot_smap2 section and the fragment no S lines.
+// MARMOT_STACKMAPS_LLVM_CANDS=0 leaves the candidate out.
 // llvm-stackmaps-linked.mlir links this file and reads the maps back.
 // The locations give the functions DWARF subprograms, which the fragment needs.
 // RUN: rm -rf %t && mkdir -p %t/on %t/off
 // RUN: printf '%s %t/on/f.o\n' > %t/on/jobs && printf '%s %t/off/f.o\n' > %t/off/jobs
-// RUN: env MARMOT_STACKMAPS_LLVM=1 %backend -O2 --target=x86_64-unknown-linux-gnu -batch %t/on/jobs -pcln-frags -cache-dir %t/on/cache
+// RUN: env MARMOT_STACKMAPS_LLVM=1 %backend -O2 --target=x86_64-unknown-linux-gnu -batch %t/on/jobs -pcln-frags -cache-dir %t/on/cache -marmot-smaps-debug=%t/on/dbg
 // RUN: %FileCheck %s < %t/on/f.o.pcln
+// RUN: %FileCheck %s --check-prefix=DBG < %t/on/dbg
+// RUN: mkdir -p %t/nc && printf '%s %t/nc/f.o\n' > %t/nc/jobs
+// RUN: env MARMOT_STACKMAPS_LLVM=1 MARMOT_STACKMAPS_LLVM_CANDS=0 %backend -O2 --target=x86_64-unknown-linux-gnu -batch %t/nc/jobs -pcln-frags -cache-dir %t/nc/cache -marmot-smaps-debug=%t/nc/dbg
+// RUN: %FileCheck %s --check-prefix=NOCAND < %t/nc/dbg
 // RUN: %llvm-objdump -d --no-show-raw-insn %t/on/f.o > %t/on/dis
 // RUN: python3 %S/Inputs/smaps_sites.py %t/on/f.o.pcln %t/on/dis | %FileCheck %s --check-prefix=SITES
 // RUN: %llvm-readobj --sections %t/on/f.o | %FileCheck %s --check-prefix=SEC
@@ -24,16 +32,19 @@
 // CHECK: F	{{[0-9]+}}	h
 // CHECK: M	{{[0-9]+}}	{{[0-9a-f]+}}
 // CHECK: S	{{[0-9]+}}	0
+// CHECK: S	{{[0-9]+}}	{{[0-9]+}}	{{[1-9][0-9]*$}}
 // CHECK: F	{{[0-9]+}}	n
 // CHECK-NOT: {{^}}S	
 // SITES: f sites {{[0-9]+}} ok
 // SITES-NEXT: h sites {{[0-9]+}} ok
 // SITES-NOT: not after a call
-// SEC: Name: .debug_marmot_smaps
+// DBG: SMAPS h site {{.*}} cand {{[0-9]+}}
+// NOCAND-NOT: cand
+// SEC: Name: .debug_marmot_smap2
 // SEC-NEXT: Type: SHT_PROGBITS
 // SEC-NEXT: Flags [ (0x0)
 // OFF-NOT: {{^}}S	
-// OFFSEC-NOT: marmot_smaps
+// OFFSEC-NOT: marmot_smap
 module {
   llvm.func @mk() -> !llvm.ptr
   llvm.func @use(!llvm.ptr)

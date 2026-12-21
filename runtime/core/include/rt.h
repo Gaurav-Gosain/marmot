@@ -596,6 +596,13 @@ typedef struct {
 #define RT_SAVED_UNKNOWN 0xffffffffu
 uint32_t rt_pcln_frameinfo(const uint8_t *t, intptr_t len, uintptr_t base, uintptr_t pc,
                            const uint8_t **bits, rt_saved_reg *saved, uint32_t *nsaved);
+// The Go runtime g layout: offsets of its defer and panic record pointers
+// (sched.c, the frame scan of pc table version 6).
+void rt_gc_glayout(uintptr_t off_defer, uintptr_t off_panic);
+// Version 6: also the candidate map at pc (*cn words, 0: none).
+uint32_t rt_pcln_frameinfo_c(const uint8_t *t, intptr_t len, uintptr_t base, uintptr_t pc,
+                             const uint8_t **bits, rt_saved_reg *saved, uint32_t *nsaved,
+                             const uint8_t **cbits, uint32_t *cn);
 
 // The type link table (reflect type identity): the start of an array of
 // type descriptor pointers in the binary and, in *n, its length; NULL with

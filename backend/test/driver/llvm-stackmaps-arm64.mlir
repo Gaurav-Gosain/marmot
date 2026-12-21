@@ -4,7 +4,8 @@
 // Linux the frame record is at the bottom of the callee-saved area, so the
 // four spill slots of @f are words 0-3. On Apple platforms it is at the top:
 // x19-x28 fill words 0-9 below fp, which the maps keep, and the spill slots
-// are words 10-13. Each site must be the return address of a call.
+// are words 10-13. The last call of @h lists @h's buffer as a candidate.
+// Each site must be the return address of a call.
 // RUN: rm -rf %t && mkdir -p %t/l %t/d
 // RUN: printf '%S/llvm-stackmaps.mlir %t/l/f.o\n' > %t/l/jobs && printf '%S/llvm-stackmaps.mlir %t/d/f.o\n' > %t/d/jobs
 // RUN: env MARMOT_STACKMAPS_LLVM=1 %backend -O2 --target=aarch64-unknown-linux-gnu -batch %t/l/jobs -pcln-frags -cache-dir %t/l/cache -marmot-smaps-debug=%t/l/dbg
@@ -23,6 +24,8 @@
 // LINUX: SMAPS f site BL dead 1 2 3{{ *$}}
 // APPLE: SMAPS f site BL dead 10 11 12 13{{ *$}}
 // APPLE: SMAPS f site BL dead 11 12 13{{ *$}}
+// LINUX: SMAPS h site BL {{.*}} cand {{[0-9]+}}
+// APPLE: SMAPS h site BL {{.*}} cand {{[0-9]+}}
 // The map of the first calls of @f: Linux leaves out words 0-3; Apple keeps
 // words 0-9 (bits ff 03) and leaves out 10-13.
 // LFRAG: M	4	00{{$}}

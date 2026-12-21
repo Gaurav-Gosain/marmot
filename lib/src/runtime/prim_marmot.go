@@ -179,6 +179,9 @@ func getgSlow() *g {
 	if gp == nil {
 		gp = (*g)(mallocConservative(unsafe.Sizeof(g{})))
 		*slot = unsafe.Pointer(gp)
+		// The frame scan reads the defer and panic records of every g
+		// (rt_gc_glayout): register where they are before the first g exists.
+		rt_gc_glayout(unsafe.Offsetof(gp._defer), unsafe.Offsetof(gp._panic))
 	}
 	initg(gp, cur)
 	return gp
@@ -350,6 +353,9 @@ func rt_atomicwb(slot *unsafe.Pointer, new unsafe.Pointer)
 
 //go:linkname rt_set_waitreason rt_set_waitreason
 func rt_set_waitreason(r uint32)
+
+//go:linkname rt_gc_glayout rt_gc_glayout
+func rt_gc_glayout(offDefer, offPanic uintptr)
 
 // waitReason is why a goroutine waits, as runtime.Stack names it (the
 // numbers are the C core's WAIT_*).

@@ -37,6 +37,16 @@ struct StackMap {
   std::string bits;
 };
 
+// A call site with a map: return pc offset from the function start, map
+// index, and 0 or 1 + the index of the map of its candidate words (version 6:
+// stack objects scanned only when a kept word points into them).
+struct Site {
+  uint64_t off = 0;
+  uint32_t map = 0, cand = 0;
+  bool operator<(const Site &o) const { return off < o.off; }
+  bool operator==(const Site &o) const { return off == o.off && map == o.map && cand == o.cand; }
+};
+
 struct Func {
   uint64_t lo = 0, hi = 0;
   std::string name;
@@ -45,7 +55,7 @@ struct Func {
   // Stack maps (version 4) and the call sites that use them: return pc
   // offset from lo, map index. Frames suspended elsewhere stay conservative.
   std::vector<StackMap> maps;
-  std::vector<std::pair<uint64_t, uint32_t>> sites;
+  std::vector<Site> sites;
 };
 
 // Functions by start address, and the file names their rows refer to.
@@ -104,7 +114,7 @@ struct Fragment {
     std::vector<std::tuple<uint64_t, uint32_t, uint32_t>> rows;
     std::vector<Inline> inl;
     std::vector<StackMap> maps;                       // "M nwords hexbits"
-    std::vector<std::pair<uint64_t, uint32_t>> sites; // "S retoff map"
+    std::vector<Site> sites;                          // "S retoff map [cand]"
   };
   std::vector<std::string> files;
   std::vector<Fn> funcs;

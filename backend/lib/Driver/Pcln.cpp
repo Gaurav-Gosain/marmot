@@ -255,11 +255,13 @@ std::vector<Raw> objectFunctions(const ObjectFile &obj) {
 // it: fragments carry the maps). Per function: uleb name length, the name of
 // its symbol, uleb maps, per map uleb words and its bytes, uleb sites, per
 // site a 4-byte little-endian offset of the return address from the
-// function start and uleb map index.
+// function start and uleb map index. The second format (.debug_marmot_smap2,
+// __marmot_smap2) adds a uleb per site: 0, or 1 + the index of the map of its
+// candidate words.
 struct SmapsFn {
   std::string name;
   std::vector<StackMap> maps;
-  std::vector<std::pair<uint64_t, uint32_t>> sites;
+  std::vector<Site> sites;
 };
 
 static bool readSmaps(const ObjectFile &obj, std::vector<SmapsFn> &out, std::string &err) {
@@ -269,7 +271,8 @@ static bool readSmaps(const ObjectFile &obj, std::vector<SmapsFn> &out, std::str
       consumeError(sn.takeError());
       continue;
     }
-    if (*sn != ".debug_marmot_smaps" && *sn != "__marmot_smaps")
+    const bool v2 = *sn == ".debug_marmot_smap2" || *sn == "__marmot_smap2";
+    if (!v2 && *sn != ".debug_marmot_smaps" && *sn != "__marmot_smaps")
       continue;
     Expected<StringRef> data = sec.getContents();
     if (!data) {
@@ -319,10 +322,10 @@ static bool readSmaps(const ObjectFile &obj, std::vector<SmapsFn> &out, std::str
         }
         uint32_t off = support::endian::read32le(p);
         p += 4;
-        uint64_t id = uleb();
-        if (id >= s.maps.size())
+        uint64_t id = uleb(), cand = v2 ? uleb() : 0;
+        if (id >= s.maps.size() || cand > s.maps.size())
           bad = true;
-        s.sites.push_back({off, uint32_t(id)});
+        s.sites.push_back({off, uint32_t(id), uint32_t(cand)});
       }
       if (!bad)
         out.push_back(std::move(s));
@@ -568,8 +571,12 @@ bool makeFragment(MemoryBufferRef object, unsigned version, std::string &out,
       std::string lines;
       for (const StackMap &m : s.maps)
         lines += "M\t" + std::to_string(m.nwords) + "\t" + toHex(m.bits, true) + "\n";
-      for (auto &[off, id] : s.sites)
-        lines += "S\t" + std::to_string(off) + "\t" + std::to_string(id) + "\n";
+      for (const Site &st : s.sites) {
+        lines += "S\t" + std::to_string(st.off) + "\t" + std::to_string(st.map);
+        if (st.cand)
+          lines += "\t" + std::to_string(st.cand);
+        lines += "\n";
+      }
       for (const Raw &r : raws)
         if (r.lo == it->second.second && (!elfObject || r.sec == it->second.first)) {
           smLines[&r] += lines;
@@ -687,11 +694,12 @@ bool parseFragment(StringRef fragment, Fragment &out, std::string &err) {
       if (!cur)
         break;
       body.split(f, '\t');
-      if (f.size() != 2 || num(f[1]) >= cur->maps.size()) {
+      if ((f.size() != 2 && f.size() != 3) || num(f[1]) >= cur->maps.size() ||
+          (f.size() == 3 && num(f[2]) > cur->maps.size())) {
         err = "bad fragment stack map site";
         return false;
       }
-      cur->sites.push_back({num(f[0]), uint32_t(num(f[1]))});
+      cur->sites.push_back({num(f[0]), uint32_t(num(f[1])), f.size() == 3 ? uint32_t(num(f[2])) : 0u});
       break;
     case 'G':
       if (!cur || cur->inl.empty())
@@ -749,6 +757,12 @@ bool addFragment(StringRef fragment, const std::function<uint64_t(StringRef)> &a
 
 std::string encode(Table &t, uint64_t base, uint32_t quantum, unsigned version,
                    const std::function<std::string(const std::string &)> &rename) {
+  // Version 6 when a stack map site has candidates.
+  bool v6 = false;
+  if (version >= 3)
+    for (auto &[lo, f] : t.funcs)
+      for (const Site &s : f.sites)
+        v6 |= s.cand != 0;
   // Offsets are 32 bits from base: a function below it would wrap to the
   // top and break the sorted function table.
   while (!t.funcs.empty() && t.funcs.begin()->first < base) {
@@ -866,7 +880,8 @@ std::string encode(Table &t, uint64_t base, uint32_t quantum, unsigned version,
         at = b;
       }
     }
-    // Stack maps (version 4): the function's maps, then its sites by pc.
+    // Stack maps (version 4): the function's maps, then its sites by pc;
+    // version 6 adds each site's candidate map.
     if (version >= 3 && !f.sites.empty()) {
       u32(smIdx, funcIndex);
       u32(smIdx, sm.size());
@@ -879,10 +894,12 @@ std::string encode(Table &t, uint64_t base, uint32_t quantum, unsigned version,
       llvm::sort(f.sites);
       uvarint(sm, f.sites.size());
       uint64_t prev = 0;
-      for (auto &[off, id] : f.sites) {
-        uvarint(sm, off - prev);
-        uvarint(sm, id);
-        prev = off;
+      for (const Site &s : f.sites) {
+        uvarint(sm, s.off - prev);
+        uvarint(sm, s.map);
+        if (v6)
+          uvarint(sm, s.cand);
+        prev = s.off;
       }
     }
     ++funcIndex;
@@ -927,7 +944,8 @@ std::string encode(Table &t, uint64_t base, uint32_t quantum, unsigned version,
   for (const std::string &p : pkgs)
     u32(pkgTab, addStr(p));
 
-  // Version 4 (version 3 with stack maps) only when a function has maps.
+  // Version 4 (version 3 with stack maps) only when a function has maps,
+  // version 6 when a site has candidates.
   const bool v4 = version >= 3 && nsm > 0;
   const uint32_t hdr = 8 + 4 * (v4 ? 19 : version >= 3 ? 16 : 13);
   uint32_t funcOff = hdr, fileOff = funcOff + ftab.size(), dirOff = fileOff + fileTab.size(),
@@ -936,7 +954,7 @@ std::string encode(Table &t, uint64_t base, uint32_t quantum, unsigned version,
            smIdxOff = inlOff + inl.size(), smOff = smIdxOff + smIdx.size(),
            strOff = smOff + sm.size();
   std::string table = "MRMTPCLN";
-  u32(table, v4 ? 4 : version >= 3 ? 3 : 2);
+  u32(table, v6 && v4 ? 6 : v4 ? 4 : version >= 3 ? 3 : 2);
   u32(table, t.funcs.size());
   u32(table, t.files.size());
   u32(table, dirs.size());
