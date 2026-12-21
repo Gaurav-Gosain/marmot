@@ -2,6 +2,7 @@ package golsp
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -78,6 +79,19 @@ func startServerWith(t *testing.T, cfg Config) *client {
 func (c *client) stop(t *testing.T) {
 	t.Helper()
 	c.stopOnce.Do(c.stopFn)
+}
+
+// TestMain fails the package when a test leaves a server running.
+func TestMain(m *testing.M) {
+	code := m.Run()
+	for end := time.Now().Add(time.Minute); liveServers.Load() > 0 && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := liveServers.Load(); n > 0 && code == 0 {
+		fmt.Fprintf(os.Stderr, "%d servers still run after the tests\n", n)
+		code = 1
+	}
+	os.Exit(code)
 }
 
 func (c *client) readLoop(cr io.Reader) {

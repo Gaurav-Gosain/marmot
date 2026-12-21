@@ -106,20 +106,21 @@ func TestBodyEditKeepsRealm(t *testing.T) {
 		"a/a.go": aSrc(1),
 		"b/b.go": bSrc,
 	})
-	c := startServer(t, env)
+	sh := NewShared()
+	c := startServerWith(t, Config{Env: env, Shared: sh})
 	c.call("initialize", map[string]any{"rootUri": pathURI(dir), "capabilities": map[string]any{}})
 	aFile, bFile := filepath.Join(dir, "a", "a.go"), filepath.Join(dir, "b", "b.go")
 	c.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": pathURI(aFile), "languageId": "go", "version": 1, "text": aSrc(1)}})
 	c.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": pathURI(bFile), "languageId": "go", "version": 1, "text": bSrc}})
 	c.waitDiags(bFile, func(ds []map[string]any) bool { return len(ds) == 0 })
-	before := childRealms.Load()
+	before := sh.stats.children.Load()
 	for v := 2; v <= 6; v++ {
 		c.notify("textDocument/didChange", map[string]any{"textDocument": map[string]any{"uri": pathURI(aFile), "version": v},
 			"contentChanges": []any{map[string]any{"text": aSrc(v)}}})
 		// A hover on b forces a check of b against the session realm.
 		c.call("textDocument/hover", map[string]any{"textDocument": map[string]any{"uri": pathURI(bFile)}, "position": find(t, bSrc, "F", 0, 0)})
 	}
-	if n := childRealms.Load() - before; n > 1 {
+	if n := sh.stats.children.Load() - before; n > 1 {
 		t.Errorf("5 body edits made %d realms, want at most 1", n)
 	}
 }
@@ -170,7 +171,8 @@ func TestChildRealmSharesBase(t *testing.T) {
 		"a/a.go": aOld,
 		"b/b.go": bSrc,
 	})
-	c := startServer(t, env)
+	sh := NewShared()
+	c := startServerWith(t, Config{Env: env, Shared: sh})
 	c.call("initialize", map[string]any{"rootUri": pathURI(dir), "capabilities": map[string]any{}})
 	aFile, bFile := filepath.Join(dir, "a", "a.go"), filepath.Join(dir, "b", "b.go")
 	c.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": pathURI(aFile), "languageId": "go", "version": 1, "text": aOld}})
@@ -179,13 +181,13 @@ func TestChildRealmSharesBase(t *testing.T) {
 	c.call("textDocument/hover", at)
 	c.notify("textDocument/didChange", map[string]any{"textDocument": map[string]any{"uri": pathURI(aFile), "version": 2},
 		"contentChanges": []any{map[string]any{"text": aNew}}})
-	before := exportReads.Load()
+	before := sh.stats.childReads.Load()
 	var locs []location
 	_ = json.Unmarshal(c.call("textDocument/definition", at), &locs)
 	if len(locs) != 1 || uriPath(locs[0].URI) != aFile || locs[0].Range.Start != find(t, aNew, "F", 1, 0) {
 		t.Errorf("definition of a.F after the change: %+v", locs)
 	}
-	if n := exportReads.Load() - before; n != 0 {
+	if n := sh.stats.childReads.Load() - before; n != 0 {
 		t.Errorf("the child realm read %d export files that the change does not reach", n)
 	}
 }

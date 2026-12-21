@@ -84,7 +84,9 @@ func (s *server) graphAt(root, overlay string, dirty map[string][]byte) (*graph,
 	if overlay == "" {
 		// The manifest records the files on disk: only a graph without
 		// unsaved documents matches it.
+		s.bg.Add(1)
 		go func() {
+			defer s.bg.Done()
 			nm := newManifest(g, env, si.hasher)
 			// Export listings that realms of this root made before the
 			// manifest existed.

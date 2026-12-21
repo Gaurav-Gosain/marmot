@@ -19,7 +19,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"golang.org/x/tools/go/gcexportdata"
@@ -52,16 +51,17 @@ type realm struct {
 	root       string          // the workspace root of a shared realm
 	// listed, when set, receives what go list found (the manifest keeps it).
 	listed func(map[string]listed)
+	stats  *realmStats // of the Shared that holds the realm or its base, or nil
 }
 
 // child returns a realm for unsaved documents: the packages in fromSource
 // come from src, everything else from r's export listing.
-// childRealms counts child realms made (tests).
-var childRealms atomic.Int64
-
 func (r *realm) child(fromSource map[string]bool, src sourceFunc, key string) *realm {
-	childRealms.Add(1)
+	if r.stats != nil {
+		r.stats.children.Add(1)
+	}
 	c := newRealmSizes(r.env, "", r.sizes)
+	c.stats = r.stats
 	c.fset = r.fset // one position space: the child shares packages of r
 	r.mu.Lock()
 	for p, l := range r.exports {
@@ -259,11 +259,10 @@ func (r *realm) reaches(path string) bool {
 	return v
 }
 
-// exportReads counts export files read (tests).
-var exportReads atomic.Int64
-
 func (r *realm) readExport(path, file string) (*types.Package, error) {
-	exportReads.Add(1)
+	if r.base != nil && r.stats != nil {
+		r.stats.childReads.Add(1)
+	}
 	if r.base != nil {
 		// The importer may add objects to packages shared with the base.
 		r.base.mu.Lock()

@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -49,6 +50,13 @@ type Shared struct {
 	realms map[string]*realm
 	idx    *sharedIndex
 	std    map[string][]string // standard library import paths by environment
+	stats  realmStats
+}
+
+// realmStats counts what the realms of a Shared do (tests).
+type realmStats struct {
+	children   atomic.Int64 // child realms made
+	childReads atomic.Int64 // export files that child realms read
 }
 
 // NewShared returns an empty Shared.
@@ -146,7 +154,8 @@ type server struct {
 	files      map[string]map[string]bool   // package ID -> its files (for publishing)
 	parsed     map[string]*ast.File         // declaration files parsed for hover (small cache)
 	pfset      *token.FileSet
-	closed     bool
+	closed     bool           // after exit: no new background work starts
+	bg         sync.WaitGroup // timers, worker runs and manifest writes in flight
 	gorootDir  string
 	roots      map[string]string         // file -> workspace root
 	wsRoot     string                    // the client's root folder
@@ -177,9 +186,12 @@ func Serve(cfg Config, in io.Reader, out io.Writer) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
+	liveServers.Add(1)
+	defer liveServers.Add(-1)
 	s := &server{cfg: cfg, out: NewFrameWriter(out), docs: map[string]*doc{}, metas: map[string]*pkgMeta{}, tmp: tmp,
 		worker: map[string]map[string][]diag{}, wgen: map[string]int{}, wdone: map[string]int{}, shown: map[string]bool{}, timers: map[string]*time.Timer{},
 		files: map[string]map[string]bool{}, parsed: map[string]*ast.File{}, pfset: token.NewFileSet(), roots: map[string]string{}, pubVer: map[string]int{}, pendingImp: map[string]bool{}, workerVer: map[string]map[string]int{}}
+	defer s.stop()
 	r := newReader(in)
 	for {
 		m, err := r.read()
@@ -508,6 +520,7 @@ func (s *server) baseRealm() *realm {
 	r := sh.realms[k]
 	if r == nil || r.isStale() {
 		r = newRealm(s.cfg.Env, "")
+		r.stats = &sh.stats
 		if s.wsRoot != "" {
 			r.root = sh.rootOf(s.cfg.Env, s.wsRoot)
 		}
@@ -674,11 +687,49 @@ func (s *server) checkedFor(path string) (*checked, error) {
 func (s *server) schedule(path string, delay time.Duration, withWorker bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if t := s.timers[path]; t != nil {
-		t.Stop()
-	}
-	s.timers[path] = time.AfterFunc(delay, func() { s.diagnose(path, withWorker) })
+	s.setTimer(path, delay, func() { s.diagnose(path, withWorker) })
 }
+
+// setTimer runs f after delay in place of the pending timer k, unless the
+// session has ended. It reports whether it stopped a pending timer before
+// it ran. s.mu is held.
+func (s *server) setTimer(k string, delay time.Duration, f func()) bool {
+	stopped := false
+	if t := s.timers[k]; t != nil && t.Stop() {
+		stopped = true
+		s.bg.Done()
+	}
+	if s.closed {
+		delete(s.timers, k)
+		return stopped
+	}
+	s.bg.Add(1)
+	s.timers[k] = time.AfterFunc(delay, func() {
+		defer s.bg.Done()
+		f()
+	})
+	return stopped
+}
+
+// stop ends the session's background work: it stops the pending timers
+// and waits for the timers, worker runs and manifest writes that run.
+// Work that a session leaves behind would change state that the next
+// session or test sees.
+func (s *server) stop() {
+	s.mu.Lock()
+	s.closed = true
+	for k, t := range s.timers {
+		if t.Stop() {
+			s.bg.Done()
+		}
+		delete(s.timers, k)
+	}
+	s.mu.Unlock()
+	s.bg.Wait()
+}
+
+// liveServers counts the sessions whose Serve has not returned (tests).
+var liveServers atomic.Int64
 
 // scheduleWorker runs the whole-package check of path's package after
 // delay, and with importers also checks the workspace packages that import
@@ -687,13 +738,14 @@ func (s *server) scheduleWorker(path string, delay time.Duration, importers bool
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k := "w\x00" + path
-	if t := s.timers[k]; t != nil {
-		if t.Stop() && s.pendingImp[path] {
-			importers = true
-		}
+	if s.timers[k] != nil && s.pendingImp[path] && s.timers[k].Stop() {
+		// The pending run had importers and will not run: keep them.
+		s.bg.Done()
+		delete(s.timers, k)
+		importers = true
 	}
 	s.pendingImp[path] = importers
-	s.timers[k] = time.AfterFunc(delay, func() {
+	s.setTimer(k, delay, func() {
 		s.mu.Lock()
 		imp := s.pendingImp[path]
 		delete(s.pendingImp, path)
@@ -778,8 +830,14 @@ func (s *server) runWorker(metas []*pkgMeta) {
 			s.files[m.ID][f] = true
 		}
 	}
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.bg.Add(1)
 	s.mu.Unlock()
 	go func() {
+		defer s.bg.Done()
 		run := s.cfg.Worker
 		if run == nil {
 			run = RunCheck
