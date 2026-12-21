@@ -7,7 +7,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// optKeepRecursion (MARMOT_KEEP_RECURSION, on by default; =0 turns it off):
+// keepRecursion (MARMOT_KEEP_RECURSION; =0 turns it off, =1 turns it on):
 // self-recursive Go functions keep a frame per level in -release and -O 2,
 // as gc's do, so runtime.Caller and runtime.Callers see every level
 // (tests/run/frames: caller_tailcall, frames_calls). LLVM's TailCallElim
@@ -15,7 +15,20 @@ import (
 // disable-tail-calls. The loop is faster for double recursion (fib: 1.3 to
 // 1.5 times the run time with frames, still 0.78 times go's, which does no
 // tail call elimination).
-var optKeepRecursion = os.Getenv("MARMOT_KEEP_RECURSION") != "0"
+//
+// The default is on, except on wasm (GOOS js and wasip1): wasm has no pc
+// table, so the kept frames give Callers nothing there, and each level
+// costs host stack, which a deep recursion overflows
+// (run/sched/deep_recursion_goroutine@release).
+func keepRecursion(goarch string) bool {
+	switch os.Getenv("MARMOT_KEEP_RECURSION") {
+	case "0":
+		return false
+	case "1":
+		return true
+	}
+	return goarch != "wasm"
+}
 
 // selfRecursive reports whether fn calls itself directly.
 func selfRecursive(fn *ssa.Function) bool {

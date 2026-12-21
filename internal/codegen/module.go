@@ -600,8 +600,8 @@ func (m *moduleGen) funcAttrs(fn *ssa.Function, sym string, decl bool) string {
 		} else {
 			// Frame records are required by the Darwin ABI and by recover.
 			pass = append(pass, `["frame-pointer", "non-leaf"]`)
-			if optKeepRecursion && selfRecursive(fn) && !runtimeFrames(fn) {
-				// MARMOT_KEEP_RECURSION (on by default): as for gc, each level of a self
+			if keepRecursion(m.p.opts.GOARCH) && selfRecursive(fn) && !runtimeFrames(fn) {
+				// MARMOT_KEEP_RECURSION (on by default, off on wasm): as for gc, each level of a self
 				// recursion keeps its frame. Set before the optimizer, so
 				// that TailCallElim (which honors it) does not turn the
 				// recursion into a loop; the backend sets it after the
