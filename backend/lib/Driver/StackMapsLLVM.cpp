@@ -81,6 +81,7 @@
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/raw_ostream.h"
+#include <optional>
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/Target/RegisterTargetPassConfigCallback.h"
 #include "llvm/Target/TargetMachine.h"
@@ -153,6 +154,7 @@ struct LLVMStackMaps : MachineFunctionPass {
     DenseMap<const AllocaInst *, unsigned> byAlloca;
     for (int fi = 0; fi < mfi.getObjectIndexEnd(); ++fi) {
       if (mfi.isDeadObjectIndex(fi) || mfi.isVariableSizedObjectIndex(fi) || mfi.getObjectSize(fi) <= 0) continue;
+      if (mfi.getStackID(fi) != TargetStackID::Default) return false;  // scalable (SVE) objects: no fp offset
       if (mfi.isSpillSlotObjectIndex(fi)) {
         if (mfi.getObjectSize(fi) != 8) continue;
         sIdx[fi] = slots.size();
@@ -165,12 +167,35 @@ struct LLVMStackMaps : MachineFunctionPass {
     }
     const unsigned ns = slots.size(), no = objs.size();
     if (!ns && !no) return false;
+    // The frame pointer's place among the frame objects: the slot it is saved
+    // in, which it points at (AArch64 frame record; x86-64 pushes rbp outside
+    // the callee-saved info, so it has none).
+    std::optional<int64_t> fpSlot;
+    for (const CalleeSavedInfo &cs : mfi.getCalleeSavedInfo())
+      if (cs.getReg() == fp.asMCReg() && !cs.isSpilledToReg()) fpSlot = mfi.getObjectOffset(cs.getFrameIdx());
+    // The offset of a frame object from the frame pointer. x86-64 answers
+    // getFrameIndexReference with fp. AArch64 often answers with sp; then the
+    // offset comes from the saved fp slot. When both exist they must agree,
+    // or the function gets no maps.
+    auto fpOffset = [&](int fi, int64_t &off) {
+      Register reg;
+      int64_t r = tfl->getFrameIndexReference(mf, fi, reg).getFixed();
+      std::optional<int64_t> bySlot;
+      if (fpSlot) bySlot = mfi.getObjectOffset(fi) - *fpSlot;
+      if (reg == fp) {
+        if (bySlot && *bySlot != r) return false;
+        off = r;
+        return true;
+      }
+      if (!bySlot) return false;
+      off = *bySlot;
+      return true;
+    };
     // The word indices of a frame object: word i is at fp - 8 (i + 1). Only
     // whole words below the frame pointer.
     auto words = [&](int fi, std::vector<uint32_t> &out) {
-      Register reg;
-      int64_t off = tfl->getFrameIndexReference(mf, fi, reg).getFixed();
-      if (reg != fp) return false;
+      int64_t off;
+      if (!fpOffset(fi, off)) return false;
       int64_t lo = off, hi = off + mfi.getObjectSize(fi);
       for (int64_t a = (lo + 7) & ~int64_t(7); a + 8 <= hi; a += 8)
         if (a <= -8) out.push_back(uint32_t(-a / 8 - 1));
@@ -428,13 +453,17 @@ bool marmotStackMapsLLVMOn() {
   return true;
 }
 
-// Marks the module's x86-64 and arm64 functions for maps.
+// Marks the module's x86-64 ELF and arm64 Mach-O functions for maps.
 void marmotStackMapsLLVMMark(Module &m) {
   if (!marmotStackMapsLLVMOn()) return;
   const Triple &tt = m.getTargetTriple();
-  // x86-64 ELF only for now: arm64 and Mach-O (fragments) come with their
-  // own lit tests and conform runs.
-  if (tt.getArch() != Triple::x86_64 || !tt.isOSBinFormatELF()) return;
+  // x86-64 ELF, and arm64 Mach-O through the pc table fragments. Each target
+  // comes on with a conform gcstress run with poison on it: arm64 ELF (the
+  // pass handles its frame layout, llvm-stackmaps-arm64.mlir) and x86-64
+  // Mach-O wait for theirs.
+  bool x64 = tt.getArch() == Triple::x86_64 && tt.isOSBinFormatELF();
+  bool a64 = tt.getArch() == Triple::aarch64 && tt.isOSBinFormatMachO();
+  if (!x64 && !a64) return;
   for (Function &f : m)
     if (!f.isDeclaration() && !f.hasGC()) f.setGC(kGCName);
 }

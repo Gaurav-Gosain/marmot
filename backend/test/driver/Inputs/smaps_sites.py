@@ -20,8 +20,16 @@ rets = {}  # function -> return offsets
 fn, start, prev_call = None, 0, False
 for line in open(dis):
     m = re.match(r"^([0-9a-f]+) <(.+)>:$", line)
+    if m and re.match(r"^(ltmp[0-9]+|L.*)$", m.group(2)):
+        # An assembler-local label, not a function. Mach-O labels a section
+        # start ltmpN, and llvm-objdump shows only it unless it runs with
+        # --show-all-symbols, which prints the function's label too.
+        continue
     if m:
+        # Mach-O symbols carry a leading underscore; the fragment names do not.
         fn, start, prev_call = m.group(2), int(m.group(1), 16), False
+        if fn.startswith("_") and fn[1:] in sites:
+            fn = fn[1:]
         rets.setdefault(fn, set())
         continue
     m = re.match(r"^\s+([0-9a-f]+):\s+(\S+)", line)
