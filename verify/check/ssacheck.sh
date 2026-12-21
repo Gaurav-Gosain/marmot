@@ -76,11 +76,10 @@ sums=$(awk '{for (i = 3; i <= NF; i++) { split($i, a, "="); s[a[1]] += a[2] }} E
 # A checker that checked nothing over the whole corpus did not run (MARMOT_PASSCHECK lost on the
 # way, or a hook removed): that is a failure, not "0 rejects".
 # Every counter of the log is in one of two lists: a new counter must be added to one of them.
-must="escape noptr bigval bigread defer roconv deadinit deferelide staticload maplit appendmake"
-# may be 0: escape_skipped counts decisions the checker could not check; region, byvalue and
-# buf count the decisions of switches that are off by default (MARMOT_REGIONS, MARMOT_BYVALUE,
-# MARMOT_STACKCONV).
-may="escape_skipped region byvalue buf"
+must="escape noptr bigval bigread defer roconv deadinit deferelide staticload maplit appendmake buf"
+# may be 0: escape_skipped counts decisions the checker could not check; region and byvalue
+# count the decisions of switches that are off by default (MARMOT_REGIONS, MARMOT_BYVALUE).
+may="escape_skipped region byvalue"
 for k in $must; do
 	case " $sums" in *" $k="[1-9]*) ;; *) echo "ssacheck: the $k checker checked nothing"; st=2 ;; esac
 done
