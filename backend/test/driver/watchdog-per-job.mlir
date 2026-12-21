@@ -19,7 +19,8 @@
 // RUN: not env MARMOT_DEBUG_WATCHDOG_REPORT=1 MARMOT_MAX_SECONDS=2 MARMOT_DEBUG_WATCHDOG_SPIN=b.mlir:3000 %backend -O2 -j 1 -batch %t.jobs -cache-dir %t.c3 2>&1 | %FileCheck %s
 // RUN: sh %S/Inputs/watchdog-parent.sh %backend %t.jobs %t.c4 %t.pid | %FileCheck %s --check-prefix=PARENT
 // PARENT: backend gone
-// CHECK: marmot-backend: time limit exceeded: {{[0-9]+}} s of CPU > 2 s (MARMOT_MAX_SECONDS, scaled by the input size) while compiling {{.*}}/b.mlir
+// CHECK: marmot-backend: time limit exceeded: {{[0-9.]+}} s of user CPU > 2 s while compiling {{.*}}/b.mlir
+// CHECK: marmot-backend: set MARMOT_MAX_SECONDS to raise the limit
 // CHECK: marmot-backend: open window {{.*}}/b.mlir: {{[0-9.]+}} s of CPU since its start
 // CHECK: marmot-backend: closed window {{.*}}/a.mlir: {{[0-9.]+}} s of CPU
 // CHECK: marmot-backend: process page faults:

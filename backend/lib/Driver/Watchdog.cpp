@@ -59,6 +59,7 @@ struct Job {
   long tid = 0;
 #endif
   double startCpu = 0; // the thread's CPU at the start: pool threads run many jobs
+  double startUser = 0; // and its user CPU, which the limit counts (jobUserCpu)
   double lastCpu = 0;
   uint64_t lastMoveTick = 0;
 };
@@ -90,6 +91,29 @@ double jobCpu(const Job &j) {
   if (!j.haveClock || clock_gettime(j.clock, &ts) != 0)
     return -1;
   return ts.tv_sec + ts.tv_nsec / 1e9;
+#else
+  (void)j;
+  return -1;
+#endif
+}
+
+// The user CPU of a job's thread in seconds; -1 if not known. The time
+// limit counts user CPU only: system CPU is what the kernel spends for the
+// thread, and under a cgroup memory.high that is mostly memory reclaim the
+// rest of the machine causes (a cold tuios build at the 8 GB cap passed the
+// limit on its largest module). The stuck check and the report keep the
+// total (jobCpu): reclaim is still progress.
+double jobUserCpu(const Job &j) {
+#if defined(__APPLE__)
+  thread_basic_info_data_t info;
+  mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+  if (j.thread == MACH_PORT_NULL ||
+      thread_info(j.thread, THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info), &count) != KERN_SUCCESS)
+    return -1;
+  return info.user_time.seconds + info.user_time.microseconds / 1e6;
+#elif defined(__linux__)
+  double u, s;
+  return threadUserSys(j.tid, u, s) ? u : -1;
 #else
   (void)j;
   return -1;
@@ -216,6 +240,7 @@ void watchdogBegin(const std::string &input) {
   j.tid = syscall(SYS_gettid);
 #endif
   j.startCpu = j.lastCpu = jobCpu(j);
+  j.startUser = jobUserCpu(j);
   j.lastMoveTick = tick.load();
   {
     std::lock_guard<std::mutex> lock(mu);
@@ -391,13 +416,10 @@ std::string windowReport() {
 [[noreturn]] void dieTime(const char *what, const std::string &input, double secs, uint64_t limit,
                           const std::string &report = "") {
   std::fprintf(stderr,
-               "marmot-backend: time limit exceeded: %.0f s of CPU > %llu s (MARMOT_MAX_SECONDS, scaled by "
-               "the input size) %s %s\n",
+               "marmot-backend: time limit exceeded: %.1f s of user CPU > %llu s %s %s\n",
                secs, (unsigned long long)limit, what, input.c_str());
-  std::fprintf(stderr,
-               "marmot-backend: to allow more, set MARMOT_MAX_SECONDS to a higher value (for example "
-               "MARMOT_MAX_SECONDS=%llu), or set MARMOT_MAX_SECONDS=0 to remove the limit.\n",
-               (unsigned long long)(limit * 2));
+  std::fprintf(stderr, "marmot-backend: set MARMOT_MAX_SECONDS to raise the limit (now %llu s, scaled by the input "
+               "size), or to 0 to remove it.\n", (unsigned long long)limit);
   std::fputs(report.c_str(), stderr);
   std::fflush(stderr);
   _exit(3);
@@ -412,6 +434,14 @@ std::string windowReport() {
   _exit(3);
 }
 
+// The user CPU of the process in seconds (the limit between jobs).
+double processUserCpu() {
+  struct rusage ru;
+  if (getrusage(RUSAGE_SELF, &ru) != 0)
+    return 0;
+  return ru.ru_utime.tv_sec + ru.ru_utime.tv_usec / 1e6;
+}
+
 double processCpu() {
   struct rusage ru;
   if (getrusage(RUSAGE_SELF, &ru) != 0)
@@ -423,7 +453,7 @@ double processCpu() {
 // for CPU that does not move; between jobs, the process.
 void checkBatch(uint64_t maxSec) {
   uint64_t t = ++tick;
-  static double gapStartCpu = -1, gapLastCpu = 0;
+  static double gapStartCpu = -1, gapLastCpu = 0, gapStartUser = 0;
   static uint64_t gapLastMoveTick = 0;
   std::string over, stuck, report;
   double overCpu = 0;
@@ -439,9 +469,12 @@ void checkBatch(uint64_t maxSec) {
       if (cpu < 0)
         continue;
       uint64_t limit = jobLimit(maxSec, j.bytes);
-      if (cpu - j.startCpu > double(limit) && over.empty()) {
+      // User CPU; the total if the thread's user CPU is not known.
+      double user = jobUserCpu(j);
+      double used = user >= 0 && j.startUser >= 0 ? user - j.startUser : cpu - j.startCpu;
+      if (used > double(limit) && over.empty()) {
         over = j.input;
-        overCpu = cpu - j.startCpu;
+        overCpu = used;
         overLimit = limit;
       }
       if (cpu > j.lastCpu + 0.5) {
@@ -463,15 +496,16 @@ void checkBatch(uint64_t maxSec) {
     gapStartCpu = -1;
     return;
   }
-  double cpu = processCpu();
+  double cpu = processCpu(), user = processUserCpu();
   if (gapStartCpu < 0) {
     gapStartCpu = gapLastCpu = cpu;
+    gapStartUser = user;
     gapLastMoveTick = t;
     return;
   }
   uint64_t limit = gapLimit(maxSec, begun);
-  if (cpu - gapStartCpu > double(limit))
-    dieTime("between jobs", "(no module)", cpu - gapStartCpu, limit);
+  if (user - gapStartUser > double(limit))
+    dieTime("between jobs", "(no module)", user - gapStartUser, limit);
   if (cpu > gapLastCpu + 0.5) {
     gapLastCpu = cpu;
     gapLastMoveTick = t;
