@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Gaurav-Gosain/marmot/internal/golsp"
 	"github.com/Gaurav-Gosain/marmot/internal/mgo"
 )
 
@@ -49,8 +48,8 @@ type gen struct {
 
 type proxy struct {
 	cfg     Config
-	client  *golsp.FrameWriter
-	server  *golsp.FrameWriter
+	client  *outbox
+	server  *outbox
 	mu      sync.Mutex
 	docs    map[string]*doc // by .mgo path
 	gens    map[string]*gen // by output path
@@ -68,10 +67,12 @@ func Serve(cfg Config, clientIn io.Reader, clientOut io.Writer, serverIn io.Writ
 		cfg.Log = func(string, ...any) {}
 	}
 	p := &proxy{
-		cfg: cfg, client: golsp.NewFrameWriter(clientOut), server: golsp.NewFrameWriter(serverIn),
+		cfg: cfg, client: newOutbox(clientOut), server: newOutbox(serverIn),
 		docs: map[string]*doc{}, gens: map[string]*gen{}, byMgo: map[string]*gen{},
 		roots: map[string]bool{}, arity: map[string]mgo.Result{}, pending: map[string]*gen{}, typing: map[string]bool{},
 	}
+	defer p.client.close()
+	defer p.server.close()
 	errc := make(chan error, 2)
 	go func() { errc <- p.fromServer(newReader(serverOut)) }()
 	go func() { errc <- p.fromClient(newReader(clientIn)) }()
@@ -106,6 +107,7 @@ func (p *proxy) fromClient(r *reader) error {
 			}
 			if method == "exit" {
 				_ = p.server.Write(m)
+				_ = p.server.flush()
 				return nil
 			}
 			if err := p.server.Write(m); err != nil {
