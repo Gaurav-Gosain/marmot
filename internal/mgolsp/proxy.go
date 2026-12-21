@@ -3,10 +3,12 @@ package mgolsp
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"go/format"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -31,6 +33,9 @@ type doc struct {
 	text []byte
 	open bool
 	errs []mgo.Error // gen errors
+	// crash and passCrash are the messages of a panic in the lowering and
+	// in the type pass, shown as diagnostics; "" when they ran.
+	crash, passCrash string
 }
 
 // gen is an output that gopls sees as an open document.
@@ -313,7 +318,7 @@ func (p *proxy) regen(root string) {
 		}
 		return res, nil
 	}
-	outs, err := mgo.Gen(files, cached)
+	outs, err, crash := safeGen(files, cached)
 	errs, _ := err.(mgo.ErrorList)
 	byFile := map[string][]mgo.Error{}
 	for _, e := range errs {
@@ -326,6 +331,7 @@ func (p *proxy) regen(root string) {
 			p.docs[f.Name] = d
 		}
 		d.errs = byFile[f.Name]
+		d.crash = crash
 	}
 	for _, o := range outs {
 		g := p.gens[o.Name]
@@ -353,6 +359,20 @@ func (p *proxy) regen(root string) {
 	}
 }
 
+// safeGen runs mgo.Gen. A panic in it becomes crash, the message of a
+// diagnostic, and no output: the server keeps running, and gopls keeps the
+// last output it has.
+func safeGen(files []mgo.File, arity mgo.Arity) (outs []mgo.Output, err error, crash string) {
+	defer func() {
+		if r := recover(); r != nil {
+			outs, err = nil, nil
+			crash = fmt.Sprintf("marmot lsp: the lowering stopped with an internal error: %v. Hover and errors show the last lowering. Report this error.", r)
+		}
+	}()
+	outs, err = mgo.Gen(files, arity)
+	return outs, err, ""
+}
+
 // mgoMatch returns the .mgo file whose output is out.
 func mgoMatch(files []mgo.File, out string) string {
 	for _, f := range files {
@@ -375,6 +395,23 @@ func (p *proxy) typePass(root string) {
 	files := p.files(root)
 	p.mu.Unlock()
 	defer func() { p.mu.Lock(); p.typing[root] = false; p.mu.Unlock() }()
+	// A panic in the type pass must not stop the server: the editor keeps
+	// the lowering without type answers and shows the panic on the files.
+	defer func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		p.cfg.Log("type pass: panic: %v\n%s", r, debug.Stack())
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		for _, f := range files {
+			if d := p.docs[f.Name]; d != nil {
+				d.passCrash = fmt.Sprintf("marmot lsp: the type pass stopped with an internal error: %v. Operators, swizzles and other code that needs types show as Go. Report this error.", r)
+				p.publish(f.Name)
+			}
+		}
+	}()
 	tp := p.cfg.TypePass
 	if tp == nil {
 		tp = func(dir string, files []mgo.File) mgo.Arity { return mgo.PackagesArity(dir, p.cfg.Env, files) }
@@ -391,6 +428,11 @@ func (p *proxy) typePass(root string) {
 		return
 	}
 	p.mu.Lock()
+	for _, f := range files {
+		if d := p.docs[f.Name]; d != nil {
+			d.passCrash = ""
+		}
+	}
 	for s, r := range res {
 		if s.IsArrays() {
 			// The array answer of a file is keyed by a hash of its text:
@@ -415,6 +457,11 @@ func (p *proxy) publish(path string) {
 		return
 	}
 	diags := []any{}
+	for _, c := range []string{d.crash, d.passCrash} {
+		if c != "" {
+			diags = append(diags, map[string]any{"range": rng{}, "severity": 1, "source": "marmot", "message": c})
+		}
+	}
 	for _, e := range d.errs {
 		at := position(d.text, lineColOffset(d.text, e.Line, e.Col))
 		diags = append(diags, map[string]any{

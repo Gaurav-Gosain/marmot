@@ -17,7 +17,7 @@ func (p *proxy) toGo(params any, g *gen, mgoPath string) any {
 		if !ok {
 			return v
 		}
-		return position(g.text, g.sm.ToGo(offset(d.text, pp)))
+		return position(g.text, g.sm.ToGoText(d.text, g.text, offset(d.text, pp)))
 	}
 	var walk func(v any) any
 	walk = func(v any) any {
@@ -177,7 +177,7 @@ func (p *proxy) posToMgo(v any, g *gen) any {
 	if !ok || d == nil {
 		return v
 	}
-	return position(d.text, g.sm.ToMgo(offset(g.text, pp)))
+	return position(d.text, g.sm.ToMgoText(d.text, g.text, offset(g.text, pp)))
 }
 
 func asPos(v any) (pos, bool) {

@@ -195,3 +195,33 @@ func TestTypePassPanicKeepsServer(t *testing.T) {
 		"textDocument": map[string]any{"uri": pathURI(path)}, "position": at(t, []byte(testSrc), "half(s)?", 0)}})
 	s.server("textDocument/hover")
 }
+
+// TestNameMapsInsideSpan: inside a lowered span a name maps to the same
+// name in the output, both ways; text the output does not have maps to the
+// span's start.
+func TestNameMapsInsideSpan(t *testing.T) {
+	src := []byte("x := a+b*a\n")
+	out := []byte("x := vec.Add(a, vec.Mul(b, a))\n")
+	sm := mgo.SourceMap{Spans: []mgo.Span{{O0: 5, O1: 10, G0: 5, G1: 30}}}
+	for _, tc := range []struct{ o, g int }{
+		{5, 13}, // a
+		{7, 24}, // b
+		{9, 27}, // the second a
+	} {
+		if g := sm.ToGoText(src, out, tc.o); g != tc.g {
+			t.Errorf("ToGoText(%d) = %d, want %d", tc.o, g, tc.g)
+		}
+		if o := sm.ToMgoText(src, out, tc.g); o != tc.o {
+			t.Errorf("ToMgoText(%d) = %d, want %d", tc.g, o, tc.o)
+		}
+	}
+	if g := sm.ToGoText(src, out, 6); g != 5 {
+		t.Errorf("ToGoText on + = %d, want the span start 5", g)
+	}
+	if o := sm.ToMgoText(src, out, 9); o != 5 {
+		t.Errorf("ToMgoText on Add = %d, want the span start 5", o)
+	}
+	if g := sm.ToGoText(src, out, 0); g != 0 {
+		t.Errorf("ToGoText before the span = %d", g)
+	}
+}

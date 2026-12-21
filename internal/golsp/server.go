@@ -736,9 +736,22 @@ func (s *server) diagnose(path string, withWorker bool) {
 // results. It hands the worker the session realm's export listing and the
 // unsaved documents, so the worker runs no go list for them.
 func (s *server) runWorker(metas []*pkgMeta) {
+	// The worker starts from a file on disk. A package whose only files
+	// are unsaved documents (the lowered Go of a .mgo file) has none: its
+	// diagnostics come from the live check alone.
+	file := ""
+	for _, m := range metas {
+		if len(m.Files) > 0 {
+			file = m.Files[0]
+			break
+		}
+	}
+	if file == "" {
+		return
+	}
 	s.mu.Lock()
 	r := s.getRealm()
-	req := CheckRequest{File: metas[0].Files[0], Env: s.cfg.Env, Overlays: map[string]string{}, Pkgs: metas, Exports: map[string]listed{}}
+	req := CheckRequest{File: file, Env: s.cfg.Env, Overlays: map[string]string{}, Pkgs: metas, Exports: map[string]listed{}}
 	if r.base != nil {
 		r.mu.Lock()
 		maps.Copy(req.Exports, r.exports)
