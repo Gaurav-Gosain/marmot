@@ -751,6 +751,92 @@ INLINE uint8x16_t b64_dec_vec(uint8x16_t c, int url) {
 }
 #endif
 
+#if RT_SSE2
+// x86-64: SSSE3 forms of the NEON code above (W. Mula and D. Lemire, "Faster
+// Base64 Encoding and Decoding Using AVX2 Instructions", the SSE variants).
+// The x86-64 baseline is SSE2, so the core checks the CPU once.
+#include <cpuid.h>
+#include <tmmintrin.h>
+
+RT_DATA static int b64_ssse3_state;  // 0 unknown, 1 no, 2 yes
+
+static int b64_ssse3(void) {
+  int s = __atomic_load_n(&b64_ssse3_state, __ATOMIC_RELAXED);
+  if (!s) {
+    unsigned a, b, c, d;
+    s = __get_cpuid(1, &a, &b, &c, &d) && (c & (1u << 9)) ? 2 : 1;
+    __atomic_store_n(&b64_ssse3_state, s, __ATOMIC_RELAXED);
+  }
+  return s == 2;
+}
+
+#define B64_SSSE3 __attribute__((target("ssse3")))
+
+// Encode 12 bytes (of the 16 loaded) to 16 characters.
+B64_SSSE3 INLINE __m128i b64_enc_ssse3(__m128i in, __m128i shift_lut) {
+  in = _mm_shuffle_epi8(in, _mm_setr_epi8(1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10, 9, 11, 10));
+  // Each 32-bit lane holds bytes b1 b0 b2 b1: move the four 6-bit fields to
+  // the four bytes with two multiplies.
+  __m128i t0 = _mm_mulhi_epu16(_mm_and_si128(in, _mm_set1_epi32(0x0fc0fc00)), _mm_set1_epi32(0x04000040));
+  __m128i t1 = _mm_mullo_epi16(_mm_and_si128(in, _mm_set1_epi32(0x003f03f0)), _mm_set1_epi32(0x01000010));
+  __m128i v = _mm_or_si128(t0, t1);
+  // 0..25 -> 13, 26..51 -> 0, 52..61 -> 1..10, 62 -> 11, 63 -> 12: the
+  // index of the offset to add.
+  __m128i r = _mm_subs_epu8(v, _mm_set1_epi8(51));
+  r = _mm_or_si128(r, _mm_and_si128(_mm_cmpgt_epi8(_mm_set1_epi8(26), v), _mm_set1_epi8(13)));
+  return _mm_add_epi8(v, _mm_shuffle_epi8(shift_lut, r));
+}
+
+B64_SSSE3 static intptr_t b64_encode_ssse3(uint8_t *dst, bp s, intptr_t n, int url) {
+  const __m128i lut = _mm_setr_epi8('a' - 26, '0' - 52, '0' - 52, '0' - 52, '0' - 52, '0' - 52, '0' - 52,
+                                    '0' - 52, '0' - 52, '0' - 52, '0' - 52, (url ? '-' : '+') - 62,
+                                    (url ? '_' : '/') - 63, 'A', 0, 0);
+  intptr_t i = 0, o = 0;
+  for (; i + 16 <= n; i += 12, o += 16)
+    _mm_storeu_si128((__m128i *)(dst + o), b64_enc_ssse3(_mm_loadu_si128((const __m128i *)(s + i)), lut));
+  return i;
+}
+
+// Decode 64-character blocks; stops before a block with a character outside
+// the alphabet. The 6-bit value of a character is c + shift[c >> 4], with
+// one fix for the 63 character, which shares a high nibble with others.
+B64_SSSE3 static intptr_t b64_decode_ssse3(uint8_t *dst, bp s, intptr_t n, int url) {
+  const uint8_t c62 = url ? '-' : '+', c63 = url ? '_' : '/';
+  const __m128i lo_lut = _mm_setr_epi8(1, 1, (char)c62, 0x30, 0x41, 0x50, 0x61, 0x70, 1, 1, 1, 1, 1, 1, 1, 1);
+  const __m128i hi_lut = _mm_setr_epi8(0, 0, (char)c62, 0x39, 0x4f, 0x5a, 0x6f, 0x7a, 0, 0, 0, 0, 0, 0, 0, 0);
+  const __m128i sh_lut = _mm_setr_epi8(0, 0, (char)(62 - c62), 52 - 0x30, (char)(0 - 0x41), (char)(15 - 0x50),
+                                       (char)(26 - 0x61), (char)(41 - 0x70), 0, 0, 0, 0, 0, 0, 0, 0);
+  const int8_t sh63[8] = {0, 0, (int8_t)(62 - c62), 52 - 0x30, -0x41, 15 - 0x50, 26 - 0x61, 41 - 0x70};
+  const __m128i fix63 = _mm_set1_epi8((char)(63 - (int)(uint8_t)(c63 + sh63[c63 >> 4])));
+  const __m128i eq63c = _mm_set1_epi8((char)c63);
+  intptr_t i = 0, o = 0;
+  for (; i + 64 <= n; i += 64, o += 48) {
+    __m128i v[4], bad = _mm_setzero_si128();
+    for (int k = 0; k < 4; k++) {
+      __m128i c = _mm_loadu_si128((const __m128i *)(s + i + 16 * k));
+      __m128i hn = _mm_and_si128(_mm_srli_epi32(c, 4), _mm_set1_epi8(0x0f));
+      __m128i eq63 = _mm_cmpeq_epi8(c, eq63c);
+      __m128i out = _mm_or_si128(_mm_cmplt_epi8(c, _mm_shuffle_epi8(lo_lut, hn)),
+                                 _mm_cmpgt_epi8(c, _mm_shuffle_epi8(hi_lut, hn)));
+      bad = _mm_or_si128(bad, _mm_andnot_si128(eq63, out));
+      __m128i val = _mm_add_epi8(c, _mm_shuffle_epi8(sh_lut, hn));
+      v[k] = _mm_add_epi8(val, _mm_and_si128(eq63, fix63));
+    }
+    if (_mm_movemask_epi8(bad)) break;  // the scalar loop finds the group
+    for (int k = 0; k < 4; k++) {
+      // Pack four 6-bit values per lane into 3 bytes.
+      __m128i m = _mm_maddubs_epi16(v[k], _mm_set1_epi32(0x01400140));
+      m = _mm_madd_epi16(m, _mm_set1_epi32(0x00011000));
+      m = _mm_shuffle_epi8(m, _mm_setr_epi8(2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, -1, -1, -1, -1));
+      _mm_storel_epi64((__m128i *)(dst + o + 12 * k), m);
+      uint32_t w = (uint32_t)_mm_cvtsi128_si32(_mm_srli_si128(m, 8));
+      __builtin_memcpy(dst + o + 12 * k + 8, &w, 4);
+    }
+  }
+  return i;
+}
+#endif
+
 // Encode the complete 3-byte groups of src[0:n] (n/3*3 bytes) into dst
 // (4 characters per group, no padding; the caller encodes the tail).
 // Returns the number of source bytes consumed. url selects - and _.
@@ -767,6 +853,11 @@ RT_API intptr_t rt_base64_encode(uint8_t *dst, const void *src, intptr_t n, int3
     out.val[2] = b64_enc_vec(vorrq_u8(vshlq_n_u8(vandq_u8(b, vdupq_n_u8(15)), 2), vshrq_n_u8(c, 6)), url);
     out.val[3] = b64_enc_vec(vandq_u8(c, vdupq_n_u8(63)), url);
     vst4q_u8(dst + o, out);
+  }
+#elif RT_SSE2
+  if (n >= 16 && b64_ssse3()) {
+    i = b64_encode_ssse3(dst, s, n, url);
+    o = i / 3 * 4;
   }
 #endif
   for (; i + 3 <= n; i += 3, o += 4) {
@@ -797,6 +888,11 @@ RT_API intptr_t rt_base64_decode(uint8_t *dst, const void *src, intptr_t n, int3
     out.val[1] = vorrq_u8(vshlq_n_u8(v1, 4), vshrq_n_u8(v2, 2));
     out.val[2] = vorrq_u8(vshlq_n_u8(v2, 6), v3);
     vst3q_u8(dst + o, out);
+  }
+#elif RT_SSE2
+  if (n >= 64 && b64_ssse3()) {
+    i = b64_decode_ssse3(dst, s, n, url);
+    o = i / 4 * 3;
   }
 #endif
   for (; i + 4 <= n; i += 4, o += 3) {

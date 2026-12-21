@@ -206,6 +206,29 @@ void marmot_main(void) {
     CHECK(got == want);
     CHECK(memcmp(dec, raw, (size_t)(got / 4 * 3)) == 0);
   }
+  // Every byte value at every position of a 128-character block: the
+  // decoder stops at its group exactly when the byte is outside the alphabet.
+  for (int url = 0; url < 2; url++) {
+    const char *alpha = url ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+                            : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    uint8_t enc[128], dec[96];
+    for (int c = 0; c < 256; c++) {
+      int val = -1;
+      for (int k = 0; k < 64; k++)
+        if ((uint8_t)alpha[k] == c) val = k;
+      for (int pos = 0; pos < 128; pos += 7) {
+        for (int k = 0; k < 128; k++) enc[k] = (uint8_t)alpha[(k * 37 + c) & 63];
+        enc[pos] = (uint8_t)c;
+        intptr_t got = rt_base64_decode(dec, enc, 128, url);
+        CHECK(got == (val < 0 ? pos / 4 * 4 : 128));
+        if (val >= 0) {
+          int g = pos / 4, sh = 18 - 6 * (pos % 4);
+          uint32_t v = (uint32_t)dec[3 * g] << 16 | (uint32_t)dec[3 * g + 1] << 8 | dec[3 * g + 2];
+          CHECK((int)((v >> sh) & 63) == val);
+        }
+      }
+    }
+  }
   // JSON scans against byte loops.
   for (int iter = 0; iter < 20000; iter++) {
     uint8_t b[100];
