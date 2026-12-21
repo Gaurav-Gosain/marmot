@@ -32,6 +32,7 @@ type doc struct {
 	text []byte
 	open bool
 	errs []mgo.Error // gen errors
+	root string      // its module root, "" until a lowering saw it
 	// crash and passCrash are the messages of a panic in the lowering and
 	// in the type pass, shown as diagnostics; "" when they ran.
 	crash, passCrash string
@@ -58,6 +59,10 @@ type proxy struct {
 	arity   map[string]mgo.Result
 	pending map[string]*gen // client request id: the gen of its document, or nil
 	typing  map[string]bool // module roots whose type pass runs
+	// typed holds the module roots whose first type pass ended. Before
+	// it, gopls's errors on the outputs are held back: the lowering
+	// leaves operators and swizzles as Go, which gopls reports.
+	typed map[string]bool
 }
 
 // Serve runs the proxy until the client or the server stops. client is the
@@ -69,7 +74,7 @@ func Serve(cfg Config, clientIn io.Reader, clientOut io.Writer, serverIn io.Writ
 	p := &proxy{
 		cfg: cfg, client: newOutbox(clientOut), server: newOutbox(serverIn),
 		docs: map[string]*doc{}, gens: map[string]*gen{}, byMgo: map[string]*gen{},
-		roots: map[string]bool{}, arity: map[string]mgo.Result{}, pending: map[string]*gen{}, typing: map[string]bool{},
+		roots: map[string]bool{}, arity: map[string]mgo.Result{}, pending: map[string]*gen{}, typing: map[string]bool{}, typed: map[string]bool{},
 	}
 	defer p.client.close()
 	defer p.server.close()
@@ -276,7 +281,7 @@ func (p *proxy) document(method, path string, params json.RawMessage) {
 		return
 	}
 	p.roots[root] = true
-	first := method == "textDocument/didOpen" && !p.typing[root] && len(p.arity) == 0
+	first := method == "textDocument/didOpen" && !p.typing[root] && !p.typed[root]
 	p.mu.Unlock()
 	p.regen(root)
 	if method == "textDocument/didSave" || first {
@@ -334,6 +339,7 @@ func (p *proxy) regen(root string) {
 		}
 		d.errs = byFile[f.Name]
 		d.crash = crash
+		d.root = root
 	}
 	for _, o := range outs {
 		g := p.gens[o.Name]
@@ -396,7 +402,19 @@ func (p *proxy) typePass(root string) {
 	p.typing[root] = true
 	files := p.files(root)
 	p.mu.Unlock()
-	defer func() { p.mu.Lock(); p.typing[root] = false; p.mu.Unlock() }()
+	defer func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.typing[root] = false
+		if !p.typed[root] {
+			// The pass ended without an answer (no sites, an error or a
+			// panic): show gopls's errors as they are.
+			p.typed[root] = true
+			for _, f := range files {
+				p.publish(f.Name)
+			}
+		}
+	}()
 	// A panic in the type pass must not stop the server: the editor keeps
 	// the lowering without type answers and shows the panic on the files.
 	defer func() {
@@ -430,6 +448,7 @@ func (p *proxy) typePass(root string) {
 		return
 	}
 	p.mu.Lock()
+	p.typed[root] = true
 	for _, f := range files {
 		if d := p.docs[f.Name]; d != nil {
 			d.passCrash = ""
@@ -469,7 +488,7 @@ func (p *proxy) publish(path string) {
 		diags = append(diags, map[string]any{
 			"range": rng{at, at}, "severity": 1, "code": e.Code, "source": "marmot", "message": e.Msg})
 	}
-	if g := p.byMgo[path]; g != nil && len(d.errs) == 0 {
+	if g := p.byMgo[path]; g != nil && len(d.errs) == 0 && (d.root == "" || p.typed[d.root]) {
 		diags = append(diags, g.diags...)
 	}
 	_ = p.client.Write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
