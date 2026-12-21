@@ -152,7 +152,7 @@ var Table = []Var{
 	{Name: "MARMOT_SPLIT_REACH", Kind: Switch, Default: "on", Area: "backend", Due: "2026-12-31", Note: "reach-based module split; =0 off"},
 	{Name: "MARMOT_WPO_NOHASH", Kind: Switch, Default: "on", Area: "backend", Due: "2026-12-31", Note: "-release summaries without body hashes; =0 off, =check compares"},
 	{Name: "MARMOT_BACKEND_FLAGS", Kind: Config, Area: "backend", Note: "extra marmot-backend flags; in the object key"},
-	{Name: "MARMOT_STACKMAPS_LLVM", Kind: Switch, Default: "off", Area: "backend", Due: "2027-03-31", Note: "=1 stack maps for LLVM frames on linux/amd64 and darwin/arm64 (pc table v4); flip needs linux/arm64 and darwin/amd64, and conform gcstress with MARMOT_STACKMAPS_CHECK=poison on each"},
+	{Name: "MARMOT_STACKMAPS_LLVM", Kind: Switch, Default: "off", Area: "backend", Due: "2027-03-31", Note: "=1 stack maps for LLVM frames on linux/amd64, linux/arm64 and darwin/arm64 (pc table v4); flip needs darwin/amd64, and conform gcstress with MARMOT_STACKMAPS_CHECK=poison on each"},
 	{Name: "MARMOT_STACKMAPS", Kind: Switch, Default: "off", Area: "tier0", Due: "2027-03-31", Note: "=1 stack maps for tier0 frames (pc table v4); flip needs pc table v4 in the runtime unwinder"},
 	{Name: "MARMOT_TIER0_EDGESTUB", Kind: Switch, Default: "off", Area: "tier0", Due: "2027-01-31", Note: "=1 moves branch edge moves out of line; flip needs a tier0 dev perfcmp on x86-64 and arm64"},
 	{Name: "MARMOT_TIER0_INLCONST", Kind: Switch, Default: "off", Area: "tier0", Due: "2027-01-31", Note: "=1 constants do not count toward the inline limit; flip needs a tier0 dev perfcmp on x86-64 and arm64"},

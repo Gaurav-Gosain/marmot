@@ -453,16 +453,15 @@ bool marmotStackMapsLLVMOn() {
   return true;
 }
 
-// Marks the module's x86-64 ELF and arm64 Mach-O functions for maps.
+// Marks the module's x86-64 ELF and arm64 functions for maps.
 void marmotStackMapsLLVMMark(Module &m) {
   if (!marmotStackMapsLLVMOn()) return;
   const Triple &tt = m.getTargetTriple();
-  // x86-64 ELF, and arm64 Mach-O through the pc table fragments. Each target
-  // comes on with a conform gcstress run with poison on it: arm64 ELF (the
-  // pass handles its frame layout, llvm-stackmaps-arm64.mlir) and x86-64
-  // Mach-O wait for theirs.
+  // x86-64 ELF and arm64 (ELF, and Mach-O through the pc table fragments).
+  // Each target comes on with a conform gcstress run with poison on it:
+  // x86-64 Mach-O waits for its own.
   bool x64 = tt.getArch() == Triple::x86_64 && tt.isOSBinFormatELF();
-  bool a64 = tt.getArch() == Triple::aarch64 && tt.isOSBinFormatMachO();
+  bool a64 = tt.getArch() == Triple::aarch64 && (tt.isOSBinFormatELF() || tt.isOSBinFormatMachO());
   if (!x64 && !a64) return;
   for (Function &f : m)
     if (!f.isDeclaration() && !f.hasGC()) f.setGC(kGCName);
