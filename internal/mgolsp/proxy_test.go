@@ -43,15 +43,20 @@ type session struct {
 }
 
 func newSession(t *testing.T) *session {
+	none := func(string, []mgo.File) mgo.Arity {
+		return func([]mgo.Site) (map[mgo.Site]mgo.Result, error) { return nil, nil }
+	}
+	return newSessionWith(t, Config{TypePass: none})
+}
+
+// newSessionWith is newSession with the proxy's Config.
+func newSessionWith(t *testing.T, cfg Config) *session {
 	cr, cw := io.Pipe() // client to proxy
 	pr, pw := io.Pipe() // proxy to client
 	sr, sw := io.Pipe() // proxy to server
 	or, ow := io.Pipe() // server to proxy
 	s := &session{t: t, toProxy: golsp.NewFrameWriter(cw), fromPrx: newReader(pr), srvIn: newReader(sr), srvOut: golsp.NewFrameWriter(ow), got: make(chan message, 100), cgot: make(chan message, 100)}
-	none := func(string, []mgo.File) mgo.Arity {
-		return func([]mgo.Site) (map[mgo.Site]mgo.Result, error) { return nil, nil }
-	}
-	go Serve(Config{TypePass: none}, cr, pw, sw, or)
+	go Serve(cfg, cr, pw, sw, or)
 	go func() {
 		for {
 			m, err := s.srvIn.read()
