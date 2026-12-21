@@ -4,6 +4,23 @@
 
 void sha256_block_generic(uint32_t h[8], const uint8_t *p, intptr_t n);
 void sha512_block_generic(uint64_t h[8], const uint8_t *p, intptr_t n);
+void sha1_block_generic(uint32_t h[5], const uint8_t *p, intptr_t n);
+
+static void sha1(const uint8_t *msg, size_t len, uint8_t out[20], int generic) {
+  uint32_t h[5] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
+  uint8_t buf[256];
+  size_t full = len / 64 * 64;
+  if (generic) sha1_block_generic(h, msg, (intptr_t)full); else rt_sha1_block(h, msg, (intptr_t)full);
+  size_t rem = len - full;
+  memcpy(buf, msg + full, rem);
+  buf[rem] = 0x80;
+  size_t pad = rem < 56 ? 64 : 128;
+  memset(buf + rem + 1, 0, pad - rem - 1);
+  uint64_t bits = (uint64_t)len * 8;
+  for (int i = 0; i < 8; i++) buf[pad - 1 - i] = (uint8_t)(bits >> (8 * i));
+  if (generic) sha1_block_generic(h, buf, (intptr_t)pad); else rt_sha1_block(h, buf, (intptr_t)pad);
+  for (int i = 0; i < 5; i++) for (int k = 0; k < 4; k++) out[4 * i + k] = (uint8_t)(h[i] >> (24 - 8 * k));
+}
 uint32_t crc32_generic(uint32_t crc, const uint8_t *p, intptr_t n, int kind);
 
 static void sha256(const uint8_t *msg, size_t len, uint8_t out[32], int generic) {
@@ -60,10 +77,32 @@ void marmot_main(void) {
   sha512((const uint8_t *)"abc", 3, d);
   hex(d, 64, hx);
   CHECK(strcmp(hx, "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f") == 0);
+  // SHA-1 known answers (FIPS 180-2 examples), accelerated and portable.
+  for (int g = 0; g < 2; g++) {
+    sha1((const uint8_t *)"abc", 3, d, g);
+    hex(d, 20, hx);
+    CHECK(strcmp(hx, "a9993e364706816aba3e25717850c26c9cd0d89d") == 0);
+    sha1((const uint8_t *)m2, strlen(m2), d, g);
+    hex(d, 20, hx);
+    CHECK(strcmp(hx, "84983e441c3bd26ebaae4aa1f95129e5e54670f1") == 0);
+  }
   // Random lengths: accelerated vs portable.
   static uint8_t big[10000];
   uint64_t rs = 99;
   for (int i = 0; i < 10000; i++) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; big[i] = (uint8_t)rs; }
+  for (size_t len = 0; len < 10000; len += 1 + len / 7) {
+    uint8_t a[20], b[20];
+    sha1(big, len, a, 0);
+    sha1(big, len, b, 1);
+    CHECK(memcmp(a, b, 20) == 0);
+  }
+  // Odd and even block counts (the two-block path and its single tail).
+  for (intptr_t nb = 0; nb < 9; nb++) {
+    uint32_t x[5] = {1, 2, 3, 4, 5}, y[5] = {1, 2, 3, 4, 5};
+    rt_sha1_block(x, big + 3, nb * 64 + 17);
+    sha1_block_generic(y, big + 3, nb * 64 + 17);
+    CHECK(memcmp(x, y, 20) == 0);
+  }
   for (size_t len = 0; len < 10000; len += 1 + len / 7) {
     uint8_t a[32], b[32];
     sha256(big, len, a, 0);

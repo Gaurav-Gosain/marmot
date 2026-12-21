@@ -729,6 +729,9 @@ void rt_sort_f64(double *a, intptr_t n);
 // instructions on arm64, SHA-NI on x86-64 when present, portable C else.
 void rt_sha256_block(uint32_t h[8], const uint8_t *p, intptr_t n);
 void rt_sha512_block(uint64_t h[8], const uint8_t *p, intptr_t n);
+// crypto/sha1 block function, as rt_sha256_block: ARMv8 SHA1 on arm64;
+// AVX2 and BMI2 on x86-64 when present; portable C else.
+void rt_sha1_block(uint32_t h[5], const uint8_t *p, intptr_t n);
 // hash/crc32 Update for kind 0 (IEEE) or 1 (Castagnoli): crc in and out in
 // the public form (the function inverts). ARMv8 CRC32 instructions on
 // arm64; PCLMULQDQ folding and the SSE4.2 crc32 instruction on x86-64 when

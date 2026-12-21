@@ -1,0 +1,13 @@
+sha1block_marmot.go
+-sha1block_386.s
+-sha1block_amd64.go
+-sha1block_amd64.s
+-sha1block_arm.s
+-sha1block_arm64.go
+-sha1block_arm64.s
+-sha1block_decl.go
+-sha1block_generic.go
+-sha1block_loong64.s
+-sha1block_riscv64.s
+-sha1block_s390x.go
+-sha1block_s390x.s
