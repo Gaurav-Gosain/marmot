@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Gaurav-Gosain/marmot/internal/envtab"
 )
 
 // The failure log keeps the full build output of the first failing check and
@@ -145,9 +147,17 @@ func TestDefaultOnSwitches(t *testing.T) {
 			t.Errorf("switch %q has no MARMOT_ prefix", s)
 		}
 	}
-	for _, want := range []string{"MARMOT_DEADINIT", "MARMOT_MAPLIT_ALL"} {
+	for _, want := range []string{"MARMOT_DEADINIT", "MARMOT_MAPLIT_ALL", "MARMOT_KEEP_RECURSION"} {
 		if !slices.Contains(sw, want) {
 			t.Errorf("the switches lack %s: %v", want, sw)
+		}
+	}
+	// Every entry that is on by default is tried, whatever its kind: a default-on entry that
+	// -coverage skips has no program that shows what =0 changes. A new kind with an "on"
+	// default fails here until defaultOnSwitches takes it or this test names why not.
+	for _, v := range envtab.Table {
+		if v.Default == "on" && !slices.Contains(sw, v.Name) {
+			t.Errorf("%s is on by default but -coverage and -cause do not try it", v.Name)
 		}
 	}
 }

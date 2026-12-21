@@ -66,7 +66,7 @@ var (
 	flExt3  = flag.Bool("ext3", true, "with -ext2: also generate defers, panics and recover, closures, interfaces, generics, select and Goexit (with -interp: the shapes of gen4.go)")
 	flMode  = flag.String("modes", "", "comma list of marmot builds to compare with stock Go: dev, O2, release, race; empty: one build with -O and -release")
 	flCause = flag.Bool("cause", true, "after a difference, rebuild with each default-on switch set to 0 (internal/envtab) and name the switches that make it pass")
-	flCov   = flag.Int("coverage", 0, "build this many programs with each default-on switch set to 0 and print the switches that change no program")
+	flCov   = flag.Int("coverage", 0, "build this many programs with each default-on switch or Config entry set to 0 and print the ones that change no program")
 	flCovSw = flag.String("coverage-switches", "", "with -coverage: only these switches (a comma list; default: every default-on switch)")
 	flFile  = flag.String("file", "", "check this program instead of generated ones (-n and -seed are ignored)")
 	flIntp  = flag.Bool("interp", false, "also run each program with the go/ssa interpreter and name the side of each difference (turns -ext2 off)")
@@ -1269,12 +1269,14 @@ func coverageTable(switches []string, ms []mode, hits map[string]map[string]int,
 	return s.String()
 }
 
-// defaultOnSwitches returns the switches that are on by default (internal/envtab), each of
-// which =0 turns off. New switches join on their own.
+// defaultOnSwitches returns the switches and Config entries that are on by default
+// (internal/envtab), each of which =0 turns off. New entries join on their own. A default-on
+// Config entry such as MARMOT_KEEP_RECURSION changes code as a switch does, so -coverage and
+// -cause try it too.
 func defaultOnSwitches() []string {
 	var out []string
 	for _, v := range envtab.Table {
-		if v.Kind == envtab.Switch && v.Default == "on" {
+		if (v.Kind == envtab.Switch || v.Kind == envtab.Config) && v.Default == "on" {
 			out = append(out, v.Name)
 		}
 	}

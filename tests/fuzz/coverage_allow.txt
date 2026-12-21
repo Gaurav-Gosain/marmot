@@ -1,5 +1,5 @@
-# Switches that -coverage may find in no program. Each line is a switch that is on by default
-# (internal/envtab), then the reason. -coverage fails when any other switch changes no program,
+# Switches that -coverage may find in no program. Each line is a switch or a Config entry that is
+# on by default (internal/envtab), then the reason. -coverage fails when any other switch changes no program,
 # and notes a listed switch that changes one. With -interp, it only prints notes. Remove a line
 # when a generator shape reaches it.
 MARMOT_FASTSTART build speed only: it memoizes go env
@@ -9,6 +9,8 @@ MARMOT_VCS_FAST build speed only: the stamp is the same
 MARMOT_SPLIT_REACH build speed only: the code says the binaries are the same
 MARMOT_WPO_NOHASH build speed only: the code says the binaries are the same
 MARMOT_REPARSE_NOFAST build speed only: the code says the binaries are the same
+MARMOT_FAST_PARSE build speed only: the fast MLIR reader gives the same module as the general parser
+MARMOT_TIER1 fuzz builds turn tier 1 off
 MARMOT_GC_ADAPT the runtime reads it at run time, so the executable does not change
 MARMOT_MADV_REUSE the runtime reads it at run time, so the executable does not change
 MARMOT_NOHUGE the runtime reads it at run time, so the executable does not change
