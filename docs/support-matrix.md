@@ -309,7 +309,9 @@ Listed in `tests/known_failures.txt`; a test that passes is removed from the lis
 - `run/frames/frames_calls`: frame differential against gc: gc calls init.N from runtime.doInit1, marmot from main.init (and dev hides main.init above a package variable initializer); wasm has no pc table
 - `run/frames/caller_tailcall@wasm`: wasip1: no pc table on wasm (Callers, Caller)
 - `run/frames/panic_site@release`: release merges the panic calls of the checks of one function, so they report one line; MARMOT_PANICSITE=1 fixes it, known until the switch is on by default
+- `run/frames/panic_site@wasm`: wasip1: no pc table on wasm (Callers, Stack print no frames)
 - `run/frames/stack_offset@release`: release puts a nil dereference that panics through a deferred call on the closing line of the function (line 20, gc says 18), so runtime.Stack prints the wrong line; the +0x offset is right. Go test issue27201 fails at release for the same reason
+- `run/frames/stack_offset@wasm`: wasip1: no pc table on wasm (runtime.Stack prints no line)
 - `run/frames/frames_defer@wasm`: wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames)
 - `run/opt/target_large@wasm`: wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames)
 - `run/frames/frames_go@wasm`: wasip1: no pc table on wasm (Callers, Caller, FuncForPC, Stack frames)
