@@ -97,6 +97,7 @@ var Table = []Var{
 	{Name: "MARMOT_NO_STREAM", Kind: Debug, Default: "off", Area: "driver", Note: "turns off streaming of jobs to the backend"},
 	{Name: "MARMOT_NO_TYPEALIAS", Kind: Debug, Default: "off", Area: "driver", Note: "writes MLIR text without struct type aliases"},
 	{Name: "MARMOT_PCLN_DSYM", Kind: Config, Default: "off", Area: "driver", Note: "macOS: dsymutil path instead of pc table fragments"},
+	{Name: "MARMOT_PCLN_FRAGS", Kind: Config, Default: "off", Area: "driver", Note: "ELF: pc table from fragments, the macOS path (tests)"},
 	{Name: "MARMOT_STRIP", Kind: Config, Default: "off", Area: "driver", Note: "skips the pc table (as -s)"},
 	{Name: "MARMOT_TRACE_V2", Kind: Config, Default: "off", Area: "driver", Note: "=1 links the execution tracer (runtime tag marmot_tracev2)"},
 	{Name: "MARMOT_MSAMPLE", Kind: Switch, Default: "off", Area: "driver", Due: "2027-01-15", Note: "=1 samples the heap profile in the allocation fast paths (build/lib/msample)"},

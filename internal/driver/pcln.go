@@ -68,12 +68,14 @@ func (b *build) fullTrace() bool { return pclnV3 && (!b.cfg.Release || b.cfg.Tra
 // pclnFrags: the backend writes a pc table fragment next to each object and
 // the table goes into the binary with one link and a patch (
 // "Fragments"; macOS). MARMOT_PCLN_DSYM=1 uses the dsymutil path instead.
-// On ELF only with tier0: its objects have no DWARF to build the table from.
+// On ELF only with tier0 (its objects have no DWARF to build the table
+// from), and with MARMOT_PCLN_FRAGS=1: Linux runs the fragments path that
+// every macOS build takes.
 func (b *build) pclnFrags() bool {
 	if !b.wantPcln() || os.Getenv("MARMOT_PCLN_DSYM") != "" {
 		return false
 	}
-	return b.goos == "darwin" || b.tier0() // the output's format: the target's
+	return b.goos == "darwin" || b.tier0() || os.Getenv("MARMOT_PCLN_FRAGS") == "1" // the output's format: the target's
 }
 
 // tier0 reports whether the backend compiles with tier0 (-tier0): dev builds

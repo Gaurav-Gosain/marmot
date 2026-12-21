@@ -507,19 +507,24 @@ bool makeFragment(MemoryBufferRef object, unsigned version, std::string &out,
   // DWARF names a function by its linkage name. The -release split renames
   // locals it turns into hidden externals (main.f becomes main.f.g1a2b3c4d)
   // but leaves the subprogram's linkage name alone, so those functions were
-  // not found and lost their lines (darwin, where the table is built from
-  // fragments). Name each function by the object's symbol at its start.
-  if (!elfObject && (*objOr)->isRelocatableObject()) {
+  // not found and lost their lines (every target that builds the table from
+  // fragments: darwin, and ELF with MARMOT_PCLN_FRAGS=1). Name each function
+  // by the object's symbol at its start. In a relocatable ELF object every
+  // function has its own section at address 0, so the key is section and
+  // address, as in readUnits.
+  if ((*objOr)->isRelocatableObject()) {
     bool macho = isa<MachOObjectFile>(&**objOr);
-    std::map<uint64_t, std::string> at;
+    std::map<std::pair<uint64_t, uint64_t>, std::string> at;
     for (const SymbolRef &sym : (*objOr)->symbols()) {
       auto type = sym.getType();
       auto addr = sym.getAddress();
       auto name = sym.getName();
-      if (!type || !addr || !name) {
+      auto sec = sym.getSection();
+      if (!type || !addr || !name || !sec) {
         consumeError(type.takeError());
         consumeError(addr.takeError());
         consumeError(name.takeError());
+        consumeError(sec.takeError());
         continue;
       }
       StringRef n = *name;
@@ -529,7 +534,8 @@ bool makeFragment(MemoryBufferRef object, unsigned version, std::string &out,
       if (macho && n.starts_with("_"))
         n = n.drop_front();
       if (!n.empty())
-        at.try_emplace(*addr, n.str());
+        at.try_emplace({elfObject && *sec != (*objOr)->section_end() ? (*sec)->getIndex() : 0, *addr},
+                       n.str());
     }
     // Only the split's suffix, ".g" and 8 hex digits: LLVM's own clones
     // (main.f.specialized.1, main.f.cold.1, .part.N) keep the Go name DWARF
@@ -543,7 +549,7 @@ bool makeFragment(MemoryBufferRef object, unsigned version, std::string &out,
       return true;
     };
     for (Raw &r : raws) {
-      auto it = at.find(r.lo);
+      auto it = at.find({elfObject ? r.sec : 0, r.lo});
       if (it != at.end() && splitRename(it->second, r.f.name))
         r.f.name = it->second;
     }

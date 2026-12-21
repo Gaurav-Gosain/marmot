@@ -5,3 +5,5 @@ go run ./tests/floors
 go run ./tests/determinism
 go run ./tests/fuzz -interp -n 300 -release
 go run ./tests/fuzz -n 100 -release
+# The pc table from fragments, the macOS path, on ELF: frames at -release.
+MARMOT_PCLN_FRAGS=1 go run ./tests/conform -dir run/frames -modes release,Os -nowrite -v
