@@ -18,6 +18,7 @@ import (
 // FMABlocked cover the product directly under a conversion, and
 // findRounded covers the others from the debug references of the function.
 // On other targets nothing is fused and the contract flag is never set.
+// Kernel funcs and package gpu never fuse (findUnfused, gpukernel.go).
 
 // collectFMABlocks sets the operator positions of float multiplications
 // that appear directly under an explicit conversion to a float type:
@@ -162,7 +163,7 @@ func (f *funcGen) fmaNegMul(v ssa.Value, t types.Type) (x, y ssa.Value, ok bool)
 // tryFMA emits a fused multiply-add for X op Y when gc would. rounded
 // marks X and Y when they are explicit conversions (fmaSides).
 func (f *funcGen) tryFMA(op token.Token, X, Y ssa.Value, t types.Type, rounded [2]bool) (string, bool) {
-	if f.m.p.opts.GOARCH != "arm64" || !isFloat(t) || (op != token.ADD && op != token.SUB) {
+	if f.m.p.opts.GOARCH != "arm64" || !isFloat(t) || (op != token.ADD && op != token.SUB) || f.m.p.unfused(f.fn) {
 		return "", false
 	}
 	vt := f.tm.valType(t)

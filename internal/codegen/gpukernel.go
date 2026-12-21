@@ -50,12 +50,43 @@ type gpuKernel struct {
 }
 
 // findGPUKernels records the kernel funcs of the packages of the program
-// (opts.GPU). It reads the syntax only: the driver has cleared the type
+// (opts.GPU).
+func (p *Program) findGPUKernels(pkgs []*ssa.Package, files map[*types.Package][]*ast.File) {
+	eachKernel(pkgs, files, func(fn *ssa.Function, call *ast.CallExpr) {
+		k := &gpuKernel{name: fn.Name(), ids: map[string]int{}, start: map[token.Pos]token.Pos{}}
+		if !kernelInfo(call.Args[1], k) {
+			return
+		}
+		for i, s := range k.table {
+			if _, dup := k.ids[s]; !dup {
+				k.ids[s] = i + 1
+			}
+		}
+		if decl, ok := fn.Syntax().(*ast.FuncDecl); ok && decl.Body != nil {
+			ast.Inspect(decl.Body, func(n ast.Node) bool {
+				switch e := n.(type) {
+				case *ast.IndexExpr:
+					k.start[e.Lbrack] = e.Pos()
+				case *ast.SliceExpr:
+					k.start[e.Lbrack] = e.Pos()
+				case *ast.BinaryExpr:
+					k.start[e.OpPos] = e.Pos()
+				}
+				return true
+			})
+		}
+		p.gpuKernels[fn] = k
+		p.gpuDeviceClosure(fn)
+	})
+}
+
+// eachKernel calls f for each kernel func of pkgs and the call that makes
+// its kernel. It reads the syntax only: the driver has cleared the type
 // checker's records of most packages by now. A call is
 // NAME.NewKernelN(f, &NAME.Info{...}) where NAME imports package gpu in
 // the file and f is a function of the package whose first parameter is a
 // gpu.Thread.
-func (p *Program) findGPUKernels(pkgs []*ssa.Package, files map[*types.Package][]*ast.File) {
+func eachKernel(pkgs []*ssa.Package, files map[*types.Package][]*ast.File, f func(fn *ssa.Function, call *ast.CallExpr)) {
 	for _, pkg := range pkgs {
 		for _, file := range files[pkg.Pkg] {
 			gpuNames := gpuImportNames(file)
@@ -88,34 +119,65 @@ func (p *Program) findGPUKernels(pkgs []*ssa.Package, files map[*types.Package][
 				if fn == nil || len(fn.Params) == 0 || !isGPUThread(fn.Params[0].Type()) || len(fn.FreeVars) > 0 {
 					return true
 				}
-				k := &gpuKernel{name: id.Name, ids: map[string]int{}, start: map[token.Pos]token.Pos{}}
-				if !kernelInfo(call.Args[1], k) {
-					return true
-				}
-				for i, s := range k.table {
-					if _, dup := k.ids[s]; !dup {
-						k.ids[s] = i + 1
-					}
-				}
-				if decl, ok := fn.Syntax().(*ast.FuncDecl); ok && decl.Body != nil {
-					ast.Inspect(decl.Body, func(n ast.Node) bool {
-						switch e := n.(type) {
-						case *ast.IndexExpr:
-							k.start[e.Lbrack] = e.Pos()
-						case *ast.SliceExpr:
-							k.start[e.Lbrack] = e.Pos()
-						case *ast.BinaryExpr:
-							k.start[e.OpPos] = e.Pos()
-						}
-						return true
-					})
-				}
-				p.gpuKernels[fn] = k
-				p.gpuDeviceClosure(fn)
+				f(fn, call)
 				return true
 			})
 		}
 	}
+}
+
+// Kernel arithmetic is unfused on every device: each float operation of a
+// kernel func rounds, so the CPU device gives the bits of CUDA, Vulkan,
+// Metal and WebGPU, which never fuse a multiply and an add. On arm64 gc
+// fuses (fma.go), and the Go spec allows both. findUnfused marks the kernel
+// funcs and the functions of their package that they call, directly or
+// not; the functions of package gpu never fuse (unfused), so the copies a
+// -gpu build makes of them (gpuDeviceClosure) equal the package's own.
+func (p *Program) findUnfused(pkgs []*ssa.Package, files map[*types.Package][]*ast.File) {
+	eachKernel(pkgs, files, func(k *ssa.Function, _ *ast.CallExpr) {
+		work := []*ssa.Function{k}
+		p.noFuse[k] = true
+		for len(work) > 0 {
+			fn := work[len(work)-1]
+			work = work[:len(work)-1]
+			for _, anon := range fn.AnonFuncs {
+				if !p.noFuse[anon] {
+					p.noFuse[anon] = true
+					work = append(work, anon)
+				}
+			}
+			for _, b := range fn.Blocks {
+				for _, in := range b.Instrs {
+					c, ok := in.(ssa.CallInstruction)
+					if !ok {
+						continue
+					}
+					callee := c.Common().StaticCallee()
+					if callee == nil || p.noFuse[callee] || len(callee.Blocks) == 0 || p.owner[callee] != k.Pkg {
+						continue
+					}
+					p.noFuse[callee] = true
+					work = append(work, callee)
+				}
+			}
+		}
+	})
+}
+
+// unfused reports whether fn keeps every float operation unfused: a kernel
+// func or a function it calls (findUnfused), or a function of package gpu.
+func (p *Program) unfused(fn *ssa.Function) bool {
+	if p.noFuse[fn] {
+		return true
+	}
+	o := fn
+	if fn.Origin() != nil {
+		o = fn.Origin()
+	}
+	for o.Parent() != nil {
+		o = o.Parent()
+	}
+	return o.Pkg != nil && o.Pkg.Pkg.Path() == gpuPkgPath
 }
 
 // gpuDeviceMax bounds the functions of other packages one kernel takes

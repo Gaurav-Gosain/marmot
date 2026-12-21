@@ -3,8 +3,11 @@
 // libdevice's error bound of the CPU device's, and on a GPU some results
 // must differ (else the build did not use libdevice). A build without fast
 // keeps the CPU device's bits, and MARMOT_GPU=0 runs the CPU device.
+// Without the CUDA toolkit (marmot finds no libdevice, as on macOS) the
+// test is skipped: the build line exits 77.
 // REQUIRES: nvptx
-// RUN: cd %S/Inputs/gpu_fast && MARMOT_MGO=1 %marmot build -nocache -gpu=sm_86,fast,strict -o %t.fast . 2>&1 | %FileCheck %s --check-prefix=REMARK --allow-empty
+// RUN: cd %S/Inputs/gpu_fast && { MARMOT_MGO=1 %marmot build -nocache -gpu=sm_86,fast,strict -o %t.fast . > %t.remark 2>&1; true; } && if grep -q "needs libdevice" %t.remark; then echo "no libdevice: the CUDA toolkit is not installed"; exit 77; fi
+// RUN: %FileCheck %s --check-prefix=REMARK --allow-empty < %t.remark
 // REMARK-NOT: gpu:
 // RUN: cd %S/Inputs/gpu_fast && MARMOT_MGO=1 %marmot build -nocache -gpu=sm_86,strict -o %t.exact .
 // RUN: %t.fast > %t.fast.out 2> %t.fast.err && diff %t.fast.out %S/Inputs/gpu_fast.expected

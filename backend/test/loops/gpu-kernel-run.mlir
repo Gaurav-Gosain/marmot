@@ -15,7 +15,10 @@
 // RUN: cd %S/Inputs/gpu_kernels && MARMOT_MGO=1 %marmot build -nocache -gpu=sm_86,strict -o %t.s .
 // RUN: MARMOT_GPU=0 %t > %t.cpu 2> %t.cpu.err && diff %t.cpu %S/Inputs/gpu_kernels.expected
 // RUN: grep -q "device cpu" %t.cpu.err
-// RUN: MARMOT_GPUTRACE=1 %t > %t.out 2> %t.trace && diff %t.out %S/Inputs/gpu_kernels.expected
+// On darwin the default device is Metal: its math functions are Metal's
+// precise ones, within the bounds of the Metal specification, so the math
+// line may differ there. Every other line must not.
+// RUN: MARMOT_GPUTRACE=1 %t > %t.out 2> %t.trace && if [ "$(uname -s)" = Darwin ]; then grep -v "^math differ" %t.out | diff - %S/Inputs/gpu_kernels.expected.metal; else diff %t.out %S/Inputs/gpu_kernels.expected; fi
 // RUN: if nvidia-smi -L > /dev/null 2>&1; then %FileCheck %s < %t.trace; fi
 // CHECK-DAG: device cuda
 // CHECK-DAG: gpu: kernel saxpy on the GPU

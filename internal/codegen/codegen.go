@@ -178,6 +178,7 @@ type Program struct {
 	marmotDirs   map[*ssa.Function]*marmotDirective // //marmot:fastmath and //marmot:target (marmotdirective.go)
 	gpuKernels   map[*ssa.Function]*gpuKernel       // kernel funcs of a -gpu build (gpukernel.go)
 	gpuDevice    map[*ssa.Function]*ssa.Package     // functions of other packages that kernels of a package call (gpukernel.go)
+	noFuse       map[*ssa.Function]bool             // arm64: kernel funcs and the functions they call, never fused (gpukernel.go)
 	loops        map[*token.File][]loopStmt         // loop statements of files with //marmot:unroll (unroll.go)
 	wasmImports  map[*ssa.Function]wasmImport       // //go:wasmimport, by function
 	// //go:wasmexport by function, the first function exporting each name,
@@ -291,6 +292,7 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 		pragmas:      map[*ssa.Function]pragma{},
 		marmotDirs:   map[*ssa.Function]*marmotDirective{},
 		gpuKernels:   map[*ssa.Function]*gpuKernel{},
+		noFuse:       map[*ssa.Function]bool{},
 		gpuDevice:    map[*ssa.Function]*ssa.Package{},
 		wasmImports:  map[*ssa.Function]wasmImport{},
 
@@ -342,6 +344,9 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 	p.collectFMABlocks()
 	if opts.GPU {
 		p.findGPUKernels(p.pkgs, files)
+	}
+	if opts.GOARCH == "arm64" {
+		p.findUnfused(p.pkgs, files)
 	}
 	if p.opts.Separate {
 		p.genericPkg = map[string]bool{}
