@@ -16,7 +16,7 @@ crypto/internal/fips140/edwards25519/field linux/amd64 perf 51-bit limb arithmet
 crypto/internal/fips140/nistec * perf fiat-crypto field code, constant-time table selects
 crypto/internal/fips140/sha3 * perf Keccak rounds on fixed state indexes
 crypto/internal/fips140/subtle * perf XOR of whole words, no branches on data
-crypto/md5 * perf ARX rounds on fixed indexes
+crypto/md5 * overlay
 crypto/sha1 * overlay
 vendor/golang.org/x/crypto/chacha20 darwin/arm64,linux/arm64 perf ARX rounds on fixed indexes
 vendor/golang.org/x/crypto/chacha20poly1305 linux/amd64 perf ChaCha20 ARX and poly1305 limb arithmetic

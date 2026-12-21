@@ -6,6 +6,22 @@ void sha256_block_generic(uint32_t h[8], const uint8_t *p, intptr_t n);
 void sha512_block_generic(uint64_t h[8], const uint8_t *p, intptr_t n);
 void sha1_block_generic(uint32_t h[5], const uint8_t *p, intptr_t n);
 
+static void md5(const uint8_t *msg, size_t len, uint8_t out[16]) {
+  uint32_t h[4] = {0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476};
+  uint8_t buf[256];
+  size_t full = len / 64 * 64;
+  rt_md5_block(h, msg, (intptr_t)full);
+  size_t rem = len - full;
+  memcpy(buf, msg + full, rem);
+  buf[rem] = 0x80;
+  size_t pad = rem < 56 ? 64 : 128;
+  memset(buf + rem + 1, 0, pad - rem - 1);
+  uint64_t bits = (uint64_t)len * 8;
+  for (int i = 0; i < 8; i++) buf[pad - 8 + i] = (uint8_t)(bits >> (8 * i));
+  rt_md5_block(h, buf, (intptr_t)pad);
+  for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) out[4 * i + k] = (uint8_t)(h[i] >> (8 * k));
+}
+
 static void sha1(const uint8_t *msg, size_t len, uint8_t out[20], int generic) {
   uint32_t h[5] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
   uint8_t buf[256];
@@ -77,6 +93,24 @@ void marmot_main(void) {
   sha512((const uint8_t *)"abc", 3, d);
   hex(d, 64, hx);
   CHECK(strcmp(hx, "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f") == 0);
+  // MD5 known answers (RFC 1321 test suite), at an odd offset too.
+  {
+    static const char *const in[] = {"", "a", "abc", "message digest", "abcdefghijklmnopqrstuvwxyz",
+                                     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+                                     "12345678901234567890123456789012345678901234567890123456789012345678901234567890"};
+    static const char *const want[] = {"d41d8cd98f00b204e9800998ecf8427e", "0cc175b9c0f1b6a831c399e269772661",
+                                       "900150983cd24fb0d6963f7d28e17f72", "f96b697d7cb7938d525a2f31aaf161d0",
+                                       "c3fcd3d76192e4007dfb496cca67e13b", "d174ab98d277d9f5a5611c2c9f419d9f",
+                                       "57edf4a22be3c955ac49da2e2107b67a"};
+    static uint8_t odd[100];
+    for (int i = 0; i < 7; i++) {
+      size_t len = strlen(in[i]);
+      memcpy(odd + 1, in[i], len);
+      md5(odd + 1, len, d);
+      hex(d, 16, hx);
+      CHECK(strcmp(hx, want[i]) == 0);
+    }
+  }
   // SHA-1 known answers (FIPS 180-2 examples), accelerated and portable.
   for (int g = 0; g < 2; g++) {
     sha1((const uint8_t *)"abc", 3, d, g);
