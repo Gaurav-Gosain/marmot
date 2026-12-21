@@ -50,8 +50,9 @@ func (b *build) prepareCgo(pkgs map[string]*cgo.Package) error {
 	}
 	out := filepath.Join(b.cfg.Root, "build", "cache", "cgo-obj", hex.EncodeToString(h.Sum(nil))[:32]+".rt.bc")
 	// A missing or damaged module, or one without its check file, is
-	// linked again (as the cgo objects, rootdir.EntryOK).
-	if !rootdir.EntryOK(out) {
+	// linked again; a hit is marked as used, as the cgo objects are: the
+	// backend reads it later, by path.
+	if !rootdir.Use(b.cfg.Root, out) || !rootdir.EntryOK(out) {
 		tmp := out + fmt.Sprintf(".%d.tmp", os.Getpid())
 		if err := b.run(llvmTool("llvm-link"), append([]string{rt, "-o", tmp}, bcs...)...); err != nil {
 			_ = os.Remove(tmp) // best effort: the temp file of a failed step
@@ -134,8 +135,12 @@ func (b *build) cgoObjects(pkgs map[string]*cgo.Package, bitcode bool) ([]string
 	for i, j := range jobs {
 		// A missing or damaged object (or one without its check file,
 		// rootdir.EntryOK) is compiled again; the new one replaces it by
-		// a rename.
-		if rootdir.EntryOK(j.obj) {
+		// a rename. A hit is marked as used (rootdir.Use): the link reads
+		// it later, by path, and a trim removes what no running build has
+		// used since the oldest one began. Before, a hit kept the time of
+		// the build that wrote it, and a trim by another build removed it
+		// before this build's link (TestCgoCacheTrim).
+		if rootdir.Use(b.cfg.Root, j.obj) && rootdir.EntryOK(j.obj) {
 			continue
 		}
 		wg.Add(1)
