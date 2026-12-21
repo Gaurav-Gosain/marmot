@@ -323,6 +323,7 @@ static void sigfault(int sig, siginfo_t *info, void *ctxp) {
     rt_print(" addr=");
     rt_printx(addr);
     rt_print("\nsignal arrived during cgo execution\n");
+    poison_fault_hint(addr);
     fatal_report(sig, ctxp);
   }
   // A fault in goroutine code (not inside the runtime core) becomes a Go
@@ -375,6 +376,7 @@ static void sigfault(int sig, siginfo_t *info, void *ctxp) {
     rt_print("\nfatal error: fault\n");
     fatal_signal_line(sig, info->si_code, addr, pc);
   }
+  poison_fault_hint(addr);
   fatal_report(sig, ctxp);
 }
 

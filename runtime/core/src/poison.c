@@ -136,10 +136,18 @@ bool poison_fault(uintptr_t addr, uintptr_t pc) {
     rt_print("\n");
     return true;
   }
+  return false;
+}
+
+// A fatal fault report's hint, printed after its signal line (the report
+// starts with that line, as in gc): an address that may be a pointer read out
+// of freed memory. A fault that becomes a Go panic prints none: the panic may
+// be recovered, and the hint went to stderr before the panic began.
+void poison_fault_hint(uintptr_t addr) {
+  if (!rt_poison) return;
   if (((uint64_t)addr >> 32) == 0xfafafafa || addr == 0) {
     rt_print("MARMOT_POISON: the fault address ");
     rt_printx(addr);
     rt_print(" may come from a pointer read out of freed memory (pattern 0xfafafafafafafafa; non-canonical addresses fault at 0 on amd64)\n");
   }
-  return false;
 }

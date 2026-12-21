@@ -69,6 +69,7 @@ void poison_free_large(mspan *s);
 void poison_free_chunk(uintptr_t data, uintptr_t n);
 void poison_gc(void (*mark)(uintptr_t p));
 bool poison_fault(uintptr_t addr, uintptr_t pc);
+void poison_fault_hint(uintptr_t addr);
 bool region_poisoned_at(uintptr_t addr);
 
 struct mcache {
