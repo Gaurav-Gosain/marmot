@@ -55,6 +55,7 @@ var programKeys = map[string][2]string{
 	"pkgOf":        {"neutral: an index of pkgs", "neutral: an index of pkgs"},
 	"files":        {"neutral: the syntax of packages in the key", "neutral: the syntax of packages in the key"},
 	"infos":        {"neutral: the type information of packages in the key", "neutral: the type information of packages in the key"},
+	"budget":       {"neutral: only when modules are generated, not what they contain", "neutral: only when modules are generated, not what they contain"},
 	"exportPkg":    {"neutral: packages loaded from export data (dependencies, in ModBase)", "neutral: not used: whole-program builds load everything from source"},
 	"bodylessDecl": {"neutral: functions of export-data packages (dependencies)", "neutral: not used: whole-program builds load everything from source"},
 	"byPkg":        {"neutral: each package's functions, from its source", "neutral: each package's functions, from its source (dropped pushes are in PackageKey)"},

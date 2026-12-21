@@ -515,7 +515,7 @@ func (b *build) run1() (string, error) {
 	}
 	opts := codegen.Options{GOOS: goos, TypesInfo: infos, FMABlocked: fmaBlocked, GOARCH: goarch, Sizes: lp.Sizes, FilePkgs: filePkgs, FileNames: fileNames, TrimDirs: trimDirNames, GoDialect: cfg.Dialect == "go", Release: cfg.Release, GoForGoroutines: b.tier0(), LineLocs: !b.tier0() && cfg.OptLevel != "0" && os.Getenv("MARMOT_LOC_COLS") != "1", NoptrSections: b.noptr(), GCVars: b.noptr() && !b.tier0() && os.Getenv("MARMOT_GCVARS") != "0", InitSections: initSections(goos), InitSnapshot: b.initSnapshot(), HomeInstances: b.homeInstances(), MergedGOROOT: lp.GOROOT, StdPkgs: stdPkgs(lp), XDefs: b.xdefs(),
 		Separate: b.incr, Facts: incrementalFacts(lp), KeepExported: keepExported, ReflectCall: reflectCall,
-		AllocReport: b.allocReport(), Race: cfg.Race, GPU: cfg.GPU != "", Reactor: reactorMode(cfg.BuildMode), ReactorMain: cfg.BuildMode == "workers"}
+		AllocReport: b.allocReport(), TextBudget: b.textBudget(), Race: cfg.Race, GPU: cfg.GPU != "", Reactor: reactorMode(cfg.BuildMode), ReactorMain: cfg.BuildMode == "workers"}
 	cg, err := codegen.NewProgram(lp.SSA, ssaPkgs, files, opts)
 	if err != nil {
 		return "", err

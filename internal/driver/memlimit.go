@@ -109,3 +109,18 @@ func size(n int64) string {
 	}
 	return strconv.FormatFloat(float64(n)/(1<<30), 'f', 1, 64) + " GiB"
 }
+
+// textBudget bounds the module text that code generation holds in flight
+// (codegen.Options.TextBudget): 1/32 of the soft memory limit, at least
+// 128 MiB; none without a limit. tuios held up to 330 MB of text in flight
+// (arch-mt1); at the 8 GB cap the budget is about 190 MB.
+func (b *build) textBudget() int64 {
+	limit := debug.SetMemoryLimit(-1)
+	if limit == math.MaxInt64 {
+		b.logf("text budget: none, no memory limit")
+		return 0
+	}
+	n := max(limit/32, 128<<20)
+	b.logf("text budget: %s", size(n))
+	return n
+}

@@ -94,6 +94,9 @@ type Options struct {
 	// calls): the build's backend has no loop parallelizer (tier0, dev
 	// builds), so the loop would otherwise run on one thread (gofor.go).
 	GoForGoroutines bool
+	// TextBudget, in bytes, bounds the module text that code generation
+	// holds in flight (textBudget); 0 for no bound.
+	TextBudget int64
 	// Race: functions of the packages gc instruments for the race detector
 	// get sanitize_thread, and the backend's ThreadSanitizer pass
 	// instruments them (marmot build -race; race.go).
@@ -160,6 +163,7 @@ type Program struct {
 	pkgOf      map[*types.Package]*ssa.Package // the packages of pkgs
 	files      map[*types.Package][]*ast.File
 	infos      map[*types.Package]*types.Info
+	budget     *textBudget // module text in flight (Options.TextBudget)
 
 	owner map[*ssa.Function]*ssa.Package // functions emitted as strong definitions
 	home  homeSet                        // shared functions emitted once (home.go)
@@ -270,6 +274,7 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 	p := &Program{
 		files:        files,
 		infos:        opts.TypesInfo,
+		budget:       newTextBudget(opts.TextBudget),
 		mainPath:     mainPath,
 		opts:         opts,
 		prog:         prog,

@@ -80,6 +80,7 @@ func (p *Program) newModule(pkg *ssa.Package) *moduleGen {
 
 // Generate returns the MLIR module for pkg.
 func (p *Program) Generate(pkg *ssa.Package) (Module, error) {
+	defer p.budget.release(p.budget.acquire(p.PackageInstrs(pkg)))
 	return p.withFallback(func(safe map[string]family) (Module, error) {
 		return p.generate(pkg, safe)
 	})
@@ -162,6 +163,11 @@ func (p *Program) GenerateParts(pkg *ssa.Package, partInstrs int, done func(i in
 			sets[i] = newHelperSet()
 		}
 		wg.Go(func() {
+			// Part 0 stays in memory until the last part is done (the
+			// driver writes it last), but returns its budget now: holding it
+			// could leave the other parts of its package waiting for it.
+			held := p.budget.acquire(instrsOf(parts[i]))
+			defer func() { p.budget.release(held) }()
 			mods[i], errs[i] = p.withFallback(func(safe map[string]family) (Module, error) {
 				if safe != nil && sets[i] != nil {
 					sets[i] = newHelperSet() // what the second pass uses
@@ -842,4 +848,13 @@ func callsGetcallerfp(fn *ssa.Function) bool {
 		}
 	}
 	return false
+}
+
+// instrsOf is the instruction count of a part's functions.
+func instrsOf(fns []*ssa.Function) int {
+	n := 0
+	for _, fn := range fns {
+		n += funcInstrs(fn)
+	}
+	return n
 }
