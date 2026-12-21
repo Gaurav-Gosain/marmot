@@ -3,6 +3,7 @@ package mgo
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -18,7 +19,11 @@ import (
 // ModuleFiles returns the .mgo files of the module that holds dir (or of
 // dir alone outside a module), with absolute names, sorted. It skips what
 // the go command skips: testdata and vendor directories, names that start
-// with a dot or an underscore, and nested modules.
+// with a dot or an underscore, and nested modules. An entry that goes away
+// during the walk is skipped: the module may hold directories that other
+// processes write and remove, such as build output (a backend lit test
+// failed when the example it built walked the tree while another test
+// removed its cache directory).
 func ModuleFiles(dir string) ([]File, error) {
 	root, err := ModuleRoot(dir)
 	if err != nil {
@@ -27,6 +32,9 @@ func ModuleFiles(dir string) ([]File, error) {
 	var files []File
 	err = filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) && p != root {
+				return nil
+			}
 			return err
 		}
 		name := e.Name()
@@ -46,6 +54,9 @@ func ModuleFiles(dir string) ([]File, error) {
 			return nil
 		}
 		src, err := os.ReadFile(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
