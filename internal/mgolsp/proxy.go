@@ -59,9 +59,10 @@ type proxy struct {
 	arity   map[string]mgo.Result
 	pending map[string]*gen // client request id: the gen of its document, or nil
 	typing  map[string]bool // module roots whose type pass runs
-	// typed holds the module roots whose first type pass ended. Before
-	// it, gopls's errors on the outputs are held back: the lowering
-	// leaves operators and swizzles as Go, which gopls reports.
+	// typed holds the package directories whose first type pass ended.
+	// Before it, gopls's errors on their outputs are held back: the
+	// lowering leaves operators and swizzles as Go, which gopls reports.
+	// A file no editor opened stays held: its package is never typed.
 	typed map[string]bool
 }
 
@@ -281,11 +282,14 @@ func (p *proxy) document(method, path string, params json.RawMessage) {
 		return
 	}
 	p.roots[root] = true
-	first := method == "textDocument/didOpen" && !p.typing[root] && !p.typed[root]
+	first := method == "textDocument/didOpen" && !p.typed[filepath.Dir(path)]
 	p.mu.Unlock()
 	p.regen(root)
-	if method == "textDocument/didSave" || first {
-		go p.typePass(root)
+	switch {
+	case method == "textDocument/didSave":
+		go p.typePass(root, false)
+	case first:
+		go p.typePass(root, true)
 	}
 }
 
@@ -392,8 +396,15 @@ func mgoMatch(files []mgo.File, out string) string {
 }
 
 // typePass asks the go command for the result counts of bare call?
-// statements, then lowers again with them.
-func (p *proxy) typePass(root string) {
+// statements and the array lowering, then lowers again with them. It asks
+// only for the packages with open .mgo files: every file of the module is
+// lowered, but the go command loads and checks each package it is asked
+// for, in every round of the array lowering. A package opened while a
+// pass runs gets the next pass.
+//
+// With fresh, it asks only for the open packages without a pass yet (an
+// open); without it, for every open package (a save changes types).
+func (p *proxy) typePass(root string, fresh bool) {
 	p.mu.Lock()
 	if p.typing[root] {
 		p.mu.Unlock()
@@ -401,18 +412,37 @@ func (p *proxy) typePass(root string) {
 	}
 	p.typing[root] = true
 	files := p.files(root)
+	dirs := p.openDirs(root)
+	if fresh {
+		for d := range dirs {
+			if p.typed[d] {
+				delete(dirs, d)
+			}
+		}
+	}
 	p.mu.Unlock()
 	defer func() {
 		p.mu.Lock()
-		defer p.mu.Unlock()
 		p.typing[root] = false
-		if !p.typed[root] {
-			// The pass ended without an answer (no sites, an error or a
-			// panic): show gopls's errors as they are.
-			p.typed[root] = true
-			for _, f := range files {
-				p.publish(f.Name)
+		for d := range dirs {
+			if !p.typed[d] {
+				// The pass ended without an answer (no sites, an error or a
+				// panic): show gopls's errors as they are.
+				p.typed[d] = true
+				for _, f := range files {
+					if filepath.Dir(f.Name) == d {
+						p.publish(f.Name)
+					}
+				}
 			}
+		}
+		again := false
+		for d := range p.openDirs(root) {
+			again = again || !p.typed[d]
+		}
+		p.mu.Unlock()
+		if again {
+			go p.typePass(root, true)
 		}
 	}()
 	// A panic in the type pass must not stop the server: the editor keeps
@@ -436,9 +466,14 @@ func (p *proxy) typePass(root string) {
 	if tp == nil {
 		tp = func(dir string, files []mgo.File) mgo.Arity { return mgo.PackagesArity(dir, p.cfg.Env, files) }
 	}
-	var sites []mgo.Site
+	var all, sites []mgo.Site
 	// Gen with an arity that records the sites and answers nothing.
-	_, _ = mgo.Gen(files, func(s []mgo.Site) (map[mgo.Site]mgo.Result, error) { sites = s; return nil, nil })
+	_, _ = mgo.Gen(files, func(s []mgo.Site) (map[mgo.Site]mgo.Result, error) { all = s; return nil, nil })
+	for _, s := range all {
+		if dirs[filepath.Dir(s.File)] {
+			sites = append(sites, s)
+		}
+	}
 	if len(sites) == 0 {
 		return
 	}
@@ -448,7 +483,9 @@ func (p *proxy) typePass(root string) {
 		return
 	}
 	p.mu.Lock()
-	p.typed[root] = true
+	for d := range dirs {
+		p.typed[d] = true
+	}
 	for _, f := range files {
 		if d := p.docs[f.Name]; d != nil {
 			d.passCrash = ""
@@ -470,6 +507,18 @@ func (p *proxy) typePass(root string) {
 	p.regen(root)
 }
 
+// openDirs returns the package directories of the open .mgo files of the
+// module at root. The caller holds p.mu.
+func (p *proxy) openDirs(root string) map[string]bool {
+	dirs := map[string]bool{}
+	for path, d := range p.docs {
+		if d.open && strings.HasPrefix(path, root+string(filepath.Separator)) {
+			dirs[filepath.Dir(path)] = true
+		}
+	}
+	return dirs
+}
+
 // publish sends the diagnostics of a .mgo file: its gen errors and what
 // gopls reported on its output.
 func (p *proxy) publish(path string) {
@@ -488,7 +537,7 @@ func (p *proxy) publish(path string) {
 		diags = append(diags, map[string]any{
 			"range": rng{at, at}, "severity": 1, "code": e.Code, "source": "marmot", "message": e.Msg})
 	}
-	if g := p.byMgo[path]; g != nil && len(d.errs) == 0 && (d.root == "" || p.typed[d.root]) {
+	if g := p.byMgo[path]; g != nil && len(d.errs) == 0 && (d.root == "" || p.typed[filepath.Dir(path)]) {
 		diags = append(diags, g.diags...)
 	}
 	_ = p.client.Write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
