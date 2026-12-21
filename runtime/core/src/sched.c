@@ -153,7 +153,15 @@ static int64_t count_goroutines(void) {
   return n;
 }
 
+// A goroutine structure keeps its slot (rt_gslot: the Go runtime's g, with
+// its sudog cache) for the next goroutine that reuses it, and the GC scans
+// the slots of set bits only (scan_g, sched_each_slot): a bit is not cleared
+// while the slot is set. A C thread's goroutine is reused by the thread's next
+// callback; cgo_dropm cleared its bit, a collection between two callbacks
+// freed the g and its cached sudogs, and the next callback queued a freed
+// sudog on a semaphore (a sync.Mutex waiter that nothing woke).
 static void glive_set(rt_g *g, bool live) {
+  if (!live && g->slot) return;
   gchunk *c = gchunks[g->gidx / GCHUNK];
   uint64_t bit = 1ull << (g->gidx % 64);
   if (live)
@@ -1124,9 +1132,9 @@ static void goexit_final(rt_g *g) {
   g->param = NULL;
   atomic_store(&g->status, G_DEAD);
   // slot survives for the next goroutine that reuses this structure (the Go
-  // runtime recycles its per-goroutine data); the GC keeps scanning it, so the
-  // table bit stays set while the slot is in use.
-  if (!g->slot) glive_set(g, false);
+  // runtime recycles its per-goroutine data); glive_set keeps the bit, so the
+  // GC keeps scanning it.
+  glive_set(g, false);
 }
 
 INLINE void cpu_relax_sched(void) {
