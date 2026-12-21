@@ -8,7 +8,7 @@
 // RUN: rm -rf %t.d && mkdir -p %t.d && cp %s %t.d/a.mlir && cp %s %t.d/b.mlir
 // RUN: printf '%t.d/a.mlir %t.a.o\n%t.d/b.mlir %t.b.o\n' > %t.jobs
 // RUN: env MARMOT_DEBUG_WATCHDOG_REPORT=1 MARMOT_MAX_SECONDS=2 MARMOT_DEBUG_WATCHDOG_SYS=b.mlir:3000 %backend -O2 -j 1 -batch %t.jobs -cache-dir %t.c1
-// RUN: not env MARMOT_MAX_SECONDS=2 MARMOT_DEBUG_WATCHDOG_SPIN=b.mlir:3000 %backend -O2 -j 1 -batch %t.jobs -cache-dir %t.c2 2>&1 | %FileCheck %s
+// RUN: %not env MARMOT_MAX_SECONDS=2 MARMOT_DEBUG_WATCHDOG_SPIN=b.mlir:3000 %backend -O2 -j 1 -batch %t.jobs -cache-dir %t.c2 2>&1 | %FileCheck %s
 // CHECK: marmot-backend: time limit exceeded: {{[0-9.]+}} s of user CPU > 2 s while compiling {{.*}}/b.mlir
 module {
   llvm.func @f() -> i64 {

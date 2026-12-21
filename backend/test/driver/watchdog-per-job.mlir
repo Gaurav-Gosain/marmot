@@ -16,7 +16,7 @@
 // 3 s job pass with less CPU than the limit.
 // RUN: env MARMOT_DEBUG_WATCHDOG_REPORT=1 MARMOT_MAX_SECONDS=2 MARMOT_DEBUG_WATCHDOG_SPIN=*:800 %backend -O2 -j 1 -batch %t.jobs -cache-dir %t.c1
 // RUN: env MARMOT_DEBUG_WATCHDOG_REPORT=1 MARMOT_MAX_SECONDS=2 MARMOT_DEBUG_WATCHDOG_SLEEP=b.mlir:3000 %backend -O2 -j 1 -batch %t.jobs -cache-dir %t.c2
-// RUN: not env MARMOT_DEBUG_WATCHDOG_REPORT=1 MARMOT_MAX_SECONDS=2 MARMOT_DEBUG_WATCHDOG_SPIN=b.mlir:3000 %backend -O2 -j 1 -batch %t.jobs -cache-dir %t.c3 2>&1 | %FileCheck %s
+// RUN: %not env MARMOT_DEBUG_WATCHDOG_REPORT=1 MARMOT_MAX_SECONDS=2 MARMOT_DEBUG_WATCHDOG_SPIN=b.mlir:3000 %backend -O2 -j 1 -batch %t.jobs -cache-dir %t.c3 2>&1 | %FileCheck %s
 // RUN: sh %S/Inputs/watchdog-parent.sh %backend %t.jobs %t.c4 %t.pid | %FileCheck %s --check-prefix=PARENT
 // PARENT: backend gone
 // CHECK: marmot-backend: time limit exceeded: {{[0-9.]+}} s of user CPU > 2 s while compiling {{.*}}/b.mlir
