@@ -1,0 +1,53 @@
+# Std packages with assembly that marmot does not build: internal/loader TestStdFileSets.
+# marmot sets purego and noasm on every build, so these packages run lib/src overlays or
+# their pure Go fallbacks.
+# PACKAGE TARGETS KIND REASON. TARGETS: a comma list of linux/amd64, linux/arm64,
+# darwin/arm64, or *. KIND: overlay (lib/src has code for the target), perf (the fallback
+# is constant time and slower: the reason says why it is constant time), security (the
+# fallback is variable time: an overlay must exist), runtime (marmot's runtime, C core or
+# compiler gives the code: the reason says which).
+
+# Variable-time fallbacks.
+crypto/internal/fips140/aes * security table-based AES rounds and key expansion
+
+# Constant-time fallbacks, slower than gc's assembly.
+crypto/internal/fips140/bigmod * perf Nat arithmetic with masks and choice values, no secret branches
+crypto/internal/fips140/edwards25519/field linux/amd64 perf 51-bit limb arithmetic, constant-time selects
+crypto/internal/fips140/nistec * perf fiat-crypto field code, constant-time table selects
+crypto/internal/fips140/sha3 * perf Keccak rounds on fixed state indexes
+crypto/internal/fips140/subtle * perf XOR of whole words, no branches on data
+crypto/md5 * perf ARX rounds on fixed indexes
+crypto/sha1 * perf ARX rounds on fixed indexes
+vendor/golang.org/x/crypto/chacha20 darwin/arm64,linux/arm64 perf ARX rounds on fixed indexes
+vendor/golang.org/x/crypto/chacha20poly1305 linux/amd64 perf ChaCha20 ARX and poly1305 limb arithmetic
+vendor/golang.org/x/crypto/internal/poly1305 linux/amd64 perf limb arithmetic with masks, no secret branches
+
+# lib/src overlays.
+crypto/internal/fips140/aes/gcm * overlay
+crypto/internal/boring/sig * overlay
+crypto/internal/fips140/sha256 * overlay
+crypto/internal/fips140/sha512 * overlay
+hash/crc32 * overlay
+internal/abi * overlay
+internal/bytealg * overlay
+internal/chacha8rand * overlay
+internal/cpu * overlay
+internal/runtime/atomic * overlay
+internal/runtime/syscall/linux linux/amd64,linux/arm64 overlay
+math * overlay
+math/big * overlay
+reflect * overlay
+runtime * overlay
+sync/atomic * overlay
+
+# marmot's runtime, C core or compiler.
+crypto/internal/fips140/check/checktest * runtime test package of the FIPS self-check, not built into programs
+crypto/x509/internal/macos darwin/arm64 runtime libc trampolines: marmot resolves them to libSystem (lib/src/runtime/sys_darwin.go)
+internal/runtime/gc/scan linux/amd64 runtime kernels of gc's collector: marmot's runtime has its own collector
+internal/runtime/maps * runtime codegen maps the functions to the runtime (gcintrinsics.go)
+internal/runtime/startlinetest linux/amd64 runtime test package of the runtime, not built into programs
+internal/runtime/sys * runtime codegen maps the functions to the runtime (gcintrinsics.go)
+internal/syscall/unix darwin/arm64 runtime libc trampolines: marmot resolves them to libSystem (lib/src/runtime/sys_darwin.go)
+runtime/cgo * runtime gc's cgo glue: marmot's runtime does the cgo calls
+syscall * runtime the raw system calls go to rt_syscall (runtime/core io.c)
+vendor/golang.org/x/sys/cpu * runtime cpuid and xgetbv go to rt_cpuid and rt_xgetbv (runtime/core cpu.c)
