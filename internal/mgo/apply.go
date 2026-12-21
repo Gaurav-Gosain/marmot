@@ -81,8 +81,9 @@ func (sm SourceMap) ToGo(off int) int {
 // ToGoText maps an offset of the .mgo file src to the output out as ToGo
 // does, except for a name inside a span: it maps to the same name in the
 // span's output. The a of a+b maps to the a of the call it lowers to, so a
-// hover or a definition there asks about a, not about the call. A name the
-// output does not have maps to the span's start.
+// hover or a definition there asks about a, not about the call. A swizzle
+// name the output does not have maps as swizzleGo says; any other offset
+// maps to the span's start.
 func (sm SourceMap) ToGoText(src, out []byte, off int) int {
 	for _, s := range sm.Spans {
 		if off < s.O0 {
@@ -90,6 +91,9 @@ func (sm SourceMap) ToGoText(src, out []byte, off int) int {
 		}
 		if off < s.O1 {
 			if g, ok := sameName(src, s.O0, s.O1, out, s.G0, s.G1, off); ok {
+				return g
+			}
+			if g, ok := swizzleGo(src, s.O0, s.O1, out, s.G0, s.G1, off); ok {
 				return g
 			}
 			return s.G0
@@ -148,6 +152,58 @@ func sameName(a []byte, a0, a1 int, b []byte, b0, b1, off int) (int, bool) {
 		return 0, false
 	}
 	return i + off - s, true
+}
+
+// swizzleGo maps off, inside the name of a selector x.name in
+// src[s0:s1] that the output out[g0:g1] does not have (a swizzle such as
+// a.xyz), to the output of the swizzle: the type name of the composite
+// literal that starts with x[ (vec.Vec3{a[0], a[1], a[2]}), else the first
+// x[ (a[0]).
+func swizzleGo(src []byte, s0, s1 int, out []byte, g0, g1, off int) (int, bool) {
+	if s1 > len(src) || g1 > len(out) || g0 > g1 || off >= s1 || !isNameByte(src[off]) {
+		return 0, false
+	}
+	ns := off
+	for ns > s0 && isNameByte(src[ns-1]) {
+		ns--
+	}
+	if ns <= s0 || src[ns-1] != '.' {
+		return 0, false
+	}
+	be := ns - 1
+	bs := be
+	for bs > s0 && isNameByte(src[bs-1]) {
+		bs--
+	}
+	base := src[bs:be]
+	if len(base) == 0 || base[0] >= '0' && base[0] <= '9' {
+		return 0, false
+	}
+	i := nextName(out[:g1], g0, base)
+	for i >= 0 && (i+len(base) >= g1 || out[i+len(base)] != '[') {
+		i = nextName(out[:g1], i+len(base), base)
+	}
+	if i < 0 {
+		return 0, false
+	}
+	j := i
+	for j > g0 && out[j-1] == ' ' {
+		j--
+	}
+	if j > g0 && out[j-1] == '{' {
+		e := j - 1
+		for e > g0 && out[e-1] == ' ' {
+			e--
+		}
+		t := e
+		for t > g0 && isNameByte(out[t-1]) {
+			t--
+		}
+		if t < e {
+			return t, true
+		}
+	}
+	return i, true
 }
 
 // nextName returns the offset of the first whole-word name in t at or
