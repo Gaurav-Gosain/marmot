@@ -25,6 +25,7 @@ type backendStream struct {
 	err    error // first write error
 	objs   []string
 	work   string
+	names  map[string]string // each input path sent, to its module's name (inputNames)
 }
 
 // canStream reports whether the backend can start jobs as they arrive.
@@ -62,10 +63,15 @@ func (b *build) startStream(n int) (*backendStream, error) {
 	return s, nil
 }
 
-// send hands module i, written to path, to the backend.
-func (s *backendStream) send(i int, path, key string) {
+// send hands module i, written to path, to the backend; name is the
+// module's import path, for the backend's error messages.
+func (s *backendStream) send(i int, path, key, name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.names == nil {
+		s.names = map[string]string{}
+	}
+	s.names[path] = name
 	for len(s.objs) <= i {
 		s.objs = append(s.objs, filepath.Join(s.work, fmt.Sprintf("m%03d.o", len(s.objs))))
 	}
@@ -93,7 +99,7 @@ func (s *backendStream) finish(b *build) ([]string, error) {
 		if err == nil {
 			err = s.err
 		}
-		return nil, fmt.Errorf("marmot-backend failed: %v\n%s", err, toolMessage(b.lastOutput))
+		return nil, fmt.Errorf("marmot-backend failed: %v\n%s", err, toolMessage(inputNames(b.lastOutput, s.names)))
 	}
 	b.logBackendTimes()
 	return s.objs, nil

@@ -661,7 +661,7 @@ func (b *build) run1() (string, error) {
 			if ok {
 				mods[i] = codegen.Module{Name: pkgs[i].Pkg.Path(), Path: paths[0]}
 				if b.stream != nil {
-					b.stream.send(i, paths[0], b.textKey(i, pkgKeys[i]))
+					b.stream.send(i, paths[0], b.textKey(i, pkgKeys[i]), pkgs[i].Pkg.Path())
 				}
 				for c, path := range paths[1:] {
 					b.addPart(codegen.Module{Name: pkgs[i].Pkg.Path(), Path: path}, b.textKey(i, partKey(pkgKeys[i], c+1)), n, partID{i, c + 1})
@@ -809,7 +809,7 @@ func (b *build) spill(i int, m *codegen.Module, cacheable bool, keys []string) e
 		if p := b.saveModule(keys[i], b.escSum(i), m.Text.Segments()); p != "" {
 			m.Path, m.Text = p, nil
 			if b.stream != nil {
-				b.stream.send(i, p, b.textKey(i, keys[i]))
+				b.stream.send(i, p, b.textKey(i, keys[i]), m.Name)
 			}
 			return nil
 		}
@@ -820,7 +820,7 @@ func (b *build) spill(i int, m *codegen.Module, cacheable bool, keys []string) e
 	}
 	m.Path, m.Text = p, nil
 	if b.stream != nil {
-		b.stream.send(i, p, "")
+		b.stream.send(i, p, "", m.Name)
 	}
 	return nil
 }
@@ -910,7 +910,11 @@ func (b *build) compile(mods []codegen.Module, emit string, want int) ([]string,
 			}
 		}
 		if err := b.run(backend, b.backendArgs(emitKind, listFile)...); err != nil {
-			return nil, err
+			names := make(map[string]string, len(mods))
+			for i, m := range mods {
+				names[ins[i]] = m.Name
+			}
+			return nil, errors.New(inputNames(err.Error(), names))
 		}
 		b.logBackendTimes()
 		return objs, nil

@@ -2,6 +2,8 @@ package driver
 
 import (
 	"fmt"
+	"os"
+	"strconv"
 	"strings"
 )
 
@@ -39,4 +41,41 @@ func toolMessage(out string) string {
 		t = t[i+1:]
 	}
 	return fmt.Sprintf("%s\n... (%d bytes left out)\n%s", h, len(msg)-len(h)-len(t), t)
+}
+
+// inputNames names the module of each input file in the backend's time
+// limit message: the backend sees only file paths (the MLIR cache names
+// files by their key), so "while compiling /cache/ab/abcd.mlir" becomes
+// "while compiling example.com/app (94 MiB)". names maps input paths to
+// module names; other lines are kept as they are.
+func inputNames(out string, names map[string]string) string {
+	if len(names) == 0 || !strings.Contains(out, "time limit exceeded") {
+		return out
+	}
+	lines := strings.Split(out, "\n")
+	for k, line := range lines {
+		const at = " while compiling "
+		i := strings.Index(line, at)
+		if !strings.Contains(line, "time limit exceeded") || i < 0 {
+			continue
+		}
+		path := line[i+len(at):]
+		name, ok := names[path]
+		if !ok {
+			continue
+		}
+		if fi, err := os.Stat(path); err == nil {
+			name += " (" + inputSize(fi.Size()) + ")"
+		}
+		lines[k] = line[:i+len(at)] + name
+	}
+	return strings.Join(lines, "\n")
+}
+
+// inputSize formats a module's input size: KiB below 1 MiB, else as size.
+func inputSize(n int64) string {
+	if n < 1<<20 {
+		return strconv.FormatInt((n+1023)>>10, 10) + " KiB"
+	}
+	return size(n)
 }

@@ -56,7 +56,7 @@ func (b *build) addPart(m codegen.Module, key string, n int, id partID) {
 	b.partIDs = append(b.partIDs, id)
 	b.partMu.Unlock()
 	if b.stream != nil && m.Path != "" {
-		b.stream.send(n+i, m.Path, key)
+		b.stream.send(n+i, m.Path, key, m.Name)
 	}
 }
 
@@ -132,7 +132,7 @@ func (b *build) registerPart(i, c int, pm *codegen.Module, cacheable bool, faile
 	b.parts[j-n] = *pm
 	b.partMu.Unlock()
 	if b.stream != nil {
-		b.stream.send(j, p, "")
+		b.stream.send(j, p, "", pm.Name)
 	}
 	return nil
 }

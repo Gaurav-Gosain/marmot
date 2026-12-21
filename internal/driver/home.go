@@ -37,7 +37,7 @@ func (b *build) addInstances(cg *codegen.Program, n int) error {
 	b.parts[j-n] = codegen.Module{Name: mod.Name, Path: p}
 	b.partMu.Unlock()
 	if b.stream != nil {
-		b.stream.send(j, p, "")
+		b.stream.send(j, p, "", mod.Name)
 	}
 	b.logf("instances module: %d bytes", mod.Text.Len())
 	return nil
