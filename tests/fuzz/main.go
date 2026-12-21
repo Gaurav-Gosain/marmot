@@ -387,6 +387,9 @@ func program(seed int64) string {
 	if *flExt3 {
 		dataReads = g.dataDecls()                        // gen5.go
 		dataReads = append(dataReads, g.shapeDecls()...) // gen6.go
+		if *flExt2 {
+			dataReads = append(dataReads, g.recDecls()...) // gen7.go: needs runtime (ext3Imports)
+		}
 	}
 	g.emit("func main() {")
 	g.ind = 1
