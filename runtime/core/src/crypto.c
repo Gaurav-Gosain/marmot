@@ -1,6 +1,6 @@
-// crypto.c: SHA-256 and SHA-512 block functions for crypto/sha256 and
-// crypto/sha512. ARMv8 SHA2 instructions on arm64, SHA-NI on x86-64 when
-// the CPU has it, portable C otherwise. The interface matches the Go
+// crypto.c: SHA-1, SHA-256 and SHA-512 block functions for crypto/sha1,
+// crypto/sha256 and crypto/sha512. ARMv8 instructions on arm64; SHA-NI or
+// AVX2 on x86-64 when the CPU has them; portable C otherwise. The interface matches the Go
 // block functions: state h, then n bytes (a multiple of the block size;
 // any remainder is ignored), processed in order.
 
@@ -564,9 +564,94 @@ RT_API void rt_sha1_block(uint32_t h[5], const uint8_t *p, intptr_t n) {
 #endif
 }
 
+#if defined(__x86_64__)
+// ---- x86 AVX2 + BMI2 for SHA-512 ----
+//
+// One block's message schedule, four 64-bit words per 256-bit vector, runs
+// between the rounds of the block before it (as gc's blockAVX2 does); the
+// rounds are scalar with rorx. W[t] needs sigma1 of W[t-2], so words 2 and
+// 3 of a group wait for words 0 and 1.
+
+#define SR64(x, n) _mm256_or_si256(_mm256_srli_epi64(x, n), _mm256_slli_epi64(x, 64 - (n)))
+#define S512_0V(x) _mm256_xor_si256(_mm256_xor_si256(SR64(x, 1), SR64(x, 8)), _mm256_srli_epi64(x, 7))
+#define S512_1V(x) _mm256_xor_si256(_mm256_xor_si256(SR64(x, 19), SR64(x, 61)), _mm256_srli_epi64(x, 6))
+
+// Words 1..3 of a and word 0 of b.
+__attribute__((target("avx2"))) static inline __m256i s512_next1(__m256i a, __m256i b) {
+  return _mm256_alignr_epi8(_mm256_permute2x128_si256(a, b, 0x21), a, 8);
+}
+
+__attribute__((target("avx2"))) static inline __m256i s512_group(const __m256i *s, int g) {
+  __m256i x = _mm256_add_epi64(_mm256_add_epi64(s[g - 4], S512_0V(s512_next1(s[g - 4], s[g - 3]))),
+                               s512_next1(s[g - 2], s[g - 1]));
+  const __m256i lo = _mm256_set_epi64x(0, 0, -1, -1), hi = _mm256_set_epi64x(-1, -1, 0, 0);
+  x = _mm256_add_epi64(x, _mm256_and_si256(S512_1V(_mm256_permute4x64_epi64(s[g - 1], 0xEE)), lo));
+  return _mm256_add_epi64(x, _mm256_and_si256(S512_1V(_mm256_permute4x64_epi64(x, 0x44)), hi));
+}
+
+__attribute__((target("avx2"))) static inline __m256i s512_load(const uint8_t *p, int g) {
+  const __m256i bswap = _mm256_set_epi64x(0x08090a0b0c0d0e0full, 0x0001020304050607ull,
+                                          0x08090a0b0c0d0e0full, 0x0001020304050607ull);
+  return _mm256_shuffle_epi8(_mm256_loadu_si256((const __m256i *)(p + 32 * g)), bswap);
+}
+
+#define R512(a, b, c, d, e, f, g, h, i)                                                        \
+  do {                                                                                        \
+    uint64_t t1 = h + (ROR64(e, 14) ^ ROR64(e, 18) ^ ROR64(e, 41)) + ((e & f) ^ (~e & g)) + wk[i]; \
+    uint64_t t2 = (ROR64(a, 28) ^ ROR64(a, 34) ^ ROR64(a, 39)) + ((a & b) ^ (c & (a ^ b)));   \
+    d += t1;                                                                                  \
+    h = t1 + t2;                                                                              \
+  } while (0)
+
+__attribute__((target("avx2,bmi2"))) static void sha512_block_avx2(uint64_t hs[8], const uint8_t *p, intptr_t n) {
+  uint64_t wkb[2][80] __attribute__((aligned(32)));
+  int cur = 0;
+  __m256i s[20];
+  if (n >= 128) {
+#pragma clang loop unroll(full)
+    for (int g = 0; g < 20; g++) {
+      s[g] = g < 4 ? s512_load(p, g) : s512_group(s, g);
+      _mm256_store_si256((__m256i *)&wkb[0][4 * g],
+                         _mm256_add_epi64(s[g], _mm256_loadu_si256((const __m256i *)(K512 + 4 * g))));
+    }
+  }
+  for (; n >= 128; n -= 128, p += 128) {
+    const uint8_t *q = n >= 256 ? p + 128 : p;  // the last block schedules itself again
+    const uint64_t *wk = wkb[cur];
+    uint64_t *wn = wkb[cur ^ 1];
+    uint64_t a = hs[0], b = hs[1], c = hs[2], d = hs[3], e = hs[4], f = hs[5], g = hs[6], h = hs[7];
+#pragma clang loop unroll(full)
+    for (int i = 0; i < 80; i += 8) {
+      R512(a, b, c, d, e, f, g, h, i);
+      R512(h, a, b, c, d, e, f, g, i + 1);
+      R512(g, h, a, b, c, d, e, f, i + 2);
+      R512(f, g, h, a, b, c, d, e, i + 3);
+#pragma clang loop unroll(full)
+      for (int k = 0; k < 2; k++) {  // schedule groups i/4 and i/4+1 of the next block
+        int gi = i / 4 + k;
+        s[gi] = gi < 4 ? s512_load(q, gi) : s512_group(s, gi);
+        _mm256_store_si256((__m256i *)&wn[4 * gi],
+                           _mm256_add_epi64(s[gi], _mm256_loadu_si256((const __m256i *)(K512 + 4 * gi))));
+      }
+      R512(e, f, g, h, a, b, c, d, i + 4);
+      R512(d, e, f, g, h, a, b, c, i + 5);
+      R512(c, d, e, f, g, h, a, b, i + 6);
+      R512(b, c, d, e, f, g, h, a, i + 7);
+    }
+    hs[0] += a, hs[1] += b, hs[2] += c, hs[3] += d, hs[4] += e, hs[5] += f, hs[6] += g, hs[7] += h;
+    cur ^= 1;
+  }
+}
+#endif
+
 RT_API void rt_sha512_block(uint64_t h[8], const uint8_t *p, intptr_t n) {
 #if defined(__aarch64__)
   sha512_block_arm(h, p, n);  // every Apple silicon and ARMv8.2+ server core
+#elif defined(__x86_64__)
+  if (rt_x86_level() >= 3)
+    sha512_block_avx2(h, p, n);
+  else
+    sha512_block_generic(h, p, n);
 #else
   sha512_block_generic(h, p, n);
 #endif

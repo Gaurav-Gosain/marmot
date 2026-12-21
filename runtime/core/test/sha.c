@@ -115,6 +115,10 @@ void marmot_main(void) {
     rt_sha512_block(x, big + nb, nb * 128);
     sha512_block_generic(y, big + nb, nb * 128);
     CHECK(memcmp(x, y, 64) == 0);
+    // A partial block at the end is ignored.
+    rt_sha512_block(x, big + nb, nb * 128 + 40);
+    sha512_block_generic(y, big + nb, nb * 128 + 40);
+    CHECK(memcmp(x, y, 64) == 0);
   }
   // CRC32 check values and incremental updates.
   CHECK(rt_crc32_update(0, (const uint8_t *)"123456789", 9, 0) == 0xCBF43926u);

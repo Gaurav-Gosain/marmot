@@ -726,7 +726,8 @@ void rt_sort_f64(double *a, intptr_t n);
 
 // SHA-256 and SHA-512 block functions with the Go block() contract: update
 // state h with the n/64 (n/128) complete blocks at p, in order. ARMv8 SHA2
-// instructions on arm64, SHA-NI on x86-64 when present, portable C else.
+// instructions on arm64; on x86-64 SHA-NI or AVX2 for SHA-256 and AVX2 for
+// SHA-512 when present; portable C else.
 void rt_sha256_block(uint32_t h[8], const uint8_t *p, intptr_t n);
 void rt_sha512_block(uint64_t h[8], const uint8_t *p, intptr_t n);
 // crypto/sha1 block function, as rt_sha256_block: ARMv8 SHA1 on arm64;
