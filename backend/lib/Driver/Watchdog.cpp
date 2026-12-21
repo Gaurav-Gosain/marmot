@@ -29,6 +29,7 @@
 #include <pthread.h>
 #include <time.h>
 #include <fstream>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 #endif
@@ -72,6 +73,8 @@ struct Closed {
 std::vector<Closed> recentClosed;
 uint64_t bytesBegun = 0; // input of every job begun (the limit between jobs)
 std::atomic<uint64_t> tick{0};
+
+bool threadUserSys(long tid, double &user, double &sys);
 
 double jobCpu(const Job &j) {
 #if defined(__APPLE__)
@@ -234,7 +237,8 @@ void watchdogBegin(const std::string &input) {
     return std::pair<std::string, unsigned>{s.substr(0, c), unsigned(std::atoi(s.c_str() + c + 1))};
   };
   static const std::pair<std::string, unsigned> spin = hook("MARMOT_DEBUG_WATCHDOG_SPIN"),
-                                                sleep = hook("MARMOT_DEBUG_WATCHDOG_SLEEP");
+                                                sleep = hook("MARMOT_DEBUG_WATCHDOG_SLEEP"),
+                                                sys = hook("MARMOT_DEBUG_WATCHDOG_SYS");
   auto matches = [&input](const std::string &name) {
     if (name == "*")
       return true;
@@ -250,13 +254,36 @@ void watchdogBegin(const std::string &input) {
       clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
       return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
     };
+    // The thread CPU clock is a system call, not the vDSO: read it once per
+    // million steps, or most of the spin is system CPU, which the limit does
+    // not count (watchdog-user-cpu.mlir).
     double until = cpu() + spin.second;
     volatile uint64_t x = 0;
     while (cpu() < until)
-      x = x + 1;
+      for (int k = 0; k < 1000000; ++k)
+        x = x + 1;
   }
   if (sleep.second && matches(sleep.first))
     std::this_thread::sleep_for(std::chrono::milliseconds(sleep.second));
+#if defined(__linux__)
+  // MARMOT_DEBUG_WATCHDOG_SYS=<name>:<ms>: the job uses ms of system CPU
+  // first, in page faults on fresh memory, as memory reclaim under a cgroup
+  // memory.high charges the job's thread (driver/watchdog-user-cpu.mlir).
+  if (sys.second && matches(sys.first)) {
+    double u0, s0, u, s;
+    if (threadUserSys(j.tid, u0, s0)) {
+      constexpr size_t kSize = 8 << 20;
+      do {
+        void *p = mmap(nullptr, kSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (p == MAP_FAILED)
+          break;
+        for (size_t off = 0; off < kSize; off += 4096)
+          static_cast<volatile char *>(p)[off] = 1;
+        munmap(p, kSize);
+      } while (threadUserSys(j.tid, u, s) && (s - s0) * 1000 < sys.second);
+    }
+  }
+#endif
 }
 
 void watchdogEnd(const std::string &input) {

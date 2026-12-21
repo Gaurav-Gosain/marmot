@@ -256,6 +256,7 @@ var Table = []Var{
 	{Name: "MARMOT_STACKMAPS_CHECK", Kind: Debug, Default: "off", Area: "runtime-c", Note: "=1 checks stack maps; =poison overwrites the words the maps leave out instead"},
 	{Name: "MARMOT_DEBUG_WATCHDOG_REPORT", Kind: Debug, Default: "off", Area: "backend", Note: "on a time limit, print every job window's CPU and the page faults"},
 	{Name: "MARMOT_DEBUG_WATCHDOG_SLEEP", Kind: Debug, Default: "off", Area: "backend", Note: "test hook: job sleeps (NAME:MS, NAME the input base name or *)"},
+	{Name: "MARMOT_DEBUG_WATCHDOG_SYS", Kind: Debug, Default: "off", Area: "backend", Note: "test hook: job uses system CPU in page faults (NAME:MS, NAME the input base name or *)"},
 	{Name: "MARMOT_DEBUG_WATCHDOG_SPIN", Kind: Debug, Default: "off", Area: "backend", Note: "test hook: job spins (NAME:MS, NAME the input base name or *)"},
 	{Name: "MARMOT_GPU_FAST", Kind: Config, Default: "off", Area: "driver", Note: "=1 same as -gpu=fast: kernel math runs libdevice from the CUDA toolkit in -gpu builds"},
 	{Name: "MARMOT_GPU_STRICT", Kind: Config, Default: "off", Area: "driver", Note: "=1 makes a kernel func that cannot compile to PTX a build error in -gpu builds"},
