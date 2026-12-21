@@ -168,6 +168,19 @@ func TestVecLoweredHoverAndDiagnostics(t *testing.T) {
 	if h := hoverText(t, c.call(4, "textDocument/hover", map[string]any{"textDocument": td, "position": at(t, text, "vec.Vec4{1", 4)})); !strings.Contains(h, "type Vec4") {
 		t.Errorf("hover on Vec4: %q", h)
 	}
+	// The swizzle is Go until the type pass lowers it, and the held errors
+	// make an empty publish come before the pass ends: ask until it has.
+	var h string
+	for id, end := 5, time.Now().Add(60*time.Second); time.Now().Before(end); id++ {
+		h = hoverText(t, c.call(id, "textDocument/hover", map[string]any{"textDocument": td, "position": at(t, text, "a.xyz)", 3)}))
+		if strings.Contains(h, "type Vec3") {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if !strings.Contains(h, "type Vec3") {
+		t.Errorf("hover on xyz in a.xyz: %q, want the type of the swizzle, vec.Vec3", h)
+	}
 }
 
 // TestTypePassPanicKeepsServer: a panic in the type pass (an old marmot
