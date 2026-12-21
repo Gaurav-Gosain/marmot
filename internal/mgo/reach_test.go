@@ -26,6 +26,11 @@ func TestReached(t *testing.T) {
 	write("d/d.mgo", "package d\n")
 	write("c/c.mgo", "package c\n")
 	write("other/o.go", "package other\n")
+	// Imported, but not listed by ModuleFiles: a nested module and testdata.
+	write("other/x.go", "package other\n\nimport (\n\t_ \"example.com/m/nested\"\n\t_ \"example.com/m/testdata/t\"\n)\n")
+	write("nested/go.mod", "module example.com/m/nested\n\ngo 1.24\n")
+	write("nested/n.mgo", "package nested\n")
+	write("testdata/t/t.mgo", "package t\n")
 	files, err := ModuleFiles(root)
 	if err != nil {
 		t.Fatal(err)
@@ -56,5 +61,53 @@ func TestReached(t *testing.T) {
 		if !slices.Equal(dirs, c.want) {
 			t.Errorf("Reached(%s, %v) = %v, want %v", c.dir, c.patterns, dirs, c.want)
 		}
+		// ReachedFiles gives the same files without the walk.
+		fast, err := ReachedFiles(filepath.Join(root, c.dir), c.patterns)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.EqualFunc(fast, got, func(a, b File) bool { return a.Name == b.Name && string(a.Src) == string(b.Src) }) {
+			t.Errorf("ReachedFiles(%s, %v) = %v, want the files of %v", c.dir, c.patterns, names(fast), dirs)
+		}
+	}
+}
+
+func names(fs []File) []string {
+	var s []string
+	for _, f := range fs {
+		s = append(s, f.Name)
+	}
+	return s
+}
+
+// TestReachedFilesNoWalk: a build reads only the packages it reaches. A
+// directory it cannot read (build output of another user, or one that a
+// concurrent build removes) elsewhere in the module stays out of it. The
+// walk of the whole module before ReachedFiles failed on it.
+func TestReachedFilesNoWalk(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads a directory of mode 000")
+	}
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/m\n\ngo 1.24\n"), 0o644)
+	os.WriteFile(filepath.Join(root, "main"+Ext), []byte("package main\n"), 0o644)
+	locked := filepath.Join(root, "build", "locked")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(locked, "x"+Ext), []byte("package x\n"), 0o644)
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(locked, 0o755)
+	if _, err := ModuleFiles(root); err == nil {
+		t.Fatal("ModuleFiles read a directory of mode 000: the test shows nothing")
+	}
+	files, err := ReachedFiles(root, nil)
+	if err != nil {
+		t.Fatalf("ReachedFiles: %v", err)
+	}
+	if len(files) != 1 || files[0].Name != filepath.Join(root, "main"+Ext) {
+		t.Fatalf("ReachedFiles = %v, want main%s only", names(files), Ext)
 	}
 }

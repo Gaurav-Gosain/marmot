@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -26,13 +27,39 @@ func Reached(dir string, patterns []string, files []File) ([]File, error) {
 	if len(files) == 0 {
 		return nil, nil
 	}
-	root, err := ModuleRoot(dir)
+	seen, _, err := reach(dir, patterns)
 	if err != nil {
 		return nil, err
 	}
+	var out []File
+	for _, f := range files {
+		if seen[filepath.Dir(f.Name)] {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+// ReachedFiles returns what Reached(dir, patterns, ModuleFiles(dir))
+// returns, sorted, without the walk of the whole module: it reads only the
+// packages that the build reaches. In the marmot tree the walk read every
+// directory of build/, the cache that other builds write and remove.
+func ReachedFiles(dir string, patterns []string) ([]File, error) {
+	_, files, err := reach(dir, patterns)
+	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
+	return files, err
+}
+
+// reach returns the package directories a build of patterns in dir
+// reaches, and the .mgo files among them that ModuleFiles lists.
+func reach(dir string, patterns []string) (map[string]bool, []File, error) {
+	root, err := ModuleRoot(dir)
+	if err != nil {
+		return nil, nil, err
+	}
 	abs, err := filepath.Abs(dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	modPath := ""
 	if data, err := os.ReadFile(filepath.Join(root, "go.mod")); err == nil {
@@ -84,6 +111,7 @@ func Reached(dir string, patterns []string, files []File) ([]File, error) {
 		}
 	}
 	fset := token.NewFileSet()
+	var mgos []File
 	for len(queue) > 0 {
 		d := queue[0]
 		queue = queue[1:]
@@ -91,6 +119,7 @@ func Reached(dir string, patterns []string, files []File) ([]File, error) {
 		if err != nil {
 			continue
 		}
+		keep := listed(root, d)
 		for _, e := range ents {
 			n := e.Name()
 			if e.IsDir() || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_") || !(strings.HasSuffix(n, ".go") || strings.HasSuffix(n, Ext)) {
@@ -99,6 +128,9 @@ func Reached(dir string, patterns []string, files []File) ([]File, error) {
 			src, err := os.ReadFile(filepath.Join(d, n))
 			if err != nil {
 				continue
+			}
+			if keep && strings.HasSuffix(n, Ext) && e.Type().IsRegular() {
+				mgos = append(mgos, File{Name: filepath.Join(d, n), Src: src})
 			}
 			f, _ := parser.ParseFile(fset, n, src, parser.ImportsOnly)
 			if f == nil {
@@ -115,13 +147,31 @@ func Reached(dir string, patterns []string, files []File) ([]File, error) {
 			}
 		}
 	}
-	var out []File
-	for _, f := range files {
-		if seen[filepath.Dir(f.Name)] {
-			out = append(out, f)
+	return seen, mgos, nil
+}
+
+// listed reports whether ModuleFiles(root) walks directory d: d is under
+// root, no directory from root down to d is testdata, vendor, hidden or _
+// prefixed, and none below root holds a go.mod (a nested module).
+func listed(root, d string) bool {
+	rel, err := filepath.Rel(root, d)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	p := root
+	for _, n := range strings.Split(rel, string(filepath.Separator)) {
+		if n == "testdata" || n == "vendor" || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_") {
+			return false
+		}
+		p = filepath.Join(p, n)
+		if _, err := os.Stat(filepath.Join(p, "go.mod")); err == nil {
+			return false
 		}
 	}
-	return out, nil
+	return true
 }
 
 func join(abs, p string) string {

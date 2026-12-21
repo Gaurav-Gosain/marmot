@@ -91,11 +91,8 @@ func ModuleRoot(dir string) (string, error) {
 // have the right package clauses and imports without running the go
 // command. WriteOverlay turns it into a go -overlay file.
 func ListOverlay(dir string, patterns []string) (map[string][]byte, error) {
-	files, err := ModuleFiles(dir)
+	files, err := ReachedFiles(dir, patterns)
 	if err != nil || len(files) == 0 {
-		return nil, err
-	}
-	if files, err = Reached(dir, patterns, files); err != nil || len(files) == 0 {
 		return nil, err
 	}
 	over := map[string][]byte{}
@@ -136,11 +133,8 @@ func WriteOverlay(over map[string][]byte, tmp string) (string, error) {
 // errors are left out of the overlay, and their errors returned in errs:
 // they matter only when the build needs their package.
 func ModuleOverlay(dir, root string, patterns, env []string, cache, salt string) (over map[string][]byte, errs ErrorList, err error) {
-	files, err := ModuleFiles(dir)
+	files, err := ReachedFiles(dir, patterns)
 	if err != nil || len(files) == 0 {
-		return nil, nil, err
-	}
-	if files, err = Reached(dir, patterns, files); err != nil || len(files) == 0 {
 		return nil, nil, err
 	}
 	arity := PackagesArity(dir, HostEnv(dir, root, env, files), files)
