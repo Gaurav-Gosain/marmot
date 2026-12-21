@@ -23,6 +23,9 @@ type client struct {
 	resp  map[string]chan *message
 	diags map[string][]map[string]any
 	dch   chan struct{}
+	// stop sends exit and waits until Serve returns; later calls only wait.
+	stopOnce sync.Once
+	stopFn   func()
 }
 
 func startServer(t *testing.T, env []string) *client {
@@ -47,18 +50,34 @@ func startServerWith(t *testing.T, cfg Config) *client {
 			t.Logf(f, a...)
 		}
 	}
+	stopped := make(chan struct{})
 	go func() {
 		cfg.NoMemoryLimit, cfg.Log = true, logf
 		_ = Serve(cfg, sr, sw)
 		_ = sw.Close()
+		close(stopped)
 	}()
 	go c.readLoop(cr)
-	t.Cleanup(func() {
+	c.stopFn = func() {
 		done.Store(true)
 		_ = c.w.Write(message{JSONRPC: "2.0", Method: "exit"})
 		_ = cw.Close()
-	})
+		// Serve returns when the session's background work has ended:
+		// work left running would change what the next test sees.
+		select {
+		case <-stopped:
+		case <-time.After(time.Minute):
+			t.Errorf("the server did not stop within a minute of exit")
+		}
+	}
+	t.Cleanup(func() { c.stop(t) })
 	return c
+}
+
+// stop sends exit and waits until Serve returns.
+func (c *client) stop(t *testing.T) {
+	t.Helper()
+	c.stopOnce.Do(c.stopFn)
 }
 
 func (c *client) readLoop(cr io.Reader) {
@@ -78,7 +97,10 @@ func (c *client) readLoop(cr io.Reader) {
 				c.mu.Lock()
 				c.diags[uriPath(p.URI)] = p.Diagnostics
 				c.mu.Unlock()
-				c.dch <- struct{}{}
+				select {
+				case c.dch <- struct{}{}:
+				default: // a wakeup is pending already
+				}
 				continue
 			}
 			c.mu.Lock()
