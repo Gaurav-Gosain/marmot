@@ -362,6 +362,9 @@ func (p *proxy) regen(root string) {
 		}
 		g.text = o.Src
 		g.version++
+		// gopls's diagnostics are for the old text: drop them until it
+		// reports on this one.
+		g.diags = nil
 		_ = p.server.Write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didChange", "params": map[string]any{
 			"textDocument":   map[string]any{"uri": pathURI(o.Name), "version": g.version},
 			"contentChanges": []any{map[string]any{"text": string(o.Src)}}}})
@@ -562,6 +565,7 @@ func lineColOffset(text []byte, line, col int) int {
 func (p *proxy) diagnostics(params json.RawMessage) bool {
 	var v struct {
 		URI         string `json:"uri"`
+		Version     *int   `json:"version"`
 		Diagnostics []any  `json:"diagnostics"`
 	}
 	if json.Unmarshal(params, &v) != nil {
@@ -572,6 +576,9 @@ func (p *proxy) diagnostics(params json.RawMessage) bool {
 	g := p.gens[uriPath(v.URI)]
 	if g == nil {
 		return false
+	}
+	if v.Version != nil && *v.Version < g.version {
+		return true // a report on an older text of the output
 	}
 	var ds []any
 	for _, d := range v.Diagnostics {
