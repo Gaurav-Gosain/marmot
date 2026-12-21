@@ -156,6 +156,23 @@ SUBST = [
 ]
 
 
+# LLVM test tools that a RUN line must call through their substitution:
+# an LLVM install need not put them on PATH (on macOS, "not" in a RUN line
+# gave "/bin/sh: not: command not found" and failed three watchdog tests).
+BARE_TOOLS = ("not", "FileCheck")
+
+
+def bare_tool(cmd):
+    """The LLVM test tool that cmd calls by its bare name, or None."""
+    for seg in re.split(r"[|;&()]", cmd):
+        words = seg.split()
+        while words and (words[0] == "env" or "=" in words[0]):
+            words = words[1:]
+        if words and words[0] in BARE_TOOLS:
+            return words[0]
+    return None
+
+
 def run_lines(path):
     lines, cur = [], None
     for raw in open(path):
@@ -206,6 +223,10 @@ def run_test(path):
     cmds = run_lines(path)
     if not cmds:
         return path, "FAIL", "no RUN lines"
+    for cmd in cmds:
+        tool = bare_tool(cmd)
+        if tool:
+            return path, "FAIL", f"a RUN line calls {tool} by name. Write %{tool}: it finds the tool when it is not on PATH.\n$ {cmd}"
     log = []
     for cmd in cmds:
         for k, v in SUBST:
