@@ -4,3 +4,4 @@
 go run ./tests/floors
 go run ./tests/determinism
 go run ./tests/fuzz -interp -n 300 -release
+go run ./tests/fuzz -n 100 -release
