@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Gaurav-Gosain/marmot/internal/codegen"
 	"github.com/Gaurav-Gosain/marmot/internal/loader"
@@ -19,16 +20,36 @@ import (
 )
 
 // Up-to-date check for unchanged rebuilds. The stamp hashes everything a
-// build reads: the marmot, backend and runtime core binaries, the flags,
-// and the size and modification time of every Go source file (like the go
-// command's file hashing shortcut). When the stamp matches the stamp of a
-// previous build, its cached executable is copied and nothing else runs.
+// build reads except its source files: the marmot, backend and runtime
+// core binaries, the flags, the environment and the go list that the load
+// runs. The source files are in a manifest that the build writes from its
+// own load (upfiles.go), so the files checked are the files compiled. When
+// a previous build with the same stamp has a manifest whose files are all
+// unchanged, its cached executable is copied and nothing else runs.
 
 func fileSig(h interface{ Write([]byte) (int, error) }, path string) {
 	if fi, err := os.Stat(path); err == nil {
 		fmt.Fprintf(h, "%s %d %d\n", path, fi.Size(), fi.ModTime().UnixNano())
 	} else {
 		fmt.Fprintf(h, "%s missing\n", path)
+	}
+}
+
+// fileSigRacy is fileSig, plus the contents of a file changed less than
+// upRacy ago: an edit in the same clock tick as this read keeps the size
+// and the modification time, and the cached module of the old text would
+// be used.
+func fileSigRacy(h interface{ Write([]byte) (int, error) }, path string) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		fmt.Fprintf(h, "%s missing\n", path)
+		return
+	}
+	fmt.Fprintf(h, "%s %d %d\n", path, fi.Size(), fi.ModTime().UnixNano())
+	if time.Since(fi.ModTime()) < upRacy {
+		if s, err := upHash(path); err == nil {
+			fmt.Fprintf(h, "contents %s\n", s)
+		}
 	}
 }
 
@@ -45,19 +66,34 @@ func (b *build) buildStamp(goos, goarch string) string {
 	case buildInfoOn():
 		vcsKey = b.stampVCSStart() // git status runs while the inputs are hashed (vcsfast.go)
 	}
-	// Every mode reads the input files from the go list cache of incremental loads, which is
-	// out of date as soon as a go.mod, a build tag, the environment or a package's file set
-	// changes (listcache.go). A -release no-change build so runs no go list.
-	lcfg.CacheDir = b.typesCache()
-	files, goroot, ok := loader.CachedInputFiles(lcfg)
-	if !ok {
-		var err error
-		if files, goroot, err = loader.InputFiles(lcfg); err != nil {
-			return ""
-		}
+	// No go list: the go list signature covers the environment, the flags,
+	// the patterns and the overlays; go.mod and the source files are in
+	// the manifest.
+	goroot, listSig, mods, err := loader.StampKey(lcfg)
+	if err != nil {
+		return ""
 	}
-	sort.Strings(files)
+	b.upMods = mods
 	h := sha256.New()
+	fmt.Fprintf(h, "list %s\n", listSig)
+	// Every overlay by contents: the go list signature misses those that
+	// setup keeps out of go list (files beneath GOMODCACHE).
+	over := make([]string, 0, len(b.cfg.Overlay))
+	for f := range b.cfg.Overlay {
+		over = append(over, f)
+	}
+	sort.Strings(over)
+	for _, f := range over {
+		s := sha256.Sum256(b.cfg.Overlay[f])
+		fmt.Fprintf(h, "%s overlay %x\n", f, s[:16])
+	}
+	// The C side of cgo packages: the compiler and the flags that are not
+	// in the go list's environment.
+	fileSig(h, llvmTool("clang"))
+	fmt.Fprintf(h, "ccflags %q\n", b.cgoLoaderFlags())
+	for _, k := range []string{"CC", "CXX", "PKG_CONFIG", "PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "PKG_CONFIG_SYSROOT_DIR"} {
+		fmt.Fprintf(h, "%s=%s\n", k, os.Getenv(k))
+	}
 	fmt.Fprintf(h, "stamp v1\n%s\n%s/%s\n%s %s %s %s %v tier0=%v\n%v\n", goroot, goos, goarch, b.cfg.OptLevel, b.cfg.Emit, b.cfg.Dialect, b.cfg.GC, b.cfg.Release, b.tier0(), b.cfg.Tags)
 	if exe, err := os.Executable(); err == nil {
 		fileSig(h, exe)
@@ -114,16 +150,6 @@ func (b *build) buildStamp(goos, goarch string) string {
 	}
 	writeNoFlags(h)
 	b.writeXDefs(h)
-	for _, f := range files {
-		if src, ok := b.cfg.Overlay[f]; ok {
-			// An output of a .mgo file: its contents (the .mgo files and
-			// the type pass made it).
-			s := sha256.Sum256(src)
-			fmt.Fprintf(h, "%s overlay %x\n", f, s[:16])
-			continue
-		}
-		fileSig(h, f)
-	}
 	fmt.Fprintf(h, "pgo-gen=%v strip=%v static=%v %s trace=%s trimpath=%v buildmode=%s\n", b.cfg.PGOGen, b.cfg.Strip, b.cfg.Static, os.Getenv("MARMOT_STRIP"), b.cfg.Trace, b.cfg.TrimPath, b.cfg.BuildMode)
 	if goos == "linux" { // the PIE arguments of the link this build makes (-no-pie, relrOK)
 		fmt.Fprintf(h, "pie=%q\n", b.pieArgs(b.pieTarget()))
@@ -154,14 +180,22 @@ func (b *build) upToDate(stamp, out string) bool {
 		return false
 	}
 	cached := stampExe(b.cfg.Root, stamp)
-	if !fileExists(cached) {
+	m, ok := readUpManifest(cached + ".files")
+	if !ok || !fileExists(cached) {
+		return false
+	}
+	if why := m.changed(); why != "" {
+		b.logf("rebuild: %s", why) // not "up to date": tools read that text as a hit
 		return false
 	}
 	touch(cached)
+	touch(cached + ".files")
 	// Check the copy, not the entry: another build may replace the entry
-	// between a check and the copy. A damaged entry (or one without its
-	// check file) is a miss: the build links again and overwrites out.
-	return copyExe(cached, out) == nil && rootdir.MatchesCheck(out, cached+".ck")
+	// between a check and the copy. The manifest names the check of its
+	// own executable, so an executable of another build with this stamp
+	// (other files) is a miss too, as is a damaged entry: the build links
+	// again and overwrites out.
+	return copyExe(cached, out) == nil && rootdir.MatchesCheckValue(out, m.Exe)
 }
 
 // saveStamp records out as the result of the build with this stamp.
@@ -184,6 +218,8 @@ func (b *build) saveStamp(stamp, out string) {
 		_ = os.Remove(tmp) // as above
 	} else if err := rootdir.WriteCheck(cached, ck); err != nil {
 		b.logf("executable cache: %v", err) // the entry reads as a miss
+	} else if err := b.writeUpManifest(cached+".files", ck); err != nil {
+		b.logf("executable cache: %v", err) // no manifest: the next build is a miss
 	}
 }
 
@@ -330,7 +366,7 @@ func (b *build) srcKeyLocked(p *packages.Package) string {
 			fmt.Fprintf(h, "%s overlay %x\n", f, s[:16])
 			continue
 		}
-		fileSig(h, f)
+		fileSigRacy(h, f)
 	}
 	deps := make([]string, 0, len(p.Imports))
 	for path := range p.Imports {

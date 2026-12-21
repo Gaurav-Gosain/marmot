@@ -1,0 +1,321 @@
+package driver
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/Gaurav-Gosain/marmot/internal/cgo"
+	"github.com/Gaurav-Gosain/marmot/internal/loader"
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
+)
+
+// The up-to-date manifest, build/cache/exe-STAMP.files: the source files of
+// the build that made exe-STAMP, taken from its own load, so the shortcut
+// checks exactly the files the build compiled. Before, the stamp took its
+// files from a go list of its own, run with cgo off: a package imported
+// only from a file that imports "C" was not in it, and an edit there gave
+// the old executable ("up to date"). Bug class: a second listing of the
+// inputs that can drift from the build's (build tags, GOOS files, cgo,
+// embed, overlays).
+//
+// What is recorded:
+//   - every Go file of every package (ignored ones too: a new build
+//     constraint is an edit), every other file go list gives, every
+//     embedded file, go.mod, go.sum and go.work;
+//   - for a cgo package, every file of its directory and of each -I
+//     directory inside its module (headers, C and assembly files);
+//   - the names of all entries of each of those directories: a new file
+//     can join a package or match an embed pattern without changing a
+//     recorded file;
+//   - the output of each #cgo pkg-config line.
+//
+// A file is compared by size and modification time, and also by contents
+// when it changed less than upRacy before the build recorded it: an edit
+// in the same clock tick as the build's read keeps both. Overlays are in
+// the stamp itself, by contents. Generated files (the cgo output in
+// build/cache) are not recorded: their inputs are.
+
+const upRacy = 2 * time.Second
+
+type upFile struct {
+	Path  string
+	Size  int64
+	Mtime int64
+	Hash  string `json:",omitempty"`
+}
+
+type upDir struct {
+	Path  string
+	Names string
+}
+
+type upPkgConfig struct {
+	Args []string
+	Out  string
+}
+
+type upManifest struct {
+	V         int
+	Exe       string // the check of the executable (rootdir.FileCheck)
+	Files     []upFile
+	Dirs      []upDir
+	PkgConfig []upPkgConfig `json:",omitempty"`
+}
+
+const upVersion = 1
+
+// upInputs is what recordUpInputs saw right after the load.
+type upInputs struct {
+	m   upManifest
+	err error // the build cannot be recorded
+}
+
+// recordUpInputs records the source files of lp. It runs right after the
+// load, so a file that changes later in the build differs at saveStamp,
+// and the build saves no manifest.
+func (b *build) recordUpInputs(lp *loader.Program) {
+	b.up = &upInputs{}
+	cache := filepath.Join(b.cfg.Root, "build", "cache") + string(filepath.Separator)
+	files := map[string]bool{}
+	dirs := map[string]bool{}
+	add := func(f string) {
+		if strings.HasPrefix(f, cache) {
+			return
+		}
+		if strings.HasPrefix(filepath.Base(f), "zz_marmot") {
+			if _, err := os.Stat(f); err != nil {
+				return // a file the loader generates (embed, assembly, runtime helpers): its inputs are recorded
+			}
+		}
+		if _, ok := b.cfg.Overlay[f]; ok {
+			return
+		}
+		files[f] = true
+		dirs[filepath.Dir(f)] = true
+	}
+	addDir := func(d string) {
+		ents, err := os.ReadDir(d)
+		if err != nil {
+			b.up.err = err
+			return
+		}
+		dirs[d] = true
+		for _, e := range ents {
+			if e.Type().IsRegular() {
+				add(filepath.Join(d, e.Name()))
+			}
+		}
+	}
+	for _, p := range lp.All {
+		if len(p.GoFiles) == 0 && len(p.CompiledGoFiles) == 0 && p.PkgPath != "unsafe" {
+			b.up.err = fmt.Errorf("package %s has no file list", p.PkgPath)
+			return
+		}
+		for _, list := range [][]string{p.GoFiles, p.CompiledGoFiles, p.OtherFiles, p.IgnoredFiles, p.EmbedFiles} {
+			for _, f := range list {
+				add(f)
+			}
+		}
+	}
+	paths := make([]string, 0, len(lp.Cgo))
+	for path := range lp.Cgo {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		c := lp.Cgo[path]
+		addDir(c.Dir)
+		for _, d := range moduleIncludeDirs(c) {
+			addDir(d)
+		}
+		if len(c.PkgConfig) > 0 {
+			out, err := pkgConfigOut(c.PkgConfig)
+			if err != nil {
+				b.up.err = err
+				return
+			}
+			b.up.m.PkgConfig = append(b.up.m.PkgConfig, upPkgConfig{Args: c.PkgConfig, Out: out})
+		}
+	}
+	for _, f := range b.upMods {
+		add(f)
+	}
+	now := time.Now()
+	for f := range files {
+		e, err := upFileOf(f, now)
+		if err != nil {
+			b.up.err = err
+			return
+		}
+		b.up.m.Files = append(b.up.m.Files, e)
+	}
+	for d := range dirs {
+		b.up.m.Dirs = append(b.up.m.Dirs, upDir{Path: d, Names: dirNames(d)})
+	}
+	sort.Slice(b.up.m.Files, func(i, j int) bool { return b.up.m.Files[i].Path < b.up.m.Files[j].Path })
+	sort.Slice(b.up.m.Dirs, func(i, j int) bool { return b.up.m.Dirs[i].Path < b.up.m.Dirs[j].Path })
+}
+
+// upFileOf is the entry of f; its contents are hashed when it changed less
+// than upRacy before now.
+func upFileOf(f string, now time.Time) (upFile, error) {
+	fi, err := os.Stat(f)
+	if err != nil {
+		return upFile{}, err
+	}
+	e := upFile{Path: f, Size: fi.Size(), Mtime: fi.ModTime().UnixNano()}
+	if now.Sub(fi.ModTime()) < upRacy {
+		if e.Hash, err = upHash(f); err != nil {
+			return upFile{}, err
+		}
+	}
+	return e, nil
+}
+
+func upHash(f string) (string, error) {
+	r, err := os.Open(f)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = r.Close() }() // read only
+	h := sha256.New()
+	if _, err := io.Copy(h, r); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)[:16]), nil
+}
+
+// dirNames lists every entry of d.
+func dirNames(d string) string {
+	ents, err := os.ReadDir(d)
+	if err != nil {
+		return "missing"
+	}
+	names := make([]string, len(ents))
+	for i, e := range ents {
+		names[i] = e.Name()
+	}
+	return strings.Join(names, "/")
+}
+
+// moduleIncludeDirs returns the -I and -isystem directories of a cgo
+// package that are inside its module (vendored C headers). Directories
+// outside it belong to the system or the toolchain, as with go build.
+func moduleIncludeDirs(c *cgo.Package) []string {
+	mod := c.Dir
+	for {
+		if _, err := os.Stat(filepath.Join(mod, "go.mod")); err == nil {
+			break
+		}
+		up := filepath.Dir(mod)
+		if up == mod {
+			mod = c.Dir
+			break
+		}
+		mod = up
+	}
+	var out []string
+	for i := 0; i < len(c.CFLAGS); i++ {
+		d := ""
+		switch f := c.CFLAGS[i]; {
+		case (f == "-I" || f == "-isystem") && i+1 < len(c.CFLAGS):
+			i++
+			d = c.CFLAGS[i]
+		case strings.HasPrefix(f, "-I"):
+			d = f[2:]
+		case strings.HasPrefix(f, "-isystem"):
+			d = f[len("-isystem"):]
+		}
+		if d == "" {
+			continue
+		}
+		if !filepath.IsAbs(d) {
+			d = filepath.Join(c.Dir, d)
+		}
+		d = filepath.Clean(d)
+		if d != c.Dir && (d == mod || strings.HasPrefix(d, mod+string(filepath.Separator))) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+func pkgConfigOut(args []string) (string, error) {
+	cf, lf, err := cgo.PkgConfig(args)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%q %q", cf, lf), nil
+}
+
+// writeUpManifest saves the manifest of this build for the executable
+// whose check is exe. A file that changed since recordUpInputs (an edit
+// during the build) saves none: the next build compiles again.
+func (b *build) writeUpManifest(path, exe string) error {
+	if b.up == nil {
+		return errors.New("no file list of the build")
+	}
+	if b.up.err != nil {
+		return fmt.Errorf("no file list of the build: %v", b.up.err)
+	}
+	if why := b.up.m.changed(); why != "" {
+		return fmt.Errorf("not saved: %s during the build", why)
+	}
+	m := b.up.m
+	m.V, m.Exe = upVersion, exe
+	data, err := json.Marshal(&m)
+	if err != nil {
+		return err
+	}
+	return rootdir.WriteEntry(path, data)
+}
+
+func readUpManifest(path string) (*upManifest, bool) {
+	data, ok := rootdir.ReadEntry(path)
+	if !ok {
+		return nil, false
+	}
+	var m upManifest
+	if json.Unmarshal(data, &m) != nil || m.V != upVersion || m.Exe == "" {
+		return nil, false
+	}
+	return &m, true
+}
+
+// changed says what differs from the manifest, or "" when nothing does.
+func (m *upManifest) changed() string {
+	for _, d := range m.Dirs {
+		if dirNames(d.Path) != d.Names {
+			return d.Path + " has a new or removed entry"
+		}
+	}
+	for _, f := range m.Files {
+		fi, err := os.Stat(f.Path)
+		if err != nil {
+			return f.Path + " is missing"
+		}
+		if fi.Size() != f.Size || fi.ModTime().UnixNano() != f.Mtime {
+			return f.Path + " changed"
+		}
+		if f.Hash != "" {
+			if h, err := upHash(f.Path); err != nil || h != f.Hash {
+				return f.Path + " changed"
+			}
+		}
+	}
+	for _, pc := range m.PkgConfig {
+		if out, err := pkgConfigOut(pc.Args); err != nil || out != pc.Out {
+			return fmt.Sprintf("pkg-config %s gives other flags", strings.Join(pc.Args, " "))
+		}
+	}
+	return ""
+}

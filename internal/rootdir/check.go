@@ -31,7 +31,8 @@ import (
 // The build caches and what checks them (the backend checks its own
 // entries in backend/lib/Driver/WholeProgram.cpp, class Cache):
 //
-//	build/cache/exe-*            executables: check file
+//	build/cache/exe-*            executables: check file; exe-*.files,
+//	                             the files the build compiled: trailer
 //	build/cache/mlir/*.mlir      MLIR modules: check file
 //	build/cache/types/*.export   export data: trailer
 //	build/cache/types/*.json     package facts: trailer
@@ -130,7 +131,13 @@ func MatchesCheck(path, ck string) bool {
 	if err != nil {
 		return false
 	}
-	f := strings.Fields(string(want))
+	return MatchesCheckValue(path, string(want))
+}
+
+// MatchesCheckValue reports whether the file at path matches want, a
+// check that FileCheck returned.
+func MatchesCheckValue(path, want string) bool {
+	f := strings.Fields(want)
 	if len(f) != 3 || f[0] != "ck1" {
 		return false
 	}
@@ -140,7 +147,7 @@ func MatchesCheck(path, ck string) bool {
 		return false
 	}
 	got, err := FileCheck(path)
-	return err == nil && got == string(want)
+	return err == nil && got == want
 }
 
 // writeAtomic writes path through a temporary file of its own in the same

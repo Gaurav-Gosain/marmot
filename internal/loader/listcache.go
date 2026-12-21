@@ -49,6 +49,11 @@ type listCache struct {
 	Extras map[string]string // go.mod, go.sum, go.work
 	Heads  map[string]string // file -> hash of its package clause, imports and build constraints
 	Names  map[string]string // directory -> its .go file names
+	// EmbedDirs: the directory of each package with //go:embed patterns and
+	// of each embedded file, with the names of all its entries. A new file
+	// in an embedded directory changes no .go name, but it changes what
+	// the patterns match.
+	EmbedDirs map[string]string `json:",omitempty"`
 }
 
 // headHash hashes what go list reads from a Go file: build constraints,
@@ -78,6 +83,19 @@ func headHash(path string) string {
 		fmt.Fprintln(h, im.Path.Value)
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// entryNames lists every entry of dir.
+func entryNames(dir string) string {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return "missing"
+	}
+	names := make([]string, len(ents))
+	for i, e := range ents {
+		names[i] = e.Name()
+	}
+	return strings.Join(names, "/")
 }
 
 // goNames lists the .go files of dir.
@@ -231,6 +249,11 @@ func readListCache(path, sig, dir string) ([]*packages.Package, bool, bool) {
 			return nil, false, false // imports or build constraints changed
 		}
 	}
+	for d, s := range c.EmbedDirs {
+		if entryNames(d) != s {
+			return nil, false, false // an embedded directory has a new or removed entry
+		}
+	}
 	for d, s := range c.Subdirs {
 		if subdirNames(d) != s {
 			return nil, false, false // a directory was added or removed below a ... pattern
@@ -274,7 +297,7 @@ func readListCache(path, sig, dir string) ([]*packages.Package, bool, bool) {
 
 func writeListCache(path, sig string, roots []*packages.Package, dir string, usesC bool, patterns []string) {
 	c := listCache{Sig: sig, UsesC: usesC, Dirs: map[string]string{}, Files: map[string]string{}, Extras: map[string]string{},
-		Heads: map[string]string{}, Names: map[string]string{}}
+		Heads: map[string]string{}, Names: map[string]string{}, EmbedDirs: map[string]string{}}
 	for _, f := range modFiles(dir) {
 		c.Extras[f] = statSig(f)
 	}
@@ -289,6 +312,14 @@ func writeListCache(path, sig string, roots []*packages.Package, dir string, use
 		files := append(append(append([]string(nil), p.GoFiles...), p.CompiledGoFiles...), p.OtherFiles...)
 		files = append(files, p.EmbedFiles...)
 		files = append(files, p.IgnoredFiles...)
+		if len(p.EmbedPatterns) > 0 {
+			if d := pkgDir(p); d != "" {
+				c.EmbedDirs[d] = entryNames(d)
+			}
+			for _, f := range p.EmbedFiles {
+				c.EmbedDirs[filepath.Dir(f)] = entryNames(filepath.Dir(f))
+			}
+		}
 		for _, f := range files {
 			c.Files[f] = statSig(f)
 			c.Heads[f] = headHash(f)
@@ -322,6 +353,19 @@ func lightConfig(pcfg *packages.Config) *packages.Config {
 		packages.NeedDeps | packages.NeedEmbedFiles | packages.NeedEmbedPatterns | packages.NeedModule |
 		packages.NeedTypesSizes
 	return &light
+}
+
+// StampKey returns what the up-to-date stamp of a build takes from the
+// loader: the merged GOROOT, the signature of the go list that a load runs
+// (its environment, flags, patterns, overlays and go command, listSig),
+// and the module files (go.mod, go.sum, go.work) of cfg.Dir. The files of
+// the packages are not in it: the build records the files it compiled.
+func StampKey(cfg Config) (goroot, sig string, mods []string, err error) {
+	pcfg, patterns, goroot, _, _, err := setup(cfg)
+	if err != nil {
+		return "", "", nil, err
+	}
+	return goroot, listSig(lightConfig(pcfg), patterns), modFiles(pcfg.Dir), nil
 }
 
 // CachedInputFiles is InputFiles from the go list cache of incremental

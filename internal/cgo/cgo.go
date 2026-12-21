@@ -71,6 +71,7 @@ type Package struct {
 	SFiles     []string // assembly files to compile (.S and .s, preprocessed by clang)
 	CFLAGS     []string // CPPFLAGS and CFLAGS, pkg-config included
 	LDFLAGS    []string
+	PkgConfig  []string // the arguments of its #cgo pkg-config lines
 }
 
 // Context returns the go/build context of cfg with cgo on.
@@ -142,6 +143,7 @@ func Prepare(cfg Config, dir, importPath string, files []string) (*Package, erro
 	flags := append(append([]string{}, bp.CgoCPPFLAGS...), bp.CgoCFLAGS...)
 	p.LDFLAGS = append([]string{}, bp.CgoLDFLAGS...)
 	if len(bp.CgoPkgConfig) > 0 {
+		p.PkgConfig = bp.CgoPkgConfig
 		cf, lf, err := pkgConfig(bp.CgoPkgConfig)
 		if err != nil {
 			return nil, err
@@ -159,6 +161,12 @@ func Prepare(cfg Config, dir, importPath string, files []string) (*Package, erro
 	if exe, err := os.Executable(); err == nil {
 		fmt.Fprintf(h, "%s\n", FileSig(exe))
 	}
+	// The directory: the generated Go names the cgo files by their full
+	// path (//line), so two copies of a package in two directories
+	// generate two outputs. With one, the second copy compiled positions
+	// of the first, and -trimpath left the first's directory in the
+	// executable (TestTrimPathCgo).
+	fmt.Fprintf(h, "dir %s\n", dir)
 	var inputs []string
 	for _, f := range bp.CgoFiles {
 		inputs = append(inputs, filepath.Join(dir, f))
@@ -230,6 +238,10 @@ func FileSig(path string) string {
 func cgoTool(goroot string) string {
 	return filepath.Join(goroot, "pkg", "tool", runtime.GOOS+"_"+runtime.GOARCH, "cgo")
 }
+
+// PkgConfig returns the flags that pkg-config gives for the arguments of
+// #cgo pkg-config lines, checked as cgo checks them.
+func PkgConfig(args []string) (cflags, ldflags []string, err error) { return pkgConfig(args) }
 
 func pkgConfig(pkgs []string) (cflags, ldflags []string, err error) {
 	var flags, names []string

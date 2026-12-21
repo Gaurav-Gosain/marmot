@@ -293,7 +293,10 @@ func sortedImports(p *packages.Package) []string {
 
 // fileSig hashes the identity of files cheaply: path, size and mtime. A
 // file of the build's overlay (Config.Overlay: the outputs of .mgo files)
-// is not on disk, or not as built: it signs by its contents.
+// is not on disk, or not as built: it signs by its contents. So does a file
+// changed less than racyWindow ago, in addition: an edit in the same clock
+// tick as this read keeps the size and the time, and the package's cached
+// facts and code of the old text would be used.
 func filesSig(files []string, overlay map[string][]byte) string {
 	h := sha256.New()
 	sorted := append([]string(nil), files...)
@@ -310,9 +313,19 @@ func filesSig(files []string, overlay map[string][]byte) string {
 			continue
 		}
 		fmt.Fprintf(h, "%s %d %d\n", f, st.Size(), st.ModTime().UnixNano())
+		if time.Since(st.ModTime()) < racyWindow {
+			if src, err := os.ReadFile(f); err == nil {
+				s := sha256.Sum256(src)
+				fmt.Fprintf(h, "contents %x\n", s[:16])
+			}
+		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
+
+// racyWindow: a file changed less than this long ago may change again in
+// the same tick of the file system's clock without a new size or time.
+const racyWindow = 2 * time.Second
 
 func (st *incrState) keyOf(p *packages.Package, own string) string {
 	h := sha256.New()

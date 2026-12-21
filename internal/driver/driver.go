@@ -108,6 +108,8 @@ type build struct {
 	cfg            Config
 	closers        []func() error   // files opened for this build (the allocation report)
 	vcsEarly       func() string    // the stamp's version control key, started at the top of run1 (vcsfast.go)
+	upMods         []string         // go.mod, go.sum, go.work of the build (buildStamp)
+	up             *upInputs        // the source files of this build, for its up-to-date manifest (upfiles.go)
 	keepLocals     bool             // link without -x (the first link of a pc table build)
 	snapScript     string           // init snapshot builds: the linker script of the snapshot sections (snapshot.go)
 	asmFuncs       []loader.AsmFunc // functions only in Go assembly (named when the link fails on one)
@@ -475,6 +477,9 @@ func (b *build) run1() (string, error) {
 	}
 	if root.Name != "main" && cfg.Emit == "exe" {
 		return "", fmt.Errorf("%s is not a main package", root.PkgPath)
+	}
+	if stamp != "" {
+		b.recordUpInputs(lp) // before the C compiles and code generation read more files
 	}
 	if err := b.prepareCgo(lp.Cgo); err != nil {
 		return "", err
