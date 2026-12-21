@@ -1,6 +1,9 @@
 # Hand-written x86-64 MIR, one function per kind of frame access the LLVM
 # stack map pass (StackMapsLLVM.cpp) classifies (llvm-stackmaps-kinds.mlir).
-# Slot 0 is an 8-byte spill slot; buf is a 16-byte stack object.
+# Slot 0 is an 8-byte spill slot; buf is a 16-byte stack object. pad, padargs
+# and padasm: a 24-byte buf over a 32-byte frame, so one word (fp-32) is
+# alignment padding; padargs has it as its outgoing argument area, padasm has
+# inline asm.
 --- |
   target triple = "x86_64-unknown-linux-gnu"
 
@@ -38,6 +41,19 @@
 
   define void @objaddr() #0 gc "marmot-maps" {
     %buf = alloca [16 x i8], align 8
+    ret void
+  }
+
+  define void @pad() #0 gc "marmot-maps" {
+    %buf = alloca [24 x i8], align 8
+    ret void
+  }
+  define void @padargs() #0 gc "marmot-maps" {
+    %buf = alloca [24 x i8], align 8
+    ret void
+  }
+  define void @padasm() #0 gc "marmot-maps" {
+    %buf = alloca [24 x i8], align 8
     ret void
   }
 
@@ -227,5 +243,61 @@ body: |
     CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
     $rdi = LEA64r $rbp, 1, $noreg, -24, $noreg
     CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    RET64
+...
+---
+name: pad
+tracksRegLiveness: false
+noVRegs: true
+frameInfo:
+  stackSize: 40
+  maxAlignment: 8
+  adjustsStack: true
+  hasCalls: true
+stack:
+  - { id: 0, name: buf, type: default, offset: -40, size: 24, alignment: 8 }
+body: |
+  bb.0:
+    MOV64mr $rbp, 1, $noreg, -24, $noreg, $rax :: (store (s64) into %ir.buf)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    $rax = MOV64rm $rbp, 1, $noreg, -24, $noreg :: (load (s64) from %ir.buf)
+    RET64
+...
+---
+name: padargs
+tracksRegLiveness: false
+noVRegs: true
+frameInfo:
+  stackSize: 40
+  maxAlignment: 8
+  adjustsStack: true
+  hasCalls: true
+  maxCallFrameSize: 8
+stack:
+  - { id: 0, name: buf, type: default, offset: -40, size: 24, alignment: 8 }
+body: |
+  bb.0:
+    MOV64mr $rbp, 1, $noreg, -24, $noreg, $rax :: (store (s64) into %ir.buf)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    $rax = MOV64rm $rbp, 1, $noreg, -24, $noreg :: (load (s64) from %ir.buf)
+    RET64
+...
+---
+name: padasm
+tracksRegLiveness: false
+noVRegs: true
+frameInfo:
+  stackSize: 40
+  maxAlignment: 8
+  adjustsStack: true
+  hasCalls: true
+stack:
+  - { id: 0, name: buf, type: default, offset: -40, size: 24, alignment: 8 }
+body: |
+  bb.0:
+    MOV64mr $rbp, 1, $noreg, -24, $noreg, $rax :: (store (s64) into %ir.buf)
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    $rax = MOV64rm $rbp, 1, $noreg, -24, $noreg :: (load (s64) from %ir.buf)
+    INLINEASM &"", 1 /* sideeffect attdialect */
     RET64
 ...

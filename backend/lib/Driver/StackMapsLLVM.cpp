@@ -392,10 +392,13 @@ struct LLVMStackMaps : MachineFunctionPass {
     if (mf.exposesReturnsTwice() || mfi.hasVarSizedObjects() || tri->hasStackRealignment(mf) || !tfl->hasFP(mf))
       return false;
     std::vector<MachineInstr *> calls;
+    bool hasAsm = false;
     for (MachineBasicBlock &mbb : mf) {
       if (mbb.isEHPad()) return false;
-      for (MachineInstr &mi : mbb)
+      for (MachineInstr &mi : mbb) {
         if (mi.isCall() && !mi.isReturn() && !mi.getPostInstrSymbol()) calls.push_back(&mi);
+        hasAsm |= mi.isInlineAsm();
+      }
     }
     if (calls.empty()) return false;
     const Register fp = tri->getFrameRegister(mf);
@@ -460,6 +463,50 @@ struct LLVMStackMaps : MachineFunctionPass {
       if (!words(slots[i], slotWords[i])) return false;
     for (unsigned i = 0; i < no; i++)
       if (!words(objs[i], objWords[i])) return false;
+
+    // Pad words: words between the frame pointer and the stack pointer at a
+    // call that no frame object covers and that are outside the outgoing
+    // argument area (alignment padding). Nothing in this function stores to
+    // them, so what they hold was left by earlier callees of its callers: a
+    // stale pointer there kept its object, and reached candidates, through the
+    // conservative scan of the words below a map. The maps call them dead at
+    // every site. Every fixed object covers (callee-save slots, the stack
+    // protector, varargs save areas, incoming arguments), as does every live
+    // object of any size. Only with a reserved call frame (the stack pointer
+    // does not move in the body), no inline asm, and the bottom of the frame
+    // known: the frame objects the target addresses from sp agree on the
+    // distance from fp to sp. Else no pad words (the words stay conservative).
+    std::vector<uint32_t> padWords;
+    if (!hasAsm && tfl->hasReservedCallFrame(mf)) {
+      std::optional<int64_t> bottom;  // sp - fp at every call
+      std::vector<std::pair<int64_t, int64_t>> cover;
+      bool ok = true;
+      for (int fi = mfi.getObjectIndexBegin(); ok && fi < mfi.getObjectIndexEnd(); ++fi) {
+        bool fixed = mfi.isFixedObjectIndex(fi);
+        if (!fixed && mfi.isDeadObjectIndex(fi)) continue;
+        if (mfi.getObjectSize(fi) <= 0) continue;
+        int64_t off;
+        if (!fpOffset(fi, off)) {
+          ok = false;
+          break;
+        }
+        cover.push_back({off, off + mfi.getObjectSize(fi)});
+        Register r;
+        int64_t s = tfl->getFrameIndexReferencePreferSP(mf, fi, r, false).getFixed();
+        if (r != sp) continue;
+        if (bottom && *bottom != off - s) ok = false;
+        bottom = off - s;
+      }
+      if (ok && bottom && *bottom < 0 && *bottom % 8 == 0) {
+        int64_t args = int64_t(mfi.getMaxCallFrameSize());
+        for (int64_t a = -8; a >= *bottom; a -= 8) {
+          if (a < *bottom + args) continue;
+          bool covered = false;
+          for (auto &[lo, hi] : cover) covered |= lo < a + 8 && a < hi;
+          if (!covered) padWords.push_back(uint32_t(-a / 8 - 1));
+        }
+      }
+    }
 
     // Per instruction: slots defined, slots used, objects touched. An access
     // the pass cannot classify for sure is a use, never a def only: an
@@ -682,14 +729,20 @@ struct LLVMStackMaps : MachineFunctionPass {
           }
           dbgOs << "\n";
         }
-        if (dead.empty() && cw.empty()) continue;
+        if (dead.empty() && padWords.empty() && cw.empty()) continue;
         std::vector<uint32_t> out = dead;
+        out.insert(out.end(), padWords.begin(), padWords.end());
         out.insert(out.end(), cw.begin(), cw.end());
         uint32_t id = mapOf(out, false), cid = cw.empty() ? 0 : mapOf(cw, true) + 1;
         MCSymbol *sym = ctx.createTempSymbol("smap", true);
         mi.setPostInstrSymbol(mf, sym);
         fm.sites.push_back({sym, id, cid});
       }
+    }
+    if (!smapsDebug.empty() && !padWords.empty()) {
+      dbgOs << "SMAPS " << mf.getName() << " pad";
+      for (uint32_t w : padWords) dbgOs << " " << w;
+      dbgOs << "\n";
     }
     if (!smapsDebug.empty()) {
       std::lock_guard<std::mutex> lock(tableMu);

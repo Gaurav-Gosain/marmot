@@ -45,3 +45,11 @@
 // CHECK: SMAPS objaddr touch-addr all LEA64r
 // CHECK-NEXT: SMAPS objaddr site CALL64pcrel32 dead {{[0-9]+ [0-9]+$}}
 // CHECK-NEXT: SMAPS objaddr site CALL64pcrel32 dead{{$}}
+// Pad words: a frame word no object covers is dead at every site, except in
+// the outgoing argument area or in a function with inline asm.
+// CHECK: SMAPS pad site CALL64pcrel32 dead{{$}}
+// CHECK-NEXT: SMAPS pad pad 3{{$}}
+// CHECK: SMAPS padargs site CALL64pcrel32 dead{{$}}
+// CHECK-NOT: SMAPS padargs pad
+// CHECK: SMAPS padasm site CALL64pcrel32 dead{{$}}
+// CHECK-NOT: SMAPS padasm pad
