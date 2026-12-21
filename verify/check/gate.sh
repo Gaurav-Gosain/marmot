@@ -6,7 +6,8 @@
 # Checkers: go-escape and go-bce (corpus.sh -modules: every package module of a -release build,
 # runtime and std included); the frontend escape analysis and pointer-free
 # sections (ssacheck.sh, in-process, MARMOT_PASSCHECK=all); the branches tier0 decides in dev
-# builds (tier0decide.sh).
+# builds (tier0decide.sh); the AES and GHASH code of the C runtime core: no table loads, no
+# vector data in general registers, and the mutants it must reject (ctaes.sh).
 # The last line sums up every checker, so the tail of the log always shows the counts.
 # Exit 1 if any checker rejects a decision or a program does not build, 2 on a setup error.
 # Environment: CORPUS_BIN, CORPUS_J, CORPUS_SKIP_OK as in corpus.sh, SSACHECK_MODES as in
@@ -42,6 +43,8 @@ run() {
 run "go-escape, go-bce" corpus.sh -modules "$@"
 run "frontend ssacheck" ssacheck.sh "$@"
 run "tier0 decisions" tier0decide.sh "$@"
+run "constant-time AES" ctaes.sh
+run "constant-time AES mutants" ctaes.sh -selftest
 echo "gate summary:$sum"
 echo "gate: status $st"
 exit $st
