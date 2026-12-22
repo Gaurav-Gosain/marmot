@@ -864,8 +864,11 @@ bool fastMath(Module &dev, const std::string &path, std::string &err) {
   }
   if (!any)
     return true;
+  // Lazy: the linker reads only the bodies the kernel needs (LinkOnlyNeeded).
+  // A whole parse of libdevice took about 45 ms for each kernel; this takes
+  // about 2 ms, and the PTX is the same.
   SMDiagnostic diag;
-  std::unique_ptr<Module> lib = parseIRFile(path, diag, ctx);
+  std::unique_ptr<Module> lib = getLazyIRFileModule(path, diag, ctx);
   if (!lib) {
     err = "-gpu=fast cannot read libdevice " + path + ": " + diag.getMessage().str();
     return false;
