@@ -70,11 +70,13 @@ func main() {
 			}
 		}
 	}
-	// stdout is the same with and without MARMOT_GPU_EXACT=1. stderr says
-	// which check ran: the gates look for "exact: compared".
+	// stdout is the same with and without MARMOT_GPU_EXACT=1. On a GPU,
+	// stderr says which check ran: the gates look for "exact: compared".
 	if exact {
 		fmt.Println("sin and cos differ from the CPU device:", bad)
-		println("exact: compared", len(g), "values on", dev)
+		if dev != "cpu" {
+			println("exact: compared", len(g), "values on", dev)
+		}
 	} else {
 		fmt.Println("sin and cos differ from the CPU device:", 0)
 		println("device functions:", bad, "of", len(g), "values differ on", dev)
