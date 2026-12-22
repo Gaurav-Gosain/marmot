@@ -10,7 +10,11 @@
 # condbarrier runs blocks of goroutines through a sync.Cond barrier.
 # stwslots starts many more goroutines than TSan has slots while the
 # collector stops the world often.
-# exitcode, exitpanic and exitrace check the exit status (want.status): os.Exit(3)
+# weakmake makes weak pointers, unique handles and pins from many goroutines:
+# the runtime's own map operations under its locks must not count as races.
+# usermap, usermapclone and usermapreflect must report their map race (exit
+# 66): plain map operations, maps.Clone and reflect stay annotated.
+# exitcode, exitpanic, exitrace and the usermap programs check the exit status (want.status): os.Exit(3)
 # exits 3, an uncaught panic 2, a found race 66. For them the output must
 # start with want.txt.
 #

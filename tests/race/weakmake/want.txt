@@ -1,0 +1,2 @@
+weak pointers that held: true
+ok
