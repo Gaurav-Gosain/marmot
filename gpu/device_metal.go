@@ -84,11 +84,15 @@ func (m *metalBackend) pipeline(info *Info) uintptr {
 
 func (m *metalBackend) launch(info *Info, fn any, grid Grid, block Block, args []any, run func(Thread)) <-chan struct{} {
 	if info == nil || info.MSL == "" {
+		if info != nil {
+			trace(info.Name, "CPU: it has no MSL")
+		}
 		return cpuBackend{}.launch(info, fn, grid, block, args, run)
 	}
 	g, b := dims(grid, block)
 	pipe := m.pipeline(info)
 	if pipe == 0 {
+		trace(info.Name, "CPU: Metal cannot compile it")
 		return cpuBackend{}.launch(info, fn, grid, block, args, run)
 	}
 	if n := int64(b.X) * int64(b.Y) * int64(b.Z); n > rt_metal_max_threads(pipe) {
@@ -140,6 +144,7 @@ func (m *metalBackend) launch(info *Info, fn any, grid Grid, block Block, args [
 	if rt_metal_launch(pipe, g.X, g.Y, g.Z, b.X, b.Y, b.Z, unsafe.Pointer(&bufs[0]), int32(len(bufs)), unsafe.Pointer(&msg[0]), int32(len(msg))) != 0 {
 		panic(fmt.Sprintf("gpu: kernel %s: %s", info.Name, cString(msg)))
 	}
+	trace(info.Name, "GPU")
 	for _, r := range reads {
 		copy(r.dst, r.src)
 	}
