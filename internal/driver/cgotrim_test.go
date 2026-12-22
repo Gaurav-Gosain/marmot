@@ -22,7 +22,9 @@ import (
 // Before, a cache hit of a C object was not marked as used, the trim
 // removed it, and the link failed: "clang: error: no such file or
 // directory: .../cgo-obj/....o" (world/sqlite@release while @dev built in
-// the same tree).
+// the same tree). The same held for cgo's generated files of the package
+// (build/cache/cgo/KEY), which the load looks up and the C compile reads:
+// the trim removed them, "no such file or directory: .../c.cgo2.c".
 // trimmed matches the -v line of a cache chaos trim: bytes before and after.
 var trimmed = regexp.MustCompile(`cache chaos: trim (\d+) -> (\d+) bytes`)
 

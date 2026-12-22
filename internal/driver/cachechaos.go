@@ -38,14 +38,16 @@ func init() {
 }
 
 // chaosTrim, for TestCgoCacheTrim only: MARMOT_TEST_CACHE_CHAOS=trim runs
-// a forced trim of the cache once the C side of the cgo packages is ready,
-// as a concurrent build's trim may run between this build's lookup of a
-// cache entry and its use: the backend reads the runtime bitcode and the
-// link reads the objects later, by path. A build must still succeed.
-func (b *build) chaosTrim() {
+// a forced trim of the cache before and after the C side of the cgo
+// packages is compiled, as a concurrent build's trim may run between this
+// build's lookup of a cache entry and its use: the C compile reads cgo's
+// generated files after the load looked them up, the backend reads the
+// runtime bitcode and the link reads the objects later, all by path. A
+// build must still succeed.
+func (b *build) chaosTrim(stage string) {
 	if cacheChaos != "trim" {
 		return
 	}
 	before, after, err := rootdir.TrimCache(b.cfg.Root, true)
-	b.logf("cache chaos: trim %d -> %d bytes (%v)", before, after, err)
+	b.logf("cache chaos: trim %d -> %d bytes (%v), %s", before, after, err, stage)
 }
