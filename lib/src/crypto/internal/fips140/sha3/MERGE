@@ -1,0 +1,9 @@
+sha3_marmot.go
+-keccakf.go
+-sha3_amd64.go
+-sha3_amd64.s
+-sha3_arm64.go
+-sha3_arm64.s
+-sha3_noasm.go
+-sha3_s390x.go
+-sha3_s390x.s

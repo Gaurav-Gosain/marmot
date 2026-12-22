@@ -743,6 +743,8 @@ void rt_sha1_block(uint32_t h[5], const uint8_t *p, intptr_t n);
 // crypto/md5 block function, as rt_sha256_block: portable C on every
 // target (gc's assembly is scalar too).
 void rt_md5_block(uint32_t h[4], const uint8_t *p, intptr_t n);
+// Keccak-f[1600] for SHA-3 and SHAKE, in little-endian lane order.
+void rt_keccak_f1600(uint64_t a[25]);
 // P-256 field arithmetic in the Montgomery domain for nistec/fiat on x86-64
 // and arm64 (p256.c): out = a*b, a*a, a+b, a-b mod p. Constant time.
 void rt_p256_mul(uint64_t out[4], const uint64_t a[4], const uint64_t b[4]);
