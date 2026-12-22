@@ -379,13 +379,19 @@ RT_API void rt_sha256_block(uint32_t h[8], const uint8_t *p, intptr_t n) {
 // scalar too (MD5 has no vector form for one stream).
 
 #define MD5_F(b, c, d) ((d) ^ ((b) & ((c) ^ (d))))
-#define MD5_G(b, c, d) ((c) ^ ((d) & ((b) ^ (c))))
-#define MD5_H(b, c, d) ((b) ^ (c) ^ (d))
+#define MD5_H(b, c, d) ((b) ^ ((c) ^ (d)))
 #define MD5_I(b, c, d) ((c) ^ ((b) | ~(d)))
 #define MD5_STEP(F, a, b, c, d, x, t, s) \
   do {                                   \
-    a += F(b, c, d) + (x) + (t);         \
+    a = (a + (x) + (t)) + F(b, c, d);    \
     a = ROL32(a, s) + b;                 \
+  } while (0)
+// Round 2: (b & d) and (c & ~d) have disjoint bits, so their OR equals their
+// sum. Adding (c & ~d) off the critical path leaves only (b & d) dependent on b.
+#define MD5_STEP_G(a, b, c, d, x, t, s)              \
+  do {                                               \
+    a = (a + (x) + (t) + ((c) & ~(d))) + ((b) & (d)); \
+    a = ROL32(a, s) + b;                             \
   } while (0)
 
 INLINE uint32_t le32(const uint8_t *p) {
@@ -395,10 +401,12 @@ INLINE uint32_t le32(const uint8_t *p) {
 }
 
 RT_API void rt_md5_block(uint32_t h[4], const uint8_t *p, intptr_t n) {
+  if (n < 64) return;
+  uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
   for (; n >= 64; n -= 64, p += 64) {
     uint32_t x[16];
     for (int i = 0; i < 16; i++) x[i] = le32(p + 4 * i);
-    uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
+    uint32_t a0 = a, b0 = b, c0 = c, d0 = d;
     MD5_STEP(MD5_F, a, b, c, d, x[0], 0xd76aa478, 7);
     MD5_STEP(MD5_F, d, a, b, c, x[1], 0xe8c7b756, 12);
     MD5_STEP(MD5_F, c, d, a, b, x[2], 0x242070db, 17);
@@ -415,22 +423,22 @@ RT_API void rt_md5_block(uint32_t h[4], const uint8_t *p, intptr_t n) {
     MD5_STEP(MD5_F, d, a, b, c, x[13], 0xfd987193, 12);
     MD5_STEP(MD5_F, c, d, a, b, x[14], 0xa679438e, 17);
     MD5_STEP(MD5_F, b, c, d, a, x[15], 0x49b40821, 22);
-    MD5_STEP(MD5_G, a, b, c, d, x[1], 0xf61e2562, 5);
-    MD5_STEP(MD5_G, d, a, b, c, x[6], 0xc040b340, 9);
-    MD5_STEP(MD5_G, c, d, a, b, x[11], 0x265e5a51, 14);
-    MD5_STEP(MD5_G, b, c, d, a, x[0], 0xe9b6c7aa, 20);
-    MD5_STEP(MD5_G, a, b, c, d, x[5], 0xd62f105d, 5);
-    MD5_STEP(MD5_G, d, a, b, c, x[10], 0x02441453, 9);
-    MD5_STEP(MD5_G, c, d, a, b, x[15], 0xd8a1e681, 14);
-    MD5_STEP(MD5_G, b, c, d, a, x[4], 0xe7d3fbc8, 20);
-    MD5_STEP(MD5_G, a, b, c, d, x[9], 0x21e1cde6, 5);
-    MD5_STEP(MD5_G, d, a, b, c, x[14], 0xc33707d6, 9);
-    MD5_STEP(MD5_G, c, d, a, b, x[3], 0xf4d50d87, 14);
-    MD5_STEP(MD5_G, b, c, d, a, x[8], 0x455a14ed, 20);
-    MD5_STEP(MD5_G, a, b, c, d, x[13], 0xa9e3e905, 5);
-    MD5_STEP(MD5_G, d, a, b, c, x[2], 0xfcefa3f8, 9);
-    MD5_STEP(MD5_G, c, d, a, b, x[7], 0x676f02d9, 14);
-    MD5_STEP(MD5_G, b, c, d, a, x[12], 0x8d2a4c8a, 20);
+    MD5_STEP_G(a, b, c, d, x[1], 0xf61e2562, 5);
+    MD5_STEP_G(d, a, b, c, x[6], 0xc040b340, 9);
+    MD5_STEP_G(c, d, a, b, x[11], 0x265e5a51, 14);
+    MD5_STEP_G(b, c, d, a, x[0], 0xe9b6c7aa, 20);
+    MD5_STEP_G(a, b, c, d, x[5], 0xd62f105d, 5);
+    MD5_STEP_G(d, a, b, c, x[10], 0x02441453, 9);
+    MD5_STEP_G(c, d, a, b, x[15], 0xd8a1e681, 14);
+    MD5_STEP_G(b, c, d, a, x[4], 0xe7d3fbc8, 20);
+    MD5_STEP_G(a, b, c, d, x[9], 0x21e1cde6, 5);
+    MD5_STEP_G(d, a, b, c, x[14], 0xc33707d6, 9);
+    MD5_STEP_G(c, d, a, b, x[3], 0xf4d50d87, 14);
+    MD5_STEP_G(b, c, d, a, x[8], 0x455a14ed, 20);
+    MD5_STEP_G(a, b, c, d, x[13], 0xa9e3e905, 5);
+    MD5_STEP_G(d, a, b, c, x[2], 0xfcefa3f8, 9);
+    MD5_STEP_G(c, d, a, b, x[7], 0x676f02d9, 14);
+    MD5_STEP_G(b, c, d, a, x[12], 0x8d2a4c8a, 20);
     MD5_STEP(MD5_H, a, b, c, d, x[5], 0xfffa3942, 4);
     MD5_STEP(MD5_H, d, a, b, c, x[8], 0x8771f681, 11);
     MD5_STEP(MD5_H, c, d, a, b, x[11], 0x6d9d6122, 16);
@@ -463,8 +471,9 @@ RT_API void rt_md5_block(uint32_t h[4], const uint8_t *p, intptr_t n) {
     MD5_STEP(MD5_I, d, a, b, c, x[11], 0xbd3af235, 10);
     MD5_STEP(MD5_I, c, d, a, b, x[2], 0x2ad7d2bb, 15);
     MD5_STEP(MD5_I, b, c, d, a, x[9], 0xeb86d391, 21);
-    h[0] += a, h[1] += b, h[2] += c, h[3] += d;
+    a += a0, b += b0, c += c0, d += d0;
   }
+  h[0] = a, h[1] = b, h[2] = c, h[3] = d;
 }
 
 // ---- SHA-1 (crypto/sha1) ----
