@@ -30,6 +30,6 @@
 // CHECK-DAG: gpu: kernel mathk on the GPU
 // CHECK-DAG: oob: gpu: kernel oob: index out of range or division by zero at main.mgo:44:2
 // Without a CUDA driver the same binary runs every kernel on the CPU, or
-// on darwin on Metal (the math line as above).
+// on darwin on Metal (the math line as above, and the trace names the GPU).
 // RUN: MARMOT_GPU_FAULT=nolib MARMOT_GPUTRACE=1 %t > %t.nolib 2> %t.nolib.err && if [ "$(uname -s)" = Darwin ]; then grep -v "^math differ" %t.nolib | diff - %S/Inputs/gpu_kernels.expected.metal; else diff %t.nolib %S/Inputs/gpu_kernels.expected; fi
-// RUN: ! grep -q " on the GPU" %t.nolib.err
+// RUN: if [ "$(uname -s)" = Darwin ]; then grep -q "gpu: kernel saxpy on the GPU" %t.nolib.err; else ! grep -q " on the GPU" %t.nolib.err; fi
