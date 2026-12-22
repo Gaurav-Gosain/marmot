@@ -98,6 +98,14 @@ func Use(root, p string) bool {
 	return err == nil
 }
 
+// UseDir is Use for a directory cache entry with a manifest (DirOK): it
+// marks the manifest, and a trim takes the files of a tree with a manifest
+// as one entry (entryGroups), so the whole tree stays. The manifest's time
+// may grow: it only has to be newer than the times it records.
+func UseDir(root, dir string) bool {
+	return Use(root, filepath.Join(dir, manifestName))
+}
+
 // BeginBuild registers a running build of the repository at root, so that
 // trims keep the cache files it uses for as long as it runs; the returned
 // function ends the registration. The build holds an flock on its
@@ -321,16 +329,35 @@ type entryGroup struct {
 // entryGroups groups the cache files by entry: the backend's files of one
 // key (backend/XX/KEY.o, KEY.pcln, KEY.t0parts, ...: an object without its
 // pc table fragment gave another executable than a clean build), and an
-// entry with its check file (P and P.ck). A build touches the files of an
+// entry with its check file (P and P.ck), and the files of a tree with a
+// manifest (cgo's generated files, build/cache/cgo/KEY): a build marks
+// only its manifest (UseDir), and a trim that left part of the tree made
+// the next build generate it again. A build touches the files of an
 // entry one after the other, so their times differ by a little, and a trim
 // that went file by file could stop between them.
 func entryGroups(dir string, entries []cacheEntry) []entryGroup {
 	backend := filepath.Join(dir, "backend") + string(filepath.Separator)
+	trees := map[string]bool{} // directories with a manifest
+	for _, e := range entries {
+		if filepath.Base(e.path) == manifestName {
+			trees[filepath.Dir(e.path)] = true
+		}
+	}
+	tree := func(p string) (string, bool) {
+		for d := filepath.Dir(p); len(d) > len(dir); d = filepath.Dir(d) {
+			if trees[d] {
+				return d, true
+			}
+		}
+		return "", false
+	}
 	index := map[string]int{}
 	var out []entryGroup
 	for _, e := range entries {
 		key := strings.TrimSuffix(e.path, ".ck")
-		if strings.HasPrefix(e.path, backend) {
+		if t, ok := tree(e.path); ok {
+			key = t + string(filepath.Separator)
+		} else if strings.HasPrefix(e.path, backend) {
 			d, name := filepath.Split(e.path)
 			k, _, _ := strings.Cut(name, ".")
 			key = d + k

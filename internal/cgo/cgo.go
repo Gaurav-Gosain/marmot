@@ -58,6 +58,10 @@ type Config struct {
 	Tags       []string // build tags
 	RealGOROOT string   // the Go toolchain whose cmd/cgo runs
 	CacheDir   string   // generated files go to CacheDir/<key>
+	// Root is the repository whose cache holds CacheDir: a hit is marked
+	// as used under its trim lock (rootdir.UseDir), as the C compile reads
+	// the files later. Empty: not marked.
+	Root string
 }
 
 // Package is a cgo package prepared for marmot.
@@ -187,7 +191,12 @@ func Prepare(cfg Config, dir, importPath string, files []string) (*Package, erro
 	p.CFLAGS = append(flags, "-I", dir, "-I", p.OutDir)
 
 	// rootdir.DirOK: a damaged directory (a file cut short or changed)
-	// is generated again and swapped in.
+	// is generated again and swapped in. A hit is marked as used first:
+	// a trim then either ran before (and DirOK sees the files gone) or
+	// keeps the whole directory for this build.
+	if cfg.Root != "" {
+		rootdir.UseDir(cfg.Root, p.OutDir)
+	}
 	if _, err := os.Stat(filepath.Join(p.OutDir, "done")); err != nil || !rootdir.DirOK(p.OutDir) {
 		if err := generate(cfg, bp, dir, importPath, flags, p.OutDir); err != nil {
 			return nil, err

@@ -211,7 +211,7 @@ func applyCgo(cfg Config, goroot string, roots []*packages.Package,
 	}
 	ccfg := cgo.Config{CC: cc, CCFlags: cfg.CCFlags, GOOS: cfg.GOOS, GOARCH: cfg.GOARCH,
 		Tags:       append([]string{"marmot", "purego", "noasm", "math_big_pure_go"}, cfg.Tags...),
-		RealGOROOT: realRoot, CacheDir: filepath.Join(cfg.Root, "build", "cache", "cgo")}
+		RealGOROOT: realRoot, CacheDir: filepath.Join(cfg.Root, "build", "cache", "cgo"), Root: cfg.Root}
 	type change struct {
 		p       *packages.Package
 		files   []string // CompiledGoFiles

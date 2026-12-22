@@ -270,3 +270,47 @@ func TestTrimKeepsEntryGroups(t *testing.T) {
 		t.Error("trimming removed the newest entry, which fits under the goal")
 	}
 }
+
+// A tree with a manifest (cgo's generated files) is one cache entry: a
+// build marks only its manifest (UseDir), and the trim keeps the whole
+// tree for the running build. Before, the trim took its files one by one
+// by their own old times, and the C compile that read them later failed.
+func TestTrimKeepsUsedTree(t *testing.T) {
+	root := t.TempDir()
+	tree := func(key string, n int) string {
+		dir := filepath.Join(CacheDir(root), "cgo", key)
+		for _, f := range []string{"a.cgo2.c", "_cgo_gotypes.go", "done"} {
+			oldEntry(t, root, filepath.Join("cgo", key, f), n)
+		}
+		if err := WriteManifest(dir); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-48 * time.Hour)
+		if err := os.Chtimes(filepath.Join(dir, manifestName), old, old); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	used, unused := tree("k1", 200<<10), tree("k2", 200<<10)
+	obj := oldEntry(t, root, "backend/ab/x.o", 600<<10)
+	end := BeginBuild(root)
+	defer end()
+	time.Sleep(10 * time.Millisecond) // the use comes after the build's start
+	if !UseDir(root, used) {
+		t.Fatal("UseDir: the tree is missing")
+	}
+	t.Setenv("MARMOT_CACHE_MAX_MB", "1")
+	if _, _, err := TrimCache(root, true); err != nil {
+		t.Fatal(err)
+	}
+	if !DirOK(used) {
+		t.Error("trimming removed files of a tree the running build uses")
+	}
+	if _, err := os.Stat(obj); err == nil {
+		t.Error("an old cache file over the cap stayed")
+	}
+	ents, _ := os.ReadDir(unused)
+	if len(ents) != 0 && len(ents) != 4 {
+		t.Errorf("trimming kept %d of the 4 files of an unused tree", len(ents))
+	}
+}
