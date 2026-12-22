@@ -961,12 +961,19 @@ void FuncGenX64::emitOp(Operation &op) {
       })
       .Case<LL::FMAOp>([&](auto f) {
         // No FMA instruction at x86-64-v2: the runtime's rt_fma (fma.c;
-        // builds do not link libm). The front end emits only the f64 form.
+        // builds do not link libm). The front end emits only the f64 form;
+        // an f32 one goes through rt_fma on its operands widened to f64
+        // (float32(math.FMA(float64(x), ...)) in Go), never fmaf.
         bool dbl = f.getType().isF64();
         getF(0, f.getA());
         getF(1, f.getB());
         getF(2, f.getC());
-        callSym(symName(dbl ? "rt_fma" : "fmaf"));
+        if (!dbl)
+          for (unsigned r = 0; r < 3; r++)
+            a.cvtss2sd(r, r);
+        callSym(symName("rt_fma"));
+        if (!dbl)
+          a.cvtsd2ss(0, 0);
         putF(0, f.getResult());
       })
       .Case<LL::FMulAddOp>([&](auto f) {

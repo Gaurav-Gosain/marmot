@@ -1,5 +1,5 @@
 // fma.c: rt_fma, x*y+z with one rounding, for x86-64 code without the FMA
-// instruction (before x86-64 v3). The compiler calls it for math.FMA in
+// instruction (before x86-64 v3) and for wasm, which has none. The compiler calls it for math.FMA in
 // baseline and v2 functions (backend CpuOps.cpp FmaCallPass, tier 0
 // MirX64.cpp and EmitX64.cpp); v3 copies use VFMADD. LLVM would call the C
 // library's fma, and builds do not link libm. A port of Go's math.FMA
@@ -7,7 +7,7 @@
 
 #include "internal.h"
 
-#if RT_ARCH_AMD64
+#if RT_ARCH_AMD64 || RT_ARCH_WASM32
 
 static const uint64_t uvinf = 0x7FF0000000000000ull;
 static const uint64_t frac_mask = (1ull << 52) - 1;
