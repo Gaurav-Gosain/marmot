@@ -1,6 +1,6 @@
-// parity.cjs: checks the output of the parity corpus of package gpu
-// (tests/mgo/run/parity) in the browser against its out.golden, which the
-// CPU device gives. Prints the lines that differ and the adapter.
+// parity.cjs: checks the output of a corpus of package gpu (tests/mgo/run/
+// parity or exact) in the browser against its out.golden, which the CPU
+// device gives. Prints the lines that differ and the adapter.
 //
 //   node tests/wasm/web/parity.cjs RUN.out out.golden
 //

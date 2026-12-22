@@ -6,8 +6,10 @@
 #
 #   sh tests/wasm/web/run.sh [MODE...]   modes: dev, release (default)
 #
-# The parity corpus of package gpu (tests/mgo/run/parity) runs on WebGPU and
-# must give the output of the CPU device.
+# The parity and exact corpora of package gpu (tests/mgo/run/parity and
+# tests/mgo/run/exact) run on WebGPU and must give the output of the CPU
+# device. With MARMOT_GPU_EXACT=1 the exact corpus checks every bit of
+# gpu.Sin and gpu.Cos.
 #
 # Environment: MARMOT_BIN, NODE, GO (for the gc build), CHROMIUM,
 # WEBGPU_ADAPTER (harness.mjs). A browser without WebGPU makes the compute
@@ -68,24 +70,26 @@ for mode in $modes; do
 			fail=1
 		fi
 	fi
-	# The parity corpus of package gpu: on WebGPU its output must equal the
-	# output of the CPU device (out.golden).
+	# The parity and exact corpora of package gpu: on WebGPU their output
+	# must equal the output of the CPU device (out.golden).
 	case $mode in release) flags=-release ;; *) flags= ;; esac
-	# shellcheck disable=SC2086
-	if MARMOT_MGO=1 "$MARMOT" build -target web $flags -o "$work/parity-$mode" ./tests/mgo/run/parity > "$work/parity-$mode.log" 2>&1; then
-		"$NODE" $H run "$work/parity-$mode" > "$work/parity.out" 2>&1
-		if "$NODE" tests/wasm/web/parity.cjs "$work/parity.out" tests/mgo/run/parity/out.golden > "$work/parity.check" 2>&1; then
-			echo "ok   parity $mode: same as out.golden, $(tail -1 "$work/parity.check")"
+	for c in parity exact; do
+		# shellcheck disable=SC2086
+		if MARMOT_MGO=1 "$MARMOT" build -target web $flags -o "$work/$c-$mode" ./tests/mgo/run/$c > "$work/$c-$mode.log" 2>&1; then
+			"$NODE" $H run "$work/$c-$mode" > "$work/$c.out" 2>&1
+			if "$NODE" tests/wasm/web/parity.cjs "$work/$c.out" tests/mgo/run/$c/out.golden > "$work/$c.check" 2>&1; then
+				echo "ok   $c $mode: same as out.golden, $(tail -1 "$work/$c.check")"
+			else
+				echo "FAIL $c $mode"
+				cat "$work/$c.check"
+				fail=1
+			fi
 		else
-			echo "FAIL parity $mode"
-			cat "$work/parity.check"
+			echo "FAIL $c $mode: build"
+			cat "$work/$c-$mode.log"
 			fail=1
 		fi
-	else
-		echo "FAIL parity $mode: build"
-		cat "$work/parity-$mode.log"
-		fail=1
-	fi
+	done
 	if build webgl ./tests/wasm/web/webgl "$mode"; then
 		"$NODE" $H run "$work/webgl-$mode" > "$work/webgl.out" 2>&1
 		if grep -q '"code": 0' "$work/webgl.out" && [ "$(grep -c '"ok: ' "$work/webgl.out")" = 3 ] && [ -f "$work/webgl-$mode/webgl.mjs" ]; then

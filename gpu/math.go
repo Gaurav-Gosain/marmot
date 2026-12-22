@@ -11,8 +11,10 @@ import (
 // float32, so the CPU device and CUDA give the same bits. Sqrt, Abs, Floor,
 // Ceil, Sin and Cos give the bits of package math. Exp, Log, Tanh and Pow
 // can differ from package math in the last bit of the float64 value where
-// math uses assembly, as on amd64. WebGPU and Metal compute them with the
-// GPU's own built in functions, some of them with less precision.
+// math uses assembly, as on amd64. WebGPU, Metal and Vulkan compute them
+// with the GPU's own built in functions, some of them with less precision.
+// With MARMOT_GPU_EXACT=1 (Exact), Sin and Cos run package kmath's integer
+// code there, which gives the bits of this code.
 
 func Sqrt(x float32) float32  { return float32(math.Sqrt(float64(x))) }
 func Abs(x float32) float32   { return float32(math.Abs(float64(x))) }

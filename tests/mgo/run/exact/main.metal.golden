@@ -1,0 +1,23 @@
+// Kernel trig, written by marmot gen.
+#include <metal_stdlib>
+using namespace metal;
+#pragma METAL fp contract(off)
+struct MgoParams {
+	uint p_x_len;
+	uint p_out_len;
+};
+static void mgo_fail(uint site, device atomic_uint* mgo_err) {
+	atomic_fetch_max_explicit(mgo_err, site, memory_order_relaxed);
+}
+static uint mgo_bc(uint i, uint n, uint site, device atomic_uint* mgo_err) {
+	if (i >= n) {
+		mgo_fail(site, mgo_err);
+		return 0u;
+	}
+	return i;
+}
+kernel void mgo_kernel(const device float* p_x [[buffer(0)]], device float* p_out [[buffer(1)]], constant MgoParams& mgo_u [[buffer(2)]], device atomic_uint* mgo_err [[buffer(3)]], uint3 mgo_gid [[thread_position_in_grid]], uint3 mgo_lid [[thread_position_in_threadgroup]], uint3 mgo_wid [[threadgroup_position_in_grid]], uint3 mgo_nwg [[threadgroups_per_grid]], uint3 mgo_wsize [[threads_per_threadgroup]]) {
+	uint v1_i = mgo_gid.x;
+	p_out[mgo_bc((2u * v1_i), mgo_u.p_out_len, 2u, mgo_err)] = precise::sin(p_x[mgo_bc(v1_i, mgo_u.p_x_len, 1u, mgo_err)]);
+	p_out[mgo_bc(((2u * v1_i) + 1u), mgo_u.p_out_len, 4u, mgo_err)] = precise::cos(p_x[mgo_bc(v1_i, mgo_u.p_x_len, 3u, mgo_err)]);
+}

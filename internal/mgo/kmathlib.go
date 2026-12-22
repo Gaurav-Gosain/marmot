@@ -114,7 +114,7 @@ func kmathFunc(name string) (*libFunc, error) {
 		}
 	}
 	if res := d.Type.Results; res == nil || len(res.List) != 1 || len(res.List[0].Names) > 1 {
-		g.errorf(d, "a kmath function has one result")
+		g.errorf(d, "a kernel calls kmath functions with one result only")
 	} else if t, ok := g.valueType(res.List[0].Type, g.typeOf(res.List[0].Type)); ok {
 		lf.ret = t.scalar
 	}
@@ -122,7 +122,7 @@ func kmathFunc(name string) (*libFunc, error) {
 		lf.body = append(pre, g.block(d.Body.List)...)
 	}
 	if g.help["mgo_fail"] {
-		g.errorf(d, "a kmath function has no run time checks")
+		g.errorf(d, "a kernel calls kmath functions without run time checks only")
 	}
 	if len(g.errs) > 0 {
 		e := g.errs[0]

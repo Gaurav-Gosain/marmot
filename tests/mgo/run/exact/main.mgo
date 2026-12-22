@@ -1,0 +1,72 @@
+// The exact corpus: with MARMOT_GPU_EXACT=1, gpu.Sin and gpu.Cos give the
+// CPU device's bits on every device (package kmath's integer code). The
+// inputs cover every float32 exponent with both signs: subnormals, the
+// largest values, infinities and NaNs. Without the switch only the CPU
+// device is checked, since Metal, Vulkan and WebGPU then use their own
+// functions.
+package main
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/Gaurav-Gosain/marmot/gpu"
+)
+
+const block = 256
+
+kernel func trig(t gpu.Thread, x []float32, out []float32) {
+	i := t.Global.X
+	out[2*i] = gpu.Sin(x[i])
+	out[2*i+1] = gpu.Cos(x[i])
+}
+
+// inputs are 64 mantissas for each exponent and sign.
+func inputs() []float32 {
+	var xs []float32
+	for e := uint32(0); e < 256; e++ {
+		for k := uint32(0); k < 64; k++ {
+			m := (k * 0x2f0b1) & 0x7fffff
+			switch k {
+			case 0:
+				m = 0
+			case 1:
+				m = 0x7fffff
+			case 2:
+				m = 1
+			}
+			b := e<<23 | m
+			xs = append(xs, math.Float32frombits(b), math.Float32frombits(b|1<<31))
+		}
+	}
+	return xs
+}
+
+func main() {
+	xs := inputs()
+	g, c := make([]float32, 2*len(xs)), make([]float32, 2*len(xs))
+	grid := gpu.Grid{X: uint32(len(xs) / block)}
+	<-gpu.Launch(trig, grid, gpu.Block{X: block}, xs, g)
+	<-gpu.LaunchOn(gpu.CPU(), trig, grid, gpu.Block{X: block}, xs, c)
+	fmt.Println("trig inputs:", len(xs))
+	// The CPU device's results: the same bits as Go's code on any machine.
+	h := uint32(2166136261)
+	for _, v := range c {
+		h = (h ^ math.Float32bits(v)) * 16777619
+	}
+	fmt.Printf("cpu checksum: %08x\n", h)
+	dev := gpu.Default().Name()
+	bad := 0
+	if gpu.Exact || dev == "cpu" {
+		for i := range g {
+			if math.Float32bits(g[i]) != math.Float32bits(c[i]) {
+				if bad++; bad <= 5 {
+					name := [2]string{"sin", "cos"}[i%2]
+					fmt.Printf("%s %#x on %s: %#x, want %#x\n", name, math.Float32bits(xs[i/2]), dev,
+						math.Float32bits(g[i]), math.Float32bits(c[i]))
+				}
+			}
+		}
+	}
+	fmt.Println("sin and cos differ from the CPU device:", bad)
+}

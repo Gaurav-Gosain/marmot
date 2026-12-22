@@ -1,0 +1,144 @@
+  OpCapability 1
+  OpCapability 4466
+  OpCapability 4467
+  %glsl = OpExtInstImport "GLSL.std.450"
+  OpMemoryModel 0 1
+  OpEntryPoint 5 %main "main" %p_x %p_out %mgo_u %mgo_err %mgo_Global
+  OpExecutionMode %main 17 1 1 1
+  OpExecutionMode %main 4461 32
+  OpExecutionMode %main 4462 32
+  OpName %p_x "p_x"
+  OpName %p_out "p_out"
+  OpName %mgo_u "mgo_u"
+  OpName %mgo_err "mgo_err"
+  OpName %main "main"
+  OpName %v1_i "v1_i"
+  OpName %mgo_Global "mgo_Global"
+  OpDecorate %7 6 4
+  OpDecorate %8 2
+  OpMemberDecorate %8 0 35 0
+  OpDecorate %p_x 34 0
+  OpDecorate %p_x 33 0
+  OpDecorate %p_x 24
+  OpDecorate %11 2
+  OpMemberDecorate %11 0 35 0
+  OpDecorate %p_out 34 0
+  OpDecorate %p_out 33 1
+  OpMemberDecorate %14 0 35 0
+  OpMemberDecorate %14 1 35 4
+  OpDecorate %14 2
+  OpDecorate %mgo_u 34 0
+  OpDecorate %mgo_u 33 2
+  OpDecorate %17 2
+  OpMemberDecorate %17 0 35 0
+  OpDecorate %mgo_err 34 0
+  OpDecorate %mgo_err 33 3
+  OpDecorate %20 1 0
+  OpDecorate %21 1 1
+  OpDecorate %22 1 2
+  OpDecorate %mgo_wsize 11 25
+  OpDecorate %mgo_Global 11 28
+  %void = OpTypeVoid
+  %bool = OpTypeBool
+  %int = OpTypeInt 32 1
+  %uint = OpTypeInt 32 0
+  %float = OpTypeFloat 32
+  %7 = OpTypeRuntimeArray %float
+  %8 = OpTypeStruct %7
+  %10 = OpTypePointer 12 %8
+  %p_x = OpVariable %10 12
+  %11 = OpTypeStruct %7
+  %13 = OpTypePointer 12 %11
+  %p_out = OpVariable %13 12
+  %14 = OpTypeStruct %uint %uint
+  %16 = OpTypePointer 2 %14
+  %mgo_u = OpVariable %16 2
+  %17 = OpTypeStruct %uint
+  %19 = OpTypePointer 12 %17
+  %mgo_err = OpVariable %19 12
+  %20 = OpSpecConstant %uint 1
+  %21 = OpSpecConstant %uint 1
+  %22 = OpSpecConstant %uint 1
+  %24 = OpTypeVector %uint 3
+  %mgo_wsize = OpSpecConstantComposite %24 %20 %21 %22
+  %28 = OpTypePointer 7 %uint
+  %30 = OpTypePointer 1 %24
+  %mgo_Global = OpVariable %30 1
+  %33 = OpConstant %uint 2
+  %36 = OpTypePointer 2 %uint
+  %37 = OpConstant %uint 1
+  %43 = OpTypePointer 12 %uint
+  %44 = OpConstant %uint 0
+  %48 = OpTypePointer 12 %float
+  %71 = OpConstant %uint 4
+  %82 = OpConstant %uint 3
+  %88 = OpTypeFunction %void
+%main = OpFunction %void 0 %88
+%26 = OpLabel
+  %v1_i = OpVariable %28 7
+  %31 = OpLoad %24 %mgo_Global
+  %32 = OpCompositeExtract %uint %31 0
+  OpStore %v1_i %32
+  %34 = OpLoad %uint %v1_i
+  %35 = OpIMul %uint %33 %34
+  %38 = OpAccessChain %36 %mgo_u %37
+  %39 = OpLoad %uint %38
+  %40 = OpULessThan %bool %35 %39
+  OpSelectionMerge %42 0
+  OpBranchConditional %40 %42 %41
+%41 = OpLabel
+  %45 = OpAccessChain %43 %mgo_err %44
+  %46 = OpAtomicUMax %uint %45 %37 %44 %33
+  OpBranch %42
+%42 = OpLabel
+  %47 = OpSelect %uint %40 %35 %44
+  %49 = OpAccessChain %48 %p_out %44 %47
+  %50 = OpLoad %uint %v1_i
+  %51 = OpAccessChain %36 %mgo_u %44
+  %52 = OpLoad %uint %51
+  %53 = OpULessThan %bool %50 %52
+  OpSelectionMerge %55 0
+  OpBranchConditional %53 %55 %54
+%54 = OpLabel
+  %56 = OpAccessChain %43 %mgo_err %44
+  %57 = OpAtomicUMax %uint %56 %37 %44 %37
+  OpBranch %55
+%55 = OpLabel
+  %58 = OpSelect %uint %53 %50 %44
+  %59 = OpAccessChain %48 %p_x %44 %58
+  %60 = OpLoad %float %59
+  %61 = OpExtInst %float %glsl 13 %60
+  OpStore %49 %61
+  %62 = OpLoad %uint %v1_i
+  %63 = OpIMul %uint %33 %62
+  %64 = OpIAdd %uint %63 %37
+  %65 = OpAccessChain %36 %mgo_u %37
+  %66 = OpLoad %uint %65
+  %67 = OpULessThan %bool %64 %66
+  OpSelectionMerge %69 0
+  OpBranchConditional %67 %69 %68
+%68 = OpLabel
+  %70 = OpAccessChain %43 %mgo_err %44
+  %72 = OpAtomicUMax %uint %70 %37 %44 %71
+  OpBranch %69
+%69 = OpLabel
+  %73 = OpSelect %uint %67 %64 %44
+  %74 = OpAccessChain %48 %p_out %44 %73
+  %75 = OpLoad %uint %v1_i
+  %76 = OpAccessChain %36 %mgo_u %44
+  %77 = OpLoad %uint %76
+  %78 = OpULessThan %bool %75 %77
+  OpSelectionMerge %80 0
+  OpBranchConditional %78 %80 %79
+%79 = OpLabel
+  %81 = OpAccessChain %43 %mgo_err %44
+  %83 = OpAtomicUMax %uint %81 %37 %44 %82
+  OpBranch %80
+%80 = OpLabel
+  %84 = OpSelect %uint %78 %75 %44
+  %85 = OpAccessChain %48 %p_x %44 %84
+  %86 = OpLoad %float %85
+  %87 = OpExtInst %float %glsl 14 %86
+  OpStore %74 %87
+  OpReturn
+OpFunctionEnd

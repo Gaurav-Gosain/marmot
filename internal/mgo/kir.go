@@ -911,7 +911,7 @@ func (g *kernelGen) binary(n ast.Node, op token.Token, x, y kExpr, xt, yt types.
 	switch op {
 	case token.QUO, token.REM:
 		if xs == kU64 {
-			g.errorf(n, "kmath code cannot divide a uint64")
+			g.errorf(n, "a kernel cannot divide a uint64 (package kmath)")
 			return nil
 		}
 		if xs == kI32 || xs == kU32 {
@@ -1095,6 +1095,9 @@ func (g *kernelGen) call(c *ast.CallExpr) kExpr {
 			return nil
 		}
 		from, _ := g.scalar(g.typeOf(c.Args[0]))
+		if from == kU64 || to.scalar == kU64 {
+			g.help["mgo_u64"] = true // WGSL: mgo_i64
+		}
 		return kConvert{to: to, x: g.expr(c.Args[0]), from: from}
 	}
 	switch {
@@ -1117,7 +1120,7 @@ func (g *kernelGen) call(c *ast.CallExpr) kExpr {
 		if f, ok := g.info.Uses[id].(*types.Func); ok {
 			res := f.Type().(*types.Signature).Results()
 			if res.Len() != 1 {
-				g.errorf(c, "a kmath function has one result")
+				g.errorf(c, "a kernel calls kmath functions with one result only")
 				return nil
 			}
 			t, msg := g.scalar(res.At(0).Type())
