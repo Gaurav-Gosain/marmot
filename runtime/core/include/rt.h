@@ -749,6 +749,17 @@ void rt_p256_mul(uint64_t out[4], const uint64_t a[4], const uint64_t b[4]);
 void rt_p256_sqr(uint64_t out[4], const uint64_t a[4]);
 void rt_p256_add(uint64_t out[4], const uint64_t a[4], const uint64_t b[4]);
 void rt_p256_sub(uint64_t out[4], const uint64_t a[4], const uint64_t b[4]);
+// The leaf functions of Go's assembly P-256 path (p256_asm.go), with the
+// contracts of p256_asm_*.s. A point is 12 limbs (x, y, z), an affine point 8.
+void rt_p256_from_mont(uint64_t res[4], const uint64_t in[4]);
+void rt_p256_neg_cond(uint64_t val[4], int64_t cond);
+void rt_p256_mov_cond(uint64_t res[12], const uint64_t a[12], const uint64_t b[12], int64_t cond);
+void rt_p256_select(uint64_t res[12], const uint64_t table[16][12], int64_t idx);
+void rt_p256_select_affine(uint64_t res[8], const uint64_t table[32][8], int64_t idx);
+void rt_p256_point_double(uint64_t res[12], const uint64_t in[12]);
+int64_t rt_p256_point_add(uint64_t res[12], const uint64_t in1[12], const uint64_t in2[12]);
+void rt_p256_point_add_affine(uint64_t res[12], const uint64_t in1[12], const uint64_t in2[8], int64_t sign,
+                              int64_t sel, int64_t zero);
 // hash/crc32 Update for kind 0 (IEEE) or 1 (Castagnoli): crc in and out in
 // the public form (the function inverts). ARMv8 CRC32 instructions on
 // arm64; PCLMULQDQ folding and the SSE4.2 crc32 instruction on x86-64 when
