@@ -1338,7 +1338,14 @@ func (f *funcGen) rtcall(name string, args ...string) string {
 	if fn == nil {
 		f.fail(token.NoPos, "runtime function %s is missing from lib/src/runtime", name)
 	}
+	skip := f.m.p.opts.Race && raceMapCall[name] && raceRuntimeFunc(f.fn)
+	if skip {
+		f.rtcall("raceSkip", f.constInt(1, mlir.I32))
+	}
 	r := f.directCall(fn, args)
+	if skip {
+		f.rtcall("raceSkip", f.constInt(-1, mlir.I32))
+	}
 	if optWB && allocResult[name] {
 		// Its result was allocated during the call: like newobject's, a
 		// store of it needs no card (wb.go).

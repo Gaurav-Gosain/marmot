@@ -2,6 +2,7 @@ package codegen
 
 import (
 	"go/token"
+	"go/types"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -52,6 +53,58 @@ func raceInstrumented(fn *ssa.Function) bool {
 		return false
 	}
 	return !strings.HasPrefix(path, "runtime/internal/") && !strings.HasPrefix(path, "internal/runtime/")
+}
+
+// raceMapCall names the runtime map functions that annotate the map header
+// as a read or a write of the program (map.go), as gc's racereadpc and
+// racewritepc in its map functions.
+var raceMapCall = map[string]bool{
+	"mapaccess1": true, "mapaccess2": true, "mapassign": true, "mapdelete": true,
+	"maplen": true, "mapclear": true, "mapiterstart": true, "mapiternext": true,
+	"mapaccess1_fast32": true, "mapaccess2_fast32": true, "mapassign_fast32": true, "mapdelete_fast32": true,
+	"mapaccess1_fast64": true, "mapaccess2_fast64": true, "mapassign_fast64": true, "mapdelete_fast64": true,
+	"mapaccess1_fast128": true, "mapaccess2_fast128": true, "mapassign_fast128": true, "mapdelete_fast128": true,
+	"mapaccess1_faststr": true, "mapaccess2_faststr": true, "mapassign_faststr": true, "mapdelete_faststr": true,
+	"mapaccess_faststr_bytes": true, "mapkeys_faststr": true, "mapentries_faststr": true,
+	"mapassign_faststr_bytes": true,
+}
+
+// raceRuntimeFunc reports whether fn belongs to the runtime. Under -race, a
+// map operation of the runtime runs between raceSkip(1) and raceSkip(-1):
+// the runtime keeps its own tables in Go maps (weak pointers, pins, synctest
+// associations, finalizers) under runtime locks, which the race detector
+// does not see, so the annotations of map.go would report those maps as
+// racing. gc's runtime keeps such tables in specials and other structures
+// that make no annotations. A map operation of any other package, sync and
+// internal/godebugs included, stays annotated, as in gc. So does a runtime
+// function with a map parameter (syscall.runtimeClearenv reads syscall's
+// env map): its maps belong to the caller.
+func raceRuntimeFunc(fn *ssa.Function) bool {
+	if fn == nil {
+		return false
+	}
+	if o := fn.Origin(); o != nil {
+		fn = o
+	}
+	var path string
+	switch {
+	case fn.Pkg != nil && fn.Pkg.Pkg != nil:
+		path = fn.Pkg.Pkg.Path()
+	case fn.Object() != nil && fn.Object().Pkg() != nil:
+		path = fn.Object().Pkg().Path()
+	default:
+		return false
+	}
+	if path != "runtime" && !strings.HasPrefix(path, "runtime/internal/") && !strings.HasPrefix(path, "internal/runtime/") {
+		return false
+	}
+	params := fn.Signature.Params()
+	for i := 0; i < params.Len(); i++ {
+		if _, ok := params.At(i).Type().Underlying().(*types.Map); ok {
+			return false
+		}
+	}
+	return true
 }
 
 // raceAtomicsOnly reports whether -race keeps only the atomic operations of
