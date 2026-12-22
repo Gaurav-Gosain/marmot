@@ -10,7 +10,10 @@ const fs = require("fs");
 const [outFile, goldenFile] = process.argv.slice(2);
 const text = fs.readFileSync(outFile, "utf8");
 const r = JSON.parse(text.slice(text.indexOf("{")));
-const got = r.lines || [];
+// Lines the program wrote to stderr ("stderr: " first) are not in
+// out.golden: they are printed after the check.
+const all = r.lines || [];
+const got = all.filter((l) => !l.startsWith("stderr: "));
 const want = fs.readFileSync(goldenFile, "utf8").trimEnd().split("\n");
 let bad = 0;
 for (let i = 0; i < Math.max(got.length, want.length); i++) {
@@ -21,5 +24,6 @@ if (r.code !== 0) {
   console.log("exit code " + r.code + (r.error ? ": " + r.error : ""));
   bad++;
 }
+for (const l of all) if (l.startsWith("stderr: ")) console.log(l);
 console.log("adapter " + r.adapter);
 process.exit(bad ? 1 : 0);

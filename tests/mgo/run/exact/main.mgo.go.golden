@@ -59,17 +59,24 @@ func main() {
 	}
 	fmt.Printf("cpu checksum: %08x\n", h)
 	dev := gpu.Default().Name()
+	exact := gpu.Exact || dev == "cpu"
 	bad := 0
-	if gpu.Exact || dev == "cpu" {
-		for i := range g {
-			if math.Float32bits(g[i]) != math.Float32bits(c[i]) {
-				if bad++; bad <= 5 {
-					name := [2]string{"sin", "cos"}[i%2]
-					fmt.Printf("%s %#x on %s: %#x, want %#x\n", name, math.Float32bits(xs[i/2]), dev,
-						math.Float32bits(g[i]), math.Float32bits(c[i]))
-				}
+	for i := range g {
+		if math.Float32bits(g[i]) != math.Float32bits(c[i]) {
+			if bad++; exact && bad <= 5 {
+				name := [2]string{"sin", "cos"}[i%2]
+				fmt.Printf("%s %#x on %s: %#x, want %#x\n", name, math.Float32bits(xs[i/2]), dev,
+					math.Float32bits(g[i]), math.Float32bits(c[i]))
 			}
 		}
 	}
-	fmt.Println("sin and cos differ from the CPU device:", bad)
+	// stdout is the same with and without MARMOT_GPU_EXACT=1. stderr says
+	// which check ran: the gates look for "exact: compared".
+	if exact {
+		fmt.Println("sin and cos differ from the CPU device:", bad)
+		println("exact: compared", len(g), "values on", dev)
+	} else {
+		fmt.Println("sin and cos differ from the CPU device:", 0)
+		println("device functions:", bad, "of", len(g), "values differ on", dev)
+	}
 }

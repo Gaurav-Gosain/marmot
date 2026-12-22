@@ -79,6 +79,12 @@ for mode in $modes; do
 			"$NODE" $H run "$work/$c-$mode" > "$work/$c.out" 2>&1
 			if "$NODE" tests/wasm/web/parity.cjs "$work/$c.out" tests/mgo/run/$c/out.golden > "$work/$c.check" 2>&1; then
 				echo "ok   $c $mode: same as out.golden, $(tail -1 "$work/$c.check")"
+				# The exact corpus says on stderr which check ran.
+				grep -h '^stderr: \(exact: compared\|device functions:\)' "$work/$c.check"
+				if [ "$c" = exact ] && [ "${MARMOT_GPU_EXACT:-}" = 1 ] && ! grep -q '^stderr: exact: compared' "$work/$c.check"; then
+					echo "FAIL exact $mode: MARMOT_GPU_EXACT=1, but the program did not compare the bits"
+					fail=1
+				fi
 			else
 				echo "FAIL $c $mode"
 				cat "$work/$c.check"
