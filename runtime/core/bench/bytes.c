@@ -41,8 +41,10 @@ void marmot_main(void) {
   BENCH("hex decode 1MiB", n, 500, rt_hex_decode((uint8_t *)ub, hx, n));
   BENCH("crc32 IEEE 1MiB", n, 500, rt_crc32_update(1, (const uint8_t *)buf, n, 0));
   BENCH("crc32 Castagnoli 1MiB", n, 500, rt_crc32_update(1, (const uint8_t *)buf, n, 1));
+  uint32_t hmd5[4] = {0};
   uint32_t h256[8] = {0};
   uint64_t h512[8] = {0};
+  BENCH("md5 blocks 1MiB", n, 200, (rt_md5_block(hmd5, (const uint8_t *)buf, n), hmd5[0]));
   BENCH("sha256 blocks 1MiB", n, 200, (rt_sha256_block(h256, (const uint8_t *)buf, n), h256[0]));
   BENCH("sha512 blocks 1MiB", n, 200, (rt_sha512_block(h512, (const uint8_t *)buf, n), h512[0]));
   uint8_t rk[240], ctr[16] = {0}, hk[16] = {1}, y[16] = {0};

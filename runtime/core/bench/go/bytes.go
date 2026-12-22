@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/md5"
 	"crypto/sha256"
 	"crypto/sha512"
 	"fmt"
@@ -69,6 +70,8 @@ func main() {
 	ctab := crc32.MakeTable(crc32.Castagnoli)
 	bench("crc32 IEEE 1MiB", n, 500, func() int { return int(crc32.ChecksumIEEE(buf)) })
 	bench("crc32 Castagnoli 1MiB", n, 500, func() int { return int(crc32.Checksum(buf, ctab)) })
+	hmd5 := md5.New()
+	bench("md5 blocks 1MiB", n, 200, func() int { hmd5.Write(buf); return 0 })
 	h256 := sha256.New()
 	bench("sha256 blocks 1MiB", n, 200, func() int { h256.Write(buf); return 0 })
 	h512 := sha512.New()
