@@ -319,7 +319,7 @@ func answerGPU(typed []Typed, sites []Site, res map[Site]Result) {
 			}
 			at := t.Fset.Position(fd.Pos())
 			if s, ok := kernels[cleanPath(at.Filename)+" "+kernelPrefix+fd.Name.Name]; ok {
-				res[s] = Result{Kernel: emitKernel(t.Fset, t.Info, fd, metalBuild(t.Pkg), vulkanBuild(t.Pkg))}
+				res[s] = Result{Kernel: emitKernel(t.Fset, t.Info, fd, metalBuild(t.Pkg), vulkanBuild(t.Pkg), exactBuild(t.Pkg))}
 			}
 		}
 	}

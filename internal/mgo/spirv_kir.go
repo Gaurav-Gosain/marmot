@@ -114,6 +114,7 @@ type spvGen struct {
 	globals []spvID // the entry point's interface
 	fdiv    spvID
 	fsqrt   spvID
+	libs    map[string]spvID // the kmath functions by printed name
 }
 
 type spvValue struct {
@@ -160,6 +161,10 @@ func (g *kernelGen) spirvModule(r *KernelResult) ([]uint32, string) {
 		m.name(v, sh.name)
 		s.vars[sh.name] = spvVar{v, sh.t, spvWorkgroup}
 		s.globals = append(s.globals, v)
+	}
+	s.libs = map[string]spvID{}
+	for _, l := range g.libs {
+		s.libFunc(l)
 	}
 	main := m.id()
 	m.name(main, "main")
@@ -395,6 +400,9 @@ func (s *spvGen) lit(l kLit, want kScalar) (spvID, kType) {
 	case kU32:
 		x, _ := constant.Uint64Val(constant.ToInt(l.v))
 		bits = uint32(x)
+	case kU64:
+		x, _ := constant.Uint64Val(constant.ToInt(l.v))
+		return s.m.constU64(x), kType{scalar: t}
 	default:
 		x, _ := constant.Int64Val(constant.ToInt(l.v))
 		bits = uint32(int32(x))
@@ -458,6 +466,19 @@ func (s *spvGen) expr(e kExpr, want kScalar) (spvID, kType) {
 	case kBitcastU32:
 		x, _ := s.expr(e.x, kI32)
 		return s.op(opBitcast, u, x), kType{scalar: kU32}
+	case kBitsF32:
+		x, _ := s.expr(e.x, kF32)
+		return s.op(opBitcast, u, x), kType{scalar: kU32}
+	case kFromBits:
+		x, _ := s.expr(e.x, kU32)
+		return s.op(opBitcast, m.tF32(), x), kType{scalar: kF32}
+	case kCall:
+		args := []any{s.libs[e.name]}
+		for _, a := range e.args {
+			x, _ := s.expr(a, kNone)
+			args = append(args, x)
+		}
+		return s.op(opFunctionCall, m.scalar(e.t), args...), kType{scalar: e.t}
 	case kUnary:
 		x, t := s.expr(e.x, e.t)
 		switch e.op {
@@ -560,8 +581,12 @@ func (s *spvGen) peekType(e kExpr) (bool, kScalar) {
 		return true, e.t
 	case kConvert:
 		return true, e.to.scalar
-	case kMath:
+	case kMath, kFromBits:
 		return true, kF32
+	case kBitsF32:
+		return true, kU32
+	case kCall:
+		return true, e.t
 	}
 	return false, kNone
 }
@@ -581,6 +606,12 @@ func (s *spvGen) convert(x spvID, from, to kScalar) spvID {
 		return s.op(opConvertSToF, t, x)
 	case from == kU32 && to == kF32:
 		return s.op(opConvertUToF, t, x)
+	case from == kI32 && to == kU64:
+		return s.op(opSConvert, t, x) // sign extension, as Go converts
+	case from == kU32 && to == kU64, from == kU64 && to == kU32:
+		return s.op(opUConvert, t, x)
+	case from == kU64 && to == kI32:
+		return s.op(opBitcast, t, s.op(opUConvert, m.tInt(false), x))
 	}
 	return s.op(opBitcast, t, x)
 }
@@ -744,17 +775,30 @@ func (s *spvGen) shift(e kShift) (spvID, kType) {
 	if e.k >= 0 {
 		return s.op(o, t, x, m.constU(uint32(e.k))), kType{scalar: e.t}
 	}
+	width := uint32(32)
+	if e.t == kU64 {
+		width = 64
+	}
 	n, nt := s.expr(e.n, kU32)
-	if nt.scalar != kU32 {
+	switch nt.scalar {
+	case kU64: // 2^32 or more is a count of the width or more
+		big := s.op(opUGreaterThanEqual, m.tBool(), n, m.constU64(uint64(width)))
+		n = s.op(opSelect, u, big, m.constU(width), s.op(opUConvert, u, n))
+	case kU32:
+	default:
 		n = s.op(opBitcast, u, n)
 	}
-	c := s.ext(u, glslUMin, n, m.constU(31))
+	c := s.ext(u, glslUMin, n, m.constU(width-1))
 	r := s.op(o, t, x, c)
 	if e.right && e.t == kI32 {
 		return r, kType{scalar: e.t}
 	}
-	big := s.op(opUGreaterThanEqual, m.tBool(), n, m.constU(32))
-	return s.op(opSelect, t, big, m.constOf(e.t, 0), r), kType{scalar: e.t}
+	zero := m.constOf(e.t, 0)
+	if e.t == kU64 {
+		zero = m.constU64(0)
+	}
+	big := s.op(opUGreaterThanEqual, m.tBool(), n, m.constU(width))
+	return s.op(opSelect, t, big, zero, r), kType{scalar: e.t}
 }
 
 func (s *spvGen) atomic(e kAtomic) (spvID, kType) {
@@ -900,7 +944,12 @@ func (s *spvGen) stmt(st kStmt) {
 	case kContinue:
 		s.branch(s.loops[len(s.loops)-1].cont)
 	case kReturn:
-		s.f.body.add(opReturn, 0, 0)
+		if st.x != nil {
+			x, _ := s.expr(st.x, kNone)
+			s.f.body.add(opReturnValue, 0, 0, x)
+		} else {
+			s.f.body.add(opReturn, 0, 0)
+		}
 		s.f.open = false
 	case kBarrier:
 		w := m.constU(2) // Workgroup
@@ -1030,4 +1079,40 @@ func (s *spvGen) fsqrtFn() spvID {
 		return s.op(opSelect, f, special, x, s.op(opSelect, f, neg, nan, res))
 	})
 	return s.fsqrt
+}
+
+// libFunc writes the kmath function l. Its parameters are values (lets);
+// its body copies each to a variable first.
+func (s *spvGen) libFunc(l *libFunc) {
+	m := s.m
+	fn := m.id()
+	m.name(fn, l.name)
+	s.libs[l.name] = fn
+	saved, savedLets, savedVars, savedLoops := s.f, s.lets, s.vars, s.loops
+	s.f, s.lets, s.vars, s.loops = &spvFunc{}, map[string]spvValue{}, map[string]spvVar{}, nil
+	ret := m.scalar(l.ret)
+	var ps []spvID
+	for _, p := range l.params {
+		ps = append(ps, m.scalar(p.t))
+	}
+	var head spvSection
+	head.add(opFunction, ret, fn, spvLit(0), m.tFunc(ret, ps...))
+	for _, p := range l.params {
+		a := m.id()
+		head.add(opFunctionParameter, m.scalar(p.t), a)
+		m.textName[a] = p.name
+		s.lets[p.name] = spvValue{a, kType{scalar: p.t}}
+	}
+	entry := m.id()
+	head.add(opLabel, 0, entry)
+	s.f.label, s.f.open = entry, true
+	s.block(l.body)
+	if s.f.open {
+		s.f.body.add(opUnreachable, 0, 0) // Go ends each path with a return
+	}
+	sec := append(head, s.f.vars...)
+	sec = append(sec, s.f.body...)
+	sec.add(opFunctionEnd, 0, 0)
+	m.funcs = append(m.funcs, sec...)
+	s.f, s.lets, s.vars, s.loops = saved, savedLets, savedVars, savedLoops
 }

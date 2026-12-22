@@ -52,6 +52,8 @@ func (s kScalar) msl() string {
 		return "float"
 	case kBool:
 		return "bool"
+	case kU64:
+		return "ulong"
 	}
 	return ""
 }
@@ -95,6 +97,9 @@ func mslLit(l kLit) string {
 	case kU32:
 		x, _ := constant.Uint64Val(constant.ToInt(v))
 		return strconv.FormatUint(x, 10) + "u"
+	case kU64:
+		x, _ := constant.Uint64Val(constant.ToInt(v))
+		return fmt.Sprintf("%#xul", x)
 	}
 	x, _ := constant.Int64Val(constant.ToInt(v))
 	if x == math.MinInt32 {
@@ -157,11 +162,23 @@ func mslExpr(e kExpr) string {
 		return strconv.FormatUint(e.n, 10) + "u"
 	case kBitcastU32:
 		return "as_type<uint>(" + mslExpr(e.x) + ")"
+	case kBitsF32:
+		return "as_type<uint>(" + mslExpr(e.x) + ")"
+	case kFromBits:
+		return "as_type<float>(" + mslExpr(e.x) + ")"
+	case kCall:
+		args := make([]string, len(e.args))
+		for i, a := range e.args {
+			args[i] = mslExpr(a)
+		}
+		return e.name + "(" + strings.Join(args, ", ") + ")"
 	case kUnary:
 		x := mslExpr(e.x)
 		switch e.op {
 		case token.SUB:
 			switch {
+			case e.t == kU64:
+				return "(0ul - " + x + ")"
 			case e.u32:
 				return "(0u - " + x + ")"
 			case e.t == kI32:
@@ -208,12 +225,18 @@ func mslExpr(e kExpr) string {
 		if e.signed {
 			cnt = "as_type<uint>(" + mslExpr(e.n) + ")"
 		}
+		if e.wide {
+			cnt = "mgo_cnt64(" + mslExpr(e.n) + ")"
+		}
 		fn := "mgo_shl_"
 		if e.right {
 			fn = "mgo_shr_"
 		}
-		return fmt.Sprintf("%s%s(%s, %s)", fn, e.t.wgsl(), x, cnt)
+		return fmt.Sprintf("%s%s(%s, %s)", fn, e.t.name(), x, cnt)
 	case kConvert:
+		if e.from == kU64 && e.to.scalar == kI32 {
+			return "as_type<int>(uint(" + mslExpr(e.x) + "))"
+		}
 		return fmt.Sprintf("%s(%s)", e.to.msl(), mslExpr(e.x))
 	case kMinMax:
 		name := "min"
@@ -348,6 +371,10 @@ func (w *mslWriter) stmt(s kStmt) {
 		}
 		w.line("continue;")
 	case kReturn:
+		if s.x != nil {
+			w.line("return %s;", mslExpr(s.x))
+			return
+		}
 		w.line("return;")
 	case kBarrier:
 		w.line("threadgroup_barrier(mem_flags::mem_threadgroup | mem_flags::mem_device);")
@@ -449,6 +476,9 @@ var mslHelpers = map[string]string{
 	"mgo_shl_u32": "static uint mgo_shl_u32(uint a, uint s) {\n\treturn s >= 32u ? 0u : a << s;\n}\n",
 	"mgo_shr_i32": "static int mgo_shr_i32(int a, uint s) {\n\treturn a >> min(s, 31u);\n}\n",
 	"mgo_shr_u32": "static uint mgo_shr_u32(uint a, uint s) {\n\treturn s >= 32u ? 0u : a >> s;\n}\n",
+	"mgo_shl_u64": "static ulong mgo_shl_u64(ulong a, uint s) {\n\treturn s >= 64u ? 0ul : a << s;\n}\n",
+	"mgo_shr_u64": "static ulong mgo_shr_u64(ulong a, uint s) {\n\treturn s >= 64u ? 0ul : a >> s;\n}\n",
+	"mgo_u64":     "static uint mgo_cnt64(ulong n) {\n\treturn n >= 64ul ? 64u : uint(n);\n}\n",
 }
 
 // mslModule is the kernel's MSL: the uniform struct, the helpers and the
@@ -494,10 +524,22 @@ func (g *kernelGen) mslModule(r *KernelResult) string {
 	if g.help["mgo_fail"] {
 		params = append(params, fmt.Sprintf("device atomic_uint* mgo_err [[buffer(%d)]]", r.Err))
 	}
-	for _, name := range []string{"mgo_fail", "mgo_bc", "mgo_div_i32", "mgo_rem_i32", "mgo_div_u32", "mgo_rem_u32", "mgo_shl_i32", "mgo_shl_u32", "mgo_shr_i32", "mgo_shr_u32", "mgo_fsqrt", "mgo_cas"} {
+	for _, name := range []string{"mgo_fail", "mgo_bc", "mgo_div_i32", "mgo_rem_i32", "mgo_div_u32", "mgo_rem_u32", "mgo_shl_i32", "mgo_shl_u32", "mgo_shr_i32", "mgo_shr_u32", "mgo_fsqrt", "mgo_cas", "mgo_u64", "mgo_shl_u64", "mgo_shr_u64"} {
 		if g.help[name] {
 			b.WriteString(mslHelpers[name])
 		}
+	}
+	// The kmath functions, each callee before its callers.
+	for _, l := range g.libs {
+		var ps []string
+		for _, p := range l.params {
+			ps = append(ps, p.t.msl()+" "+p.name)
+		}
+		fmt.Fprintf(&b, "static %s %s(%s) {\n", l.ret.msl(), l.name, strings.Join(ps, ", "))
+		w := &mslWriter{}
+		w.block(l.body)
+		b.WriteString(w.b.String())
+		b.WriteString("}\n")
 	}
 	params = append(params, "uint3 mgo_gid [[thread_position_in_grid]]", "uint3 mgo_lid [[thread_position_in_threadgroup]]",
 		"uint3 mgo_wid [[threadgroup_position_in_grid]]", "uint3 mgo_nwg [[threadgroups_per_grid]]", "uint3 mgo_wsize [[threads_per_threadgroup]]")

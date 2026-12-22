@@ -90,6 +90,12 @@ func (b *build) loaderTags() []string {
 	if b.gpuStrict() {
 		tags = append(slices.Clip(tags), "marmot_gpu_strict")
 	}
+	// MARMOT_GPU_EXACT=1: Sin and Cos of package gpu give the CPU device's
+	// bits on Metal, Vulkan and WebGPU (gpu/exact_on.go): marmot gen writes
+	// them with package kmath's integer code.
+	if os.Getenv("MARMOT_GPU_EXACT") == "1" {
+		tags = append(slices.Clip(tags), "marmot_gpu_exact")
+	}
 	// darwin: package gpu runs kernels with Metal (gpu/device_metal.go), and
 	// marmot gen writes their MSL. MARMOT_GPU_METAL=0 keeps them on the CPU
 	// device. Only package gpu has files under this tag.

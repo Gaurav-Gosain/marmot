@@ -16,7 +16,8 @@ import (
 // panic; a shift by the width of the type or more gives 0 (or the sign) as
 // in Go.
 
-// wgsl is the WGSL name of s.
+// wgsl is the WGSL name of s. WGSL has no 64-bit integers: a u64 is a
+// vec2<u32>, its low word first, and the mgo_u64 helpers compute on it.
 func (s kScalar) wgsl() string {
 	switch s {
 	case kI32:
@@ -27,8 +28,18 @@ func (s kScalar) wgsl() string {
 		return "f32"
 	case kBool:
 		return "bool"
+	case kU64:
+		return "vec2<u32>"
 	}
 	return ""
+}
+
+// name is the short name of s in helper names: i32, u32, f32, bool, u64.
+func (s kScalar) name() string {
+	if s == kU64 {
+		return "u64"
+	}
+	return s.wgsl()
 }
 
 // wgsl is the WGSL type of t.
@@ -66,12 +77,35 @@ func wgslLit(l kLit) string {
 	case kU32:
 		x, _ := constant.Uint64Val(constant.ToInt(v))
 		return strconv.FormatUint(x, 10) + "u"
+	case kU64:
+		x, _ := constant.Uint64Val(constant.ToInt(v))
+		return wgslU64(x)
 	}
 	x, _ := constant.Int64Val(constant.ToInt(v))
 	if x == math.MinInt32 {
 		return "i32(-2147483648)"
 	}
 	return strconv.FormatInt(x, 10) + "i"
+}
+
+// wgslU64 is the WGSL value of the u64 constant x.
+func wgslU64(x uint64) string {
+	return fmt.Sprintf("vec2<u32>(%#xu, %#xu)", uint32(x), uint32(x>>32))
+}
+
+// wgslU64Ops are the mgo_u64 helpers of the u64 operators.
+var wgslU64Ops = map[token.Token]string{token.ADD: "mgo_add64", token.SUB: "mgo_sub64", token.MUL: "mgo_mul64"}
+
+// wgslCount is shift count n as a u32: an i32's bits, a u64 of 2^32 or more
+// as 64 (a count of the width or more).
+func wgslCount(n kExpr, signed, wide bool) string {
+	switch {
+	case signed:
+		return "bitcast<u32>(" + wgslExpr(n) + ")"
+	case wide:
+		return "mgo_cnt64(" + wgslExpr(n) + ")"
+	}
+	return "u32(" + wgslExpr(n) + ")"
 }
 
 var wgslThread = map[string]string{
@@ -117,12 +151,29 @@ func wgslExpr(e kExpr) string {
 		return fmt.Sprintf("%s[mgo_bc(%s, %s, %du)]", wgslExpr(e.x), wgslExpr(e.i), wgslExpr(e.n), e.check)
 	case kU32Lit:
 		return strconv.FormatUint(e.n, 10) + "u"
-	case kBitcastU32:
-		return "bitcast<u32>(" + wgslExpr(e.x) + ")"
+	case kBitcastU32, kBitsF32:
+		var x kExpr
+		if b, ok := e.(kBitcastU32); ok {
+			x = b.x
+		} else {
+			x = e.(kBitsF32).x
+		}
+		return "bitcast<u32>(" + wgslExpr(x) + ")"
+	case kFromBits:
+		return "bitcast<f32>(" + wgslExpr(e.x) + ")"
+	case kCall:
+		args := make([]string, len(e.args))
+		for i, a := range e.args {
+			args[i] = wgslExpr(a)
+		}
+		return e.name + "(" + strings.Join(args, ", ") + ")"
 	case kUnary:
 		x := wgslExpr(e.x)
 		switch e.op {
 		case token.SUB:
+			if e.t == kU64 {
+				return "mgo_sub64(vec2<u32>(0u, 0u), " + x + ")"
+			}
 			if e.u32 {
 				return "(0u - " + x + ")" // WGSL has no unary minus on u32
 			}
@@ -133,6 +184,27 @@ func wgslExpr(e kExpr) string {
 		return "(~" + x + ")"
 	case kBinary:
 		x, y := wgslExpr(e.x), wgslExpr(e.y)
+		if e.t == kU64 {
+			switch e.op {
+			case token.ADD, token.SUB, token.MUL:
+				return wgslU64Ops[e.op] + "(" + x + ", " + y + ")"
+			case token.EQL:
+				return "all(" + x + " == " + y + ")"
+			case token.NEQ:
+				return "any(" + x + " != " + y + ")"
+			case token.LSS:
+				return "mgo_lt64(" + x + ", " + y + ")"
+			case token.GTR:
+				return "mgo_lt64(" + y + ", " + x + ")"
+			case token.LEQ:
+				return "(!mgo_lt64(" + y + ", " + x + "))"
+			case token.GEQ:
+				return "(!mgo_lt64(" + x + ", " + y + "))"
+			case token.AND_NOT:
+				return "(" + x + " & (~" + y + "))"
+			}
+			return "(" + x + " " + e.op.String() + " " + y + ")" // &, |, ^ work on each word
+		}
 		switch {
 		case e.f32 && e.op == token.MUL:
 			// A multiply by the uniform 1 rounds x * y: a fused
@@ -158,20 +230,43 @@ func wgslExpr(e kExpr) string {
 			op = token.SHR
 		}
 		x := wgslExpr(e.x)
+		if e.t == kU64 {
+			fn := "mgo_shl64"
+			if e.right {
+				fn = "mgo_shr64"
+			}
+			if e.k >= 0 {
+				return fmt.Sprintf("%s(%s, %du)", fn, x, e.k)
+			}
+			return fmt.Sprintf("%s(%s, %s)", fn, x, wgslCount(e.n, e.signed, e.wide))
+		}
 		if e.k >= 0 {
 			return fmt.Sprintf("(%s %s %du)", x, op, e.k)
-		}
-		cnt := "u32(" + wgslExpr(e.n) + ")"
-		if e.signed {
-			cnt = "bitcast<u32>(" + wgslExpr(e.n) + ")"
 		}
 		fn := "mgo_shl_"
 		if e.right {
 			fn = "mgo_shr_"
 		}
-		return fmt.Sprintf("%s%s(%s, %s)", fn, e.t.wgsl(), x, cnt)
+		return fmt.Sprintf("%s%s(%s, %s)", fn, e.t.wgsl(), x, wgslCount(e.n, e.signed, e.wide))
 	case kConvert:
-		return fmt.Sprintf("%s(%s)", e.to.wgsl(), wgslExpr(e.x))
+		if l, ok := e.x.(kLit); ok && l.t == kNone && e.to.scalar == kU64 {
+			x, _ := constant.Uint64Val(constant.ToInt(l.v))
+			return wgslU64(x)
+		}
+		x := wgslExpr(e.x)
+		switch {
+		case e.to.scalar == kU64 && e.from == kI32:
+			return "mgo_i64(" + x + ")"
+		case e.to.scalar == kU64 && e.from == kU64:
+			return x
+		case e.to.scalar == kU64:
+			return "vec2<u32>(" + x + ", 0u)"
+		case e.from == kU64 && e.to.scalar == kU32:
+			return "(" + x + ").x"
+		case e.from == kU64 && e.to.scalar == kI32:
+			return "bitcast<i32>((" + x + ").x)"
+		}
+		return fmt.Sprintf("%s(%s)", e.to.wgsl(), x)
 	case kMinMax:
 		name := "min"
 		if e.max {
@@ -231,6 +326,11 @@ func (w *wgslWriter) stmt(s kStmt) {
 	case kAssign:
 		w.line("%s = %s;", wgslExpr(s.l), wgslExpr(s.r))
 	case kOpAssign:
+		if fn, ok := wgslU64Ops[tokenOf(s.op)]; ok && s.t == kU64 {
+			l := wgslExpr(s.l)
+			w.line("%s = %s(%s, %s);", l, fn, l, wgslExpr(s.r))
+			return
+		}
 		w.line("%s %s= %s;", wgslExpr(s.l), s.op, wgslExpr(s.r))
 	case kLet:
 		w.line("let %s = %s;", s.name, wgslExpr(s.x))
@@ -273,6 +373,10 @@ func (w *wgslWriter) stmt(s kStmt) {
 	case kContinue:
 		w.line("continue;")
 	case kReturn:
+		if s.x != nil {
+			w.line("return %s;", wgslExpr(s.x))
+			return
+		}
 		w.line("return;")
 	case kBarrier:
 		w.line("workgroupBarrier();")
@@ -294,7 +398,67 @@ var wgslHelpers = map[string]string{
 	"mgo_shr_u32": "fn mgo_shr_u32(a: u32, s: u32) -> u32 {\n\treturn select(a >> min(s, 31u), 0u, s >= 32u);\n}\n",
 	"mgo_fdiv":    mgoFdiv,
 	"mgo_fsqrt":   mgoFsqrt,
+	"mgo_u64":     mgoU64,
 }
+
+// The u64 helpers: a u64 is a vec2<u32> with its low word first. &, |, ^
+// and ~ work on each word, the helpers do the rest with Go's results:
+// +, - and * wrap, and a shift by 64 or more gives 0.
+const mgoU64 = `fn mgo_add64(a: vec2<u32>, b: vec2<u32>) -> vec2<u32> {
+	let lo = a.x + b.x;
+	return vec2<u32>(lo, a.y + b.y + select(0u, 1u, lo < a.x));
+}
+fn mgo_sub64(a: vec2<u32>, b: vec2<u32>) -> vec2<u32> {
+	return vec2<u32>(a.x - b.x, a.y - b.y - select(0u, 1u, a.x < b.x));
+}
+fn mgo_mul32(a: u32, b: u32) -> vec2<u32> {
+	let a0 = a & 0xffffu;
+	let a1 = a >> 16u;
+	let b0 = b & 0xffffu;
+	let b1 = b >> 16u;
+	let w0 = a0 * b0;
+	let t = a1 * b0 + (w0 >> 16u);
+	let w1 = (t & 0xffffu) + a0 * b1;
+	return vec2<u32>((w1 << 16u) | (w0 & 0xffffu), a1 * b1 + (t >> 16u) + (w1 >> 16u));
+}
+fn mgo_mul64(a: vec2<u32>, b: vec2<u32>) -> vec2<u32> {
+	let p = mgo_mul32(a.x, b.x);
+	return vec2<u32>(p.x, p.y + a.x * b.y + a.y * b.x);
+}
+fn mgo_shl64(a: vec2<u32>, s: u32) -> vec2<u32> {
+	if (s >= 64u) {
+		return vec2<u32>(0u, 0u);
+	}
+	if (s >= 32u) {
+		return vec2<u32>(0u, a.x << (s - 32u));
+	}
+	if (s == 0u) {
+		return a;
+	}
+	return vec2<u32>(a.x << s, (a.y << s) | (a.x >> (32u - s)));
+}
+fn mgo_shr64(a: vec2<u32>, s: u32) -> vec2<u32> {
+	if (s >= 64u) {
+		return vec2<u32>(0u, 0u);
+	}
+	if (s >= 32u) {
+		return vec2<u32>(a.y >> (s - 32u), 0u);
+	}
+	if (s == 0u) {
+		return a;
+	}
+	return vec2<u32>((a.x >> s) | (a.y << (32u - s)), a.y >> s);
+}
+fn mgo_lt64(a: vec2<u32>, b: vec2<u32>) -> bool {
+	return a.y < b.y || (a.y == b.y && a.x < b.x);
+}
+fn mgo_cnt64(n: vec2<u32>) -> u32 {
+	return select(n.x, 64u, n.y != 0u);
+}
+fn mgo_i64(x: i32) -> vec2<u32> {
+	return vec2<u32>(bitcast<u32>(x), select(0u, 0xffffffffu, x < 0i));
+}
+`
 
 // mgo_fsqrt is sqrt(x) rounded as Go rounds it: WGSL's sqrt may be off by
 // a few ulps, and a GPU may flush a subnormal x to 0. With x = m * 2^e (m
@@ -446,10 +610,21 @@ func (g *kernelGen) wgslModule() *KernelResult {
 	for _, s := range g.shared {
 		fmt.Fprintf(&b, "var<workgroup> %s: %s;\n", s.name, s.t.wgsl())
 	}
-	for _, name := range []string{"mgo_fail", "mgo_bc", "mgo_div_i32", "mgo_rem_i32", "mgo_div_u32", "mgo_rem_u32", "mgo_shl_i32", "mgo_shl_u32", "mgo_shr_i32", "mgo_shr_u32", "mgo_fdiv", "mgo_fsqrt"} {
+	for _, name := range []string{"mgo_fail", "mgo_bc", "mgo_div_i32", "mgo_rem_i32", "mgo_div_u32", "mgo_rem_u32", "mgo_shl_i32", "mgo_shl_u32", "mgo_shr_i32", "mgo_shr_u32", "mgo_fdiv", "mgo_fsqrt", "mgo_u64"} {
 		if g.help[name] {
 			b.WriteString(wgslHelpers[name])
 		}
+	}
+	for _, l := range g.libs {
+		var ps []string
+		for _, p := range l.params {
+			ps = append(ps, p.name+": "+p.t.wgsl())
+		}
+		fmt.Fprintf(&b, "fn %s(%s) -> %s {\n", l.name, strings.Join(ps, ", "), l.ret.wgsl())
+		w := &wgslWriter{}
+		w.block(l.body)
+		b.WriteString(w.b.String())
+		b.WriteString("}\n")
 	}
 	for _, p := range g.order {
 		if p.cas {

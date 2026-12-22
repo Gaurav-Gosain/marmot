@@ -132,6 +132,7 @@ var Table = []Var{
 	{Name: "MARMOT_RACE_NOSTOP", Kind: Switch, Default: "on", Area: "runtime-c", Due: "2026-12-31", Note: "race mode does not stop at the first report; =0 stops"},
 	{Name: "MARMOT_GPU_COPY", Kind: Config, Default: "staged", Area: "runtime-c", Note: "=direct copies pageable memory directly"},
 	{Name: "MARMOT_GPU_RESIDENT", Kind: Switch, Default: "off", Area: "backend", Due: "2026-12-31", Note: "=1 keeps go for data on the GPU across the passes of a loop (residency regions); go for bodies load captured scalars once"},
+	{Name: "MARMOT_GPU_EXACT", Kind: Switch, Default: "off", Area: "driver", Due: "2027-02-28", Note: "=1: gpu.Sin and gpu.Cos give the CPU device's bits on Metal, Vulkan and WebGPU (package kmath's integer code)"},
 	{Name: "MARMOT_GPU_VULKAN", Kind: Switch, Default: "off", Area: "driver", Due: "2027-02-28", Note: "=1 on linux: package gpu kernels run on the GPU with Vulkan (not with -gpu, which keeps CUDA)"},
 	{Name: "MARMOT_GPU_METAL", Kind: Switch, Default: "on", Area: "driver", Due: "2027-01-31", Note: "=0 on darwin: package gpu kernels run on the CPU device instead of Metal"},
 	{Name: "MARMOT_GPU_FMA", Kind: Switch, Default: "off", Area: "backend", Due: "2026-12-31", Note: "=1 lets -gpu kernels fuse a*b+c into fma (results may differ from the CPU in the last bits)"},

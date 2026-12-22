@@ -110,8 +110,24 @@ func (m *spvModule) scalar(s kScalar) spvID {
 		return m.tF32()
 	case kBool:
 		return m.tBool()
+	case kU64:
+		return m.tU64()
 	}
 	panic("spirv: no type")
+}
+
+// tU64 is the 64-bit unsigned integer type (the Int64 capability).
+func (m *spvModule) tU64() spvID {
+	return m.once("u64", func(id spvID) {
+		m.caps.add(opCapability, 0, 0, spvLit(11)) // Int64
+		m.globals.add(opTypeInt, 0, id, spvLit(64), spvLit(0))
+	})
+}
+
+// constU64 is the u64 constant v: its low word first.
+func (m *spvModule) constU64(v uint64) spvID {
+	t := m.tU64()
+	return m.once(fmt.Sprint("u64 ", v), func(id spvID) { m.globals.add(opConstant, t, id, spvLit(uint32(v)), spvLit(uint32(v>>32))) })
 }
 
 // typ is the type of t: arrays without a stride (Function and Workgroup
@@ -306,6 +322,8 @@ const (
 	opConvertFToS           = 110
 	opConvertSToF           = 111
 	opConvertUToF           = 112
+	opUConvert              = 113
+	opSConvert              = 114
 	opBitcast               = 124
 	opSNegate               = 126
 	opFNegate               = 127
@@ -386,7 +404,7 @@ var spvOpName = map[uint16]string{
 	opVariable: "OpVariable", opLoad: "OpLoad", opStore: "OpStore", opAccessChain: "OpAccessChain",
 	opDecorate: "OpDecorate", opMemberDecorate: "OpMemberDecorate", opCompositeExtract: "OpCompositeExtract",
 	opConvertFToU: "OpConvertFToU", opConvertFToS: "OpConvertFToS", opConvertSToF: "OpConvertSToF",
-	opConvertUToF: "OpConvertUToF", opBitcast: "OpBitcast", opSNegate: "OpSNegate", opFNegate: "OpFNegate",
+	opConvertUToF: "OpConvertUToF", opUConvert: "OpUConvert", opSConvert: "OpSConvert", opBitcast: "OpBitcast", opSNegate: "OpSNegate", opFNegate: "OpFNegate",
 	opIAdd: "OpIAdd", opFAdd: "OpFAdd", opISub: "OpISub", opFSub: "OpFSub", opIMul: "OpIMul", opFMul: "OpFMul",
 	opUDiv: "OpUDiv", opSDiv: "OpSDiv", opFDiv: "OpFDiv", opUMod: "OpUMod", opSRem: "OpSRem",
 	opLogicalEqual: "OpLogicalEqual", opLogicalNotEqual: "OpLogicalNotEqual", opLogicalOr: "OpLogicalOr",

@@ -76,6 +76,7 @@ const (
 	kU32
 	kF32
 	kBool
+	kU64 // only in the functions of package kmath (kmath.go)
 )
 
 // kType is a scalar or a fixed array of them.
@@ -105,7 +106,14 @@ type (
 	}
 	kU32Lit     struct{ n uint64 } // a u32 constant
 	kBitcastU32 struct{ x kExpr }  // the bits of an i32 as a u32
-	kUnary      struct {
+	kBitsF32    struct{ x kExpr }  // the bits of an f32 as a u32
+	kFromBits   struct{ x kExpr }  // the f32 with the bits of a u32
+	kCall       struct {           // a call of a function of package kmath (kmath.go)
+		name string // the printed name: mgo_k_ and the Go name
+		args []kExpr
+		t    kScalar // the result type
+	}
+	kUnary struct {
 		op  token.Token
 		x   kExpr
 		u32 bool    // the operand is a u32 (unary minus)
@@ -131,12 +139,14 @@ type (
 		right  bool
 		t      kScalar
 		x, n   kExpr
-		k      int  // a constant count below 32, or -1
+		k      int  // a constant count below the width, or -1
 		signed bool // n is an i32 (its bits are the count)
+		wide   bool // n is a u64
 	}
 	kConvert struct {
-		to kType
-		x  kExpr
+		to   kType
+		x    kExpr
+		from kScalar // the type of x, kNone when untyped
 	}
 	kMinMax struct {
 		max  bool
@@ -164,6 +174,9 @@ func (kParen) isExpr()      {}
 func (kIndex) isExpr()      {}
 func (kU32Lit) isExpr()     {}
 func (kBitcastU32) isExpr() {}
+func (kBitsF32) isExpr()    {}
+func (kFromBits) isExpr()   {}
+func (kCall) isExpr()       {}
 func (kUnary) isExpr()      {}
 func (kBinary) isExpr()     {}
 func (kDiv) isExpr()        {}
@@ -207,8 +220,8 @@ type (
 	}
 	kBreak    struct{}
 	kContinue struct{}
-	kReturn   struct{}
-	kBarrier  struct{} // every thread of the block waits here
+	kReturn   struct{ x kExpr } // x: the result of a kmath function, else nil
+	kBarrier  struct{}          // every thread of the block waits here
 )
 
 func (kVarDecl) isStmt()  {}
@@ -249,6 +262,15 @@ type kernelGen struct {
 	// atomicAt is the index expression of the atomic call being built: an
 	// index of an atomic slice anywhere else is an error.
 	atomicAt *ast.IndexExpr
+	// exact: Sin and Cos of package gpu run package kmath's integer code
+	// (MARMOT_GPU_EXACT=1), so every device gives the CPU device's bits.
+	exact bool
+	// lib: g builds a function of package kmath, which may use uint64.
+	lib bool
+	// calls are the functions of package kmath that the code calls, by
+	// Go name; lib is their IR, callees first (kmathOrder).
+	calls map[string]bool
+	libs  []*libFunc
 }
 
 type kparam struct {
@@ -266,8 +288,9 @@ type kparam struct {
 
 // emitKernel checks the kernel fn and returns its WGSL and bindings, with
 // msl its MSL, and with spv its SPIR-V.
-func emitKernel(fset *token.FileSet, info *types.Info, fn *ast.FuncDecl, msl, spv bool) *KernelResult {
-	g := &kernelGen{fset: fset, info: info, fn: fn, params: map[types.Object]*kparam{}, names: map[types.Object]string{}, help: map[string]bool{}}
+func emitKernel(fset *token.FileSet, info *types.Info, fn *ast.FuncDecl, msl, spv, exact bool) *KernelResult {
+	g := &kernelGen{fset: fset, info: info, fn: fn, params: map[types.Object]*kparam{}, names: map[types.Object]string{}, help: map[string]bool{},
+		exact: exact, calls: map[string]bool{}}
 	g.signature()
 	if len(g.errs) == 0 {
 		g.body = g.block(fn.Body.List)
@@ -279,6 +302,18 @@ func emitKernel(fset *token.FileSet, info *types.Info, fn *ast.FuncDecl, msl, sp
 	}
 	if len(g.errs) == 0 {
 		g.checkUniform(fn.Body.List)
+	}
+	if len(g.errs) == 0 && len(g.calls) > 0 {
+		libs, err := kmathOrder(g.calls)
+		if err != nil {
+			g.errorf(fn, "%v", err)
+		}
+		g.libs = libs
+		for _, l := range libs {
+			for h := range l.help {
+				g.help[h] = true
+			}
+		}
 	}
 	if len(g.errs) > 0 {
 		return &KernelResult{Errors: g.errs}
@@ -333,7 +368,9 @@ func scalarType(t types.Type) (kScalar, string) {
 		return kF32, ""
 	case types.Bool, types.UntypedBool:
 		return kBool, ""
-	case types.Int, types.Int64, types.Uint, types.Uint64, types.Uintptr, types.UntypedInt, types.UntypedRune:
+	case types.Uint64:
+		return kU64, ""
+	case types.Int, types.Int64, types.Uint, types.Uintptr, types.UntypedInt, types.UntypedRune:
 		return kNone, fmt.Sprintf("a kernel cannot use %s: WGSL has no 64-bit integers. Use int32 or uint32", t)
 	case types.Float64, types.UntypedFloat:
 		return kNone, fmt.Sprintf("a kernel cannot use %s: WGSL has no 64-bit floats. Use float32", t)
@@ -351,12 +388,21 @@ func (g *kernelGen) valueType(n ast.Node, t types.Type) (kType, bool) {
 		}
 		return kType{scalar: e.scalar, dims: append([]int{int(a.Len())}, e.dims...)}, true
 	}
-	s, msg := scalarType(t)
+	s, msg := g.scalar(t)
 	if msg != "" {
 		g.errorf(n, "%s", msg)
 		return kType{}, false
 	}
 	return kType{scalar: s}, true
+}
+
+// scalar is scalarType for the code g builds: uint64 only in package kmath.
+func (g *kernelGen) scalar(t types.Type) (kScalar, string) {
+	s, msg := scalarType(t)
+	if s == kU64 && !g.lib {
+		return kNone, fmt.Sprintf("a kernel cannot use %s: WGSL has no 64-bit integers. Use int32 or uint32", t)
+	}
+	return s, msg
 }
 
 func (g *kernelGen) isThread(t types.Type) bool {
@@ -404,7 +450,7 @@ func (g *kernelGen) signature() {
 				p.name = "p_" + obj.Name()
 			}
 			if s, ok := t.Underlying().(*types.Slice); ok {
-				e, msg := scalarType(s.Elem())
+				e, msg := g.scalar(s.Elem())
 				if msg != "" || e == kBool {
 					if msg == "" {
 						msg = "a kernel cannot take a []bool: use []uint32"
@@ -414,7 +460,7 @@ func (g *kernelGen) signature() {
 				}
 				p.slice, p.t = true, e
 			} else {
-				s, msg := scalarType(t)
+				s, msg := g.scalar(t)
 				if msg != "" {
 					g.errorf(f, "%s", msg)
 					continue
@@ -556,8 +602,8 @@ func (g *kernelGen) stmt(out []kStmt, s ast.Stmt) []kStmt {
 				idx = g.varName(obj)
 			}
 		}
-		zero := kConvert{wt, kLit{kNone, constant.MakeInt64(0)}}
-		one := kConvert{wt, kLit{kNone, constant.MakeInt64(1)}}
+		zero := kConvert{to: wt, x: kLit{kNone, constant.MakeInt64(0)}}
+		one := kConvert{to: wt, x: kLit{kNone, constant.MakeInt64(1)}}
 		list := []kStmt{kLet{n, g.expr(s.X)}, kVarDecl{idx, wt, zero}}
 		loop := kLoop{cond: kBinary{op: token.LSS, x: kVar{idx}, y: kVar{n}, bare: true, t: wt.scalar}}
 		loop.body = g.block(s.Body.List)
@@ -578,6 +624,13 @@ func (g *kernelGen) stmt(out []kStmt, s ast.Stmt) []kStmt {
 		}
 		return out
 	case *ast.ReturnStmt:
+		if g.lib && len(s.Results) == 1 {
+			return append(out, kReturn{g.expr(s.Results[0])})
+		}
+		if len(s.Results) > 0 {
+			g.errorf(s, "a kernel returns no results")
+			return out
+		}
 		return append(out, kReturn{})
 	case *ast.ExprStmt:
 		if g.isBarrier(s.X) {
@@ -757,7 +810,7 @@ func tokenOf(op string) token.Token {
 
 // literal is the constant v with Go type t.
 func (g *kernelGen) literal(n ast.Node, v constant.Value, t types.Type) kExpr {
-	s, msg := scalarType(t)
+	s, msg := g.scalar(t)
 	if msg != "" {
 		// An untyped constant whose type the context does not fix.
 		switch v.Kind() {
@@ -857,6 +910,10 @@ func (g *kernelGen) binary(n ast.Node, op token.Token, x, y kExpr, xt, yt types.
 	xs, _ := scalarType(xt)
 	switch op {
 	case token.QUO, token.REM:
+		if xs == kU64 {
+			g.errorf(n, "kmath code cannot divide a uint64")
+			return nil
+		}
 		if xs == kI32 || xs == kU32 {
 			if c := g.info.Types[ye].Value; c != nil && constant.Sign(c) != 0 {
 				return kBinary{op: op, x: x, y: y, t: xs}
@@ -870,20 +927,33 @@ func (g *kernelGen) binary(n ast.Node, op token.Token, x, y kExpr, xt, yt types.
 			return kDiv{rem: op == token.REM, t: xs, x: x, y: y, check: g.check(n)}
 		}
 	case token.SHL, token.SHR:
+		width := uint64(32)
+		if xs == kU64 {
+			width = 64
+		}
 		if c := g.info.Types[ye].Value; c != nil {
-			if k, ok := constant.Uint64Val(constant.ToInt(c)); ok && k < 32 {
+			if k, ok := constant.Uint64Val(constant.ToInt(c)); ok && k < width {
+				if xs == kU64 {
+					g.help["mgo_u64"] = true // WGSL: the u64 helpers
+				}
 				return kShift{right: op == token.SHR, t: xs, x: x, n: y, k: int(k)}
 			}
 		}
 		ys, _ := scalarType(yt)
-		fn := "mgo_shl_" + xs.wgsl()
+		fn := "mgo_shl_" + xs.name()
 		if op == token.SHR {
-			fn = "mgo_shr_" + xs.wgsl()
+			fn = "mgo_shr_" + xs.name()
 		}
 		g.help[fn] = true
+		if xs == kU64 || ys == kU64 {
+			g.help["mgo_u64"] = true
+		}
 		// A negative count panics in Go; here it is a count of the width
 		// or more.
-		return kShift{right: op == token.SHR, t: xs, x: x, n: y, k: -1, signed: ys == kI32}
+		return kShift{right: op == token.SHR, t: xs, x: x, n: y, k: -1, signed: ys == kI32, wide: ys == kU64}
+	}
+	if xs == kU64 {
+		g.help["mgo_u64"] = true
 	}
 	if ys, _ := scalarType(yt); (op == token.MUL || op == token.QUO) && (xs == kF32 || ys == kF32) {
 		if op == token.MUL {
@@ -1019,12 +1089,13 @@ func (g *kernelGen) call(c *ast.CallExpr) kExpr {
 			id, ok := ast.Unparen(inner.Args[0]).(*ast.Ident)
 			if p := g.params[g.info.Uses[id]]; ok && p != nil && p.slice {
 				p.used = true
-				return kConvert{to, g.sliceLen(p)}
+				return kConvert{to: to, x: g.sliceLen(p), from: kU32}
 			}
 			g.errorf(inner, "a kernel takes len of a slice parameter only")
 			return nil
 		}
-		return kConvert{to, g.expr(c.Args[0])}
+		from, _ := g.scalar(g.typeOf(c.Args[0]))
+		return kConvert{to: to, x: g.expr(c.Args[0]), from: from}
 	}
 	switch {
 	case g.isBuiltin(c.Fun, "len"):
@@ -1041,8 +1112,35 @@ func (g *kernelGen) call(c *ast.CallExpr) kExpr {
 		}
 		return m
 	}
+	if id, ok := c.Fun.(*ast.Ident); ok && g.lib {
+		// A function of package kmath: one result, no recursion.
+		if f, ok := g.info.Uses[id].(*types.Func); ok {
+			res := f.Type().(*types.Signature).Results()
+			if res.Len() != 1 {
+				g.errorf(c, "a kmath function has one result")
+				return nil
+			}
+			t, msg := g.scalar(res.At(0).Type())
+			if msg != "" {
+				g.errorf(c, "%s", msg)
+				return nil
+			}
+			g.calls[f.Name()] = true
+			k := kCall{name: "mgo_k_" + f.Name(), t: t}
+			for _, a := range c.Args {
+				k.args = append(k.args, g.expr(a))
+			}
+			return k
+		}
+	}
 	if sel, ok := c.Fun.(*ast.SelectorExpr); ok {
 		if f, ok := g.info.Uses[sel.Sel].(*types.Func); ok && f.Pkg() != nil && f.Pkg().Path() == GPUPath {
+			if name := f.Name(); g.exact && (name == "Sin" || name == "Cos") && len(c.Args) == 1 {
+				// The integer code of package kmath on the bits: the CPU
+				// device's result on every device.
+				g.calls[name] = true
+				return kFromBits{kCall{name: "mgo_k_" + name, args: []kExpr{kBitsF32{g.expr(c.Args[0])}}, t: kU32}}
+			}
 			if n, ok := gpuMath[f.Name()]; ok && n == len(c.Args) {
 				m := kMath{name: strings.ToLower(f.Name())}
 				if m.name == "sqrt" {
