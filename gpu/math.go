@@ -16,17 +16,29 @@ import (
 // With MARMOT_GPU_EXACT=1 (Exact), Sin and Cos run package kmath's integer
 // code there, which gives the bits of this code.
 
-func Sqrt(x float32) float32  { return float32(math.Sqrt(float64(x))) }
-func Abs(x float32) float32   { return float32(math.Abs(float64(x))) }
-func Floor(x float32) float32 { return float32(floor(float64(x))) }
-func Ceil(x float32) float32  { return float32(-floor(-float64(x))) }
-func Sin(x float32) float32   { return float32(sin(float64(x))) }
-func Cos(x float32) float32   { return float32(cos(float64(x))) }
-func Exp(x float32) float32   { return float32(exp(float64(x))) }
-func Log(x float32) float32   { return float32(log(float64(x))) }
-func Tanh(x float32) float32  { return float32(tanh(float64(x))) }
+func Sqrt(x float32) float32  { return quiet(float32(math.Sqrt(float64(x)))) }
+func Abs(x float32) float32   { return quiet(float32(math.Abs(float64(x)))) }
+func Floor(x float32) float32 { return quiet(float32(floor(float64(x)))) }
+func Ceil(x float32) float32  { return quiet(float32(-floor(-float64(x)))) }
+func Sin(x float32) float32   { return quiet(float32(sin(float64(x)))) }
+func Cos(x float32) float32   { return quiet(float32(cos(float64(x)))) }
+func Exp(x float32) float32   { return quiet(float32(exp(float64(x)))) }
+func Log(x float32) float32   { return quiet(float32(log(float64(x)))) }
+func Tanh(x float32) float32  { return quiet(float32(tanh(float64(x)))) }
 func Pow(x, y float32) float32 {
-	return float32(pow(float64(x), float64(y)))
+	return quiet(float32(pow(float64(x), float64(y))))
+}
+
+// quiet sets the quiet bit of a NaN result, as the float64 round trip does
+// on the CPU (x86 and arm64). On the GPU the compiler can fold
+// float32(float64(x)) to x, so a signaling NaN that Go's code returns as it
+// is (sin and floor do) came back unquieted. NaN results of arithmetic can
+// still have other payloads on the GPU (PTX gives its canonical NaN).
+func quiet(x float32) float32 {
+	if x != x {
+		return math.Float32frombits(math.Float32bits(x) | 0x400000)
+	}
+	return x
 }
 
 // The functions below are Go's math/sin.go, trig_reduce.go, exp.go, log.go,

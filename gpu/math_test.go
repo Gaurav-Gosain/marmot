@@ -98,6 +98,7 @@ func TestMathDeviceCalls(t *testing.T) {
 	ok := map[string]bool{
 		"math.Sqrt": true, "math.Abs": true, "math.Copysign": true,
 		"math.Float64bits": true, "math.Float64frombits": true,
+		"math.Float32bits": true, "math.Float32frombits": true,
 		"bits.Mul64": true, "bits.Add64": true, "bits.LeadingZeros64": true,
 	}
 	f, err := parser.ParseFile(token.NewFileSet(), "math.go", nil, 0)
