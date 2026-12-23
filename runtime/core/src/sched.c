@@ -2866,6 +2866,7 @@ static void sysmon(void *arg) {
   setm(&sysmon_m);
   uint32_t delay = 20;
   int idle = 0;
+  int64_t idle_gc_at = 0;  // when the idle collection may start (0: no such sleep yet)
   // MARMOT_SYSMON_EAGER=1: sleep as soon as there is nothing to watch, as
   // gc's sysmon does, rather than after 50 idle rounds. A goroutine that
   // wakes and makes a system call kicks sysmon; without this each kick costs
@@ -2888,26 +2889,33 @@ static void sysmon(void *arg) {
         ns = -1;
         // Allocated since the last collection: collect once after a second
         // of idleness, and return the memory.
+        // The second counts from the first such sleep: a wait that a
+        // signal handler ends (EINTR, the word unchanged) neither ends it
+        // early nor starts it again.
         if (gc_idle_wanted() && (ns < 0 || ns > 1000000000)) {
-          ns = 1000000000;
+          int64_t now = os_nanotime();
+          if (!idle_gc_at) idle_gc_at = now + 1000000000;
+          ns = idle_gc_at > now ? idle_gc_at - now : 0;
           idle_gc = true;
         }
       } else {
         atomic_store(&sysmon_sleeping, 0);
       }
     }
-    if (idle_gc) sysmon_test_point(1, w, os_nanotime() + ns);
+    if (!idle_gc) idle_gc_at = 0;
+    if (idle_gc) sysmon_test_point(1, w, idle_gc_at);
     os_futex_wait(&sysmon_wake, w, ns);
     if (trace_on() && (ns < 0 || ns >= 1000000))
       trace_wake_record(&(trace_why){.cause = WAKE_SCHED, .aux = (uint64_t)(atomic_load(&sysmon_wake) != w)});
-    if (idle_gc && atomic_load(&sysmon_wake) == w && sysmon_nothing()) {
+    if (idle_gc && atomic_load(&sysmon_wake) == w && sysmon_nothing() && os_nanotime() >= idle_gc_at) {
+      idle_gc_at = 0;
       atomic_store(&sysmon_sleeping, 0);
       sysmon_test_point(2, w, os_nanotime());
       gc_idle_start();
       continue;
     }
     atomic_store(&sysmon_sleeping, 0);
-    if (atomic_load(&sysmon_wake) != w) idle = 0;  // kicked: a P runs again, or a signal
+    if (atomic_load(&sysmon_wake) != w) idle = 0, idle_gc_at = 0;  // kicked: a P runs again, or a signal
     if (signal_deliver()) idle = 0;
     signal_check_stuck();
     if (idle > 50) {
