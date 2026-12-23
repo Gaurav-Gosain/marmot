@@ -3,7 +3,9 @@
 # norace: it must report none. Status: pass, fail, or skip with the reason.
 # Run of 2026-11-25 (linux/amd64, GOMAXPROCS=4, marmot test -race over a copy of the
 # testdata, one test per run): 348 pass, none reports a race that is not there,
-# 14 miss a race, none times out, 8 skipped.
+# 14 miss a race, none times out, 8 skipped. TestRaceIssue5567 and
+# TestRaceIssue51618 report their race since then (5 of 5 runs each at
+# 294c87733, linux/amd64).
 TestNoRaceAtomicAddInt64 atomic_test.go norace pass
 TestRaceAtomicAddInt64 atomic_test.go race pass
 TestNoRaceAtomicAddInt32 atomic_test.go norace pass
@@ -241,8 +243,8 @@ TestNoRaceAsFunc4 mop_test.go norace pass
 TestRaceHeapParam mop_test.go race pass
 TestNoRaceEmptyStruct mop_test.go norace pass
 TestRaceNestedStruct mop_test.go race fail
-TestRaceIssue5567 mop_test.go race fail
-TestRaceIssue51618 mop_test.go race fail
+TestRaceIssue5567 mop_test.go race pass
+TestRaceIssue51618 mop_test.go race pass
 TestRaceIssue5654 mop_test.go race pass
 TestNoRaceMethodThunk mop_test.go norace pass
 TestRaceMethodThunk mop_test.go race pass
