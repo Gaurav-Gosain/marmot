@@ -173,18 +173,26 @@ func build(dir, pkg, mode string, env []string, out string) *Build {
 	return r
 }
 
+func parseModes(list string) ([]string, error) {
+	want := strings.Split(list, ",")
+	for _, m := range want {
+		if _, ok := modes[m]; !ok {
+			return nil, fmt.Errorf("unknown mode %q", m)
+		}
+	}
+	return want, nil
+}
+
 func main() {
 	flag.Parse()
 	var only *regexp.Regexp
 	if *flOnly != "" {
 		only = regexp.MustCompile(*flOnly)
 	}
-	want := strings.Split(*flModes, ",")
-	for _, m := range want {
-		if _, ok := modes[m]; !ok {
-			fmt.Fprintf(os.Stderr, "size: unknown mode %q\n", m)
-			os.Exit(2)
-		}
+	want, err := parseModes(*flModes)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "size:", err)
+		os.Exit(2)
 	}
 	tmp, err := os.MkdirTemp("", "marmot-size-")
 	if err != nil {
