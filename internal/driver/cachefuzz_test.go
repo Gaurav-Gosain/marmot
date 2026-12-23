@@ -43,7 +43,14 @@ func FuzzVCSCache(f *testing.F) {
 			t.Fatal(err)
 		}
 		_, ok := vcsCacheGet(p, dir, "r1")
-		if ok && !bytes.HasPrefix(b, []byte(vcsCacheHeader+" r1 ")) {
+		if !ok {
+			return
+		}
+		// The reader permits whitespace between fields. Only the first line
+		// names the revision, so entries below it cannot satisfy this check.
+		head, _, _ := bytes.Cut(b, []byte("\n"))
+		fields := bytes.Fields(head)
+		if len(fields) != 4 || string(fields[0])+" "+string(fields[1]) != vcsCacheHeader || string(fields[2]) != "r1" {
 			t.Errorf("entry %q is a hit for r1", b)
 		}
 	})
