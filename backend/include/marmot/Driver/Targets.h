@@ -19,10 +19,10 @@ llvm::Triple hostTriple();
 // darwin/arm64, darwin/amd64, wasip1/wasm). Empty means the host.
 llvm::Triple targetTriple(const std::string &target);
 
-// The default CPU for a target: the host CPU when the target is the host
-// (same arch and OS), else a portable baseline (x86-64 v1 like GOAMD64=v1,
-// generic armv8-a for arm64; apple-m1 for darwin/arm64).
-std::string defaultCPU(const llvm::Triple &triple, bool &isHost);
+// The default CPU for a target, the same on every host: a portable baseline
+// (x86-64 v1 like GOAMD64=v1, generic armv8-a like GOARM64=v8.0 for arm64,
+// apple-m1 for darwin/arm64).
+std::string defaultCPU(const llvm::Triple &triple);
 
 } // namespace marmot
 

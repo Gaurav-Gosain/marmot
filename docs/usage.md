@@ -161,6 +161,7 @@ change the cap.
 | --- | --- |
 | `GOMAXPROCS` | Number of threads that run Go code, as in Go. |
 | `GOGC` | Garbage collection target percentage, as in Go. The minimum heap goal of 4 MiB also scales with `GOGC`, as in Go. |
+| `GOAMD64`, `GOARM64` | The lowest CPU that the program supports, as in Go. The defaults are `v1` and `v8.0` (`apple-m1` on macOS). `GOARM64` takes `v8.0` to `v9.5`, with `,lse` and `,crypto`. A value that Go does not accept stops the build. marmot makes the same code on every build machine. Set these variables in the environment: marmot does not read the values that `go env -w` stores. |
 | `MARMOT_CACHE_MAX_MB` | Size cap of the build cache in megabytes. |
 | `MARMOT_RELEASE=1` | Make `-release` the default. |
 | `MARMOT_GOASM=1` | Build the Go assembly (`.s` files) of module packages. Linux only. See [Go assembly](#go-assembly). |

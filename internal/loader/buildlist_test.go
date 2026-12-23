@@ -160,11 +160,25 @@ func TestDWARF5Off(t *testing.T) {
 			t.Errorf("dwarf5Off(%q, %q) = %v, want %v", c.version, c.env, got, c.off)
 		}
 	}
-	if slices.Contains(toolTags(nil, "linux", "amd64", true), "goexperiment.dwarf5") {
+	if slices.Contains(toolTags(nil, "linux", "amd64", true, "", ""), "goexperiment.dwarf5") {
 		t.Error("toolTags with DWARF 5 off has goexperiment.dwarf5")
 	}
-	if !slices.Contains(toolTags(nil, "linux", "amd64", false), "goexperiment.dwarf5") {
+	if !slices.Contains(toolTags(nil, "linux", "amd64", false, "", ""), "goexperiment.dwarf5") {
 		t.Error("toolTags for linux has no goexperiment.dwarf5")
+	}
+	// The level tags follow GOARM64 and GOAMD64 (go list, MARMOT_GOLIST=gobuild): a file
+	// for arm64.v8.2 builds with GOARM64=v8.2, and the host's level tags never reach the
+	// target.
+	tags := toolTags([]string{"amd64.v1", "amd64.v2"}, "linux", "arm64", false, "", "v8.2,crypto")
+	if !slices.Contains(tags, "arm64.v8.2") || slices.Contains(tags, "arm64.v8.3") || slices.Contains(tags, "amd64.v1") {
+		t.Errorf("toolTags for linux/arm64 GOARM64=v8.2,crypto on an amd64 host: %v", tags)
+	}
+	if tags := toolTags(nil, "linux", "amd64", false, "v3", ""); !slices.Contains(tags, "amd64.v3") {
+		t.Errorf("toolTags for GOAMD64=v3: %v", tags)
+	}
+	ctxt := cgoMatchContext([]string{"GOOS=linux", "GOARCH=arm64", "GOARM64=v8.1"})
+	if !slices.Contains(ctxt.ToolTags, "arm64.v8.1") || slices.Contains(ctxt.ToolTags, "amd64.v1") {
+		t.Errorf("cgoMatchContext tool tags for linux/arm64 GOARM64=v8.1: %v", ctxt.ToolTags)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -67,6 +68,7 @@ func usesCgo(all []*packages.Package, env []string) bool {
 func cgoMatchContext(env []string) build.Context {
 	ctxt := build.Default
 	ctxt.CgoEnabled = true
+	var goamd64, goarm64, goexp string
 	for _, e := range env {
 		k, v, _ := strings.Cut(e, "=")
 		switch k {
@@ -76,8 +78,17 @@ func cgoMatchContext(env []string) build.Context {
 			ctxt.GOARCH = v
 		case "GOFLAGS":
 			ctxt.BuildTags = goFlagsTags(v)
+		case "GOAMD64":
+			goamd64 = v
+		case "GOARM64":
+			goarm64 = v
+		case "GOEXPERIMENT":
+			goexp = v
 		}
 	}
+	// The target's tool tags, not the host's (an amd64 host has amd64.v1,
+	// which a file for arm64.v8.0 does not match).
+	ctxt.ToolTags = toolTags(build.Default.ToolTags, ctxt.GOOS, ctxt.GOARCH, dwarf5Off(runtime.Version(), goexp), goamd64, goarm64)
 	return ctxt
 }
 

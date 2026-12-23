@@ -728,6 +728,20 @@ const std::string &backendId() {
   return id;
 }
 
+// -mcpu=native: the host CPU and every host feature, sorted, so that two
+// machines with the same CPU name but different features (virtual machines
+// often hide some) do not share objects.
+static std::string nativeKey() {
+  std::vector<std::string> fs;
+  for (auto &kv : sys::getHostCPUFeatures())
+    fs.push_back((kv.second ? "+" : "-") + kv.first().str());
+  llvm::sort(fs);
+  std::string key = sys::getHostCPUName().str();
+  for (const std::string &f : fs)
+    key += "," + f;
+  return key;
+}
+
 // Everything besides the module's own text that changes what a cache entry
 // holds.
 std::string fingerprint(const CompileOptions &opts) {
@@ -735,7 +749,7 @@ std::string fingerprint(const CompileOptions &opts) {
   raw_string_ostream os(fp);
   os << kCacheVersion << "|be=" << backendId() << "|O" << opts.optLevel << "|" << int(opts.emit) << "|"
      << "|snc" << opts.stringsNoCopy << "|mf" << opts.mergeFunctions << (opts.race ? "|race" : "") << "|kcs" << opts.keepCallSites << "|" << opts.triple << "|" << opts.cpu
-     << (opts.cpu == "native" ? "=" + sys::getHostCPUName().str() : std::string()) << "|"
+     << (opts.cpu == "native" ? "=" + nativeKey() : std::string()) << "|"
      << opts.features << "|"
      << opts.strings << opts.devirt << opts.boolPack << opts.escape << opts.bce << opts.openDefers
      << opts.initOptNone << opts.wpoImport << opts.wpoClosedWorld << opts.wpoPruneTypes

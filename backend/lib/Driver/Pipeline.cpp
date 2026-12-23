@@ -227,12 +227,12 @@ makeTargetMachine(const CompileOptions &opts, llvm::Triple &triple,
   const llvm::Target *target = llvm::TargetRegistry::lookupTarget(triple, err);
   if (!target)
     return nullptr;
-  bool isHost = false;
-  std::string cpu = opts.cpu.empty() ? defaultCPU(triple, isHost) : opts.cpu;
-  if (opts.cpu == "native") { // the host CPU and all its features
+  // Only -mcpu=native reads the host: the default CPU is a fixed baseline
+  // (defaultCPU), so the output does not depend on the build machine.
+  bool isHost = opts.cpu == "native";
+  std::string cpu = opts.cpu.empty() ? defaultCPU(triple) : opts.cpu;
+  if (isHost) // the host CPU and all its features
     cpu = llvm::sys::getHostCPUName().str();
-    isHost = true;
-  }
   std::string features = opts.features;
   // Every Apple silicon Mac has at least the M1's features, and the darwin
   // arm64 runtime is compiled for apple-m1: its functions take sha2, aes and
@@ -244,7 +244,7 @@ makeTargetMachine(const CompileOptions &opts, llvm::Triple &triple,
   bool darwinFloor = triple.isOSDarwin() && triple.isAArch64() && (cpu.empty() || cpu == "generic");
   if (darwinFloor)
     cpu = "apple-m1";
-  if (isHost && !darwinFloor && (opts.cpu.empty() || opts.cpu == "native") && features.empty()) {
+  if (isHost && !darwinFloor && features.empty()) {
     llvm::SubtargetFeatures f;
     for (auto &kv : llvm::sys::getHostCPUFeatures())
       f.AddFeature(kv.first(), kv.second);

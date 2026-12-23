@@ -135,21 +135,18 @@ llvm::Triple targetTriple(const std::string &target) {
   return llvm::Triple(llvm::Triple::normalize(target));
 }
 
-std::string defaultCPU(const llvm::Triple &triple, bool &isHost) {
-  llvm::Triple host = hostTriple();
-  isHost = triple.getArch() == host.getArch() && triple.getOS() == host.getOS();
-  // x86-64 binaries are portable: baseline x86-64 (GOAMD64=v1, as gc's
-  // default) even on the host; the driver passes -mcpu=x86-64-vN for
-  // GOAMD64=vN. Hot loops get v3 clones chosen at run time (loops);
-  // -mcpu=native tunes for the host.
-  if (triple.getArch() == llvm::Triple::x86_64) {
-    isHost = false;
-    return "x86-64";
-  }
-  if (isHost)
-    return llvm::sys::getHostCPUName().str();
+std::string defaultCPU(const llvm::Triple &triple) {
+  // Binaries are portable: every target gets a fixed baseline CPU, also
+  // when it is the host, as gc's defaults GOAMD64=v1 and GOARM64=v8.0. A
+  // build on a newer machine then runs on an older one (an arm64 build on
+  // a Neoverse host runs on a Raspberry Pi). The driver passes -mcpu for
+  // GOAMD64=vN and -mattr for GOARM64; hot x86-64 loops get v3 clones
+  // chosen at run time (loops); -mcpu=native tunes for the host.
   switch (triple.getArch()) {
+  case llvm::Triple::x86_64:
+    return "x86-64";
   case llvm::Triple::aarch64:
+    // Every Apple silicon Mac has at least the M1's features.
     return triple.isOSDarwin() ? "apple-m1" : "generic";
   case llvm::Triple::wasm32:
     return "generic";

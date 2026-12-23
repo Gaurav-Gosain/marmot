@@ -59,6 +59,11 @@ func (b *build) buildStamp(goos, goarch string) string {
 		Dir: b.cfg.Dir, Root: b.cfg.Root, Tags: b.loaderTags(), GOOS: b.srcGOOS(), GOARCH: goarch, Patterns: b.cfg.Patterns,
 		ModFlag: b.cfg.ModFlag, Overlay: b.cfg.Overlay, HostPackages: b.hostPackages(), CC: llvmTool("clang"), CCFlags: b.cgoLoaderFlags(),
 	}
+	// -mcpu=native: the code depends on the machine that builds it, which
+	// the stamp does not see, so such a build never reuses an executable.
+	if cpu, _ := backendFlag("mcpu"); cpu == "native" {
+		return ""
+	}
 	vcsKey := func() string { return "" }
 	switch {
 	case b.vcsEarly != nil:

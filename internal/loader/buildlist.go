@@ -17,6 +17,8 @@ import (
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/packages"
+
+	"github.com/Gaurav-Gosain/marmot/internal/target"
 )
 
 // Listing packages without the go command, for the browser playground's front end (wasip1,
@@ -44,7 +46,7 @@ func buildList(light *packages.Config, patterns []string) ([]*packages.Package, 
 	ctx.GOPATH = ""
 	ctx.GOOS, ctx.GOARCH = env["GOOS"], env["GOARCH"]
 	ctx.CgoEnabled = false
-	ctx.ToolTags = toolTags(ctx.ToolTags, ctx.GOOS, ctx.GOARCH, dwarf5Off(runtime.Version(), env["GOEXPERIMENT"]))
+	ctx.ToolTags = toolTags(ctx.ToolTags, ctx.GOOS, ctx.GOARCH, dwarf5Off(runtime.Version(), env["GOEXPERIMENT"]), env["GOAMD64"], env["GOARM64"])
 	ctx.Compiler = "gc"
 	ctx.BuildTags = goFlagsTags(env["GOFLAGS"])
 	ctx.Dir = light.Dir
@@ -331,11 +333,11 @@ func fileHead(name string, src []byte) (string, []string, error) {
 }
 
 // toolTags turns the running toolchain's tool tags into the target's, as go list computes
-// them (internal/buildcfg's baseline): the register ABI experiments only where the target
-// has them, DWARF 5 except on darwin, ios and aix, the target's feature tags, and the
-// toolchain's other experiments as they are. off is true when the toolchain or GOEXPERIMENT
-// turns DWARF 5 off (see dwarf5Off).
-func toolTags(host []string, goos, goarch string, off bool) []string {
+// them (internal/buildcfg): the register ABI experiments only where the target has them,
+// DWARF 5 except on darwin, ios and aix, the target's feature tags (the level tags of
+// GOAMD64 or GOARM64, target.LevelTags), and the toolchain's other experiments as they
+// are. off is true when the toolchain or GOEXPERIMENT turns DWARF 5 off (see dwarf5Off).
+func toolTags(host []string, goos, goarch string, off bool, goamd64, goarm64 string) []string {
 	var out []string
 	for _, t := range host {
 		switch {
@@ -352,15 +354,10 @@ func toolTags(host []string, goos, goarch string, off bool) []string {
 	if goos != "darwin" && goos != "ios" && goos != "aix" && !off {
 		out = append(out, "goexperiment.dwarf5")
 	}
-	switch goarch {
-	case "wasm":
+	if goarch == "wasm" {
 		out = append(out, "wasm.satconv", "wasm.signext")
-	case "amd64":
-		out = append(out, "amd64.v1")
-	case "arm64":
-		out = append(out, "arm64.v8.0")
 	}
-	return out
+	return append(out, target.LevelTags(goarch, goamd64, goarm64)...)
 }
 
 // dwarf5Off reports whether DWARF 5 is off for the go command: a toolchain built with

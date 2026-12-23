@@ -64,7 +64,7 @@ static cl::opt<std::string> targetTriple("target", cl::desc("Target triple (defa
 static std::string targetCPUValue() { return llvm::codegen::getMCPU(); }
 static std::string targetAttrsValue() { return llvm::join(llvm::codegen::getMAttrs(), ","); }
 #else
-static cl::opt<std::string> targetCPU("mcpu", cl::desc("Target CPU (default: x86-64 (v1) on x86-64, the host CPU otherwise; native: the host CPU and its features)"),
+static cl::opt<std::string> targetCPU("mcpu", cl::desc("Target CPU (default: x86-64 (v1) on x86-64, generic on arm64, apple-m1 on darwin/arm64; native: the host CPU and its features)"),
                                       cl::cat(cat));
 static cl::opt<std::string> targetAttrs("mattr", cl::desc("Target features"),
                                         cl::cat(cat));

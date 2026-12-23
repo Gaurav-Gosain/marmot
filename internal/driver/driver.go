@@ -28,6 +28,7 @@ import (
 	"github.com/Gaurav-Gosain/marmot/internal/loader"
 	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 	"github.com/Gaurav-Gosain/marmot/internal/specialize"
+	"github.com/Gaurav-Gosain/marmot/internal/target"
 	"github.com/Gaurav-Gosain/marmot/internal/wasmfile"
 	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 	"golang.org/x/tools/go/packages"
@@ -339,6 +340,9 @@ func (b *build) run1() (string, error) {
 		return "", err
 	}
 	b.goos, b.goarch = goos, goarch
+	if err := checkArchLevel(goarch); err != nil {
+		return "", err
+	}
 	if goos == "darwin" && runtime.GOOS == "darwin" {
 		setMacOSTarget() // macostarget.go: objects and link agree
 	}
@@ -1177,8 +1181,11 @@ func (b *build) backendArgs(emitKind, batch string) []string {
 			args = append(args, "-wasm-frames-main="+b.mainPkg)
 		}
 	}
-	if cpu := b.amd64CPU(); cpu != "" && !strings.Contains(os.Getenv("MARMOT_BACKEND_FLAGS"), "-mcpu") {
+	if cpu := b.amd64CPU(); cpu != "" && !backendFlagSet("mcpu") {
 		args = append(args, "-mcpu="+cpu)
+	}
+	if attr := b.arm64Attr(); attr != "" && !backendFlagSet("mattr") {
+		args = append(args, "-mattr="+attr)
 	}
 	// x86-64 builds other than dev: no branch crosses or ends on a 32-byte
 	// boundary, so a hot loop's macro-fused cmp+jcc does not take the JCC
@@ -1218,8 +1225,7 @@ func (b *build) backendArgs(emitKind, batch string) []string {
 // compiles it: no run-time check is possible inside one module. A -mattr in
 // MARMOT_BACKEND_FLAGS wins (the backend takes the option once).
 func (b *build) wasmSIMD() bool {
-	return b.goarch == "wasm" && os.Getenv("MARMOT_WASM_SIMD") == "1" &&
-		!strings.Contains(os.Getenv("MARMOT_BACKEND_FLAGS"), "-mattr")
+	return b.goarch == "wasm" && os.Getenv("MARMOT_WASM_SIMD") == "1" && !backendFlagSet("mattr")
 }
 
 // amd64CPU is the x86-64 level GOAMD64 asks for beyond v1 (the backend's
@@ -1235,6 +1241,64 @@ func (b *build) amd64CPU() string {
 		return "x86-64-" + v
 	}
 	return ""
+}
+
+// arm64Attr is the backend's -mattr for GOARM64 beyond the default v8.0
+// (target.ARM64Level.LLVMFeatures): the code then needs a CPU with those
+// features. "" for v8.0 and other architectures; checkArchLevel rejects an
+// invalid value before the build starts.
+func (b *build) arm64Attr() string {
+	if b.goarch != "arm64" {
+		return ""
+	}
+	l, err := target.ParseGOARM64(os.Getenv("GOARM64"))
+	if err != nil {
+		return ""
+	}
+	return l.LLVMFeatures()
+}
+
+// checkArchLevel rejects a GOAMD64 or GOARM64 value that gc rejects, with
+// gc's message, for a build of that architecture.
+func checkArchLevel(goarch string) error {
+	switch goarch {
+	case "amd64":
+		_, err := target.ParseGOAMD64(os.Getenv("GOAMD64"))
+		return err
+	case "arm64":
+		_, err := target.ParseGOARM64(os.Getenv("GOARM64"))
+		return err
+	}
+	return nil
+}
+
+// backendFlagSet reports whether MARMOT_BACKEND_FLAGS sets the backend
+// option name: a word -name or --name, alone (the value follows) or with
+// =value. A path or value that only contains the name does not count.
+func backendFlagSet(name string) bool {
+	_, ok := backendFlag(name)
+	return ok
+}
+
+// backendFlag is the value MARMOT_BACKEND_FLAGS gives the backend option
+// name (the last setting, as the backend reads it), and whether it sets it.
+func backendFlag(name string) (string, bool) {
+	ws := strings.Fields(os.Getenv("MARMOT_BACKEND_FLAGS"))
+	val, set := "", false
+	for i, w := range ws {
+		if !strings.HasPrefix(w, "-") {
+			continue
+		}
+		n, v, hasVal := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(w, "-"), "-"), "=")
+		if n != name {
+			continue
+		}
+		if !hasVal && i+1 < len(ws) && !strings.HasPrefix(ws[i+1], "-") {
+			v = ws[i+1]
+		}
+		val, set = v, true
+	}
+	return val, set
 }
 
 // logBackendTimes prints the backend's phase totals (-time).
