@@ -2867,6 +2867,7 @@ static void sysmon(void *arg) {
   uint32_t delay = 20;
   int idle = 0;
   int64_t idle_gc_at = 0;  // when the idle collection may start (0: no such sleep yet)
+  uint32_t last_w = atomic_load(&sysmon_wake);  // the word at the previous look
   // MARMOT_SYSMON_EAGER=1: sleep as soon as there is nothing to watch, as
   // gc's sysmon does, rather than after 50 idle rounds. A goroutine that
   // wakes and makes a system call kicks sysmon; without this each kick costs
@@ -2876,6 +2877,11 @@ static void sysmon(void *arg) {
   for (;;) {
     sysmon_test_point(0, 0, 0);
     uint32_t w = atomic_load(&sysmon_wake);
+    // Every kick adds one to the word. A change since the previous look
+    // means a kick (a P ran): the idle second starts again. This also
+    // covers a kick after the check below and before this look.
+    if (w != last_w) idle_gc_at = 0;
+    last_w = w;
     int64_t ns = (int64_t)delay * 1000;
     // Idle for a while and nothing to watch: sleep until a system call
     // starts or a signal arrives. sysmon_sleeping is
@@ -2915,7 +2921,7 @@ static void sysmon(void *arg) {
       continue;
     }
     atomic_store(&sysmon_sleeping, 0);
-    if (atomic_load(&sysmon_wake) != w) idle = 0, idle_gc_at = 0;  // kicked: a P runs again, or a signal
+    if (atomic_load(&sysmon_wake) != w) idle = 0;  // kicked: a P runs again, or a signal
     if (signal_deliver()) idle = 0;
     signal_check_stuck();
     if (idle > 50) {
