@@ -55,25 +55,52 @@ func TestEmptyGoldens(t *testing.T) {
 }
 
 func checkEmptyGoldens(root string, report func(string)) error {
-	return filepath.WalkDir(filepath.Join(root, "run"), func(p string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".out") {
-			return err
-		}
-		b := strings.TrimSuffix(p, ".out")
-		if st, _ := os.Stat(p); st.Size() > 0 {
-			return nil
-		}
-		for _, ext := range []string{".err", ".exit"} {
-			if _, err := os.Stat(b + ext); err == nil {
+	for _, tree := range []string{"run", "world"} {
+		base := filepath.Join(root, tree)
+		err := filepath.WalkDir(base, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if tree == "world" && p != base && filepath.Dir(p) != base {
+					return filepath.SkipDir // dependencies inside a world module
+				}
 				return nil
 			}
-		}
-		if src, err := os.ReadFile(b + ".go"); err == nil && strings.Contains(string(src), "// conform: empty output") {
+			// Split NAME.out[.GOARCH] without splitting dots in NAME.
+			out, arch := p, ""
+			if filepath.Ext(p) != ".out" {
+				arch = filepath.Ext(p)
+				out = strings.TrimSuffix(p, arch)
+			}
+			if filepath.Ext(out) != ".out" || tree == "world" && filepath.Base(out) != "golden.out" {
+				return nil
+			}
+			st, err := os.Stat(p)
+			if err != nil || st.Size() > 0 {
+				return err
+			}
+			b := strings.TrimSuffix(out, ".out")
+			for _, ext := range []string{".err", ".exit"} {
+				if fileExists(b+ext+arch) || fileExists(b+ext) {
+					return nil
+				}
+			}
+			source := b + ".go"
+			if tree == "world" {
+				source = filepath.Join(filepath.Dir(p), "main.go")
+			}
+			if src, err := os.ReadFile(source); err == nil && strings.Contains(string(src), "// conform: empty output") {
+				return nil
+			}
+			report(p)
 			return nil
+		})
+		if err != nil {
+			return err
 		}
-		report(p)
-		return nil
-	})
+	}
+	return nil
 }
 
 func TestEmptyGoldenVariants(t *testing.T) {
