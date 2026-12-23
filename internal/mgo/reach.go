@@ -1,6 +1,7 @@
 package mgo
 
 import (
+	"errors"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -64,6 +65,8 @@ func reach(dir string, patterns []string) (map[string]bool, []File, error) {
 	modPath := ""
 	if data, err := os.ReadFile(filepath.Join(root, "go.mod")); err == nil {
 		modPath = modfile.ModulePath(data)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, err
 	}
 	seen := map[string]bool{}
 	var queue []string
@@ -84,7 +87,9 @@ func reach(dir string, patterns []string) (map[string]bool, []File, error) {
 	}
 	for _, p := range patterns {
 		if p == "all" {
-			walkDirs(root, push)
+			if err := walkDirs(root, push); err != nil {
+				return nil, nil, err
+			}
 			continue
 		}
 		if strings.HasSuffix(p, ".go") || strings.HasSuffix(p, Ext) {
@@ -105,7 +110,9 @@ func reach(dir string, patterns []string) (map[string]bool, []File, error) {
 			continue // the standard library or another module
 		}
 		if rec {
-			walkDirs(d, push)
+			if err := walkDirs(d, push); err != nil {
+				return nil, nil, err
+			}
 		} else {
 			push(d)
 		}
@@ -116,8 +123,11 @@ func reach(dir string, patterns []string) (map[string]bool, []File, error) {
 		d := queue[0]
 		queue = queue[1:]
 		ents, err := os.ReadDir(d)
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
+		}
+		if err != nil {
+			return nil, nil, err
 		}
 		keep := listed(root, d)
 		for _, e := range ents {
@@ -125,11 +135,18 @@ func reach(dir string, patterns []string) (map[string]bool, []File, error) {
 			if e.IsDir() || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_") || !(strings.HasSuffix(n, ".go") || strings.HasSuffix(n, Ext)) {
 				continue
 			}
-			src, err := os.ReadFile(filepath.Join(d, n))
-			if err != nil {
+			mgo := strings.HasSuffix(n, Ext)
+			if mgo && !e.Type().IsRegular() {
 				continue
 			}
-			if keep && strings.HasSuffix(n, Ext) && e.Type().IsRegular() {
+			src, err := os.ReadFile(filepath.Join(d, n))
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // the entry vanished after ReadDir
+			}
+			if err != nil {
+				return nil, nil, err
+			}
+			if keep && mgo {
 				mgos = append(mgos, File{Name: filepath.Join(d, n), Src: src})
 			}
 			f, _ := parser.ParseFile(fset, n, src, parser.ImportsOnly)
@@ -184,10 +201,13 @@ func join(abs, p string) string {
 // walkDirs calls push for d and every directory under it that the go
 // command would list: not testdata, vendor, hidden or _ prefixed, and not
 // in a nested module.
-func walkDirs(d string, push func(string)) {
-	_ = filepath.WalkDir(d, func(p string, e fs.DirEntry, err error) error {
-		if err != nil || !e.IsDir() {
+func walkDirs(d string, push func(string)) error {
+	return filepath.WalkDir(d, func(p string, e fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil
+		}
+		if err != nil || !e.IsDir() {
+			return err
 		}
 		if p != d {
 			n := e.Name()
