@@ -149,7 +149,35 @@ func TestVecLoweredHoverAndDiagnostics(t *testing.T) {
 	pr, pw := pipe() // proxy to client
 	sr, sw := pipe() // proxy to server
 	or, ow := pipe() // server to proxy
-	go golsp.Serve(golsp.Config{Env: os.Environ(), NoMemoryLimit: true}, sr, ow)
+	// Tag the real server's report for the regenerated output. The proxy
+	// also publishes empty lists before it has any answer from the server.
+	const marker = "vec test: checked the lowered output"
+	reports, serverOut := pipe()
+	go golsp.Serve(golsp.Config{Env: os.Environ(), NoMemoryLimit: true}, sr, serverOut)
+	go func() {
+		defer ow.Close()
+		r, w := newReader(reports), golsp.NewFrameWriter(ow)
+		for {
+			m, err := r.read()
+			if err != nil {
+				return
+			}
+			if m.method() == "textDocument/publishDiagnostics" {
+				var v struct {
+					URI         string            `json:"uri"`
+					Version     int               `json:"version"`
+					Diagnostics []json.RawMessage `json:"diagnostics"`
+				}
+				if json.Unmarshal(m["params"], &v) == nil && v.URI == pathURI(mgo.OutputName(file)) && v.Version == 2 {
+					v.Diagnostics = append(v.Diagnostics, raw(map[string]any{"range": rng{}, "message": marker}))
+					m["params"] = raw(v)
+				}
+			}
+			if w.Write(m) != nil {
+				return
+			}
+		}
+	}()
 	go Serve(Config{Env: os.Environ(), Log: t.Logf}, cr, pw, sw, or)
 	c := newClient(t, cw, pr)
 	c.call(1, "initialize", map[string]any{"rootUri": pathURI(root), "capabilities": map[string]any{}})
@@ -157,7 +185,12 @@ func TestVecLoweredHoverAndDiagnostics(t *testing.T) {
 	c.w.Write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": map[string]any{
 		"textDocument": map[string]any{"uri": pathURI(file), "languageId": "go", "version": 1, "text": string(text)}}})
 	// Diagnostics with no error once the type pass has lowered everything.
-	c.diagnostics(pathURI(file), func(ds []string) bool { return len(ds) == 0 })
+	ds := c.diagnostics(pathURI(file), func(ds []string) bool {
+		return len(ds) > 0 && ds[len(ds)-1] == marker
+	})
+	if len(ds) != 1 {
+		t.Errorf("unexpected diagnostics on the lowered output: %q", ds[:len(ds)-1])
+	}
 	td := map[string]any{"uri": pathURI(file)}
 	if h := hoverText(t, c.call(2, "textDocument/hover", map[string]any{"textDocument": td, "position": at(t, text, "a+b)", 0)})); !strings.Contains(h, "vec.Vec4") {
 		t.Errorf("hover on a in a+b: %q, want the variable a of type vec.Vec4", h)
@@ -168,16 +201,7 @@ func TestVecLoweredHoverAndDiagnostics(t *testing.T) {
 	if h := hoverText(t, c.call(4, "textDocument/hover", map[string]any{"textDocument": td, "position": at(t, text, "vec.Vec4{1", 4)})); !strings.Contains(h, "type Vec4") {
 		t.Errorf("hover on Vec4: %q", h)
 	}
-	// The swizzle is Go until the type pass lowers it, and the held errors
-	// make an empty publish come before the pass ends: ask until it has.
-	var h string
-	for id, end := 5, time.Now().Add(60*time.Second); time.Now().Before(end); id++ {
-		h = hoverText(t, c.call(id, "textDocument/hover", map[string]any{"textDocument": td, "position": at(t, text, "a.xyz)", 3)}))
-		if strings.Contains(h, "type Vec3") {
-			break
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
+	h := hoverText(t, c.call(5, "textDocument/hover", map[string]any{"textDocument": td, "position": at(t, text, "a.xyz)", 3)}))
 	if !strings.Contains(h, "type Vec3") {
 		t.Errorf("hover on xyz in a.xyz: %q, want the type of the swizzle, vec.Vec3", h)
 	}
