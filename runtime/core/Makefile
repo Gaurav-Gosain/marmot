@@ -242,6 +242,8 @@ test: all stack-depth
 		sh test/run.sh $(TEST_SRCS)
 else
 test: all
+	@OUT=$(OBJ)/test-runner LIB=$(OUT)/librtcore.a CC="$(CC)" CFLAGS="-O1 -g $(SYSROOT) -Iinclude" \
+		sh test/runner/orphan.sh
 	@OUT=$(OBJ)/test LIB=$(OUT)/librtcore.a CC="$(CC)" CFLAGS="-O1 -g $(SYSROOT) -Iinclude" \
 		sh test/run.sh $(TEST_SRCS)
 endif
