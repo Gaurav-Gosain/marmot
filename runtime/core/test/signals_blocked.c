@@ -24,6 +24,10 @@ static const int sigs[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP, SIGURG};
 
 void marmot_main(void) {
   if (getenv("RTEST_BLOCKED_CHILD")) {
+    // Second guard after the runner's group kill: a runtime that leaves
+    // SIGSEGV blocked faults again on the same store forever. SIGALRM is not
+    // in the blocked set, so the child dies after 20 s at the latest.
+    alarm(20);
     sigset_t cur;
     CHECK(pthread_sigmask(SIG_BLOCK, NULL, &cur) == 0);
     for (int i = 0; i < NSIGS; i++)
