@@ -47,7 +47,41 @@ for src in "$@"; do
   env_vars=$(sed -n 's|^// env: *||p' "$src" | head -1)
   tmo=$(sed -n 's|^// timeout: *||p' "$src" | head -1); tmo=${tmo:-60}
   start=$(date +%s)
-  env $env_vars nice -n 10 perl -e 'alarm shift; exec @ARGV' "$tmo" ${RUN:-} "$bin" > "$OUT/$name.out" 2> "$OUT/$name.err"
+  # The test runs in its own process group. At the timeout the whole group
+  # gets SIGKILL, so a child the test started cannot outlive the run; so do
+  # children still running when the test ends. Both sides set the group, so
+  # it exists before the alarm starts whichever runs first. INT, TERM and
+  # HUP (make interrupted) go on to the group: they stay blocked from before
+  # the fork until the parent forwards them, and the child restores the mask
+  # before exec. The exit code is the test's (128 + N for signal N), or 142
+  # at the timeout, as with SIGALRM.
+  env $env_vars nice -n 10 perl -e '
+    use POSIX ();
+    my $t = shift;
+    my $fwd = POSIX::SigSet->new(POSIX::SIGINT(), POSIX::SIGTERM(), POSIX::SIGHUP());
+    my $old = POSIX::SigSet->new;
+    POSIX::sigprocmask(POSIX::SIG_BLOCK(), $fwd, $old) or die "sigprocmask: $!";
+    my $p = fork;
+    die "fork: $!" unless defined $p;
+    if (!$p) {
+      setpgrp(0, 0) or die "setpgrp: $!";
+      POSIX::sigprocmask(POSIX::SIG_SETMASK(), $old) or die "sigprocmask: $!";
+      exec @ARGV or exit 127;
+    }
+    # EACCES: the child has already run exec (and set its group); ESRCH: it
+    # has already ended.
+    setpgrp($p, $p) or $!{EACCES} or $!{ESRCH} or warn "setpgrp: $!\n";
+    for my $sig (qw(INT TERM HUP)) { $SIG{$sig} = sub { kill $sig, -$p } }
+    $SIG{ALRM} = sub { kill "KILL", -$p; waitpid($p, 0); exit 142 };
+    POSIX::sigprocmask(POSIX::SIG_SETMASK(), $old) or die "sigprocmask: $!";
+    alarm $t;
+    my $w;
+    do { $w = waitpid($p, 0) } while ($w == -1 && $!{EINTR});
+    my $s = $?;
+    alarm 0;
+    kill "KILL", -$p;
+    exit(($s & 127) ? 128 + ($s & 127) : $s >> 8);
+  ' "$tmo" ${RUN:-} "$bin" > "$OUT/$name.out" 2> "$OUT/$name.err"
   code=$?
   dur=$(( $(date +%s) - start ))
   ok=1
