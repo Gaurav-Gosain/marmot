@@ -17,6 +17,8 @@ func TestGenHashSyntax(t *testing.T) {
 		return genHash(fset, []*ast.File{f})
 	}
 	for _, c := range []struct{ name, before, after string }{
+		{"pointer receiver", "func (b (*Box[T])) Value() int { return 1 }", "func (b (*Box[T])) Value() int { return 2 }"},
+		{"nested receiver", "func (b ((*((Pair[T,U]))))) Value() int { return 1 }", "func (b ((*((Pair[T,U]))))) Value() int { return 2 }"},
 		{"string", `func F[T any]() string { return "a  b" }`, `func F[T any]() string { return "a b" }`},
 		{"raw string", "const s = `a  b`", "const s = `a b`"},
 		{"aliases", `import (x "a"; y "b"); func F[T any]() int { return x.N-y.N }`,
