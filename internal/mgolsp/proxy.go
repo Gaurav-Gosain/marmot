@@ -47,6 +47,14 @@ type gen struct {
 	diags   []any // the last diagnostics gopls published for it, mapped
 }
 
+type passState uint8
+
+const (
+	passIdle passState = iota
+	passRunning
+	passSaved // a save requires another full pass after this one
+)
+
 type proxy struct {
 	cfg     Config
 	client  *outbox
@@ -57,8 +65,8 @@ type proxy struct {
 	byMgo   map[string]*gen // by .mgo path
 	roots   map[string]bool // module roots with .mgo files open
 	arity   map[string]mgo.Result
-	pending map[string]*gen // client request id: the gen of its document, or nil
-	typing  map[string]bool // module roots whose type pass runs
+	pending map[string]*gen      // client request id: the gen of its document, or nil
+	typing  map[string]passState // by module root
 	// typed holds the package directories whose first type pass ended.
 	// Before it, gopls's errors on their outputs are held back: the
 	// lowering leaves operators and swizzles as Go, which gopls reports.
@@ -75,7 +83,7 @@ func Serve(cfg Config, clientIn io.Reader, clientOut io.Writer, serverIn io.Writ
 	p := &proxy{
 		cfg: cfg, client: newOutbox(clientOut), server: newOutbox(serverIn),
 		docs: map[string]*doc{}, gens: map[string]*gen{}, byMgo: map[string]*gen{},
-		roots: map[string]bool{}, arity: map[string]mgo.Result{}, pending: map[string]*gen{}, typing: map[string]bool{}, typed: map[string]bool{},
+		roots: map[string]bool{}, arity: map[string]mgo.Result{}, pending: map[string]*gen{}, typing: map[string]passState{}, typed: map[string]bool{},
 	}
 	defer p.client.close()
 	defer p.server.close()
@@ -409,11 +417,14 @@ func mgoMatch(files []mgo.File, out string) string {
 // open); without it, for every open package (a save changes types).
 func (p *proxy) typePass(root string, fresh bool) {
 	p.mu.Lock()
-	if p.typing[root] {
+	if p.typing[root] != passIdle {
+		if !fresh {
+			p.typing[root] = passSaved
+		}
 		p.mu.Unlock()
 		return
 	}
-	p.typing[root] = true
+	p.typing[root] = passRunning
 	files := p.files(root)
 	dirs := p.openDirs(root)
 	if fresh {
@@ -426,7 +437,14 @@ func (p *proxy) typePass(root string, fresh bool) {
 	p.mu.Unlock()
 	defer func() {
 		p.mu.Lock()
-		p.typing[root] = false
+		saved := p.typing[root] == passSaved
+		delete(p.typing, root)
+		if saved {
+			// Keep first-pass diagnostics on hold until we check the saved text.
+			p.mu.Unlock()
+			go p.typePass(root, false)
+			return
+		}
 		for d := range dirs {
 			if !p.typed[d] {
 				// The pass ended without an answer (no sites, an error or a
@@ -486,6 +504,10 @@ func (p *proxy) typePass(root string, fresh bool) {
 		return
 	}
 	p.mu.Lock()
+	if p.typing[root] == passSaved {
+		p.mu.Unlock()
+		return // the answers describe the earlier snapshot
+	}
 	for d := range dirs {
 		p.typed[d] = true
 	}

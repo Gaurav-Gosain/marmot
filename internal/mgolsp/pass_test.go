@@ -19,7 +19,7 @@ func passProxy(t *testing.T, client io.Writer) (*proxy, string, string) {
 		client: newOutbox(client), server: newOutbox(io.Discard),
 		docs: map[string]*doc{path: {open: true, text: []byte(arraySource)}},
 		gens: map[string]*gen{}, byMgo: map[string]*gen{},
-		arity: map[string]mgo.Result{}, typing: map[string]bool{}, typed: map[string]bool{},
+		arity: map[string]mgo.Result{}, typing: map[string]passState{}, typed: map[string]bool{},
 	}
 	t.Cleanup(p.client.close)
 	t.Cleanup(p.server.close)
