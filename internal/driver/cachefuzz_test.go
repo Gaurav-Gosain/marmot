@@ -30,6 +30,9 @@ func FuzzModuleHeader(f *testing.F) {
 // FuzzVCSCache: the modified-state cache of a worktree. An entry whose
 // header names another revision is never a hit.
 func FuzzVCSCache(f *testing.F) {
+	f.Add([]byte(vcsCacheHeader + "  r1 0\ne\tx\tmissing\n"))
+	f.Add([]byte(vcsCacheHeader + "\tr1\t1\ne\tx\tmissing\n"))
+	f.Add([]byte(vcsCacheHeader + "  r2 0\ne\tx\tmissing\n"))
 	f.Add([]byte(vcsCacheHeader + " r1 0\ne\tgo.mod\t1 2\n"))
 	f.Add([]byte(vcsCacheHeader + " r1 1\ng\t/abs\tx\n"))
 	f.Add([]byte(vcsCacheHeader + " r2 0\n"))
