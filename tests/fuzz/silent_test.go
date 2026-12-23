@@ -70,3 +70,17 @@ func TestEmptyFile(t *testing.T) {
 		t.Fatalf("saved input: %d bytes, %v, want the empty file", len(b), err)
 	}
 }
+
+// A missing compiler makes every rerun fail before code generation.
+func TestCauseNoPassingSwitch(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	rn := runner{root: root, work: dir, marmot: filepath.Join(dir, "missing")}
+	got := rn.cause("package main\nfunc main() {}\n", mode{})
+	if got != "No single switch made the program pass." {
+		t.Errorf("unexpected verdict for failed reruns: %q", got)
+	}
+}
