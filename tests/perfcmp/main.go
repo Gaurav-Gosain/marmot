@@ -1401,11 +1401,10 @@ func check(err error) {
 
 // sketchInput writes sketch.md into work: every pinned diagram of sketch's
 // tests as one Markdown file, a fixed input across runs and machines.
-// Without a sketch tree there is nothing to write (programs reports sketch as
-// missing). A sketch tree without its inputs is an error: sketch would time an
-// empty file.
+// Only selected programs need inputs. Jitter copies keep the original
+// arguments even though their names carry a pad suffix.
 func sketchInput(progs []program, tuios, work string) error {
-	if _, err := os.Stat(filepath.Join(tuios, "sketch", "cmd", "sketch")); err != nil {
+	if !slices.ContainsFunc(progs, func(p program) bool { return slices.Contains(p.args, "@sketch.md") }) {
 		return nil
 	}
 	ms, _ := filepath.Glob(filepath.Join(tuios, "sketch", "text", "testdata", "pinned", "*.mmd"))
