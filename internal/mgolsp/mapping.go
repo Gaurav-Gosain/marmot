@@ -167,7 +167,13 @@ func (p *proxy) rangeToMgo(v any, g *gen) any {
 	if !ok {
 		return v
 	}
-	r["start"], r["end"] = p.posToMgo(r["start"], g), p.posToMgo(r["end"], g)
+	start, okStart := asPos(r["start"])
+	end, okEnd := asPos(r["end"])
+	d := p.docs[g.mgo]
+	if d != nil && okStart && okEnd {
+		a, b := g.sm.ToMgoRange(d.text, g.text, offset(g.text, start), offset(g.text, end))
+		r["start"], r["end"] = position(d.text, a), position(d.text, b)
+	}
 	return r
 }
 

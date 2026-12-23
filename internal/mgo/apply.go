@@ -106,10 +106,29 @@ func (sm SourceMap) ToGoText(src, out []byte, off int) int {
 // ToMgo does, except for a name inside a span: it maps to the same name in
 // the span's source (see ToGoText).
 func (sm SourceMap) ToMgoText(src, out []byte, off int) int {
+	return sm.toMgoText(src, out, off, false)
+}
+
+// ToMgoRange maps a half-open output range. Its exclusive end belongs
+// to the preceding name, even when the following punctuation is generated.
+func (sm SourceMap) ToMgoRange(src, out []byte, start, end int) (int, int) {
+	a := sm.ToMgoText(src, out, start)
+	if end <= start {
+		return a, a
+	}
+	return a, max(a, sm.toMgoText(src, out, end, true))
+}
+
+func (sm SourceMap) toMgoText(src, out []byte, off int, end bool) int {
 	if off >= sm.Base {
 		for _, s := range sm.Spans {
 			if off < s.G0 {
 				break
+			}
+			if end && off > s.G0 && off <= s.G1 {
+				if o, ok := sameName(out, s.G0, s.G1, src, s.O0, s.O1, off-1); ok {
+					return o + 1
+				}
 			}
 			if off < s.G1 {
 				if o, ok := sameName(out, s.G0, s.G1, src, s.O0, s.O1, off); ok {
