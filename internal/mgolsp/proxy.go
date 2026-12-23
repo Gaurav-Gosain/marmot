@@ -71,7 +71,8 @@ type proxy struct {
 	// Before it, gopls's errors on their outputs are held back: the
 	// lowering leaves operators and swizzles as Go, which gopls reports.
 	// A file no editor opened stays held: its package is never typed.
-	typed map[string]bool
+	typed           map[string]bool
+	beforeTypeRegen func() // test hook for reports just before regeneration
 }
 
 // Serve runs the proxy until the client or the server stops. client is the
@@ -529,6 +530,9 @@ func (p *proxy) typePass(root string, fresh bool) {
 		p.arity[s.File+"\x00"+s.Call] = r
 	}
 	p.mu.Unlock()
+	if p.beforeTypeRegen != nil {
+		p.beforeTypeRegen()
+	}
 	p.regen(root)
 }
 

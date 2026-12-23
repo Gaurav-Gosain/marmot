@@ -1,8 +1,10 @@
 package mgolsp
 
 import (
+	"bytes"
 	"io"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -53,4 +55,43 @@ func TestSaveDuringFirstTypePass(t *testing.T) {
 			t.Fatalf("expected the initial text and the last save, got %q", seen)
 		}
 	})
+}
+
+func TestReportBeforeTypeRegen(t *testing.T) {
+	var client bytes.Buffer
+	p, root, path := passProxy(t, &client)
+	p.cfg.TypePass = func(string, []mgo.File) mgo.Arity {
+		return func(sites []mgo.Site) (map[mgo.Site]mgo.Result, error) {
+			op := strings.Index(arraySource, "a + b")
+			res := map[mgo.Site]mgo.Result{}
+			for _, s := range sites {
+				if s.IsArrays() {
+					res[s] = mgo.Result{Arrays: true, Edits: []mgo.Edit{{Start: op, End: op + 5, Text: "add(a, b)"}}}
+				}
+			}
+			return res, nil
+		}
+	}
+	report := func(version int, msg string) {
+		if !p.diagnostics(raw(map[string]any{
+			"uri": pathURI(mgo.OutputName(path)), "version": version,
+			"diagnostics": []any{map[string]any{"range": rng{pos{2, 44}, pos{2, 45}}, "message": msg}},
+		})) {
+			t.Fatal("proxy did not handle the generated file")
+		}
+	}
+	// Version 1 still matches here. The version check alone cannot reject it.
+	injected := false
+	p.beforeTypeRegen = func() { report(1, "old operator error"); injected = true }
+	p.typePass(root, true)
+	if g := p.byMgo[path]; !injected || g.version != 2 || len(g.diags) != 0 {
+		t.Fatal("regeneration did not replace the old output and clear its reports")
+	}
+	report(2, "current report")
+	if err := p.client.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(client.String(), "old operator error") || !strings.Contains(client.String(), "current report") {
+		t.Fatalf("expected only the current report, got %s", client.String())
+	}
 }
