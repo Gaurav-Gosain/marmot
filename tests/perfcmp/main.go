@@ -194,7 +194,7 @@ func main() {
 	}
 	_, err = readLoad()
 	check(err)
-	sketchInput(abs(*flTuios), work)
+	check(sketchInput(progs, abs(*flTuios), work))
 	if *flRSSWrap {
 		setupRSS(work)
 	}
@@ -1404,21 +1404,23 @@ func check(err error) {
 // Without a sketch tree there is nothing to write (programs reports sketch as
 // missing). A sketch tree without its inputs is an error: sketch would time an
 // empty file.
-func sketchInput(tuios, work string) {
+func sketchInput(progs []program, tuios, work string) error {
 	if _, err := os.Stat(filepath.Join(tuios, "sketch", "cmd", "sketch")); err != nil {
-		return
+		return nil
 	}
 	ms, _ := filepath.Glob(filepath.Join(tuios, "sketch", "text", "testdata", "pinned", "*.mmd"))
 	if len(ms) == 0 {
-		check(fmt.Errorf("no sketch input: %s matches no file", filepath.Join(tuios, "sketch", "text", "testdata", "pinned", "*.mmd")))
+		return fmt.Errorf("no sketch input: %s matches no file", filepath.Join(tuios, "sketch", "text", "testdata", "pinned", "*.mmd"))
 	}
 	var b strings.Builder
 	for _, m := range ms {
 		src, err := os.ReadFile(m)
-		check(err)
+		if err != nil {
+			return err
+		}
 		fmt.Fprintf(&b, "```mermaid\n%s\n```\n\n", src)
 	}
-	check(os.WriteFile(filepath.Join(work, "sketch.md"), []byte(b.String()), 0o644))
+	return os.WriteFile(filepath.Join(work, "sketch.md"), []byte(b.String()), 0o644)
 }
 
 func load1() float64 {
