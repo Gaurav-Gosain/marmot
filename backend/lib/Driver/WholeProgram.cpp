@@ -26,6 +26,7 @@
 
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSet.h"
@@ -1951,12 +1952,7 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
     // (spoolTier1). An entry from an older marmot has no text hash and is
     // dropped, as is one whose text changed.
     StringRef fpLine = fpBuf ? (*fpBuf)->getBuffer() : StringRef();
-    bool fpOK = fpLine.consume_front(fpHash) && fpLine.consume_front(" ") && size <= textBudget && !have;
-    if (fpOK) {
-      auto text = MemoryBuffer::getFile(in);
-      fpOK = text && hashHex((*text)->getBuffer()) == fpLine;
-    }
-    if (!fpOK) {
+    if (!fpLine.consume_front(fpHash) || !fpLine.consume_front(" ") || size > textBudget || have) {
       drop();
       return;
     }
@@ -1965,12 +1961,27 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
       cv.wait(l, [&] { return inFlight == 0 || inFlight + size <= inFlightBudget; });
       inFlight += size;
     }
+    auto release = make_scope_exit([&] {
+      {
+        std::lock_guard<std::mutex> l(mu);
+        inFlight -= size;
+      }
+      cv.notify_all();
+    });
+    // Read only after admission. A spool entry may be a hard link, so
+    // take an owned copy rather than mapping mutable pages. The parser
+    // takes this exact buffer even if the path is replaced after the read.
+    auto snapshot = MemoryBuffer::getFileAsStream(in);
+    if (!snapshot || (*snapshot)->getBufferSize() > textBudget || hashHex((*snapshot)->getBuffer()) != fpLine) {
+      drop();
+      return;
+    }
     std::string msgs;
     raw_string_ostream es(msgs);
     PhaseTimes t;
     std::string err, obj;
     auto tm = createTargetMachine(o2, err);
-    ParsedModulePtr pm = tm ? parseFile(in, opts, es) : nullptr;
+    ParsedModulePtr pm = tm ? parseFile(in, opts, es, nullptr, std::move(*snapshot)) : nullptr;
     bool good = pm && lowerModule(*pm, in, opts, *tm, t, es);
     if (good) {
       LLVMContext ctx;
@@ -1992,7 +2003,6 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
       good = false;
     {
       std::lock_guard<std::mutex> l(mu);
-      inFlight -= size;
       if (good) {
         // The fragment first: a build that finds the object finds its table.
         if (opts.pclnFragments)
@@ -2004,7 +2014,6 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
         errs << "marmot-backend: tier1: " << in << ": " << (tm ? msgs : err) << "\n";
       }
     }
-    cv.notify_all();
     drop();
   };
   // The driver hashes the epoch file into a build's stamp: after a round

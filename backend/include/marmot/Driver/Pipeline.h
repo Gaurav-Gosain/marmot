@@ -3,6 +3,7 @@
 #define MARMOT_DRIVER_PIPELINE_H
 
 #include "marmot/Loops/Loops.h"
+#include "llvm/Support/MemoryBuffer.h"
 
 #include <memory>
 #include <string>
@@ -136,9 +137,11 @@ struct ParseHints {
   bool fromBytecode = false;             // out: the module came from bytecode
   bool bytecodeFailed = false;           // out: the bytecode did not read (text used)
 };
-// Parse (and verify) input. Null with a message on errs on failure.
+// Parse (and verify) input. When supplied, snapshot owns the input bytes
+// and input is only the diagnostic name. Null with a message on failure.
 ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,
-                          llvm::raw_ostream &errs, ParseHints *hints = nullptr);
+                          llvm::raw_ostream &errs, ParseHints *hints = nullptr,
+                          std::unique_ptr<llvm::MemoryBuffer> snapshot = nullptr);
 // Verify a module parseFile left unverified (tier0 batches); a no-op when
 // it was verified. False with the diagnostics on errs.
 bool verifyParsed(ParsedModule &pm, const std::string &input, llvm::raw_ostream &errs);

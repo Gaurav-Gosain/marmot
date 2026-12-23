@@ -1081,7 +1081,8 @@ static bool sameModule(mlir::ModuleOp a, mlir::ModuleOp b, std::string &diff) {
 }
 
 ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,
-                          llvm::raw_ostream &errs, ParseHints *hints) {
+                          llvm::raw_ostream &errs, ParseHints *hints,
+                          std::unique_ptr<llvm::MemoryBuffer> snapshot) {
   ParsedModulePtr pm(new ParsedModule);
   const bool verify = !opts.tier0 || forceVerify();
   // A reparse of input that verified before runs no verify (MARMOT_VERIFY=1
@@ -1108,7 +1109,7 @@ ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,
     pm->module = mlir::parseSourceFile<mlir::ModuleOp>(
         pm->sm, mlir::ParserConfig(pm->ctx.get(), /*verifyAfterParse=*/false));
     if (pm->module && hints->checkBytecode) {
-      ParsedModulePtr ref = parseFile(input, opts, errs);
+      ParsedModulePtr ref = parseFile(input, opts, errs, nullptr, std::move(snapshot));
       std::string diff;
       if (!ref || !sameModule(*ref->module, *pm->module, diff)) {
         errs << input << ": MARMOT_REPARSE_BC=check: the module read from bytecode differs from the text\n"
@@ -1131,13 +1132,13 @@ ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,
     // The text, as on a first parse.
     ParseHints text = *hints;
     text.bytecode = nullptr;
-    ParsedModulePtr r = parseFile(input, opts, errs, &text);
+    ParsedModulePtr r = parseFile(input, opts, errs, &text, std::move(snapshot));
     text.bytecodeFailed = true;
     *hints = std::move(text);
     return r;
   }
   std::string ioErr;
-  auto inBuf = mlir::openInputFile(input, &ioErr);
+  auto inBuf = snapshot ? std::move(snapshot) : mlir::openInputFile(input, &ioErr);
   if (!inBuf) {
     errs << input << ": " << ioErr << "\n";
     return nullptr;
