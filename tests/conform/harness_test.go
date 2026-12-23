@@ -148,7 +148,18 @@ func TestDiscoverErrors(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "goroot"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	w := filepath.Join(dir, "world", "w")
+	// A regular file in place of the directory fails ReadDir even as root.
+	world := filepath.Join(dir, "world")
+	if err := os.WriteFile(world, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := discover(dir, "", nil); err == nil || !strings.Contains(err.Error(), "world") {
+		t.Errorf("discover with unreadable world: err = %v, want an error naming world", err)
+	}
+	if err := os.Remove(world); err != nil {
+		t.Fatal(err)
+	}
+	w := filepath.Join(world, "w")
 	if err := os.MkdirAll(w, 0o755); err != nil {
 		t.Fatal(err)
 	}

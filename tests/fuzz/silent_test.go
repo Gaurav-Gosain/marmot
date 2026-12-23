@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -33,5 +34,39 @@ func TestRefTimeoutCounted(t *testing.T) {
 	why, _, _, _ := rn.checkLog3("package main\n\nimport \"time\"\n\nfunc main() { time.Sleep(time.Hour) }\n", nil, false)
 	if why != "" || rn.refFails != 1 || rn.goFails != 0 {
 		t.Errorf("checkLog3 of a program that never ends: why %q, refFails %d, goFails %d; want refFails 1", why, rn.refFails, rn.goFails)
+	}
+}
+
+// An empty -file is still the requested program. Check the copy saved
+// before the build, even when no compiler is available.
+func TestEmptyFile(t *testing.T) {
+	if os.Getenv("FUZZ_EMPTY_FILE_CHILD") == "1" {
+		os.Args = []string{"fuzz", "-file", "empty.go", "-keep", "-seed", "7"}
+		main()
+		return
+	}
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "build", "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"empty.go", "build/bin/marmot"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^TestEmptyFile$")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "FUZZ_EMPTY_FILE_CHILD=1", "PATH="+dir)
+	out, err := cmd.CombinedOutput()
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 {
+		t.Fatalf("empty file: %v, want exit 1: %s", err, out)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, ".work", "fuzz", "seed7.go"))
+	if err != nil || len(b) != 0 {
+		t.Fatalf("saved input: %d bytes, %v, want the empty file", len(b), err)
 	}
 }
