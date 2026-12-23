@@ -106,3 +106,29 @@ func f() map[string]int { return map[string]int{"a": C, "b": 2} }
 		t.Errorf("a checked static load is rejected: %v", bad)
 	}
 }
+
+// An allocation in this function is not proof that its contents are static.
+func TestMapLitNeedsStaticImage(t *testing.T) {
+	pkg := buildSSA(t, `package p
+ func slice(x int) map[int][]int {
+  a := [1]int{x}
+  return map[int][]int{0: a[:]}
+ }
+ func pointer(x int) map[int]*int {
+  return map[int]*int{0: &x}
+ }
+ func local(x int) map[int][1]int {
+  return map[int][1]int{0: {x}}
+ }
+ func boxed(x int) map[int]any {
+  return map[int]any{0: &x}
+ }
+ `)
+	for _, name := range []string{"slice", "pointer", "local", "boxed"} {
+		maps, ups := mapUpdates(pkg.Func(name))
+		lit := MapLit{Map: maps[0], Folded: ups[maps[0]]}
+		if _, bad := MapLits([]MapLit{lit}, nil); len(bad) != 1 || !strings.Contains(bad[0], "is not static") {
+			t.Errorf("%s: expected rejection without a static image, got %v", name, bad)
+		}
+	}
+}
