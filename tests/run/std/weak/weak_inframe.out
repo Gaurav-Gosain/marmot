@@ -1,0 +1,2 @@
+weak pointer nil after the last use and a GC: true
+finalizer ran and weak pointer nil: true
