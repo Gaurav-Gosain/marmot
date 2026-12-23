@@ -328,6 +328,10 @@ func (p *proxy) files(root string) []mgo.File {
 func (p *proxy) regen(root string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.regenLocked(root)
+}
+
+func (p *proxy) regenLocked(root string) {
 	files := p.files(root)
 	cached := func(sites []mgo.Site) (map[mgo.Site]mgo.Result, error) {
 		res := map[mgo.Site]mgo.Result{}
@@ -504,9 +508,14 @@ func (p *proxy) typePass(root string, fresh bool) {
 		p.cfg.Log("type pass: %v", err)
 		return
 	}
+	if p.beforeTypeRegen != nil {
+		p.beforeTypeRegen()
+	}
+	// Enable diagnostics and replace the output in one critical section.
+	// Until the version advances, a report for the old output still matches.
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.typing[root] == passSaved {
-		p.mu.Unlock()
 		return // the answers describe the earlier snapshot
 	}
 	for d := range dirs {
@@ -529,11 +538,7 @@ func (p *proxy) typePass(root string, fresh bool) {
 		}
 		p.arity[s.File+"\x00"+s.Call] = r
 	}
-	p.mu.Unlock()
-	if p.beforeTypeRegen != nil {
-		p.beforeTypeRegen()
-	}
-	p.regen(root)
+	p.regenLocked(root)
 }
 
 // openDirs returns the package directories of the open .mgo files of the
