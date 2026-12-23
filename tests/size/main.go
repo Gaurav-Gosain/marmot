@@ -175,10 +175,15 @@ func build(dir, pkg, mode string, env []string, out string) *Build {
 
 func parseModes(list string) ([]string, error) {
 	want := strings.Split(list, ",")
+	seen := make(map[string]bool)
 	for _, m := range want {
 		if _, ok := modes[m]; !ok {
 			return nil, fmt.Errorf("unknown mode %q", m)
 		}
+		if seen[m] {
+			return nil, fmt.Errorf("duplicate mode %q", m)
+		}
+		seen[m] = true
 	}
 	return want, nil
 }
