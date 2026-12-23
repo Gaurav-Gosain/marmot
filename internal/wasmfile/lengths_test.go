@@ -92,3 +92,35 @@ func TestPruneLengthOverflow(t *testing.T) {
 		t.Errorf("invalid method name: %+v, %v, want pruning skipped", st, err)
 	}
 }
+
+func TestObjectRangeOverflow(t *testing.T) {
+	// A one-byte segment at MaxInt64 would wrap the end of the image.
+	data := appendSleb([]byte{1, 0, 0x41}, math.MaxInt64)
+	data = append(data, 0x0b, 1, 0)
+	if _, _, _, err := LayoutRecord(Encode([]Section{{secData, data}})); err == nil {
+		t.Error("accepted an out-of-range i32.const offset")
+	}
+
+	ss, err := Parse(TypeLinkObject([]string{"type:[]int"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The type link table begins at byte 6 of data section 1.
+	rel := append(appendName(nil, "reloc.DATA"), 1, 1, relocMemoryAddrI32, 6)
+	ss[3].Data = append(appendUleb(rel, math.MaxUint64), 0)
+	if _, err := TypeLinkTargets(Encode(ss)); err == nil {
+		t.Error("accepted an overflowing relocation symbol index")
+	}
+	ss[3].Data = append(appendUleb(rel[:len(rel)-1], math.MaxInt64), 1, 0)
+	if _, err := parsePruneObj(Encode(ss)); err == nil {
+		t.Error("accepted an overflowing relocation offset")
+	}
+
+	// One defined data symbol in segment zero with an oversized length.
+	sym := appendUleb([]byte{1, symData, 0, 1, 'x', 0, 0}, math.MaxInt64)
+	link := append(appendName(nil, "linking"), linkingVersion, subSymbolTable)
+	ss[2].Data = append(appendUleb(link, uint64(len(sym))), sym...)
+	if _, err := parsePruneObj(Encode(ss[:3])); err == nil {
+		t.Error("accepted an overflowing data symbol size")
+	}
+}
