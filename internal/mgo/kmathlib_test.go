@@ -91,6 +91,11 @@ func TestExactKernels(t *testing.T) {
 		if !strings.Contains(k.SPIRVText, "mgo_k_") {
 			t.Errorf("SPIR-V without the kmath functions:\n%s", firstLines(k.SPIRVText, 40))
 		}
+		// A uint64 is a pair of 32-bit words: the kernel needs no 64-bit
+		// integers (shaderInt64) on the device.
+		if strings.Contains(k.SPIRVText, "OpCapability 11\n") || strings.Contains(k.SPIRVText, "OpTypeInt 64 ") {
+			t.Errorf("SPIR-V with 64-bit integers:\n%s", firstLines(k.SPIRVText, 40))
+		}
 		if val != "" {
 			f := filepath.Join(t.TempDir(), "k.spv")
 			b := make([]byte, 4*len(k.SPIRV))

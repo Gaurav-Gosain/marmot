@@ -486,6 +486,9 @@ func (s *spvGen) expr(e kExpr, want kScalar) (spvID, kType) {
 			if t.scalar == kF32 {
 				return s.fop(opFNegate, x), t
 			}
+			if t.scalar == kU64 {
+				return s.binop64(token.SUB, m.constU64(0), x)
+			}
 			return s.op(opSNegate, m.scalar(t.scalar), x), t
 		case token.NOT:
 			return s.op(opLogicalNot, m.tBool(), x), t
@@ -606,12 +609,17 @@ func (s *spvGen) convert(x spvID, from, to kScalar) spvID {
 		return s.op(opConvertSToF, t, x)
 	case from == kU32 && to == kF32:
 		return s.op(opConvertUToF, t, x)
-	case from == kI32 && to == kU64:
-		return s.op(opSConvert, t, x) // sign extension, as Go converts
-	case from == kU32 && to == kU64, from == kU64 && to == kU32:
-		return s.op(opUConvert, t, x)
+	case from == kI32 && to == kU64: // sign extension, as Go converts
+		u := m.tInt(false)
+		return s.pair(s.op(opBitcast, u, x), s.op(opBitcast, u, s.op(opShiftRightArithmetic, m.tInt(true), x, m.constU(31))))
+	case from == kU32 && to == kU64:
+		return s.pair(x, m.constU(0))
+	case from == kU64 && to == kU32:
+		return s.word(x, 0)
 	case from == kU64 && to == kI32:
-		return s.op(opBitcast, t, s.op(opUConvert, m.tInt(false), x))
+		return s.op(opBitcast, t, s.word(x, 0))
+	case from == kU64, to == kU64:
+		panic("spirv: conversion from " + from.name() + " to " + to.name())
 	}
 	return s.op(opBitcast, t, x)
 }
@@ -676,6 +684,9 @@ func (s *spvGen) binop(op token.Token, t kScalar, x, y spvID) (spvID, kType) {
 	if t == kBool {
 		bops := map[token.Token]uint16{token.EQL: opLogicalEqual, token.NEQ: opLogicalNotEqual, token.AND: opLogicalAnd, token.OR: opLogicalOr}
 		return s.op(bops[op], b, x, y), bt
+	}
+	if t == kU64 {
+		return s.binop64(op, x, y)
 	}
 	signed := t == kI32
 	switch op {
@@ -773,6 +784,9 @@ func (s *spvGen) shift(e kShift) (spvID, kType) {
 		}
 	}
 	if e.k >= 0 {
+		if e.t == kU64 {
+			return s.shift64(x, m.constU(uint32(e.k)), e.right), kType{scalar: e.t}
+		}
 		return s.op(o, t, x, m.constU(uint32(e.k))), kType{scalar: e.t}
 	}
 	width := uint32(32)
@@ -782,14 +796,19 @@ func (s *spvGen) shift(e kShift) (spvID, kType) {
 	n, nt := s.expr(e.n, kU32)
 	switch nt.scalar {
 	case kU64: // 2^32 or more is a count of the width or more
-		big := s.op(opUGreaterThanEqual, m.tBool(), n, m.constU64(uint64(width)))
-		n = s.op(opSelect, u, big, m.constU(width), s.op(opUConvert, u, n))
+		big := s.op(opLogicalNot, m.tBool(), s.less64(n, m.constU64(uint64(width))))
+		n = s.op(opSelect, u, big, m.constU(width), s.word(n, 0))
 	case kU32:
 	default:
 		n = s.op(opBitcast, u, n)
 	}
 	c := s.ext(u, glslUMin, n, m.constU(width-1))
-	r := s.op(o, t, x, c)
+	var r spvID
+	if e.t == kU64 {
+		r = s.shift64(x, c, e.right)
+	} else {
+		r = s.op(o, t, x, c)
+	}
 	if e.right && e.t == kI32 {
 		return r, kType{scalar: e.t}
 	}

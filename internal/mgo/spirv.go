@@ -116,18 +116,34 @@ func (m *spvModule) scalar(s kScalar) spvID {
 	panic("spirv: no type")
 }
 
-// tU64 is the 64-bit unsigned integer type (the Int64 capability).
+// tU64 is the type of a uint64: two 32-bit words in a uvec2, the low word
+// first. 64-bit integers (the Int64 capability, shaderInt64) are missing on
+// some Vulkan devices and slow on others: on Intel UHD 630 package kmath's
+// Sin ran 2.5 times slower with them than WGSL's word pairs on the same GPU.
+// spvGen lowers each uint64 operation to word operations (binop64, shift64).
 func (m *spvModule) tU64() spvID {
-	return m.once("u64", func(id spvID) {
-		m.caps.add(opCapability, 0, 0, spvLit(11)) // Int64
-		m.globals.add(opTypeInt, 0, id, spvLit(64), spvLit(0))
-	})
+	u := m.tInt(false)
+	return m.once("u64", func(id spvID) { m.globals.add(opTypeVector, 0, id, u, spvLit(2)) })
 }
 
-// constU64 is the u64 constant v: its low word first.
+// tBool2 is a vector of 2 bools, the result of comparing two uint64 words.
+func (m *spvModule) tBool2() spvID {
+	b := m.tBool()
+	return m.once("bool2", func(id spvID) { m.globals.add(opTypeVector, 0, id, b, spvLit(2)) })
+}
+
+// tWords is the struct {low, high or carry} of OpIAddCarry, OpISubBorrow
+// and OpUMulExtended.
+func (m *spvModule) tWords() spvID {
+	u := m.tInt(false)
+	return m.once("words", func(id spvID) { m.globals.add(opTypeStruct, 0, id, u, u) })
+}
+
+// constU64 is the uint64 constant v.
 func (m *spvModule) constU64(v uint64) spvID {
 	t := m.tU64()
-	return m.once(fmt.Sprint("u64 ", v), func(id spvID) { m.globals.add(opConstant, t, id, spvLit(uint32(v)), spvLit(uint32(v>>32))) })
+	lo, hi := m.constU(uint32(v)), m.constU(uint32(v>>32))
+	return m.once(fmt.Sprint("u64 ", v), func(id spvID) { m.globals.add(opConstantComposite, t, id, lo, hi) })
 }
 
 // typ is the type of t: arrays without a stride (Function and Workgroup
@@ -304,6 +320,7 @@ const (
 	opConstantTrue          = 41
 	opConstantFalse         = 42
 	opConstant              = 43
+	opConstantComposite     = 44
 	opConstantNull          = 46
 	opSpecConstant          = 50
 	opSpecConstantComposite = 51
@@ -317,6 +334,7 @@ const (
 	opAccessChain           = 65
 	opDecorate              = 71
 	opMemberDecorate        = 72
+	opCompositeConstruct    = 80
 	opCompositeExtract      = 81
 	opConvertFToU           = 109
 	opConvertFToS           = 110
@@ -338,6 +356,11 @@ const (
 	opFDiv                  = 136
 	opUMod                  = 137
 	opSRem                  = 138
+	opIAddCarry             = 149
+	opISubBorrow            = 150
+	opUMulExtended          = 151
+	opAny                   = 154
+	opAll                   = 155
 	opLogicalEqual          = 164
 	opLogicalNotEqual       = 165
 	opLogicalOr             = 166
@@ -403,6 +426,8 @@ var spvOpName = map[uint16]string{
 	opFunctionParameter: "OpFunctionParameter", opFunctionEnd: "OpFunctionEnd", opFunctionCall: "OpFunctionCall",
 	opVariable: "OpVariable", opLoad: "OpLoad", opStore: "OpStore", opAccessChain: "OpAccessChain",
 	opDecorate: "OpDecorate", opMemberDecorate: "OpMemberDecorate", opCompositeExtract: "OpCompositeExtract",
+	opConstantComposite: "OpConstantComposite", opCompositeConstruct: "OpCompositeConstruct",
+	opIAddCarry: "OpIAddCarry", opISubBorrow: "OpISubBorrow", opUMulExtended: "OpUMulExtended", opAny: "OpAny", opAll: "OpAll",
 	opConvertFToU: "OpConvertFToU", opConvertFToS: "OpConvertFToS", opConvertSToF: "OpConvertSToF",
 	opConvertUToF: "OpConvertUToF", opUConvert: "OpUConvert", opSConvert: "OpSConvert", opBitcast: "OpBitcast", opSNegate: "OpSNegate", opFNegate: "OpFNegate",
 	opIAdd: "OpIAdd", opFAdd: "OpFAdd", opISub: "OpISub", opFSub: "OpFSub", opIMul: "OpIMul", opFMul: "OpFMul",
