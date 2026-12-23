@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,20 +39,33 @@ func TestLargeLoweringNoStall(t *testing.T) {
 	pr, pw := io.Pipe() // proxy to client
 	sr, sw := io.Pipe() // proxy to server
 	or, ow := io.Pipe() // server to proxy
-	go Serve(Config{TypePass: none}, cr, pw, sw, or)
+	var peers sync.WaitGroup
+	stop := make(chan struct{})
+	t.Cleanup(func() {
+		close(stop)
+		for _, end := range []io.Closer{cr, cw, pr, pw, sr, sw, or, ow} {
+			end.Close()
+		}
+		peers.Wait()
+	})
+	peers.Go(func() { Serve(Config{TypePass: none}, cr, pw, sw, or) })
 	cgot := make(chan message, 100)
-	go func() {
+	peers.Go(func() {
 		r := newReader(pr)
 		for {
 			m, err := r.read()
 			if err != nil {
 				return
 			}
-			cgot <- m
+			select {
+			case cgot <- m:
+			case <-stop:
+				return
+			}
 		}
-	}()
+	})
 	sgot := make(chan message, 100)
-	go func() {
+	peers.Go(func() {
 		// Wait until the proxy writes, then write large diagnostics
 		// before reading on, as gopls does when it is busy.
 		one := make([]byte, 1)
@@ -72,9 +86,13 @@ func TestLargeLoweringNoStall(t *testing.T) {
 			if err != nil {
 				return
 			}
-			sgot <- m
+			select {
+			case sgot <- m:
+			case <-stop:
+				return
+			}
 		}
-	}()
+	})
 	golsp.NewFrameWriter(cw).Write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": map[string]any{
 		"textDocument": map[string]any{"uri": pathURI(path), "languageId": "go", "version": 1, "text": src.String()}}})
 
