@@ -134,6 +134,8 @@ func TestVecLoweredHoverAndDiagnostics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The selector and its receiver have the same spelling but different types.
+	text = append(text, "\nfunc collision(xyz vec.Vec4) vec.Vec3 { return xyz.xyz }\n"...)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	// OS pipes, as marmot lsp has with its server: a write does not wait
 	// for the server to read while it loads the workspace.
@@ -204,6 +206,12 @@ func TestVecLoweredHoverAndDiagnostics(t *testing.T) {
 	h := hoverText(t, c.call(5, "textDocument/hover", map[string]any{"textDocument": td, "position": at(t, text, "a.xyz)", 3)}))
 	if !strings.Contains(h, "type Vec3") {
 		t.Errorf("hover on xyz in a.xyz: %q, want the type of the swizzle, vec.Vec3", h)
+	}
+	for i, want := range []string{"vec.Vec4", "type Vec3"} {
+		h := hoverText(t, c.call(1000+i, "textDocument/hover", map[string]any{"textDocument": td, "position": at(t, text, "xyz.xyz", 4*i+1)}))
+		if !strings.Contains(h, want) {
+			t.Errorf("hover on xyz.xyz at offset %d: %q, want %s", 4*i+1, h, want)
+		}
 	}
 }
 

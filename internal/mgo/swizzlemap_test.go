@@ -10,6 +10,11 @@ func TestSwizzleNameMapsToType(t *testing.T) {
 	for _, c := range []struct {
 		src, out, at, want string
 	}{
+		{"v := xyz.xyz\n", "v := vec.Vec3{xyz[0], xyz[1], xyz[2]}\n", "yz\n", "Vec3"},
+		{"v := xyz.xyz\n", "v := vec.Vec3{xyz[0], xyz[1], xyz[2]}\n", "xyz.", "xyz[0]"},
+		{"v := a.rgb + rgb\n", "v := vec.Vec3{a[0] + rgb[0], a[1] + rgb[1], a[2] + rgb[2]}\n", "rgb +", "Vec3"},
+		{"v := a.xyz + a.zyx\n", "v := vec.Vec3{a[0] + a[2], a[1] + a[1], a[2] + a[0]}\n", "zyx", "a[2]"},
+		{"v := a[0] + a.x\n", "v := a[0] + a.x\n", "x\n", "x\n"},
 		{"v := a.xyz\n", "v := vec.Vec3{a[0], a[1], a[2]}\n", "yz", "Vec3"},
 		{"v := a.xy\n", "v := [2]float32{a[0], a[1]}\n", "xy", "float32"},
 		{"v := a.x\n", "v := a[0]\n", "x\n", "a[0]"},
