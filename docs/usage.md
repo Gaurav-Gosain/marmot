@@ -1246,6 +1246,11 @@ A human mode error that involves several places:
   <img alt="marmot build: error M0014, Square does not implement Shape, with labels on the interface and on the method with a pointer receiver, a note, and the fix that adds & as a diff" src="img/shot-error-interface-light.png" width="720">
 </picture>
 
+A failed link is error M0018 for every linker (ld.lld, wasm-ld, GNU ld, ld64). The message names
+the missing or duplicate symbols, and lld's references point at the Go source lines. A missing C
+function that marmot calls itself, for example `floorf`, is a marmot bug: the error has a report
+bundle. For another C function, the help names the `#cgo LDFLAGS` or `#cgo pkg-config` line to add.
+
 `MARMOT_OUTPUT=human`, `plain` or `json` overrides the choice. `--color=auto|always|never` sets
 color in human mode; `auto` respects `NO_COLOR` and `TERM=dumb`.
 

@@ -218,6 +218,72 @@ func TestLinkError(t *testing.T) {
 	}
 }
 
+// TestLinkErrors gives the failure text of each linker: every one is a
+// link error (M0018) that names the symbols, never an internal error.
+func TestLinkErrors(t *testing.T) {
+	for _, c := range []struct {
+		name, raw string
+		want      []string // in the JSON output
+		bundle    bool     // a C symbol: a marmot bug with a bundle
+	}{
+		{"ld.lld", "clang failed: exit status 1\n" +
+			"ld.lld: error: undefined symbol: floorf\n" +
+			">>> referenced by raster_floating.go:14 (/m/golang.org/x/image@v0.47.0/vector/raster_floating.go:14)\n" +
+			">>>               /tmp/marmot-1/m142.o:(golang.org/x/image/vector.(*Rasterizer).floatingLineTo%base)\n" +
+			"\n" +
+			"ld.lld: error: undefined symbol: ceilf\n" +
+			">>> referenced by raster_floating.go:15 (/m/golang.org/x/image@v0.47.0/vector/raster_floating.go:15)\n" +
+			">>>               /tmp/marmot-1/m142.o:(golang.org/x/image/vector.(*Rasterizer).floatingLineTo%base)\n" +
+			"clang: error: linker command failed with exit code 1 (use -v to see invocation)\n",
+			[]string{`"code":"M0018"`, "2 undefined symbols: ceilf, floorf", `"line":14`, "raster_floating.go", "references floorf", "references ceilf", "marmot calls C functions that it does not link (ceilf, floorf)"}, true},
+		{"wasm-ld", "wasm-ld failed: exit status 1\n" +
+			"wasm-ld: error: /tmp/marmot-1/m003.o: undefined symbol: fmaf\n",
+			[]string{`"code":"M0018"`, "undefined symbol: fmaf"}, true},
+		{"GNU ld", "clang failed: exit status 1\n" +
+			"/usr/bin/ld: /tmp/marmot-1/m000.o: in function `main.main':\n" +
+			"/src/p/main.go:7: undefined reference to `p/q.Missing'\n" +
+			"clang: error: linker command failed with exit code 1 (use -v to see invocation)\n",
+			[]string{`"code":"M0018"`, "undefined symbol: p/q.Missing", `"line":7`, "references p/q.Missing", "has no marmot implementation"}, false},
+		{"ld64", "clang failed: exit status 1\nUndefined symbols for architecture arm64:\n  \"_crypto/internal/foo.bar\", referenced from:\n      _main.main in m000.o\nld: symbol(s) not found for architecture arm64\n",
+			[]string{`"code":"M0018"`, "crypto/internal/foo.bar"}, false},
+		{"duplicate", "clang failed: exit status 1\n" +
+			"ld.lld: error: duplicate symbol: rt_memmove\n" +
+			">>> defined at m001.o\n" +
+			">>> defined at librtcore.a(mem.o)\n" +
+			"clang: error: linker command failed with exit code 1 (use -v to see invocation)\n",
+			[]string{`"code":"M0018"`, "duplicate symbol: rt_memmove", "two object files define the same symbol"}, false},
+		{"cgo library", "clang failed: exit status 1\n" +
+			"ld.lld: error: undefined symbol: SDL_Init\n" +
+			">>> referenced by main.go:9 (/src/game/main.go:9)\n" +
+			">>>               /tmp/marmot-1/m000.o:(main.main)\n" +
+			"clang: error: linker command failed with exit code 1 (use -v to see invocation)\n",
+			[]string{`"code":"M0018"`, "undefined symbol: SDL_Init", `"line":9`, "#cgo LDFLAGS: -lNAME"}, false},
+		{"no symbol", "clang failed: exit status 1\nclang: error: linker command failed with exit code 1 (use -v to see invocation)\n",
+			[]string{`"code":"M0018"`, `"message":"link failed"`}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var b strings.Builder
+			r := &Reporter{Mode: ModeJSON, W: &b, Dir: t.TempDir(), Command: "build"}
+			r.Fail(errorString(c.raw))
+			out := b.String()
+			for _, w := range c.want {
+				if !strings.Contains(out, w) {
+					t.Errorf("no %q in:\n%s", w, out)
+				}
+			}
+			if strings.Contains(out, "M0019") || strings.Contains(out, "internal compiler error") {
+				t.Errorf("a link failure is reported as an internal error:\n%s", out)
+			}
+			if got := strings.Contains(out, `"bundle":`); got != c.bundle {
+				t.Errorf("bundle %v, want %v:\n%s", got, c.bundle, out)
+			}
+			if strings.Count(out, `"code":"M0018"`) != 1 {
+				t.Errorf("want one link diagnostic:\n%s", out)
+			}
+		})
+	}
+}
+
 type errorString string
 
 func (e errorString) Error() string { return string(e) }

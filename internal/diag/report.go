@@ -30,6 +30,9 @@ type Reporter struct {
 func (r *Reporter) Diagnose(err error) []Diagnostic {
 	text := err.Error()
 	ds := Dedup(FromText(text, r.Dir))
+	if reLinkFail.MatchString(text) {
+		ds = r.linkDiags(ds, text)
+	}
 	// Internal errors first: their message changes before rendering.
 	for i := range ds {
 		if ds[i].Code == CodeInternal {
@@ -156,11 +159,6 @@ var reFailedFunc = lazy(`(?i)(?:in function|function|func)[: ]+['"@]*([^\s'"@]+)
 // internal shortens an internal compiler error to one line, names the
 // failing function when the tool output has it, and writes a report bundle.
 func (r *Reporter) internal(d *Diagnostic, full string) {
-	if strings.Contains(full, "Undefined symbols") || strings.Contains(full, "undefined reference") {
-		d.Code = CodeLink
-		r.linkError(d, full)
-		return
-	}
 	tool, _, _ := strings.Cut(d.Message, ":")
 	tool = strings.TrimSuffix(strings.TrimSuffix(tool, " failed"), " timed out")
 	fn := ""
@@ -178,35 +176,6 @@ func (r *Reporter) internal(d *Diagnostic, full string) {
 	// The raw tool output goes into the bundle, not on the screen.
 	d.Notes = nil
 	d.Help = append(d.Help, "please report it with the bundle; as a workaround try -O 0 or MARMOT_TIER0=0")
-}
-
-var reUndefSym = lazy(`"_?([^"]+)", referenced from|undefined reference to [` + "`" + `']_?([^'` + "`" + `]+)'|undefined symbol: _?(\S+)`)
-
-// linkError lists the missing symbols.
-func (r *Reporter) linkError(d *Diagnostic, full string) {
-	seen := map[string]bool{}
-	var syms []string
-	for _, m := range reUndefSym.FindAllStringSubmatch(full, -1) {
-		s := m[1] + m[2] + m[3]
-		if !seen[s] {
-			seen[s] = true
-			syms = append(syms, s)
-		}
-	}
-	sort.Strings(syms)
-	d.Message = "link failed: undefined symbols"
-	if len(syms) > 0 {
-		show := syms
-		if len(show) > 8 {
-			show = show[:8]
-		}
-		d.Message = fmt.Sprintf("link failed: %d undefined symbol(s): %s", len(syms), strings.Join(show, ", "))
-		if len(syms) > len(show) {
-			d.Message += ", ..."
-		}
-	}
-	d.Notes = nil
-	d.Help = append(d.Help, "a function without a body (assembly or a runtime hook) has no marmot implementation; if it is in the standard library, please report it")
 }
 
 // writeBundle writes the inputs of a failed build for a bug report.
