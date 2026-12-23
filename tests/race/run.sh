@@ -14,7 +14,12 @@
 # the runtime's own map operations under its locks must not count as races.
 # usermap, usermapclone and usermapreflect must report their map race (exit
 # 66): plain map operations, maps.Clone and reflect stay annotated.
-# exitcode, exitpanic, exitrace and the usermap programs check the exit status (want.status): os.Exit(3)
+# chanzero receives from a full channel of zero-size elements: each later
+# send must see every earlier receive. chanzerogap holds a send between its
+# position change and its release (a runtime test hook): the receive must
+# still see the send's history. chanzerorace must report its race (exit 66):
+# such a channel orders no more than gc's.
+# exitcode, exitpanic, exitrace, chanzerorace and the usermap programs check the exit status (want.status): os.Exit(3)
 # exits 3, an uncaught panic 2, a found race 66. For them the output must
 # start with want.txt.
 #

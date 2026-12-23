@@ -76,10 +76,14 @@ func (c *hchan) ringSlot(pos uint64) unsafe.Pointer {
 // of 1<<61 and wrote far past the block.
 func (c *hchan) ringInit() {
 	n := uintptr(c.dataqsiz)
+	words := n
 	if c.elemsize == 0 {
-		n = 0
+		n, words = 0, 0
+		if raceenabled {
+			words = (unsafe.Sizeof(mutex{}) + 7) / 8 // ring0Mu
+		}
 	}
-	p := mallocgc(ringSeqOff+n*8+ringLine, nil)
+	p := mallocgc(ringSeqOff+words*8+ringLine, nil)
 	c.ring = unsafe.Pointer((uintptr(p) + ringLine - 1) &^ (ringLine - 1))
 	for i := uintptr(0); i < n; i++ {
 		*(*uint64)(unsafe.Add(c.ring, ringSeqOff+i*8)) = 2 * uint64(i)
@@ -150,6 +154,21 @@ func (c *hchan) ringPop(ep unsafe.Pointer) bool {
 // position it can only understate the elements in the ring at that read:
 // "full" held then, and a slot taken by the CAS never overfills the ring.
 func (c *hchan) ringPush0() int {
+	if raceenabled {
+		mu := c.ring0Mu()
+		lock(mu)
+		r := c.ringPush0Pos()
+		if r == ringOK {
+			ring0GapWait()
+			ring0Race(c)
+		}
+		unlock(mu)
+		return r
+	}
+	return c.ringPush0Pos()
+}
+
+func (c *hchan) ringPush0Pos() int {
 	for {
 		pos := atomicLoad64(c.enqp())
 		if pos&chanClosedBit != 0 {
@@ -163,9 +182,6 @@ func (c *hchan) ringPush0() int {
 			return ringFull
 		}
 		if atomicCas64(c.enqp(), pos, pos+1) {
-			if raceenabled {
-				raceReleaseAcquire(c.ring)
-			}
 			return ringOK
 		}
 	}
@@ -174,17 +190,80 @@ func (c *hchan) ringPush0() int {
 // ringPop0 is ringPop for a zero-size element type: an element is taken by
 // advancing the dequeue position while it is behind the enqueue position.
 func (c *hchan) ringPop0() bool {
+	if raceenabled {
+		mu := c.ring0Mu()
+		lock(mu)
+		ok := c.ringPop0Pos()
+		if ok {
+			ring0Race(c)
+			ring0GapDone()
+		}
+		unlock(mu)
+		return ok
+	}
+	return c.ringPop0Pos()
+}
+
+func (c *hchan) ringPop0Pos() bool {
 	for {
 		pos := atomicLoad64(c.deqp())
 		if pos >= atomicLoad64(c.enqp())&^chanClosedBit {
 			return false
 		}
 		if atomicCas64(c.deqp(), pos, pos+1) {
-			if raceenabled {
-				raceReleaseAcquire(c.ring)
-			}
 			return true
 		}
+	}
+}
+
+// ring0Race orders a send or receive on a channel of zero-size elements
+// after every earlier one, as gc's racenotify does for elemsize 0. All
+// positions share the sync object c.ring, so it must keep the whole
+// history: an acquire, then a release that stores the merged clock. A
+// release-acquire would store only this goroutine's clock from before the
+// acquire, which drops the receivers before it (gc's TestNoRaceElemSize0).
+//
+// The caller holds c.ring0Mu() from before the position change until after
+// ring0Race, as gc holds c.lock over racenotify and the buffer update. Else
+// a receiver could take an element between the sender's CAS and its
+// release, and acquire a clock without the sender's history; or two
+// receivers could each acquire the same clock, and the second release would
+// drop the first receiver's history.
+func ring0Race(c *hchan) {
+	raceAcquire(c.ring)
+	raceRelease(c.ring)
+}
+
+// ring0Mu returns the mutex of a channel of zero-size elements in race
+// builds (ring0Race), in the place of the sequence words such a ring does
+// not have. Callers can hold c.lock: no code takes c.lock while it holds
+// ring0Mu.
+func (c *hchan) ring0Mu() *mutex { return (*mutex)(unsafe.Add(c.ring, ringSeqOff)) }
+
+// Test hook of race builds (raceRing0Gap, tests/race/chanzerogap): with
+// ring0Gap set, a send of a zero-size element waits between its position
+// change and its annotations until a receive has done its annotations, for
+// at most 200 ms. ring0Mu makes every such wait time out; a send without it
+// lets the receive acquire before the send's release, which the race
+// detector reports.
+var (
+	ring0Gap   uint32
+	ring0Taken uint32
+)
+
+func ring0GapWait() {
+	if atomicLoad32(&ring0Gap) == 0 {
+		return
+	}
+	n := atomicLoad32(&ring0Taken)
+	for end := nanotime() + 200e6; atomicLoad32(&ring0Taken) == n && nanotime() < end; {
+		procyield(30)
+	}
+}
+
+func ring0GapDone() {
+	if atomicLoad32(&ring0Gap) != 0 {
+		atomicXadd32(&ring0Taken, 1)
 	}
 }
 

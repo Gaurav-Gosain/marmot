@@ -183,3 +183,13 @@ func cput(p *byte, n int, a, b string) {
 
 // The pc table is read on its first use; read it now, outside any report.
 func init() { pcLookup(1) }
+
+// raceRing0Gap turns the ring0Gap test hook on or off (chanring.go). Tests
+// reach it by a linkname pull.
+func raceRing0Gap(on bool) {
+	v := uint32(0)
+	if on {
+		v = 1
+	}
+	atomicStore32(&ring0Gap, v)
+}
