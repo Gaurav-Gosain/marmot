@@ -21,10 +21,10 @@ type outbox struct {
 	w      io.Writer
 }
 
-func newOutbox(w io.Writer) *outbox {
+func newOutbox(w io.Writer, errc chan<- error) *outbox {
 	o := &outbox{w: w}
 	o.cond = sync.NewCond(&o.mu)
-	go o.run()
+	go o.run(errc)
 	return o
 }
 
@@ -46,7 +46,7 @@ func (o *outbox) Write(m any) error {
 	return nil
 }
 
-func (o *outbox) run() {
+func (o *outbox) run(errc chan<- error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for {
@@ -68,7 +68,9 @@ func (o *outbox) run() {
 		o.mu.Lock()
 		o.busy = false
 		if err != nil {
-			o.err, o.q = err, nil
+			// A write EOF is a failure, unlike the EOF of a reader.
+			o.err, o.q = fmt.Errorf("mgolsp: write: %w", err), nil
+			errc <- o.err
 			o.cond.Broadcast()
 			return
 		}

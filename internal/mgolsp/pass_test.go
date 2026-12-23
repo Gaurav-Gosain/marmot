@@ -16,9 +16,10 @@ const arraySource = "package m\n\nfunc f(a, b [4]float32) [4]float32 { return a 
 func passProxy(t *testing.T, client io.Writer) (*proxy, string, string) {
 	root := t.TempDir()
 	path := filepath.Join(root, "a.mgo")
+	errc := make(chan error, 2)
 	p := &proxy{
 		cfg:    Config{Log: t.Logf},
-		client: newOutbox(client), server: newOutbox(io.Discard),
+		client: newOutbox(client, errc), server: newOutbox(io.Discard, errc),
 		docs: map[string]*doc{path: {open: true, text: []byte(arraySource)}},
 		gens: map[string]*gen{}, byMgo: map[string]*gen{},
 		arity: map[string]mgo.Result{}, typing: map[string]passState{}, typed: map[string]bool{},

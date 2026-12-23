@@ -81,14 +81,15 @@ func Serve(cfg Config, clientIn io.Reader, clientOut io.Writer, serverIn io.Writ
 	if cfg.Log == nil {
 		cfg.Log = func(string, ...any) {}
 	}
+	// Each reader and each outbox can report once, even after Serve returns.
+	errc := make(chan error, 4)
 	p := &proxy{
-		cfg: cfg, client: newOutbox(clientOut), server: newOutbox(serverIn),
+		cfg: cfg, client: newOutbox(clientOut, errc), server: newOutbox(serverIn, errc),
 		docs: map[string]*doc{}, gens: map[string]*gen{}, byMgo: map[string]*gen{},
 		roots: map[string]bool{}, arity: map[string]mgo.Result{}, pending: map[string]*gen{}, typing: map[string]passState{}, typed: map[string]bool{},
 	}
 	defer p.client.close()
 	defer p.server.close()
-	errc := make(chan error, 2)
 	go func() { errc <- p.fromServer(newReader(serverOut)) }()
 	go func() { errc <- p.fromClient(newReader(clientIn)) }()
 	err := <-errc
@@ -121,9 +122,10 @@ func (p *proxy) fromClient(r *reader) error {
 				p.mu.Unlock()
 			}
 			if method == "exit" {
-				_ = p.server.Write(m)
-				_ = p.server.flush()
-				return nil
+				if err := p.server.Write(m); err != nil {
+					return err
+				}
+				return p.server.flush()
 			}
 			if err := p.server.Write(m); err != nil {
 				return err
