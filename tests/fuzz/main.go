@@ -1042,7 +1042,9 @@ func (rn *runner) coverage(n int, seed0 int64, ms []mode) {
 				fmt.Fprintf(os.Stderr, "fuzz: -coverage-switches: %s is not a default-on switch in internal/envtab\n", s)
 				os.Exit(2)
 			}
-			only = append(only, s)
+			if !slices.Contains(only, s) {
+				only = append(only, s)
+			}
 		}
 		switches = only
 	}
