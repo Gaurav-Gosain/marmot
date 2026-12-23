@@ -1282,10 +1282,13 @@ func backendFlagSet(name string) bool {
 
 // backendFlag is the value MARMOT_BACKEND_FLAGS gives the backend option
 // name (the last setting, as the backend reads it), and whether it sets it.
+// A value-taking option written without = takes the next word, whatever it
+// is, as LLVM's command line parser does.
 func backendFlag(name string) (string, bool) {
-	ws := strings.Fields(os.Getenv("MARMOT_BACKEND_FLAGS"))
+	ws := backendFlagWords(os.Getenv("MARMOT_BACKEND_FLAGS"))
 	val, set := "", false
-	for i, w := range ws {
+	for i := 0; i < len(ws); i++ {
+		w := ws[i]
 		if !strings.HasPrefix(w, "-") {
 			continue
 		}
@@ -1293,12 +1296,57 @@ func backendFlag(name string) (string, bool) {
 		if n != name {
 			continue
 		}
-		if !hasVal && i+1 < len(ws) && !strings.HasPrefix(ws[i+1], "-") {
-			v = ws[i+1]
+		if !hasVal && i+1 < len(ws) {
+			i++
+			v = ws[i]
 		}
 		val, set = v, true
 	}
 	return val, set
+}
+
+// backendFlagWords splits MARMOT_BACKEND_FLAGS into words as the backend
+// does (cl::ParseCommandLineOptions with an environment variable uses
+// LLVM's TokenizeGNUCommandLine): spaces, tabs and newlines separate words,
+// a backslash takes the next character as it is, and ' or " quote a run of
+// characters, in which a backslash also takes the next character.
+// -mcpu="native" is the word -mcpu=native.
+func backendFlagWords(s string) []string {
+	var out []string
+	var tok strings.Builder
+	white := func(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
+	for i := 0; i < len(s); i++ {
+		if tok.Len() == 0 {
+			for i < len(s) && white(s[i]) {
+				i++
+			}
+			if i == len(s) {
+				break
+			}
+		}
+		c := s[i]
+		switch {
+		case c == '\\' && i+1 < len(s):
+			i++
+			tok.WriteByte(s[i])
+		case c == '"' || c == '\'':
+			for i++; i < len(s) && s[i] != c; i++ {
+				if s[i] == '\\' && i+1 < len(s) {
+					i++
+				}
+				tok.WriteByte(s[i])
+			}
+		case white(c):
+			out = append(out, tok.String())
+			tok.Reset()
+		default:
+			tok.WriteByte(c)
+		}
+	}
+	if tok.Len() > 0 {
+		out = append(out, tok.String())
+	}
+	return out
 }
 
 // logBackendTimes prints the backend's phase totals (-time).

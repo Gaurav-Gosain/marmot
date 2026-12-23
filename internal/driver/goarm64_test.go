@@ -1,6 +1,9 @@
 package driver
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // TestArchLevelFlags checks what a build passes for GOARM64 and GOAMD64:
 // -mattr for arm64 only, nothing for an invalid value (checkArchLevel
@@ -45,20 +48,35 @@ func TestArchLevelFlags(t *testing.T) {
 		{"-pgo-gen=run-mattr-%m.profraw", false},
 		{"-mcpu=neoverse-n1", false},
 		{"-mattrx=1", false},
+		{"-mattr=\"+lse\"", true},
+		{"'-mattr=+lse'", true},
+		{"-o \"a b/-mattr=x\"", false},
+		{"-mattr", true},
 	} {
 		t.Setenv("MARMOT_BACKEND_FLAGS", c.flags)
 		if got := backendFlagSet("mattr"); got != c.mattr {
 			t.Errorf("MARMOT_BACKEND_FLAGS=%q: mattr set %v, want %v", c.flags, got, c.mattr)
 		}
 	}
-	// -mcpu=native in either form: the build never reuses an executable
-	// (buildStamp), since the code depends on the build machine.
+	// -mcpu=native in every form the backend reads: the build never reuses
+	// an executable (buildStamp), since the code depends on the build
+	// machine. Quotes and backslashes as LLVM's TokenizeGNUCommandLine reads
+	// them.
 	for _, c := range []struct{ flags, cpu string }{
 		{"-mcpu=native", "native"},
 		{"-mcpu native -no-bce", "native"},
 		{"--mcpu=native", "native"},
 		{"-mcpu=native -mcpu=generic", "generic"},
 		{"-pgo-gen=mcpu=native", ""},
+		{"-mcpu=\"native\"", "native"},
+		{"-mcpu='native'", "native"},
+		{"\"-mcpu=native\"", "native"},
+		{"-mcpu=nat\\ive", "native"},
+		{"-mcpu \"native\" -no-bce", "native"},
+		{"-mcpu=na\"ti\"ve", "native"},
+		{"\t-mcpu=native\n", "native"},
+		{"-mcpu -no-bce", "-no-bce"},
+		{"\"-mcpu=native -no-bce\"", "native -no-bce"},
 	} {
 		t.Setenv("MARMOT_BACKEND_FLAGS", c.flags)
 		if got, _ := backendFlag("mcpu"); got != c.cpu {
@@ -69,6 +87,24 @@ func TestArchLevelFlags(t *testing.T) {
 		}
 		if got := (&build{}).buildStamp("linux", "amd64"); got != "" {
 			t.Errorf("MARMOT_BACKEND_FLAGS=%q: stamp %q, want none", c.flags, got)
+		}
+	}
+	for _, c := range []struct {
+		s    string
+		want []string
+	}{
+		{"", nil},
+		{"  -a   -b=c ", []string{"-a", "-b=c"}},
+		{"-a=\"x y\" 'p q'", []string{"-a=x y", "p q"}},
+		{"a\\ b", []string{"a b"}},
+		{"\"a\\\"b\"", []string{"a\"b"}},
+		{"'a\\'b'", []string{"a'b"}},
+		{"\"\" x", []string{"x"}},
+		{"-a=\"open", []string{"-a=open"}},
+		{"x\\", []string{"x\\"}},
+	} {
+		if got := backendFlagWords(c.s); !slices.Equal(got, c.want) {
+			t.Errorf("backendFlagWords(%q) = %q, want %q", c.s, got, c.want)
 		}
 	}
 }
