@@ -90,9 +90,9 @@ func main() {
 `,
 			"static/sub/deep/a.txt": "a\n",
 		},
-		before:   "1\n1\n1\n",
-		change:   map[string]string{"static/b.txt": "b\n"},
-		after:    "2\n1\n1\n",
+		before: "1\n1\n1\n",
+		change: map[string]string{"static/b.txt": "b\n"},
+		after:  "2\n1\n1\n",
 		addFiles: []struct{ path, want string }{
 			{"static/sub/c.txt", "2\n2\n1\n"},
 			{"static/sub/deep/d.txt", "2\n2\n2\n"},

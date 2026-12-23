@@ -49,10 +49,8 @@ type listCache struct {
 	Extras map[string]string // go.mod, go.sum, go.work
 	Heads  map[string]string // file -> hash of its package clause, imports and build constraints
 	Names  map[string]string // directory -> its .go file names
-	// EmbedDirs: the directory of each package with //go:embed patterns and
-	// of each embedded file, with the names of all its entries. A new file
-	// in an embedded directory changes no .go name, but it changes what
-	// the patterns match.
+	// EmbedDirs includes pattern prefixes and empty subtrees that can
+	// acquire their first matching file without changing a Go file.
 	EmbedDirs map[string]string `json:",omitempty"`
 }
 
@@ -85,15 +83,19 @@ func headHash(path string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// entryNames lists every entry of dir.
-func entryNames(dir string) string {
+// EntryNames records names and distinguishes directories from files.
+// A file replaced by a directory can expose new matches under the same name.
+func EntryNames(dir string) string {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
-		return "missing"
+		return "/"
 	}
 	names := make([]string, len(ents))
 	for i, e := range ents {
 		names[i] = e.Name()
+		if e.IsDir() {
+			names[i] += "/"
+		}
 	}
 	return strings.Join(names, "/")
 }
@@ -125,7 +127,8 @@ func listSig(pcfg *packages.Config, patterns []string) string {
 	h := sha256.New()
 	// v2: graphs with errors are no longer cached (older ones may be).
 	// v6: the go command and the GOROOT VERSION file are in the key.
-	fmt.Fprintf(h, "v6\n%s\n%q\n%v\n", pcfg.Dir, patterns, pcfg.Tests)
+	// v7: watch every directory that can acquire an embed match.
+	fmt.Fprintf(h, "v7\n%s\n%q\n%v\n", pcfg.Dir, patterns, pcfg.Tests)
 	// The go command that lists: a new toolchain at the same path lists
 	// with other rules (and another std). GOROOT's path is in the env below.
 	fmt.Fprintf(h, "go %s\n", goCommandSig())
@@ -250,7 +253,7 @@ func readListCache(path, sig, dir string) ([]*packages.Package, bool, bool) {
 		}
 	}
 	for d, s := range c.EmbedDirs {
-		if entryNames(d) != s {
+		if EntryNames(d) != s {
 			return nil, false, false // an embedded directory has a new or removed entry
 		}
 	}
@@ -312,13 +315,8 @@ func writeListCache(path, sig string, roots []*packages.Package, dir string, use
 		files := append(append(append([]string(nil), p.GoFiles...), p.CompiledGoFiles...), p.OtherFiles...)
 		files = append(files, p.EmbedFiles...)
 		files = append(files, p.IgnoredFiles...)
-		if len(p.EmbedPatterns) > 0 {
-			if d := pkgDir(p); d != "" {
-				c.EmbedDirs[d] = entryNames(d)
-			}
-			for _, f := range p.EmbedFiles {
-				c.EmbedDirs[filepath.Dir(f)] = entryNames(filepath.Dir(f))
-			}
+		for d := range EmbedDirs(p) {
+			c.EmbedDirs[d] = EntryNames(d)
 		}
 		for _, f := range files {
 			c.Files[f] = statSig(f)

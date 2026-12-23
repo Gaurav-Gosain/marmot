@@ -318,6 +318,69 @@ func embedPatterns(doc *ast.CommentGroup) ([]string, error) {
 	return pats, nil
 }
 
+// EmbedDirs returns the directories whose entries can change the set of
+// embedded files. Walk each pattern one component at a time, then descend
+// into matched directories even if they contain no embedded files yet.
+func EmbedDirs(p *packages.Package) map[string]bool {
+	if len(p.EmbedPatterns) == 0 {
+		return nil
+	}
+	root := pkgDir(p)
+	if root == "" {
+		return nil
+	}
+	dirs := map[string]bool{}
+	children := map[string][]string{}
+	var walk func(string, []string, bool)
+	walk = func(dir string, parts []string, all bool) {
+		// Multiple patterns often share a prefix. Read each directory once.
+		if !dirs[dir] {
+			dirs[dir] = true
+			ents, err := os.ReadDir(dir)
+			if err != nil {
+				return
+			}
+			for _, e := range ents {
+				// Watch a nested module's root in case go.mod disappears.
+				if dir != root && e.Name() == "go.mod" && !e.IsDir() {
+					delete(children, dir)
+					return
+				}
+				if !e.IsDir() {
+					continue
+				}
+				switch e.Name() {
+				case ".git", ".hg", ".svn", ".bzr":
+					continue
+				}
+				children[dir] = append(children[dir], e.Name())
+			}
+		}
+		for _, name := range children[dir] {
+			rest := parts
+			if len(parts) > 0 {
+				if ok, _ := path.Match(parts[0], name); !ok {
+					continue
+				}
+				rest = parts[1:]
+			} else if !all && (name[0] == '.' || name[0] == '_') {
+				continue
+			}
+			walk(filepath.Join(dir, name), rest, all)
+		}
+	}
+	for _, pat := range p.EmbedPatterns {
+		// go/packages prepends the package directory, even before all:.
+		// The go/build loader supplies relative patterns.
+		if filepath.IsAbs(pat) {
+			pat, _ = filepath.Rel(root, pat)
+		}
+		pat, all := strings.CutPrefix(filepath.ToSlash(pat), "all:")
+		walk(root, strings.Split(pat, "/"), all)
+	}
+	return dirs
+}
+
 // matchEmbed returns the files (slash separated, relative to dir) that
 // patterns select, out of the package's embed files from go list.
 func matchEmbed(dir string, pats []string, embedFiles []string) ([]string, error) {

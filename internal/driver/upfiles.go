@@ -71,7 +71,7 @@ type upManifest struct {
 	PkgConfig []upPkgConfig `json:",omitempty"`
 }
 
-const upVersion = 1
+const upVersion = 2
 
 // upInputs is what recordUpInputs saw right after the load.
 type upInputs struct {
@@ -120,6 +120,9 @@ func (b *build) recordUpInputs(lp *loader.Program) {
 			b.up.err = fmt.Errorf("package %s has no file list", p.PkgPath)
 			return
 		}
+		for d := range loader.EmbedDirs(p) {
+			dirs[d] = true
+		}
 		for _, list := range [][]string{p.GoFiles, p.CompiledGoFiles, p.OtherFiles, p.IgnoredFiles, p.EmbedFiles} {
 			for _, f := range list {
 				add(f)
@@ -159,7 +162,7 @@ func (b *build) recordUpInputs(lp *loader.Program) {
 		b.up.m.Files = append(b.up.m.Files, e)
 	}
 	for d := range dirs {
-		b.up.m.Dirs = append(b.up.m.Dirs, upDir{Path: d, Names: dirNames(d)})
+		b.up.m.Dirs = append(b.up.m.Dirs, upDir{Path: d, Names: loader.EntryNames(d)})
 	}
 	sort.Slice(b.up.m.Files, func(i, j int) bool { return b.up.m.Files[i].Path < b.up.m.Files[j].Path })
 	sort.Slice(b.up.m.Dirs, func(i, j int) bool { return b.up.m.Dirs[i].Path < b.up.m.Dirs[j].Path })
@@ -192,19 +195,6 @@ func upHash(f string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)[:16]), nil
-}
-
-// dirNames lists every entry of d.
-func dirNames(d string) string {
-	ents, err := os.ReadDir(d)
-	if err != nil {
-		return "missing"
-	}
-	names := make([]string, len(ents))
-	for i, e := range ents {
-		names[i] = e.Name()
-	}
-	return strings.Join(names, "/")
 }
 
 // moduleIncludeDirs returns the -I and -isystem directories of a cgo
@@ -294,7 +284,7 @@ func readUpManifest(path string) (*upManifest, bool) {
 // changed says what differs from the manifest, or "" when nothing does.
 func (m *upManifest) changed() string {
 	for _, d := range m.Dirs {
-		if dirNames(d.Path) != d.Names {
+		if loader.EntryNames(d.Path) != d.Names {
 			return d.Path + " has a new or removed entry"
 		}
 	}
