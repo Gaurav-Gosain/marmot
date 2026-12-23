@@ -83,7 +83,7 @@ func genHash(fset *token.FileSet, files []*ast.File) string {
 			case *ast.FuncDecl:
 				c := *d
 				c.Doc = nil
-				if !isGenericFunc(d) {
+				if !genericDecl(d) {
 					c.Body = nil
 				} else {
 					h.Write([]byte(lines(fset, d)))
@@ -166,27 +166,4 @@ func nodeText(fset *token.FileSet, n ast.Node) string {
 		return "unprintable"
 	}
 	return b.String()
-}
-
-// isGenericFunc reports whether d is a generic function or a method of a
-// generic type.
-func isGenericFunc(d *ast.FuncDecl) bool {
-	if d.Type.TypeParams != nil && len(d.Type.TypeParams.List) > 0 {
-		return true
-	}
-	if d.Recv == nil || len(d.Recv.List) != 1 {
-		return false
-	}
-	t := d.Recv.List[0].Type
-	if s, ok := t.(*ast.StarExpr); ok {
-		t = s.X
-	}
-	if p, ok := t.(*ast.ParenExpr); ok {
-		t = p.X
-	}
-	switch t.(type) {
-	case *ast.IndexExpr, *ast.IndexListExpr:
-		return true
-	}
-	return false
 }
