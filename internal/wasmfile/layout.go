@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"math"
 )
 
 // RodataBounds writes the bounds of the .rodata data segment of a linked
@@ -142,16 +143,18 @@ func activeSegments(b []byte) ([]segment, error) {
 				return nil, errors.New("data segment offset is not i32.const")
 			}
 			addr = r.sleb()
+			if addr < math.MinInt32 || addr > math.MaxInt32 {
+				return nil, errors.New("data segment offset exceeds i32")
+			}
 			if r.byte() != 0x0b {
 				return nil, errors.New("offset expression without end")
 			}
 		}
-		size := int(r.u())
-		if r.err != nil || size > len(b)-r.i {
+		data := r.payload()
+		if r.err != nil {
 			return nil, errors.New("data section cut short")
 		}
-		segs = append(segs, segment{r.i, r.i + size, addr})
-		r.i += size
+		segs = append(segs, segment{r.i - len(data), r.i, addr})
 	}
 	return segs, r.err
 }
@@ -162,18 +165,17 @@ func dataSegmentNames(b []byte, names map[uint64]string) error {
 	r := &rd{b: b}
 	r.name() // "name"
 	for r.i < len(r.b) && r.err == nil {
-		id, n := r.byte(), int(r.u())
-		end := r.i + n
-		if r.err != nil || end > len(r.b) {
-			return errors.New("name section cut short")
-		}
-		if id == 9 {
-			for k := r.u(); k > 0 && r.err == nil; k-- {
-				idx := r.u()
-				names[idx] = r.name()
+		id := r.byte()
+		body := rd{b: r.payload()}
+		if id == nameData {
+			for k := body.u(); k > 0 && body.err == nil; k-- {
+				idx := body.u()
+				names[idx] = body.name()
+			}
+			if body.err != nil {
+				return body.err
 			}
 		}
-		r.i = end
 	}
 	return r.err
 }

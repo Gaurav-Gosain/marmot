@@ -48,7 +48,10 @@ func Frames(b []byte) ([]Frame, error) {
 			code = s.Data
 		case s.Name() == "name":
 			var g map[uint32]string
-			names, g = nameMaps(s.Data)
+			names, g, err = nameMaps(s.Data)
+			if err != nil {
+				return nil, fmt.Errorf("name section: %w", err)
+			}
 			for i, n := range g {
 				if n == "__stack_pointer" {
 					sp = i
@@ -61,22 +64,20 @@ func Frames(b []byte) ([]Frame, error) {
 	}
 	r := &rd{b: code}
 	var out []Frame
-	for i, n := uint32(0), uint32(r.u()); i < n && r.err == nil; i++ {
-		size := int(r.u())
-		end := r.i + size
-		if r.err != nil || end > len(r.b) {
+	for i, n := 0, r.index(); i < n && r.err == nil; i++ {
+		body := r.payload()
+		if r.err != nil {
 			return nil, fmt.Errorf("code entry %d cut short", i)
 		}
-		f, err := bodyFrame(r.b[r.i:end], sp)
+		f, err := bodyFrame(body, sp)
 		if err != nil {
-			return nil, fmt.Errorf("function %d: %v", imported+i, err)
+			return nil, fmt.Errorf("function %d: %v", imported+uint32(i), err)
 		}
 		if f.Bytes > 0 {
-			f.Func = imported + i
+			f.Func = imported + uint32(i)
 			f.Name = names[f.Func]
 			out = append(out, f)
 		}
-		r.i = end
 	}
 	if r.err != nil {
 		return nil, r.err
@@ -89,29 +90,28 @@ const secCode = 10
 
 // nameMaps reads the function names (subsection 1) and the global names
 // (subsection 7) of a name section.
-func nameMaps(b []byte) (funcs, globals map[uint32]string) {
+func nameMaps(b []byte) (funcs, globals map[uint32]string, err error) {
 	r := &rd{b: b}
 	r.name()
 	funcs, globals = map[uint32]string{}, map[uint32]string{}
 	for r.i < len(r.b) && r.err == nil {
-		id, n := r.byte(), int(r.u())
-		end := r.i + n
-		if end > len(r.b) {
-			break
-		}
+		id := r.byte()
+		body := rd{b: r.payload()}
 		if id == 1 || id == 7 {
 			m := funcs
 			if id == 7 {
 				m = globals
 			}
-			for c := r.u(); c > 0 && r.err == nil; c-- {
-				idx := uint32(r.u())
-				m[idx] = r.name()
+			for c := body.u(); c > 0 && body.err == nil; c-- {
+				idx := uint32(body.index())
+				m[idx] = body.name()
+			}
+			if body.err != nil {
+				return nil, nil, body.err
 			}
 		}
-		r.i = end
 	}
-	return funcs, globals
+	return funcs, globals, r.err
 }
 
 // op is one decoded instruction: its opcode (prefixed ones get the prefix

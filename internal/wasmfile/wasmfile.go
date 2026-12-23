@@ -30,11 +30,7 @@ func (s Section) Name() string {
 	if s.ID != SecCustom {
 		return ""
 	}
-	n, k, err := uleb(s.Data)
-	if err != nil || k+int(n) > len(s.Data) {
-		return ""
-	}
-	return string(s.Data[k : k+int(n)])
+	return (&rd{b: s.Data}).name()
 }
 
 var magic = []byte{0, 'a', 's', 'm', 1, 0, 0, 0}
@@ -82,25 +78,19 @@ type Export struct {
 
 // Exports decodes an export section.
 func Exports(data []byte) ([]Export, error) {
-	n, k, err := uleb(data)
-	if err != nil {
-		return nil, err
+	r := rd{b: data}
+	n := r.u()
+	// Even an empty name needs a length byte, a kind and an index.
+	if r.err != nil || n > uint64(len(data)-r.i)/3 {
+		return nil, errors.New("export section cut short")
 	}
-	data = data[k:]
 	es := make([]Export, 0, n)
-	for i := uint64(0); i < n; i++ {
-		l, k, err := uleb(data)
-		if err != nil || k+int(l)+1 > len(data) {
+	for range n {
+		e := Export{Name: r.name(), Kind: r.byte(), Index: r.u()}
+		if r.err != nil {
 			return nil, errors.New("export section cut short")
 		}
-		name := string(data[k : k+int(l)])
-		kind := data[k+int(l)]
-		idx, k2, err := uleb(data[k+int(l)+1:])
-		if err != nil {
-			return nil, err
-		}
-		es = append(es, Export{name, kind, idx})
-		data = data[k+int(l)+1+k2:]
+		es = append(es, e)
 	}
 	return es, nil
 }
@@ -229,12 +219,13 @@ func NameSubsections(d []byte) ([]byte, error) {
 // dropNameSubsections returns the data of a name section without the
 // subsections whose id is drop.
 func dropNameSubsections(d []byte, drop byte) ([]byte, error) {
-	n, k, err := uleb(d)
-	if err != nil || k+int(n) > len(d) {
+	r := rd{b: d}
+	r.payload()
+	if r.err != nil {
 		return nil, errors.New("name section: bad name")
 	}
-	out := append([]byte(nil), d[:k+int(n)]...)
-	err = walkNames(d, func(id byte, sub []byte) {
+	out := append([]byte(nil), d[:r.i]...)
+	err := walkNames(d, func(id byte, sub []byte) {
 		if id != drop {
 			out = append(out, sub...)
 		}
@@ -245,19 +236,19 @@ func dropNameSubsections(d []byte, drop byte) ([]byte, error) {
 // walkNames calls f with the id and the whole encoding (id, size, body) of
 // each subsection of a name section's data.
 func walkNames(d []byte, f func(id byte, sub []byte)) error {
-	n, k, err := uleb(d)
-	if err != nil || k+int(n) > len(d) {
+	r := rd{b: d}
+	r.payload()
+	if r.err != nil {
 		return errors.New("name section: bad name")
 	}
-	p := k + int(n)
-	for p < len(d) {
-		size, m, err := uleb(d[p+1:])
-		if err != nil || p+1+m+int(size) > len(d) {
+	for r.i < len(d) {
+		start := r.i
+		id := r.byte()
+		r.payload()
+		if r.err != nil {
 			return errors.New("name section cut short")
 		}
-		end := p + 1 + m + int(size)
-		f(d[p], d[p:end])
-		p = end
+		f(id, d[start:r.i])
 	}
 	return nil
 }
@@ -270,6 +261,9 @@ func appendName(b []byte, s string) []byte {
 func uleb(b []byte) (uint64, int, error) {
 	var v uint64
 	for i := 0; i < len(b) && i < 10; i++ {
+		if i == 9 && b[i] > 1 {
+			break // only bit 63 remains
+		}
 		v |= uint64(b[i]&0x7f) << (7 * i)
 		if b[i]&0x80 == 0 {
 			return v, i + 1, nil

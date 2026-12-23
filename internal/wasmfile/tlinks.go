@@ -3,6 +3,7 @@ package wasmfile
 import (
 	"errors"
 	"fmt"
+	"math"
 )
 
 // TypeLinkSegment is the data segment of the type link table: a list of
@@ -138,12 +139,12 @@ func TypeLinkTargets(obj []byte) ([]string, error) {
 	}
 	r := &rd{b: rel}
 	r.name()
-	if int(r.u()) != dataSec {
+	if r.u() != uint64(dataSec) {
 		return nil, errors.New("reloc.DATA is not for the data section")
 	}
 	var out []string
 	for n := r.u(); n > 0 && r.err == nil; n-- {
-		typ, off, sym := r.byte(), int(r.u()), int(r.u())
+		typ, off, sym := r.byte(), r.index(), r.index()
 		switch typ {
 		case 3, 4, 5, 8, 9, 11, 14, 15, 16, 17, 21, 22, 23, 25: // with an addend
 			r.s()
@@ -179,9 +180,11 @@ func dataSegments(b []byte) ([][2]int, error) {
 				return nil, errors.New("offset expression without end")
 			}
 		}
-		size := int(r.u())
-		segs = append(segs, [2]int{r.i, r.i + size})
-		r.i += size
+		data := r.payload()
+		if r.err != nil {
+			return nil, r.err
+		}
+		segs = append(segs, [2]int{r.i - len(data), r.i})
 	}
 	return segs, r.err
 }
@@ -195,44 +198,43 @@ func linking(b []byte) (segs, syms []string, err error) {
 		return nil, nil, fmt.Errorf("version %d", v)
 	}
 	for r.i < len(r.b) && r.err == nil {
-		kind, n := r.byte(), int(r.u())
-		end := r.i + n
+		kind := r.byte()
+		body := rd{b: r.payload()}
 		switch kind {
 		case subSegmentInfo:
-			for c := r.u(); c > 0 && r.err == nil; c-- {
-				segs = append(segs, r.name())
-				r.u() // alignment
-				r.u() // flags
+			for c := body.u(); c > 0 && body.err == nil; c-- {
+				segs = append(segs, body.name())
+				body.u() // alignment
+				body.u() // flags
 			}
 		case subSymbolTable:
-			for c := r.u(); c > 0 && r.err == nil; c-- {
-				k, flags := r.byte(), r.u()
+			for c := body.u(); c > 0 && body.err == nil; c-- {
+				k, flags := body.byte(), body.u()
 				name := ""
 				switch k {
 				case 0, 2, 4, 5: // function, global, tag, table
-					r.u()
+					body.u()
 					if flags&symUndefined == 0 || flags&0x40 != 0 { // defined, or an explicit name
-						name = r.name()
+						name = body.name()
 					}
 				case symData:
-					name = r.name()
+					name = body.name()
 					if flags&symUndefined == 0 {
-						r.u() // segment
-						r.u() // offset
-						r.u() // size
+						body.u() // segment
+						body.u() // offset
+						body.u() // size
 					}
 				case 3: // section
-					r.u()
+					body.u()
 				default:
 					return nil, nil, fmt.Errorf("symbol kind %d", k)
 				}
 				syms = append(syms, name)
 			}
 		}
-		if end > len(r.b) {
-			r.fail()
+		if body.err != nil {
+			return nil, nil, body.err
 		}
-		r.i = min(end, len(r.b))
 	}
 	return segs, syms, r.err
 }
@@ -275,14 +277,29 @@ func (r *rd) s() {
 	}
 }
 
-func (r *rd) name() string {
-	n := int(r.u())
-	if r.err != nil || n > len(r.b)-r.i {
+// payload reads a length-prefixed byte string. Check the unsigned length
+// against the bytes left before converting it or advancing the cursor.
+func (r *rd) payload() []byte {
+	n := r.u()
+	if r.err != nil || n > uint64(len(r.b)-r.i) {
 		r.fail()
-		return ""
+		return nil
 	}
-	r.i += n
-	return string(r.b[r.i-n : r.i])
+	start := r.i
+	r.i += int(n)
+	return r.b[start:r.i]
+}
+
+func (r *rd) name() string { return string(r.payload()) }
+
+// index reads a wasm32 index or offset used as a Go slice index.
+func (r *rd) index() int {
+	v := r.u()
+	if v > math.MaxUint32 || v > math.MaxInt {
+		r.fail()
+		return 0
+	}
+	return int(v)
 }
 
 func (r *rd) fail() {

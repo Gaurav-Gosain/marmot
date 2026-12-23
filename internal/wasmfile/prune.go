@@ -231,12 +231,13 @@ func PruneMethods(objs [][]byte, module []int) ([][]byte, PruneStats, error) {
 				if !ok1 || !ok2 || fn.typ != relocTableIndexI32 {
 					return objs, skip(i, "entry %d of %s", k, s.name), nil
 				}
-				ln := int(binary.LittleEndian.Uint64(d[e+methodLenOff:]))
+				ln := binary.LittleEndian.Uint64(d[e+methodLenOff:])
 				r, ok := data[o.syms[nm.sym].name]
-				if !ok || nm.addend < 0 || int(nm.addend)+ln > r.size {
+				if !ok || nm.addend < 0 || nm.addend > int64(r.size) || ln > uint64(r.size)-uint64(nm.addend) {
 					return objs, skip(i, "method name of entry %d of %s", k, s.name), nil
 				}
-				name := string(r.o.ss[r.o.dataSec].Data[r.start+int(nm.addend) : r.start+int(nm.addend)+ln])
+				start := r.start + int(nm.addend)
+				name := string(r.o.ss[r.o.dataSec].Data[start : start+int(ln)])
 				f := o.syms[fn.sym].name
 				if f == "" {
 					return objs, skip(i, "unnamed method in %s", s.name), nil
@@ -404,11 +405,11 @@ func parsePruneObj(b []byte) (*pObj, error) {
 	}
 	r := &rd{b: ss[o.relSec].Data}
 	r.name()
-	if int(r.u()) != o.dataSec {
+	if r.u() != uint64(o.dataSec) {
 		return nil, errors.New("reloc.DATA is not for the data section")
 	}
 	for n := r.u(); n > 0 && r.err == nil; n-- {
-		x := pReloc{typ: r.byte(), off: int(r.u()), sym: int(r.u())}
+		x := pReloc{typ: r.byte(), off: r.index(), sym: r.index()}
 		if relocHasAddend(x.typ) {
 			x.addend = r.sleb()
 		} else if x.typ > 26 {
@@ -417,7 +418,7 @@ func parsePruneObj(b []byte) (*pObj, error) {
 		if x.sym >= len(o.syms) {
 			return nil, fmt.Errorf("relocation against symbol %d of %d", x.sym, len(o.syms))
 		}
-		if x.off+4 > len(ss[o.dataSec].Data) {
+		if x.off > len(ss[o.dataSec].Data)-4 {
 			return nil, fmt.Errorf("relocation at %d", x.off)
 		}
 		o.at[x.off] = len(o.relocs)
@@ -434,7 +435,11 @@ func parsePruneObj(b []byte) (*pObj, error) {
 func (o *pObj) checkSyms() error {
 	for _, s := range o.syms {
 		if s.kind == symData && s.defined {
-			if s.seg >= len(o.segs) || o.segs[s.seg][0]+s.off+s.size > o.segs[s.seg][1] {
+			if s.seg >= len(o.segs) {
+				return fmt.Errorf("data symbol %s out of its segment", s.name)
+			}
+			seg := o.segs[s.seg]
+			if s.size > seg[1]-seg[0]-s.off {
 				return fmt.Errorf("data symbol %s out of its segment", s.name)
 			}
 			o.byName[s.name] = s
@@ -482,37 +487,36 @@ func pruneSyms(b []byte, funcImports []string) ([]pSym, error) {
 	}
 	var syms []pSym
 	for r.i < len(r.b) && r.err == nil {
-		kind, n := r.byte(), int(r.u())
-		end := r.i + n
+		kind := r.byte()
+		body := rd{b: r.payload()}
 		if kind == subSymbolTable {
-			for c := r.u(); c > 0 && r.err == nil; c-- {
-				s := pSym{kind: r.byte(), flags: r.u()}
+			for c := body.u(); c > 0 && body.err == nil; c-- {
+				s := pSym{kind: body.byte(), flags: body.u()}
 				s.defined = s.flags&symUndefined == 0
 				switch s.kind {
 				case 0, 2, 4, 5: // function, global, tag, table
-					idx := int(r.u())
+					idx := body.index()
 					if s.defined || s.flags&0x40 != 0 {
-						s.name = r.name()
+						s.name = body.name()
 					} else if s.kind == 0 && idx < len(funcImports) {
 						s.name = funcImports[idx]
 					}
 				case symData:
-					s.name = r.name()
+					s.name = body.name()
 					if s.defined {
-						s.seg, s.off, s.size = int(r.u()), int(r.u()), int(r.u())
+						s.seg, s.off, s.size = body.index(), body.index(), body.index()
 					}
 				case 3:
-					r.u()
+					body.u()
 				default:
 					return nil, fmt.Errorf("symbol kind %d", s.kind)
 				}
 				syms = append(syms, s)
 			}
 		}
-		if end > len(r.b) {
-			r.fail()
+		if body.err != nil {
+			return nil, body.err
 		}
-		r.i = min(end, len(r.b))
 	}
 	return syms, r.err
 }
