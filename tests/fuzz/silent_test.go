@@ -107,7 +107,7 @@ func TestInterpUnavailable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rn := runner{root: root, work: dir, interp: tc.bin, interpTimeout: tc.timeout, marmot: filepath.Join(dir, "absent-marmot")}
 			why, detail, _, ir := rn.checkLog3("package main\nfunc main() {}\n", []mode{{}}, true)
-			if ir.ran || ir.load || ir.why != "" || !strings.Contains(detail, tc.reason) {
+			if ir.ran || ir.load || ir.why != "" || !strings.Contains(ir.unavailable, tc.reason) || !strings.Contains(detail, tc.reason) {
 				t.Errorf("missing comparison reported as %+v, log %q", ir, detail)
 			}
 			if !strings.HasPrefix(why, "compile error: ") || sameSide("ssa or front end: failure")(why) || sameSide("lowering: failure")(why) {

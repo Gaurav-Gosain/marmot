@@ -14,7 +14,8 @@
 // shift counts are reduced modulo a bound, loops have fixed small bounds.
 //
 // -interp also runs each program with the go/ssa interpreter (tests/fuzz/interp) on the SSA
-// that marmot reads, and names the side of a difference: "lowering" when the interpreter
+// that marmot reads. An unavailable comparison fails the run and leaves the side unknown.
+// A completed comparison names the side of a difference: "lowering" when the interpreter
 // agrees with stock Go (the bug is in marmot's code generation), "ssa or front end" when it
 // does not (the SSA itself, or the code both share). A difference of the interpreter alone is
 // never a failure: it is reported, and tests/fuzz/interp_known.txt lists the known limits of
@@ -485,8 +486,9 @@ type runner struct {
 // interpResult is the interpreter's run of a program under -interp: why it differs from
 // stock Go ("" when it agrees) and the text for a log.
 type interpResult struct {
-	ran          bool
-	load         bool // the interpreter did not load the program (exit 2, "interp: ...")
+	ran          bool   // the interpreter completed a comparison
+	unavailable  string // the process timed out or failed to start
+	load         bool   // the interpreter did not load the program (exit 2, "interp: ...")
 	why, detail  string
 	stdout, errs string
 }
@@ -498,9 +500,11 @@ func (rn *runner) runInterp(dir, file string, want outcome) interpResult {
 	r.detail = fmt.Sprintf("== interp run: exit %d %s\n-- stdout\n%s-- stderr\n%s", got.code, bad, got.stdout, got.stderr)
 	switch {
 	case bad != "":
-		r.why = "run: " + bad
+		r.ran = false
+		r.unavailable = bad
 	case got.code == 2 && strings.HasPrefix(got.stderr, "interp: "):
 		// A broken interpreter, not a limit of it: every program would differ.
+		r.ran = false
 		r.load = true
 		r.why = "load: " + firstLine(got.stderr)
 	case got.code != want.code:
@@ -606,6 +610,8 @@ func (rn *runner) checkLog3(src string, ms []mode, interp bool) (why, detail str
 					side = "ssa or front end"
 				}
 				why = side + ": " + why
+			}
+			if ir.detail != "" {
 				detail += "\n" + ir.detail
 			}
 			return why, detail, m, ir
@@ -868,7 +874,7 @@ func main() {
 		}
 		known = interpKnown(filepath.Join(root, "tests", "fuzz", "interp_known.txt"))
 	}
-	ionly, iknown, iload := 0, 0, 0
+	ionly, iknown, iload, unavailable := 0, 0, 0, 0
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, min(max(*flJ, 1), 4))
 	var mu sync.Mutex
@@ -898,12 +904,20 @@ func main() {
 				os.WriteFile(filepath.Join(work, fmt.Sprintf("seed%d.go", seed)), []byte(src), 0o644)
 			}
 			why, detail, failed, ir := rn.checkLog3(src, modes, *flIntp)
-			if why == "" && ir.load {
+			if ir.unavailable != "" || ir.load {
 				mu.Lock()
-				defer mu.Unlock()
-				iload++
-				fmt.Printf("FAIL seed %d: the interpreter did not load the program: %s\n", seed, ir.why)
-				return
+				if ir.load {
+					iload++
+					fmt.Printf("FAIL seed %d: the interpreter did not load the program: %s\n", seed, ir.why)
+				} else {
+					unavailable++
+					fmt.Printf("FAIL seed %d. The interpreter comparison is unavailable. %s\n", seed, ir.unavailable)
+				}
+				mu.Unlock()
+				// Preserve a separate Marmot failure without assigning it a side.
+				if why == "" {
+					return
+				}
 			}
 			if why == "" && ir.why != "" {
 				// The interpreter alone differs: never a failure.
@@ -951,9 +965,12 @@ func main() {
 	wg.Wait()
 	if *flIntp {
 		fmt.Printf("interpreter: %d differences of the interpreter alone (%d known limits, %d new)\n", ionly+iknown, iknown, ionly)
+		if unavailable > 0 {
+			fmt.Printf("The interpreter timed out or failed to start for %d programs.\n", unavailable)
+		}
 	}
 	fmt.Printf("%d programs, %d differences\n", *flN, fails)
-	if fails > 0 {
+	if fails > 0 || unavailable > 0 {
 		os.Exit(1)
 	}
 	if rn.goFails > 0 {
