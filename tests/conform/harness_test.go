@@ -46,7 +46,16 @@ func TestParseExit(t *testing.T) {
 // program exits 0. It needs a real .out, or a line "// conform: empty output" in its source
 // that says the empty output is the check. (goroot tests panic when they fail.)
 func TestEmptyGoldens(t *testing.T) {
-	err := filepath.WalkDir("../run", func(p string, d os.DirEntry, err error) error {
+	err := checkEmptyGoldens("..", func(p string) {
+		t.Errorf("%s is empty and has no .err or .exit: write a real .out, or add \"// conform: empty output\" to the source", p)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkEmptyGoldens(root string, report func(string)) error {
+	return filepath.WalkDir(filepath.Join(root, "run"), func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".out") {
 			return err
 		}
@@ -62,11 +71,40 @@ func TestEmptyGoldens(t *testing.T) {
 		if src, err := os.ReadFile(b + ".go"); err == nil && strings.Contains(string(src), "// conform: empty output") {
 			return nil
 		}
-		t.Errorf("%s is empty and has no .err or .exit: write a real .out, or add \"// conform: empty output\" to the source", p)
+		report(p)
 		return nil
 	})
-	if err != nil {
+}
+
+func TestEmptyGoldenVariants(t *testing.T) {
+	root := t.TempDir()
+	for name, text := range map[string]string{
+		"run/core/x.go": "package main", "run/core/x.out": "ok", "run/core/x.out.wasm": "",
+		"world/w/main.go": "package main", "world/w/golden.out": "",
+		"world/marked/main.go": "package main\n// conform: empty output", "world/marked/golden.out": "",
+		"run/core/y.out.arm64": "", "run/core/y.err.arm64": "error",
+		"world/z/golden.out.wasm": "", "world/z/golden.exit": "2",
+	} {
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	if err := checkEmptyGoldens(root, func(p string) {
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, filepath.ToSlash(rel))
+	}); err != nil {
 		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "run/core/x.out.wasm,world/w/golden.out" {
+		t.Errorf("unexpected empty goldens %v", got)
 	}
 }
 
