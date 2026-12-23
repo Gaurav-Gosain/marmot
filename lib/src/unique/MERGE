@@ -1,3 +1,6 @@
 -canonmap.go
 -handle.go
 -clone.go
+-clone_test.go
+-handle_test.go
+-canonmap_test.go
