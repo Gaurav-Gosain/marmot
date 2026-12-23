@@ -33,10 +33,8 @@ type pclnTable struct {
 	ninl      uint32
 	inlIdxOff uint32
 	inlOff    uint32
-	// homePC's cache of out-of-line lookups, direct mapped: key word and
-	// value word (homeHash of the key, offset), each read and written
-	// atomically.
-	home [8][2]uint64
+	// homePC's cache of out-of-line lookups, direct mapped.
+	home [8]homeEntry
 }
 
 func (t *pclnTable) u32(off uint32) uint32 {
@@ -410,8 +408,8 @@ func (t *pclnTable) homePC(at uintptr, j int) (uintptr, bool) {
 	// cached: each miss scans every function (testify's Called asks for the
 	// same few callers on every call).
 	nd := t.inlNodeAt(nodes, target-1)
-	key := uint64(nd.nameRec+1)<<32 | uint64(call.file&0xff)<<24 | uint64(call.line&0xffffff)
-	if o, ok := t.homeCached(key); ok {
+	key := uint64(nd.nameRec+1)<<32 | uint64(call.file)
+	if o, ok := t.homeCached(key, call.line); ok {
 		return t.base + uintptr(o), o != 0
 	}
 	pre, name := t.record(nd.nameRec, t.pkgOff, t.npkgs)
@@ -427,31 +425,48 @@ func (t *pclnTable) homePC(at uintptr, j int) (uintptr, bool) {
 			}
 		}
 	}
-	t.homeStore(key, o)
+	t.homeStore(key, call.line, o)
 	return t.base + uintptr(o), o != 0
 }
 
-// homeHash ties a cache entry's value word to its key word: an entry read
-// while another goroutine writes it is a miss, not a pc of another function.
-func homeHash(key uint64) uint64 { return (key * 0x9E3779B97F4A7C15) >> 32 }
+// homeEntry is one result of homePC's cache. ver is odd while a goroutine
+// writes the entry and changes with each write, so a reader that finds the
+// same even ver before and after the two words has them from one write.
+type homeEntry struct {
+	ver uint64
+	key uint64 // name record plus 1, file; 0: empty
+	val uint64 // line, offset
+}
 
-// homeCached returns the cached out-of-line result for key (offset 0: the
-// function has no out-of-line copy).
-func (t *pclnTable) homeCached(key uint64) (uint32, bool) {
-	e := &t.home[homeHash(key)&uint64(len(t.home)-1)]
-	k := atomicLoad64(&e[0])
-	v := atomicLoad64(&e[1])
-	if k != key || v>>32 != homeHash(key) {
+// homeSlot returns the cache entry for the function and file in key and line.
+func (t *pclnTable) homeSlot(key uint64, line uint32) *homeEntry {
+	const m = 0x9E3779B97F4A7C15
+	return &t.home[(key*m^uint64(line))*m>>32&uint64(len(t.home)-1)]
+}
+
+// homeCached returns the cached out-of-line result for key and line (offset
+// 0: the function has no out-of-line copy). An entry that is being written
+// is a miss: a traceback waits for nobody.
+func (t *pclnTable) homeCached(key uint64, line uint32) (uint32, bool) {
+	e := t.homeSlot(key, line)
+	ver := atomicLoad64(&e.ver)
+	k, v := atomicLoad64(&e.key), atomicLoad64(&e.val)
+	if ver&1 != 0 || k != key || uint32(v>>32) != line || atomicLoad64(&e.ver) != ver {
 		return 0, false
 	}
 	return uint32(v), true
 }
 
-func (t *pclnTable) homeStore(key uint64, off uint32) {
-	e := &t.home[homeHash(key)&uint64(len(t.home)-1)]
-	atomicStore64(&e[0], 0)
-	atomicStore64(&e[1], homeHash(key)<<32|uint64(off))
-	atomicStore64(&e[0], key)
+// homeStore caches a result, unless another goroutine writes that entry.
+func (t *pclnTable) homeStore(key uint64, line, off uint32) {
+	e := t.homeSlot(key, line)
+	ver := atomicLoad64(&e.ver)
+	if ver&1 != 0 || !atomicCas64(&e.ver, ver, ver+1) {
+		return
+	}
+	atomicStore64(&e.key, key)
+	atomicStore64(&e.val, uint64(line)<<32|uint64(off))
+	atomicStore64(&e.ver, ver+2)
 }
 
 // ownCode returns one past the start of a code range of function k whose
