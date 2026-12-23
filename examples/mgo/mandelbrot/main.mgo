@@ -15,16 +15,18 @@ const (
 
 func render(counts []int32) {
 	go for p := range len(counts) {
-		cr := float64(p%w)*(3.0/w) - 2.2
-		ci := float64(p/w)*(2.4/h) - 1.2
+		// Round each product before addition or subtraction. Fused operations
+		// can change the escape count near the boundary.
+		cr := float64(float64(p%w)*(3.0/w)) - 2.2
+		ci := float64(float64(p/w)*(2.4/h)) - 1.2
 		zr, zi := 0.0, 0.0
 		k := 0
 		for ; k < maxIter; k++ {
-			zr2, zi2 := zr*zr, zi*zi
+			zr2, zi2 := float64(zr*zr), float64(zi*zi)
 			if zr2+zi2 > 4 {
 				break
 			}
-			zi = 2*zr*zi + ci
+			zi = float64(2*zr*zi) + ci
 			zr = zr2 - zi2 + cr
 		}
 		counts[p] = int32(k)
