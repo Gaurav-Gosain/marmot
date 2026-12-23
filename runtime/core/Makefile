@@ -246,8 +246,9 @@ test: all
 		sh test/run.sh $(TEST_SRCS)
 endif
 
-# Sanitizer builds compile the runtime sources directly into each test.
-SAN_SRC := $(C_SRCS) $(S_SRCS)
+# Sanitizer builds compile the runtime sources directly into each test,
+# with weak stand-ins for what the Go side defines (test/san/stubs.c).
+SAN_SRC := $(C_SRCS) $(S_SRCS) test/san/stubs.c
 
 test-asan:
 	@OUT=$(OBJ)/test-asan LIB="$(abspath $(SAN_SRC))" CC="$(CC)" \
