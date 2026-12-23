@@ -1072,7 +1072,9 @@ RT_API int32_t rt_heap_object(void *ptr) {
   // A cached span's allocation bits lag behind its free index: everything
   // below the free index has been handed out.
   if (s->cached && idx < s->freeindex) return 1;
-  return (int32_t)((s->allocbits[idx / 64] >> (idx % 64)) & 1);
+  // The background sweep (sweep_span_running) stores the word atomically
+  // while this runs.
+  return (int32_t)((__atomic_load_n(&s->allocbits[idx / 64], __ATOMIC_RELAXED) >> (idx % 64)) & 1);
 }
 
 // The heap object p points into (gc's findObject for cgocheck): its start

@@ -55,6 +55,12 @@ package model
 // bracket (bg). rt_gc_stats waits for gc_mu in a syscall bracket only while that sweep runs, the
 // same shape as gc_collect's wait; its stop is as modeled (stats).
 
+// Re-read for the rt_gc_stats recheck (pin of rt_gc_stats): after its stop, rt_gc_stats
+// starts the world again and waits for gc_mu while sweep_deferred is set, then stops again;
+// it reads every count with the world stopped. sweep_deferred is set only by a concurrent
+// cycle the program did not force (gc_collect_body), which this model leaves out, so here
+// the stop is still one 'r' stop as modeled. Each retry repeats the wait and stop above.
+
 // Re-read for the finalizer order change (gc_collect_body): the finalizer marking is split
 // around the clear of weak pointers (referents first, queueing after); none of it stops, starts
 // or waits for an M.

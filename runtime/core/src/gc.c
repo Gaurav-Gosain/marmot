@@ -2432,6 +2432,8 @@ void gc_parallel_enable(void) {
   __atomic_store_n(&helpers_init_fn, helpers_init, __ATOMIC_RELEASE);
 }
 
+static void gc_stats_read(rt_memstats *out, uint64_t pm, uint64_t pb, uint64_t pf);
+
 // Tests (gc_stats_sweep.c): called after rt_gc_stats has checked for a
 // background sweep and before it stops the world.
 __attribute__((weak)) void gc_stats_test_point(void) {}
@@ -2440,21 +2442,35 @@ __attribute__((weak)) void gc_stats_test_point(void) {}
 // the world stopped (like Go's ReadMemStats).
 RT_API void rt_gc_stats(rt_memstats *out) {
   uint64_t pm = 0, pb = 0, pf = 0;
-  if (getm() && getm()->p && atomic_load(&sweep_deferred)) {
-    // A background sweep is under way (sweep_background): the counts are
-    // read once it ends, as gc's ReadMemStats finishes the sweep first.
-    rt_entersyscall();
-    rt_lock_nocount(&gc_mu);
-    rt_unlock_nocount(&gc_mu);
-    rt_exitsyscall();
-  }
-  gc_stats_test_point();
-  if (getm() && getm()->p) {
+  bool stw = getm() && getm()->p;
+  for (;;) {
+    if (stw && atomic_load(&sweep_deferred)) {
+      // A background sweep is under way (sweep_background): the counts are
+      // read once it ends, as gc's ReadMemStats finishes the sweep first.
+      rt_entersyscall();
+      rt_lock_nocount(&gc_mu);
+      rt_unlock_nocount(&gc_mu);
+      rt_exitsyscall();
+    }
+    gc_stats_test_point();
+    if (!stw) break;
     TV2_STW_KIND(TV2_STR_STW_MEMSTATS);
     stop_the_world();
+    // A cycle can reach its sweep between the check above and this stop:
+    // let the world go and wait for that sweep too.
+    if (atomic_load(&sweep_deferred)) {
+      start_the_world();
+      continue;
+    }
     mcache_pending(&pm, &pb, &pf);
+    gc_stats_read(out, pm, pb, pf);  // one snapshot, with the world stopped
     start_the_world();
+    return;
   }
+  gc_stats_read(out, pm, pb, pf);
+}
+
+static void gc_stats_read(rt_memstats *out, uint64_t pm, uint64_t pb, uint64_t pf) {
   out->heap_alloc = atomic_load(&heap_live);
   out->heap_sys = heap_sys;
   out->total_alloc = atomic_load(&stat_total_alloc) + pb;
