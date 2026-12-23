@@ -2837,6 +2837,15 @@ static bool sysmon_nothing(void) {
   return true;
 }
 
+// Tests replace it to watch the idle collection (runtime/core/test/idle_gc_*.c),
+// on the sysmon thread. where 0: the top of the loop, before sysmon reads
+// sysmon_wake (a test may kick sysmon there). 1: before a wait that ends in
+// the idle collection, with the word w it waits on and the time at which
+// the collection may start. 2: the idle collection starts now (at).
+__attribute__((weak)) void sysmon_test_point(int where, uint32_t w, int64_t at) {
+  (void)where, (void)w, (void)at;
+}
+
 static void sysmon(void *arg) {
   setm(&sysmon_m);
   uint32_t delay = 20;
@@ -2848,6 +2857,7 @@ static void sysmon(void *arg) {
   const char *ev = rt_getenv("MARMOT_SYSMON_EAGER");
   bool eager = ev && ev[0] == '1' && ev[1] == 0;
   for (;;) {
+    sysmon_test_point(0, 0, 0);
     uint32_t w = atomic_load(&sysmon_wake);
     int64_t ns = (int64_t)delay * 1000;
     // Idle for a while and nothing to watch: sleep until a system call
@@ -2870,11 +2880,13 @@ static void sysmon(void *arg) {
         atomic_store(&sysmon_sleeping, 0);
       }
     }
+    if (idle_gc) sysmon_test_point(1, w, os_nanotime() + ns);
     os_futex_wait(&sysmon_wake, w, ns);
     if (trace_on() && (ns < 0 || ns >= 1000000))
       trace_wake_record(&(trace_why){.cause = WAKE_SCHED, .aux = (uint64_t)(atomic_load(&sysmon_wake) != w)});
     if (idle_gc && atomic_load(&sysmon_wake) == w && sysmon_nothing()) {
       atomic_store(&sysmon_sleeping, 0);
+      sysmon_test_point(2, w, os_nanotime());
       gc_idle_start();
       continue;
     }
