@@ -45,21 +45,36 @@ long syscall(long nr, ...) {
     int a0 = va_arg(ap, int), a1 = va_arg(ap, int), a2 = va_arg(ap, int);  // pid, tid, signal
     r = real_syscall(nr, a0, a1, a2);
   } else if (nr == SYS_futex) {
+    // The runtime's two futex calls (os_linux.c), each read with the types
+    // it passes: wait (addr, op, uint32_t, struct timespec *, NULL, 0) and
+    // wake (addr, op, int, NULL, NULL, 0).
     void *addr = va_arg(ap, void *);
     int op = va_arg(ap, int);
-    uint32_t val = va_arg(ap, uint32_t);
-    void *tsp = va_arg(ap, void *), *uaddr2 = va_arg(ap, void *);
-    uint32_t val3 = va_arg(ap, uint32_t);
-    if (addr == (void *)&n.key && (op & FUTEX_CMD_MASK) == FUTEX_WAKE) {
-      atomic_fetch_add(&wakes, 1);
-      if (atomic_exchange(&fail_next, 0)) {
-        va_end(ap);
-        atomic_store(&failed, 1);
-        errno = EINTR;
-        return -1;
+    if ((op & FUTEX_CMD_MASK) == FUTEX_WAIT) {
+      uint32_t val = va_arg(ap, uint32_t);
+      struct timespec *tsp = va_arg(ap, struct timespec *);
+      void *a5 = va_arg(ap, void *);
+      int a6 = va_arg(ap, int);
+      r = real_syscall(nr, addr, op, val, tsp, a5, a6);
+    } else if ((op & FUTEX_CMD_MASK) == FUTEX_WAKE) {
+      int cnt = va_arg(ap, int);
+      void *a4 = va_arg(ap, void *), *a5 = va_arg(ap, void *);
+      int a6 = va_arg(ap, int);
+      if (addr == (void *)&n.key) {
+        atomic_fetch_add(&wakes, 1);
+        if (atomic_exchange(&fail_next, 0)) {
+          va_end(ap);
+          atomic_store(&failed, 1);
+          errno = EINTR;
+          return -1;
+        }
       }
+      r = real_syscall(nr, addr, op, cnt, a4, a5, a6);
+    } else {
+      static const char m[] = "wake_eintr: unexpected futex operation\n";
+      (void)write(2, m, sizeof m - 1);
+      abort();
     }
-    r = real_syscall(nr, addr, op, val, tsp, uaddr2, val3);
   } else {
     static const char m[] = "wake_eintr: unexpected syscall number\n";
     (void)write(2, m, sizeof m - 1);

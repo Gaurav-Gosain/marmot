@@ -4,10 +4,12 @@
 // unchanged (Linux and macOS), for example macOS's process-wide SIGPROF
 // while profiling. Before, sysmon took that as a second of idleness and
 // collected at once.
-// The test makes sysmon's first three waits before the idle collection
-// return EINTR, and checks through sysmon_test_point: after an interrupted
-// wait, with no kick (the same word), sysmon waits for the same deadline,
-// and the collection starts no earlier than the last deadline sysmon gave.
+// The test makes sysmon's waits before the idle collection return EINTR
+// and checks through sysmon_test_point: after an interrupted wait, with no
+// kick (the same word), sysmon waits for the same deadline. A round passes
+// only after at least one such retry was seen, and the collection starts
+// no earlier than the last deadline sysmon gave. A round whose events do
+// not allow the check is run again.
 // expect-stdout: ok
 // env: MARMOT_SYSMON_EAGER=1
 // wasm: skip (no signals)
@@ -33,32 +35,48 @@ static bool interrupt_this_wait(void) {
   return true;
 }
 
-static _Atomic int armed;              // the main goroutine is ready
-static _Atomic int ninterrupted;       // waits the test interrupted (at most 3)
-static _Atomic int checked;            // waits after an interrupted one, with the same word
-static _Atomic int done;               // the idle collection started after an interrupted wait
-static const char *_Atomic bad;        // the first failure
-static uint32_t last_w;
-static int64_t last_at;
-static bool have_last;
+// One round: from armed until the idle collection. Outcomes: 0 pending,
+// 1 ok, 2 failed (bad says why), 3 inconclusive (the events did not run in
+// the order the check needs: the main goroutine tries another round).
+static _Atomic int armed;
+static _Atomic int outcome;
+static const char *_Atomic bad;
+static _Atomic int attempts;  // waits the test interrupted this round
+static _Atomic int checked;   // same-word waits after an interrupted one, deadline compared
+static _Atomic uint32_t last_w;
+static _Atomic int64_t last_at;
+static _Atomic int have_last;
+
+static void finish(int o, const char *why) {
+  int z = 0;
+  if (atomic_compare_exchange_strong(&outcome, &z, o) && why) atomic_store(&bad, why);
+}
 
 void sysmon_test_point(int where, uint32_t w, int64_t at) {
   atomic_store(&sysmon_thread, (uintptr_t)pthread_self());
-  if (!atomic_load(&armed) || atomic_load(&done)) return;
+  if (!atomic_load(&armed) || atomic_load(&outcome)) return;
   if (where == 1) {
     bool was = atomic_exchange(&interrupted, 0);
-    if (was && have_last && w == last_w) {
-      if (at != last_at && !atomic_load(&bad)) atomic_store(&bad, "the deadline moved after an interrupted wait\n");
+    if (was && atomic_load(&have_last) && w == atomic_load(&last_w)) {
+      // Interrupted, and no kick since: the same deadline.
+      if (at != atomic_load(&last_at)) {
+        finish(2, "the deadline moved after an interrupted wait\n");
+        return;
+      }
       atomic_fetch_add(&checked, 1);
     }
-    last_w = w, last_at = at, have_last = true;
-    if (atomic_load(&ninterrupted) < 3) {
-      atomic_fetch_add(&ninterrupted, 1);
-      atomic_store(&interrupt_next, 1);
+    atomic_store(&last_w, w), atomic_store(&last_at, at), atomic_store(&have_last, 1);
+    if (atomic_load(&checked) < 3 && atomic_fetch_add(&attempts, 1) < 20) atomic_store(&interrupt_next, 1);
+  } else if (where == 2) {
+    if (atomic_load(&have_last) && at < atomic_load(&last_at)) {
+      finish(2, "idle collection before its deadline\n");
+    } else if (atomic_load(&checked) >= 1) {
+      finish(1, NULL);
+    } else {
+      // A collection at or after the deadline with no checked retry: the
+      // unfixed code also does this when sysmon is late. Try again.
+      finish(3, NULL);
     }
-  } else if (where == 2 && have_last && atomic_load(&ninterrupted) > 0) {
-    if (at < last_at && !atomic_load(&bad)) atomic_store(&bad, "idle collection before its deadline\n");
-    atomic_store(&done, 1);
   }
 }
 
@@ -81,18 +99,32 @@ long syscall(long nr, ...) {
     int a0 = va_arg(ap, int), a1 = va_arg(ap, int), a2 = va_arg(ap, int);  // pid, tid, signal
     r = real_syscall(nr, a0, a1, a2);
   } else if (nr == SYS_futex) {
+    // The runtime's two futex calls (os_linux.c), each read with the types
+    // it passes: wait (addr, op, uint32_t, struct timespec *, NULL, 0) and
+    // wake (addr, op, int, NULL, NULL, 0).
     void *addr = va_arg(ap, void *);
     int op = va_arg(ap, int);
-    uint32_t val = va_arg(ap, uint32_t);
-    const struct timespec *tsp = va_arg(ap, const struct timespec *);
-    void *uaddr2 = va_arg(ap, void *);
-    uint32_t val3 = va_arg(ap, uint32_t);
-    if ((op & FUTEX_CMD_MASK) == FUTEX_WAIT && tsp && interrupt_this_wait()) {
-      va_end(ap);
-      errno = EINTR;
-      return -1;
+    if ((op & FUTEX_CMD_MASK) == FUTEX_WAIT) {
+      uint32_t val = va_arg(ap, uint32_t);
+      struct timespec *tsp = va_arg(ap, struct timespec *);
+      void *a5 = va_arg(ap, void *);
+      int a6 = va_arg(ap, int);
+      if (tsp && interrupt_this_wait()) {
+        va_end(ap);
+        errno = EINTR;
+        return -1;
+      }
+      r = real_syscall(nr, addr, op, val, tsp, a5, a6);
+    } else if ((op & FUTEX_CMD_MASK) == FUTEX_WAKE) {
+      int cnt = va_arg(ap, int);
+      void *a4 = va_arg(ap, void *), *a5 = va_arg(ap, void *);
+      int a6 = va_arg(ap, int);
+      r = real_syscall(nr, addr, op, cnt, a4, a5, a6);
+    } else {
+      static const char m[] = "idle_gc_eintr: unexpected futex operation\n";
+      (void)write(2, m, sizeof m - 1);
+      abort();
     }
-    r = real_syscall(nr, addr, op, val, tsp, uaddr2, val3);
   } else {
     static const char m[] = "idle_gc_eintr: unexpected syscall number\n";
     (void)write(2, m, sizeof m - 1);
@@ -119,6 +151,11 @@ int __ulock_wait2(uint32_t op, void *addr, uint64_t value, uint64_t timeout_ns, 
 }
 #endif
 
+static void reset_round(void) {
+  atomic_store(&outcome, 0), atomic_store(&bad, NULL), atomic_store(&attempts, 0), atomic_store(&checked, 0);
+  atomic_store(&have_last, 0), atomic_store(&interrupted, 0), atomic_store(&interrupt_next, 0);
+}
+
 static uint64_t num_gc(void) {
   rt_memstats st;
   rt_gc_stats(&st);
@@ -127,22 +164,30 @@ static uint64_t num_gc(void) {
 
 void marmot_main(void) {
   rt_gc_collect();
-  // Garbage over the idle collection's threshold (1 MiB), under the heap goal.
-  for (int i = 0; i < 32; i++) (void)rt_alloc(64 << 10, RT_ALLOC_NOSCAN, 0, 0);
-  uint64_t gc0 = num_gc();
-  atomic_store(&armed, 1);
-  // The sleeps only give sysmon time; the verdict is the states the hook
-  // saw. A wake of this goroutine kicks sysmon and starts the idle second
-  // again, so each sleep is one long stretch.
-  for (int i = 0; i < 4 && !atomic_load(&done); i++) rt_sleep(3000000000);
-  atomic_store(&armed, 0);
-  if (atomic_load(&bad)) {
-    out(atomic_load(&bad));
-    return;
+  for (int round = 0; round < 4; round++) {
+    reset_round();
+    // Garbage over the idle collection's threshold (1 MiB), under the heap goal.
+    for (int i = 0; i < 32; i++) (void)rt_alloc(64 << 10, RT_ALLOC_NOSCAN, 0, 0);
+    uint64_t gc0 = num_gc();
+    atomic_store(&armed, 1);
+    // The sleeps only give sysmon time; the verdict is the states the hook
+    // saw. A wake of this goroutine kicks sysmon and starts the idle second
+    // again, so each sleep is one long stretch.
+    for (int i = 0; i < 3 && !atomic_load(&outcome); i++) rt_sleep(3000000000);
+    atomic_store(&armed, 0);
+    int o = atomic_load(&outcome);
+    if (o == 2) {
+      out(atomic_load(&bad));
+      return;
+    }
+    if (o == 1) {
+      if (num_gc() == gc0) {
+        out("the hook saw an idle collection that did not happen\n");
+        return;
+      }
+      out("ok\n");
+      return;
+    }
   }
-  if (!atomic_load(&done) || num_gc() == gc0) {
-    out("the hook saw no idle collection after the test's events\n");
-    return;
-  }
-  out("ok\n");
+  out("idle_gc_eintr: no round ran the events in the order the check needs\n");
 }
