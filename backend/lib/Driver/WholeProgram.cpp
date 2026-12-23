@@ -30,6 +30,8 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/Transforms/Utils/BasicBlockUtils.h"
+#include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/ModuleUtils.h"
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
@@ -499,6 +501,24 @@ std::string bodyHash(Function &f, ModuleSlotTracker &mst) {
       os << "\n";
     }
   return hashHex(text);
+}
+
+// Branches on constants become plain branches and the blocks they leave
+// unreachable go, before the summary is taken. The frontend emits a test of a
+// Go constant (race.Enabled, a GOOS, runtime's allocBound) as a branch on
+// false, and what the dead side names counted: runtime.checkAllocSize, empty
+// where allocBound is false, named the private string of its throw, so no
+// other module could import it and each allocation of a program called it.
+void foldConstantBranches(Module &m) {
+  for (Function &f : m) {
+    bool changed = false;
+    for (BasicBlock &bb : f)
+      if (Instruction *term = bb.getTerminator();
+          term && term->getNumSuccessors() > 1 && isa<ConstantInt>(term->getOperand(0)))
+        changed |= ConstantFoldTerminator(&bb);
+    if (changed)
+      EliminateUnreachableBlocks(f);
+  }
 }
 
 // hashMs (MARMOT_MEMLOG): the time of the body hashes is added to it.
@@ -2613,6 +2633,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     if (!lm)
       return;
     auto t0 = std::chrono::steady_clock::now();
+    foldConstantBranches(*lm);
     std::string summary = summarize(*lm, pkg, &t.detail.hash, noHash);
     if (noHashCheck) {
       std::string full = summarize(*lm, pkg), stripped;
