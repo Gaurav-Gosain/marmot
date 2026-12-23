@@ -154,8 +154,17 @@ void os_futex_wait(_Atomic uint32_t *addr, uint32_t val, int64_t ns) {
   __ulock_wait2(UL_COMPARE_AND_WAIT | ULF_NO_ERRNO, (void *)addr, val, timeout, 0);
 }
 
+// Every wake must reach the sleepers: the caller has already changed the
+// word, so a lost wake leaves them asleep for good. __ulock_wake can return
+// EINTR (libplatform's unfair lock retries it); ENOENT means no thread
+// waits. Any other failure stops the program with a report instead of
+// hanging it.
 void os_futex_wake(_Atomic uint32_t *addr, bool all) {
-  __ulock_wake(UL_COMPARE_AND_WAIT | ULF_NO_ERRNO | (all ? ULF_WAKE_ALL : 0), (void *)addr, 0);
+  for (;;) {
+    int r = __ulock_wake(UL_COMPARE_AND_WAIT | ULF_NO_ERRNO | (all ? ULF_WAKE_ALL : 0), (void *)addr, 0);
+    if (r >= 0 || r == -ENOENT) return;
+    if (r != -EINTR) rt_throw("runtime: ulock wake failed");
+  }
 }
 
 void os_usleep(uint32_t us) { usleep(us); }

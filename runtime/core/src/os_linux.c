@@ -361,8 +361,16 @@ void os_futex_wait(_Atomic uint32_t *addr, uint32_t val, int64_t ns) {
   syscall(SYS_futex, (void *)addr, FUTEX_WAIT_PRIVATE, val, tsp, NULL, 0);
 }
 
+// Every wake must reach the sleepers: the caller has already changed the
+// word, so a lost wake leaves them asleep for good. An interrupted call is
+// retried, and any other failure stops the program with a report instead of
+// hanging it. errno is kept: a signal handler can wake.
 void os_futex_wake(_Atomic uint32_t *addr, bool all) {
-  syscall(SYS_futex, (void *)addr, FUTEX_WAKE_PRIVATE, all ? INT32_MAX : 1, NULL, NULL, 0);
+  int e = errno;
+  while (syscall(SYS_futex, (void *)addr, FUTEX_WAKE_PRIVATE, all ? INT32_MAX : 1, NULL, NULL, 0) < 0) {
+    if (errno != EINTR) rt_throw("runtime: futex wake failed");
+  }
+  errno = e;
 }
 
 void os_usleep(uint32_t us) { usleep(us); }

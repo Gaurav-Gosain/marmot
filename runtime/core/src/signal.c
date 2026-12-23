@@ -380,13 +380,22 @@ static void sigfault(int sig, siginfo_t *info, void *ctxp) {
   fatal_report(sig, ctxp);
 }
 
-static void install(int sig, void (*fn)(int, siginfo_t *, void *), int flags) {
+static int install_ret(int sig, void (*fn)(int, siginfo_t *, void *), int flags) {
   struct sigaction sa;
   __builtin_memset(&sa, 0, sizeof sa);
   sa.sa_sigaction = fn;
   sa.sa_flags = SA_SIGINFO | SA_RESTART | flags;
   sigfillset(&sa.sa_mask);
-  sigaction(sig, &sa, NULL);
+  return sigaction(sig, &sa, NULL);
+}
+
+static void install(int sig, void (*fn)(int, siginfo_t *, void *), int flags) { (void)install_ret(sig, fn, flags); }
+
+// A handler the runtime cannot work without: preemption (a stop of the
+// world waits for it) and faults (nil pointer panics). Stop at startup when
+// the system refuses it, before user code runs.
+static void install_needed(int sig, void (*fn)(int, siginfo_t *, void *), int flags) {
+  if (install_ret(sig, fn, flags) != 0) rt_throw("runtime: cannot install a signal handler");
 }
 
 void signal_init(void) {
@@ -396,13 +405,13 @@ void signal_init(void) {
     if (sigaction(sig, NULL, &old) == 0 && old.sa_handler == SIG_IGN) sig_ignored |= 1ull << sig;
   }
   sig_startignored = sig_ignored;
-  install(SIGURG, sigurg_entry, 0);
+  install_needed(SIGURG, sigurg_entry, 0);
   preempt_init();
 #if RT_ARCH_ARM64
-  if (preempt_on) install(SIGTRAP, sigtrap, 0);
+  if (preempt_on) install_needed(SIGTRAP, sigtrap, 0);
 #endif
-  install(SIGSEGV, sigfault, SA_ONSTACK);
-  install(SIGBUS, sigfault, SA_ONSTACK);
+  install_needed(SIGSEGV, sigfault, SA_ONSTACK);
+  install_needed(SIGBUS, sigfault, SA_ONSTACK);
   fatal_init();
   fatal_install();
   sigpipe_default();
@@ -422,10 +431,19 @@ void signal_init_thread(rt_m *m) {
   m->tid = (int32_t)syscall(SYS_gettid);
 #endif
   prof_thread_start(m);
-  // Make sure SIGURG is not blocked in this thread.
+  // Unblock the signals the runtime handles, as gc's minit does (its
+  // _SigUnblock signals and the preemption signal). A parent can start the
+  // program with them blocked, since the mask survives exec. A blocked
+  // SIGURG stalls a stop of the world, and a blocked fault signal kills the
+  // process without the runtime's report.
   sigset_t set;
   sigemptyset(&set);
   sigaddset(&set, SIGURG);
+  sigaddset(&set, SIGSEGV);
+  sigaddset(&set, SIGBUS);
+  sigaddset(&set, SIGFPE);
+  sigaddset(&set, SIGILL);
+  sigaddset(&set, SIGTRAP);
   pthread_sigmask(SIG_UNBLOCK, &set, NULL);
 }
 
