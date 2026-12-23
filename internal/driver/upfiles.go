@@ -71,7 +71,7 @@ type upManifest struct {
 	PkgConfig []upPkgConfig `json:",omitempty"`
 }
 
-const upVersion = 2
+const upVersion = 3
 
 // upInputs is what recordUpInputs saw right after the load.
 type upInputs struct {
@@ -285,7 +285,7 @@ func readUpManifest(path string) (*upManifest, bool) {
 func (m *upManifest) changed() string {
 	for _, d := range m.Dirs {
 		if loader.EntryNames(d.Path) != d.Names {
-			return d.Path + " has a new or removed entry"
+			return d.Path + " has a new, removed or changed entry"
 		}
 	}
 	for _, f := range m.Files {

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -83,21 +84,21 @@ func headHash(path string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// EntryNames records names and distinguishes directories from files.
-// A file replaced by a directory can expose new matches under the same name.
+// EntryNames records each entry's type and name. A recursive embed skips
+// symlinks, so replacing one with a regular file changes the match set.
 func EntryNames(dir string) string {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return "/"
 	}
-	names := make([]string, len(ents))
-	for i, e := range ents {
-		names[i] = e.Name()
-		if e.IsDir() {
-			names[i] += "/"
-		}
+	var names []byte
+	for _, e := range ents {
+		names = strconv.AppendUint(names, uint64(e.Type()), 16)
+		names = append(names, ':')
+		names = append(names, e.Name()...)
+		names = append(names, '/')
 	}
-	return strings.Join(names, "/")
+	return string(names)
 }
 
 // goNames lists the .go files of dir.
@@ -128,7 +129,8 @@ func listSig(pcfg *packages.Config, patterns []string) string {
 	// v2: graphs with errors are no longer cached (older ones may be).
 	// v6: the go command and the GOROOT VERSION file are in the key.
 	// v7: watch every directory that can acquire an embed match.
-	fmt.Fprintf(h, "v7\n%s\n%q\n%v\n", pcfg.Dir, patterns, pcfg.Tests)
+	// v8: include entry types in embed directory signatures.
+	fmt.Fprintf(h, "v8\n%s\n%q\n%v\n", pcfg.Dir, patterns, pcfg.Tests)
 	// The go command that lists: a new toolchain at the same path lists
 	// with other rules (and another std). GOROOT's path is in the env below.
 	fmt.Fprintf(h, "go %s\n", goCommandSig())
