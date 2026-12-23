@@ -63,6 +63,14 @@ func TestPasscheckFallback(t *testing.T) {
 
 	t.Setenv("MARMOT_TEST_PASSCHECK_REJECT", "fbtest.sum")
 	t.Setenv("MARMOT_PASSCHECK_STRICT", "0")
+	t.Run("frontend", func(t *testing.T) {
+		t.Setenv("MARMOT_FRONTEND", "1")
+		var log bytes.Buffer
+		_, err := Build(Config{Root: r, Dir: src, Output: filepath.Join(dir, "front.mlir"), Emit: "mlir", GC: "precise", OptLevel: "2", Patterns: []string{"."}, Stderr: &log})
+		if err != nil || strings.Count(log.String(), warn) != 1 {
+			t.Fatalf("frontend: want one warning, got %v\n%s", err, log.String())
+		}
+	})
 	for _, out := range []string{"a", "b"} {
 		log, err := build(out)
 		if err != nil {
