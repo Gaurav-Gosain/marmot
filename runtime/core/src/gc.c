@@ -2432,6 +2432,10 @@ void gc_parallel_enable(void) {
   __atomic_store_n(&helpers_init_fn, helpers_init, __ATOMIC_RELEASE);
 }
 
+// Tests (gc_stats_sweep.c): called after rt_gc_stats has checked for a
+// background sweep and before it stops the world.
+__attribute__((weak)) void gc_stats_test_point(void) {}
+
 // Exact counts: allocations still pending in per-P caches are added in with
 // the world stopped (like Go's ReadMemStats).
 RT_API void rt_gc_stats(rt_memstats *out) {
@@ -2444,6 +2448,7 @@ RT_API void rt_gc_stats(rt_memstats *out) {
     rt_unlock_nocount(&gc_mu);
     rt_exitsyscall();
   }
+  gc_stats_test_point();
   if (getm() && getm()->p) {
     TV2_STW_KIND(TV2_STR_STW_MEMSTATS);
     stop_the_world();
