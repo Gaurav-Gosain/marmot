@@ -14,13 +14,13 @@ package ssacheck
 //
 //	where     the load is in the package initializer of g's package, and g is a variable
 //	          of that package that nothing names by symbol (linked)
-//	store     every function of the program has exactly one instruction that writes g: a
+//	store     the declaring package has exactly one instruction that writes g: a
 //	          Store of the whole of g (Addr is g itself), in the same initializer
 //	order     the store comes before the load: the same block and an earlier position, or
 //	          a block that dominates the load's block
 //	once      neither the store's nor the load's block is in a cycle of the initializer, so
 //	          the store runs once and nothing runs it again between the two
-//	uses      every other use of g, in any function of the program, is a load (UnOp *) or a
+//	uses      every other use of g in its package is a load (UnOp *) or a
 //	          DebugRef: no address of g (or of a part of it) goes anywhere, so no call or
 //	          pointer write can change g between the store and the load
 //
@@ -66,6 +66,12 @@ func staticLoad(init *ssa.Function, ld *ssa.UnOp, uses *GlobalUses, linked func(
 	}
 	var store *ssa.Store
 	for _, u := range uses.uses[g] {
+		// A different package naming g imports its declaring package. Its
+		// initialization and main run after this initializer. Keep checking
+		// synthetic functions without a package and the linkname guard above.
+		if u.fn.Pkg != nil && u.fn.Pkg != g.Pkg {
+			continue
+		}
 		switch x := u.in.(type) {
 		case *ssa.DebugRef:
 			continue
