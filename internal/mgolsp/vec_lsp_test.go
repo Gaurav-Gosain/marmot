@@ -216,11 +216,20 @@ func TestNameMapsInsideSpan(t *testing.T) {
 	src := []byte("x := a+b*a\n")
 	out := []byte("x := vec.Add(a, vec.Mul(b, a))\n")
 	sm := mgo.SourceMap{Spans: []mgo.Span{{O0: 5, O1: 10, G0: 5, G1: 30}}}
+	p := &proxy{docs: map[string]*doc{"a.mgo": {text: src}}}
+	genFile := &gen{mgo: "a.mgo", text: out, sm: sm}
 	for _, tc := range []struct{ o, g int }{
 		{5, 13}, // a
 		{7, 24}, // b
 		{9, 27}, // the second a
 	} {
+		for _, width := range []int{0, 1} {
+			r := map[string]any{"start": pos{0, tc.g}, "end": pos{0, tc.g + width}}
+			p.rangeToMgo(r, genFile)
+			if r["start"] != (pos{0, tc.o}) || r["end"] != (pos{0, tc.o + width}) {
+				t.Errorf("range [%d,%d) maps to %v, want [%d,%d)", tc.g, tc.g+width, r, tc.o, tc.o+width)
+			}
+		}
 		if g := sm.ToGoText(src, out, tc.o); g != tc.g {
 			t.Errorf("ToGoText(%d) = %d, want %d", tc.o, g, tc.g)
 		}
