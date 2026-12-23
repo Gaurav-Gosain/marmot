@@ -29,7 +29,7 @@ import (
 //   - every compiler directive (//go:noinline, //go:linkname, //go:embed,
 //     ...) with the declaration it is attached to, and the cgo preamble:
 //     they change what a caller compiles;
-//   - for generic functions, the file base name and the line of each node
+//   - for generic functions, the adjusted file and line of each node
 //     (lines): instances carry the lines of the generic body.
 //
 // Files are taken in name order so that the hash does not depend on how
@@ -88,17 +88,26 @@ func genHash(fset *token.FileSet, files []*ast.File) string {
 	return hex.EncodeToString(h.Sum(nil))[:32]
 }
 
-// lines records where a generic function's code sits: the file's base name
+// lines records where a generic function's code sits: the adjusted file
 // and the line of every node of the declaration. Instances carry these
 // lines (pcln, runtime.Caller, panics), so a line added above the
 // function, a line break inside it or a move to another file must change
 // the hash, though the code does not change.
 func lines(fset *token.FileSet, d *ast.FuncDecl) string {
 	var b strings.Builder
-	b.WriteString("at " + filepath.Base(fset.Position(d.Pos()).Filename))
+	// Keep ordinary file names independent of the checkout directory.
+	// A line directive can switch to a different path with the same base.
+	physical := fset.PositionFor(d.Pos(), false).Filename
+	b.WriteString("at " + strconv.Quote(filepath.Base(physical)))
+	last := physical
 	ast.Inspect(d, func(n ast.Node) bool {
 		if n != nil {
-			b.WriteString(" " + strconv.Itoa(fset.Position(n.Pos()).Line))
+			p := fset.Position(n.Pos())
+			if p.Filename != last {
+				b.WriteString(" file " + strconv.Quote(p.Filename))
+				last = p.Filename
+			}
+			b.WriteString(" " + strconv.Itoa(p.Line))
 		}
 		return true
 	})
