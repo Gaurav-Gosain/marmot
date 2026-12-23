@@ -115,8 +115,35 @@ bool signal_deliver(void) {
   return g != NULL;
 }
 
+// SIGTRAP on arm64 with asynchronous preemption: the preemption stub ends in
+// a brk, so the runtime handler must stay installed. A trap sent by kill goes
+// to the Go side through that handler (sigtrap). Before, signal.Notify put
+// the queueing handler in its place (the brk then trapped again forever),
+// and signal.Stop or Ignore put SIG_DFL or SIG_IGN there (the next
+// preemption killed the process with SIGTRAP).
+static bool sig_trap_owned(int sig) {
+#if RT_ARCH_ARM64
+  return sig == SIGTRAP && preempt_on;
+#else
+  (void)sig;
+  return false;
+#endif
+}
+
 static bool sig_runtime_owned(int sig) {
-  return sig == SIGURG || sig == SIGSEGV || sig == SIGBUS || sig == SIGPIPE;
+  return sig == SIGURG || sig == SIGSEGV || sig == SIGBUS || sig == SIGPIPE || sig_trap_owned(sig);
+}
+
+// What the owned SIGTRAP handler does with a sent trap, in one word that
+// Notify, Ignore and Stop each set with a single store and the handler reads
+// once: between two bit updates (Notify to Ignore) a trap saw neither and
+// killed the process. Stop goes back to the startup disposition, so a trap
+// ignored when the program started stays ignored.
+enum { TRAP_DEFAULT, TRAP_NOTIFY, TRAP_IGNORE };
+RT_DATA static _Atomic int trap_disp;
+
+static void trap_default(void) {
+  atomic_store(&trap_disp, sig_startignored & (1ull << SIGTRAP) ? TRAP_IGNORE : TRAP_DEFAULT);
 }
 
 static void install(int sig, void (*fn)(int, siginfo_t *, void *), int flags);
@@ -127,7 +154,8 @@ RT_API int32_t rt_signal_enable(int32_t sig) {
   sysmon_start();
   atomic_fetch_or(&sig_enabled, 1ull << sig);
   sig_ignored &= ~(1ull << sig);
-  if (sig == SIGURG || sig == SIGSEGV || sig == SIGBUS) return 0;  // runtime handler forwards
+  if (sig_trap_owned(sig)) atomic_store(&trap_disp, TRAP_NOTIFY);
+  if (sig == SIGURG || sig == SIGSEGV || sig == SIGBUS || sig_trap_owned(sig)) return 0;  // runtime handler forwards
   install(sig, sig_queue, SA_ONSTACK);
   return 0;
 }
@@ -153,6 +181,10 @@ static void sig_default(int sig) {
   if (sig == SIGURG) return;
   if (sig == SIGPIPE) {
     sigpipe_default();
+    return;
+  }
+  if (sig_trap_owned(sig)) {
+    trap_default();
     return;
   }
   if (sig == SIGSEGV || sig == SIGBUS) return;
@@ -182,12 +214,15 @@ RT_API int32_t rt_signal_ignore(int32_t sig) {
   if (sig <= 0 || sig >= 64 || sig == SIGKILL || sig == SIGSTOP) return -EINVAL;
   atomic_fetch_and(&sig_enabled, ~(1ull << sig));
   sig_ignored |= 1ull << sig;
+  if (sig_trap_owned(sig)) atomic_store(&trap_disp, TRAP_IGNORE);
   if (!sig_runtime_owned(sig) || sig == SIGPIPE) signal(sig, SIG_IGN);
   return 0;
 }
 
 RT_API int32_t rt_signal_ignored(int32_t sig) {
   if (sig <= 0 || sig >= 64) return 0;
+  // An owned trap: Stop goes back to an inherited SIG_IGN in trap_disp only.
+  if (sig_trap_owned(sig)) return atomic_load(&trap_disp) == TRAP_IGNORE;
   return (sig_ignored >> sig) & 1;
 }
 
@@ -261,11 +296,40 @@ static void sigurg_entry(int sig, siginfo_t *info, void *ctx) {
 }
 
 #if RT_ARCH_ARM64
-// SIGTRAP: the brk at the end of the preemption stub (preempt.c), or any
-// other trap, which keeps the default action.
-static void sigtrap(int sig, siginfo_t *info, void *ctx) {
+// A SIGTRAP that kill, sigqueue, tgkill or pthread_kill sent, as opposed to
+// one a brk raised.
+static bool sig_from_user(const siginfo_t *info, void *ctx) {
+#if RT_OS_DARWIN
+  // darwin's si_code does not tell the two apart (a brk and a kill both
+  // failed an SI_USER test). A brk trap stops at the brk itself, so look at
+  // the instruction: brk #imm is 0xd4200000 | imm << 5.
   (void)info;
-  if (preempt_trap(ctx)) return;
+  uint32_t insn = *(const uint32_t *)(uintptr_t)((ucontext_t *)ctx)->uc_mcontext->__ss.__pc;
+  return (insn & 0xffe0001fu) != 0xd4200000u;
+#else
+  (void)ctx;
+  return info->si_code <= 0;  // SI_USER, SI_QUEUE, SI_TKILL
+#endif
+}
+
+// SIGTRAP: the brk at the end of the preemption stub (preempt.c), or any
+// other trap, which keeps the default action. A SIGTRAP that a process sent
+// goes to signal.Notify or is dropped after signal.Ignore, as in gc
+// (trap_disp). On linux si_code tells a sent trap from a brk, even one sent
+// while the pc is at the stub's brk. On darwin the test is the instruction
+// at the pc, so a trap sent at that one instruction counts as the brk: the
+// stub resumes and the notification is lost.
+static void sigtrap(int sig, siginfo_t *info, void *ctx) {
+  if (sig_from_user(info, ctx)) {
+    int d = atomic_load(&trap_disp);
+    if (d == TRAP_NOTIFY) {
+      sig_queue(sig, info, ctx);
+      return;
+    }
+    if (d == TRAP_IGNORE) return;
+  } else if (preempt_trap(ctx)) {
+    return;
+  }
   signal(sig, SIG_DFL);
   raise(sig);
 }
@@ -408,7 +472,10 @@ void signal_init(void) {
   install_needed(SIGURG, sigurg_entry, 0);
   preempt_init();
 #if RT_ARCH_ARM64
-  if (preempt_on) install_needed(SIGTRAP, sigtrap, 0);
+  if (preempt_on) {
+    trap_default();
+    install_needed(SIGTRAP, sigtrap, 0);
+  }
 #endif
   install_needed(SIGSEGV, sigfault, SA_ONSTACK);
   install_needed(SIGBUS, sigfault, SA_ONSTACK);
