@@ -1,6 +1,9 @@
 import unittest
 
-from run import bare_tool
+if __package__:
+    from .run import bare_tool
+else:
+    from run import bare_tool
 
 
 class BareToolTest(unittest.TestCase):

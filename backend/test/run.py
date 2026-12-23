@@ -17,7 +17,7 @@ A test passes when every RUN line exits with status 0. `// UNSUPPORTED: <arch>`
 skips a test on that host machine (uname -m). A RUN line that exits with status
 77 skips the test, with its last output line as the reason.
 """
-import os, platform, re, signal, subprocess, sys, concurrent.futures
+import os, platform, re, shlex, signal, subprocess, sys, concurrent.futures
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 LLVM = os.environ.get("LLVM_PREFIX", "/opt/homebrew/opt/llvm@22")
@@ -166,14 +166,53 @@ SUBST = [
 BARE_TOOLS = ("not", "FileCheck")
 
 
+# shlex strips quotes, so a quoted "|" and a pipeline would be identical
+# tokens. Find command boundaries before asking shlex to decode the words.
+SHELL_PART = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[<>]&|(?<!\S)(?P<comment>#.*)|(?P<sep>[|;&()]+)""")
+
+
+def command_words(cmd):
+    start = 0
+    for match in SHELL_PART.finditer(cmd):
+        if match.lastgroup is None:
+            continue  # quoted string, escape or descriptor redirection
+        yield shlex.split(cmd[start:match.start()])
+        if match.lastgroup == "comment":
+            return
+        start = match.end()
+    yield shlex.split(cmd[start:])
+
+
+def command_name(words):
+    """Skip shell prefixes and env options, their operands and assignments."""
+    args = iter(words)
+    word = next(args, "")
+    while word in ("!", "if", "then", "else", "do", "{") or re.match(r"[A-Za-z_]\w*=", word):
+        word = next(args, "")
+    while word == "env":
+        word = next(args, "")
+        while word.startswith("-"):
+            if word == "--":
+                word = next(args, "")
+                break
+            if word in ("-u", "--unset", "-C", "--chdir", "-a", "--argv0"):
+                next(args, None)
+            word = next(args, "")
+        while "=" in word:
+            word = next(args, "")
+    return word
+
+
 def bare_tool(cmd):
     """The LLVM test tool that cmd calls by its bare name, or None."""
-    for seg in re.split(r"[|;&()]", cmd):
-        words = seg.split()
-        while words and (words[0] == "env" or "=" in words[0]):
-            words = words[1:]
-        if words and words[0] in BARE_TOOLS:
-            return words[0]
+    try:
+        for words in command_words(cmd):
+            word = command_name(words)
+            if word in BARE_TOOLS:
+                return word
+    except ValueError:
+        # Leave malformed shell syntax to the shell that runs the command.
+        return None
     return None
 
 
