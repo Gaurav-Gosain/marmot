@@ -65,6 +65,12 @@ func genHash(fset *token.FileSet, files []*ast.File) string {
 				if d.Tok == token.IMPORT {
 					for _, s := range d.Specs {
 						is := s.(*ast.ImportSpec)
+						// A file can rebind a name without changing its dependencies.
+						name := ""
+						if is.Name != nil {
+							name = is.Name.Name
+						}
+						h.Write([]byte("import " + name + " " + is.Path.Value + "\n"))
 						if p, _ := strconv.Unquote(is.Path.Value); p == "C" && d.Doc != nil {
 							h.Write([]byte("cgo " + d.Doc.Text() + "\n"))
 						}
@@ -152,15 +158,14 @@ func directives(doc *ast.CommentGroup) string {
 	return b.String()
 }
 
-// nodeText prints a declaration (its doc comment already dropped) with
-// white space collapsed, so that positions do not matter. The printer
-// prints no other comments of a node that is not a CommentedNode.
+// Keep the printer's spacing. Collapsing whitespace after printing would
+// also collapse spaces and newlines inside string literals.
 func nodeText(fset *token.FileSet, n ast.Node) string {
 	var b bytes.Buffer
 	if err := printer.Fprint(&b, fset, n); err != nil {
 		return "unprintable"
 	}
-	return strings.Join(strings.Fields(b.String()), " ")
+	return b.String()
 }
 
 // isGenericFunc reports whether d is a generic function or a method of a
