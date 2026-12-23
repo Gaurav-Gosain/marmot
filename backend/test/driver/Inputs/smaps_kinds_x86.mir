@@ -3,7 +3,8 @@
 # Slot 0 is an 8-byte spill slot; buf is a 16-byte stack object. pad, padargs
 # and padasm: a 24-byte buf over a 32-byte frame, so one word (fp-32) is
 # alignment padding; padargs has it as its outgoing argument area, padasm has
-# inline asm.
+# inline asm. noslots has no slot and no object, only the save slot of rbx
+# (fp-8) and one word of padding (fp-16).
 --- |
   target triple = "x86_64-unknown-linux-gnu"
 
@@ -54,6 +55,9 @@
   }
   define void @padasm() #0 gc "marmot-maps" {
     %buf = alloca [24 x i8], align 8
+    ret void
+  }
+  define void @noslots() #0 gc "marmot-maps" {
     ret void
   }
 
@@ -299,5 +303,24 @@ body: |
     CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
     $rax = MOV64rm $rbp, 1, $noreg, -24, $noreg :: (load (s64) from %ir.buf)
     INLINEASM &"", 1 /* sideeffect attdialect */
+    RET64
+...
+---
+name: noslots
+tracksRegLiveness: false
+noVRegs: true
+frameInfo:
+  stackSize: 24
+  maxAlignment: 8
+  adjustsStack: true
+  hasCalls: true
+  isCalleeSavedInfoValid: true
+fixedStack:
+  - { id: 0, type: spill-slot, offset: -24, size: 8, alignment: 8, callee-saved-register: '$rbx' }
+body: |
+  bb.0:
+    $rbx = MOV64rr $rdi
+    CALL64pcrel32 @g, csr_64, implicit $rsp, implicit $ssp, implicit-def $rsp, implicit-def $ssp
+    $rax = MOV64rr $rbx
     RET64
 ...

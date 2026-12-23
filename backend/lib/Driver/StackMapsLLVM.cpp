@@ -423,7 +423,9 @@ struct LLVMStackMaps : MachineFunctionPass {
       }
     }
     const unsigned ns = slots.size(), no = objs.size();
-    if (!ns && !no) return false;
+    // A function with no slot and no object still gets maps: its pad words
+    // are dead, and its other words stay live (callee-save slots, which the
+    // frame scan keeps for frames without save information).
     // The frame pointer's place among the frame objects: the slot it is saved
     // in, which it points at (AArch64 frame record; x86-64 pushes rbp outside
     // the callee-saved info, so it has none).
@@ -477,6 +479,10 @@ struct LLVMStackMaps : MachineFunctionPass {
     // known: the frame objects the target addresses from sp agree on the
     // distance from fp to sp. Else no pad words (the words stay conservative).
     std::vector<uint32_t> padWords;
+    // The words a map covers at least: down to the outgoing argument area
+    // when the bottom of the frame is known, else one word. A map with no
+    // dead word still marks the frame as described.
+    uint32_t frameWords = 1;
     if (!hasAsm && tfl->hasReservedCallFrame(mf)) {
       std::optional<int64_t> bottom;  // sp - fp at every call
       std::vector<std::pair<int64_t, int64_t>> cover;
@@ -499,6 +505,7 @@ struct LLVMStackMaps : MachineFunctionPass {
       }
       if (ok && bottom && *bottom < 0 && *bottom % 8 == 0) {
         int64_t args = int64_t(mfi.getMaxCallFrameSize());
+        if (-(*bottom + args) >= 8) frameWords = uint32_t(-(*bottom + args) / 8);
         for (int64_t a = -8; a >= *bottom; a -= 8) {
           if (a < *bottom + args) continue;
           bool covered = false;
@@ -658,8 +665,8 @@ struct LLVMStackMaps : MachineFunctionPass {
     MCContext &ctx = mf.getContext();
     // The id of map (nwords, bits) of dead words; a set bit for every word
     // below nwords not in dead.
-    auto mapOf = [&](const std::vector<uint32_t> &dead, bool invert) {
-      uint32_t nwords = 0;
+    auto mapOf = [&](const std::vector<uint32_t> &dead, bool invert, uint32_t minWords) {
+      uint32_t nwords = minWords;
       for (uint32_t w : dead) nwords = std::max(nwords, w + 1);
       std::string bits((nwords + 7) / 8, invert ? char(0) : char(0xff));
       if (!invert && nwords % 8) bits.back() = char((1u << (nwords % 8)) - 1);
@@ -729,11 +736,10 @@ struct LLVMStackMaps : MachineFunctionPass {
           }
           dbgOs << "\n";
         }
-        if (dead.empty() && padWords.empty() && cw.empty()) continue;
         std::vector<uint32_t> out = dead;
         out.insert(out.end(), padWords.begin(), padWords.end());
         out.insert(out.end(), cw.begin(), cw.end());
-        uint32_t id = mapOf(out, false), cid = cw.empty() ? 0 : mapOf(cw, true) + 1;
+        uint32_t id = mapOf(out, false, frameWords), cid = cw.empty() ? 0 : mapOf(cw, true, 0) + 1;
         MCSymbol *sym = ctx.createTempSymbol("smap", true);
         mi.setPostInstrSymbol(mf, sym);
         fm.sites.push_back({sym, id, cid});

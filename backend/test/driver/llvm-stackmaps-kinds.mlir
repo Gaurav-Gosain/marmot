@@ -53,3 +53,7 @@
 // CHECK-NOT: SMAPS padargs pad
 // CHECK: SMAPS padasm site CALL64pcrel32 dead{{$}}
 // CHECK-NOT: SMAPS padasm pad
+// A function with no slot and no object still gets a map at each call, so
+// its frame is described: its pad word is dead, its save slot stays live.
+// CHECK: SMAPS noslots site CALL64pcrel32 dead{{$}}
+// CHECK-NEXT: SMAPS noslots pad 1{{$}}
