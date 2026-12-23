@@ -5,9 +5,12 @@
 # Each test runs in its own subshell with set -e: a failing step fails that
 # test only. The script runs every test, then names the failures and exits 1
 # when there is one.
-T0=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); L=$2; SEEDS=${3:-"1 2 3 4 5"}
-src=$(cd "$(dirname "$0")" && pwd)
-w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; cd "$w"
+bin=$(cd "$(dirname "$1")" && pwd) || exit 2
+T0=$bin/$(basename "$1"); L=$2; SEEDS=${3:-"1 2 3 4 5"}
+src=$(cd "$(dirname "$0")" && pwd) || exit 2
+w=$(mktemp -d) || exit 2
+trap 'rm -rf "$w"' EXIT
+cd "$w" || exit 2
 
 fails=; n=0
 # run NAME FUNC ARGS: runs one test in a subshell with set -e.

@@ -40,22 +40,32 @@ if [ "${1:-}" = -one ]; then
 fi
 
 [ -x "$BIN/marmot" ] || { echo "ssacheck: no marmot in $BIN"; exit 2; }
-mkdir -p .work/verify
+mkdir -p .work/verify || exit 2
 W=$(mktemp -d "$R/.work/verify/ssacheck.XXXXXX") || exit 2
 trap 'rm -rf "$W"; exit 130' INT TERM HUP
 for dir in "${@:-tests/run/core}"; do
-	[ -d "$dir" ] || { echo "ssacheck: no directory $dir"; rm -rf "$W"; exit 2; }
+	[ -d "$dir" ] || { echo "ssacheck: no directory $dir" >&2; rm -rf "$W"; exit 2; }
+	# Check both commands separately. A failed find may have printed a
+	# partial list, and sort would still exit successfully on that input.
+	if [ ! -f "$dir/go.mod" ]; then
+		if ! find "$dir" -name vendor -prune -o -name testdata -prune -o -name '*.go' -print >"$W/files" ||
+			! sort "$W/files" >"$W/sorted"; then
+			echo "ssacheck: cannot list programs in $dir" >&2
+			rm -rf "$W"
+			exit 2
+		fi
+	fi
 	for mode in ${SSACHECK_MODES:-dev release}; do
 		if [ -f "$dir/go.mod" ]; then
 			printf '%s %s %s .\n' "$mode" "$(basename "$dir")" "$R/$dir"
 			continue
 		fi
-		for f in $(find "$dir" -name vendor -prune -o -name testdata -prune -o -name '*.go' -print | sort); do
+		while IFS= read -r f; do
 			p=$(echo "${f#"$dir"/}" | sed 's/\.go$//; s|/|_|g')
 			printf '%s %s %s %s\n' "$mode" "$p" "$R/$(dirname "$f")" "$(basename "$f")"
-		done
+		done <"$W/sorted"
 	done
-done >"$W/list"
+done >"$W/list" || exit 2
 xargs -P "${CORPUS_J:-4}" -n 4 sh "$R/verify/check/ssacheck.sh" -one "$W" <"$W/list" >"$W/results"
 xst=$?
 st=0 n=0 nob=0

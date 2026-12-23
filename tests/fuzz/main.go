@@ -889,9 +889,9 @@ func main() {
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			src := program(seed)
-			if fileSrc != "" {
-				src = fileSrc
+			src := fileSrc
+			if *flFile == "" {
+				src = program(seed)
 			}
 			if *flKeep {
 				os.WriteFile(filepath.Join(work, fmt.Sprintf("seed%d.go", seed)), []byte(src), 0o644)
@@ -957,7 +957,11 @@ func main() {
 	}
 	if rn.goFails > 0 {
 		// Shrinking also builds programs that may not compile, so count only a clean run.
-		fmt.Printf("FAIL: stock Go does not build %d of the programs: the generator writes wrong Go\n", rn.goFails)
+		if *flFile != "" {
+			fmt.Printf("FAIL: stock Go could not build %s\n", *flFile)
+		} else {
+			fmt.Printf("FAIL: stock Go does not build %d of the programs: the generator writes wrong Go\n", rn.goFails)
+		}
 		os.Exit(1)
 	}
 	if rn.refFails > 0 {

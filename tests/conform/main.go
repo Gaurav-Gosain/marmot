@@ -303,31 +303,36 @@ func discover(testsDir, dir string, filter *regexp.Regexp) (out, skips []string,
 		}
 	}
 	// world tier: tests/world/NAME is a module directory with main.go and golden.* files.
-	if ents, err := os.ReadDir(filepath.Join(testsDir, "world")); err == nil {
-		for _, e := range ents {
-			if !e.IsDir() {
-				continue
-			}
-			if _, err := os.Stat(filepath.Join(testsDir, "world", e.Name(), "main.go")); err != nil {
-				continue
-			}
-			rel := "world/" + e.Name()
-			if dir != "" && !inDirs(rel, dir) && !inDirs(rel+"/x", dir) {
-				continue
-			}
-			if filter != nil && !filter.MatchString(rel) {
-				continue
-			}
-			if !modulesAvailable(filepath.Join(testsDir, rel)) {
-				skips = append(skips, rel+": its modules are not in the module cache and cannot be downloaded (offline?)")
-				continue
-			}
-			if missing := missingRequirement(filepath.Join(testsDir, rel)); missing != "" {
-				skips = append(skips, rel+": needs "+missing)
-				continue
-			}
-			out = append(out, rel)
+	ents, err := os.ReadDir(filepath.Join(testsDir, "world"))
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading the tests: %w", err)
+	}
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
 		}
+		rel := "world/" + e.Name()
+		if dir != "" && !inDirs(rel, dir) && !inDirs(rel+"/x", dir) {
+			continue
+		}
+		if filter != nil && !filter.MatchString(rel) {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(testsDir, rel, "main.go")); err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, nil, fmt.Errorf("reading the tests: %w", err)
+		}
+		if !modulesAvailable(filepath.Join(testsDir, rel)) {
+			skips = append(skips, rel+": its modules are not in the module cache and cannot be downloaded (offline?)")
+			continue
+		}
+		if missing := missingRequirement(filepath.Join(testsDir, rel)); missing != "" {
+			skips = append(skips, rel+": needs "+missing)
+			continue
+		}
+		out = append(out, rel)
 	}
 	sort.Strings(out)
 	return out, skips, nil
