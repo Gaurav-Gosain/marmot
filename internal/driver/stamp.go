@@ -487,7 +487,7 @@ var noCodeEffect = map[string]bool{
 	// The per-compile checkers (verify/ssacheck) only read. A reject fails
 	// the build, or compiles the function without the decision; a package
 	// with such a fallback is not left in the MLIR cache and the executable
-	// is not cached (forgetFallbacks).
+	// is not cached (spillParts).
 	"MARMOT_PASSCHECK": true, "MARMOT_PASSCHECK_LOG": true,
 	// Only the link step reads it (pcln.go); the executable stamp has it.
 	"MARMOT_DWARF": true,

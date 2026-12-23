@@ -23,8 +23,8 @@ var programKeys = map[string][2]string{
 	// Locks, once-guards and memo tables: computed again from the same
 	// inputs, they hold no fact of their own.
 	"verifyOnce": {"neutral: guards verifyEnvV", "neutral: guards verifyEnvV"},
-	"fb": {"neutral: checker fallbacks of this build; their switches are in the key base, and a module with a fallback is not left in the cache (driver forgetFallbacks)",
-		"neutral: checker fallbacks of this build; their switches are in the key base, and a module with a fallback is not left in the cache (driver forgetFallbacks)"},
+	"fb": {"neutral: checker fallbacks of this build; their switches are in the key base, and a module with a fallback is not left in the cache (driver spillParts)",
+		"neutral: checker fallbacks of this build; their switches are in the key base, and a module with a fallback is not left in the cache (driver spillParts)"},
 	"allocMu":    {"neutral: a lock", "neutral: a lock"},
 	"recMu":      {"neutral: a lock", "neutral: a lock"},
 	"mu":         {"neutral: a lock", "neutral: a lock"},
@@ -101,7 +101,7 @@ var programKeys = map[string][2]string{
 	"globalRead":      {"neutral: not computed in separate builds", "key: PackageKey"},
 	"liveFuncs":       {"neutral: not computed in separate builds", "neutral: input of the MARMOT_PASSCHECK dead initializer check, which changes no output"},
 	"deadInitUses":    {"neutral: not computed in separate builds", "neutral: input of the MARMOT_PASSCHECK dead initializer check, which changes no output"},
-	"allUses":         {"neutral: input of the MARMOT_PASSCHECK static load check; a reject leaves no module in the cache (driver forgetFallbacks)", "neutral: input of the MARMOT_PASSCHECK static load check; a reject leaves no module in the cache (driver forgetFallbacks)"},
+	"allUses":         {"neutral: input of the MARMOT_PASSCHECK static load check; a reject leaves no module in the cache (driver spillParts)", "neutral: input of the MARMOT_PASSCHECK static load check; a reject leaves no module in the cache (driver spillParts)"},
 
 	// Escape, region and slot analyses: summaries of code the module may
 	// look into (sameUnit), with the switches in the key base.

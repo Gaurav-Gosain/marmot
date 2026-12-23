@@ -124,6 +124,9 @@ type Module struct {
 	// Path is set instead of Text when the driver reuses the cached MLIR
 	// file of an unchanged package (codegen skipped).
 	Path string
+	// FellBack is set before the driver sees the module, even in the
+	// per-part callback. Its text must never use the ordinary cache key.
+	FellBack bool
 }
 
 // Error is a compile error at a source position.

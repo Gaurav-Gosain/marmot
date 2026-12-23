@@ -25,6 +25,7 @@ func TestFallbackSpill(t *testing.T) {
 		split        int
 	}{
 		{"ordinary", "", 0},
+		{"ordinary-split", "", 1},
 		{"single", "fb.B", 0},
 		{"later-part", "fb.B", 1},
 		{"first-part", "fb.A", 1},

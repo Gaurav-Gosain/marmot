@@ -639,6 +639,7 @@ func (b *build) run1() (string, error) {
 		if err := gen(func(i int) bool { return i == root }); err != nil {
 			return "", err
 		}
+		b.reportFallbacks(cg)
 		out := cfg.Output
 		if out == "" {
 			out = defaultOutput(lp.Packages[0], cfg.Emit)
@@ -688,7 +689,7 @@ func (b *build) run1() (string, error) {
 	// In parallel: the type aliasing and the write take about 1 s on a large
 	// program's 350 MB of text.
 	eachParallel(len(pkgs), func(i int) {
-		if cacheable(i) && mods[i].Path == "" {
+		if cacheable(i) && !mods[i].FellBack && mods[i].Path == "" {
 			mods[i].Path = b.saveModule(pkgKeys[i], b.escSum(i), mods[i].Text.Segments())
 		}
 	})
@@ -696,22 +697,14 @@ func (b *build) run1() (string, error) {
 	// that too), so the backend need not read and hash unchanged modules.
 	b.modKeys = make([]string, len(mods))
 	for i := range pkgs {
-		if cacheable(i) && mods[i].Path != "" {
+		if cacheable(i) && !mods[i].FellBack && mods[i].Path != "" {
 			b.modKeys[i] = b.textKey(i, pkgKeys[i])
 		}
 	}
 	mods = append(mods, b.parts...)
 	b.modKeys = append(b.modKeys, b.partKeys...)
 	b.logf("generated %d modules", len(mods))
-	if fbs := cg.Fallbacks(); len(fbs) > 0 {
-		reportFallbacks(cfg.Stderr, fbs)
-		names := make([]string, len(pkgs))
-		for i, p := range pkgs {
-			names[i] = p.Pkg.Path()
-		}
-		b.forgetFallbacks(fbs, names, pkgKeys, cacheable)
-		b.fellBack = true
-	}
+	b.reportFallbacks(cg)
 
 	out := cfg.Output
 	if out == "" {
@@ -810,7 +803,7 @@ func (b *build) spill(i int, m *codegen.Module, cacheable bool, keys []string) e
 	if b.cfg.Emit == "mlir" {
 		return nil
 	}
-	if cacheable {
+	if cacheable && !m.FellBack {
 		if p := b.saveModule(keys[i], b.escSum(i), m.Text.Segments()); p != "" {
 			m.Path, m.Text = p, nil
 			if b.stream != nil {

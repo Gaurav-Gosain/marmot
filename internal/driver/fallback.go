@@ -3,8 +3,6 @@ package driver
 import (
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 
 	"github.com/Gaurav-Gosain/marmot/internal/codegen"
 )
@@ -17,27 +15,29 @@ const fallbackWarnMax = 10
 // without a decision a checker rejected (codegen/fallback.go), at most
 // fallbackWarnMax, then the number of the others.
 func reportFallbacks(w io.Writer, fbs []codegen.Fallback) {
-	for i, fb := range fbs {
-		if i == fallbackWarnMax {
-			fmt.Fprintf(w, "marmot: warning: the checkers reject decisions in %d more functions. marmot compiles them without these optimizations.\n", len(fbs)-i)
-			return
+	// Shared functions can occur in several modules, separated by other
+	// warnings in package order. Count unique decisions before truncating.
+	seen := make(map[codegen.Fallback]bool)
+	var shown int
+	for _, fb := range fbs {
+		fb.Pkg = ""
+		if seen[fb] {
+			continue
 		}
-		fmt.Fprintln(w, fb.Message())
+		seen[fb] = true
+		if shown < fallbackWarnMax {
+			fmt.Fprintln(w, fb.Message())
+			shown++
+		}
+	}
+	if more := len(seen) - shown; more > 0 {
+		fmt.Fprintf(w, "marmot: warning: the checkers reject decisions in %d more functions. marmot compiles them without these optimizations.\n", more)
 	}
 }
 
-// forgetFallbacks makes the cached MLIR of each package with a fallback a
-// miss, by removing the check file of its first part (cachedParts reads
-// that one first). The next build generates the package again, so it
-// prints the warning again, and a MARMOT_PASSCHECK_STRICT=1 build fails.
-func (b *build) forgetFallbacks(fbs []codegen.Fallback, names []string, keys []string, cacheable func(int) bool) {
-	pkgs := map[string]bool{}
-	for _, fb := range fbs {
-		pkgs[fb.Pkg] = true
-	}
-	for i, name := range names {
-		if pkgs[name] && cacheable(i) {
-			_ = os.Remove(filepath.Join(b.cfg.Root, "build", "cache", "mlir", keys[i]+".mlir.ck"))
-		}
+func (b *build) reportFallbacks(cg *codegen.Program) {
+	if fbs := cg.Fallbacks(); len(fbs) > 0 {
+		b.fellBack = true
+		reportFallbacks(b.cfg.Stderr, fbs)
 	}
 }

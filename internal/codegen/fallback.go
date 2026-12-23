@@ -141,6 +141,7 @@ func (p *Program) withFallback(gen func(safe map[string]family) (Module, error))
 		var fe *fallbackErr
 		if !errors.As(err, &fe) {
 			if err == nil && len(all) > 0 {
+				mod.FellBack = true
 				p.fb.mu.Lock()
 				for _, q := range all {
 					q.fb.Pkg = mod.Name
@@ -161,7 +162,7 @@ func (p *Program) withFallback(gen func(safe map[string]family) (Module, error))
 }
 
 // Fallbacks returns the functions this program compiled without a decision
-// a checker rejected, sorted, one per function and kind of decision.
+// a checker rejected, sorted by package. Keep every affected package.
 func (p *Program) Fallbacks() []Fallback {
 	p.fb.mu.Lock()
 	out := slices.Clone(p.fb.list)
@@ -169,8 +170,7 @@ func (p *Program) Fallbacks() []Fallback {
 	slices.SortFunc(out, func(a, b Fallback) int {
 		return strings.Compare(a.Pkg+"\x00"+a.Func+"\x00"+a.What, b.Pkg+"\x00"+b.Func+"\x00"+b.What)
 	})
-	// A shared function can repeat in the modules that define it.
-	return slices.CompactFunc(out, func(a, b Fallback) bool { return a.Func == b.Func && a.What == b.What })
+	return out
 }
 
 // fallbackState is the Program's record of fallbacks.

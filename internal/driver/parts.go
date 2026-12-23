@@ -68,6 +68,15 @@ func (b *build) spillParts(i int, m *codegen.Module, parts []codegen.Module, cac
 	if len(parts) == 0 {
 		return b.spill(i, m, cacheable, keys)
 	}
+	// Part zero is the package's cache entry point. A fallback in any
+	// part, including a helper emitted last, makes it private as well.
+	for i := range parts {
+		if parts[i].FellBack {
+			m.FellBack = true
+			break
+		}
+	}
+	cacheable = cacheable && !m.FellBack
 	m.Text.Prepend(partsHeader + strconv.Itoa(len(parts)+1) + "\n")
 	// Register the parts in part order, as before parts were written early: the
 	// order of b.parts reaches the output (pc table, relocations), so it must
@@ -84,10 +93,15 @@ func (b *build) spillParts(i int, m *codegen.Module, parts []codegen.Module, cac
 // spillPart writes part c (from 1) of package i as soon as it is generated and
 // drops its text: to the MLIR cache when the package is cacheable and no part
 // failed to save there (failed), else to a file of its own in the work
-// directory. A failed save sets failed: later parts, and the first part, then
+// directory. A failed save or fallback sets failed. Later parts and the first part
 // go to the work directory. registerPart adds the part to the build later, in
 // part order.
 func (b *build) spillPart(i, c int, pm *codegen.Module, cacheable bool, failed *atomic.Bool, keys []string, n int) error {
+	// This callback runs before the other parts have finished. Never
+	// publish a fallback, even briefly under a previous package header.
+	if pm.FellBack {
+		failed.Store(true)
+	}
 	if cacheable && !failed.Load() {
 		if p := b.saveModule(partKey(keys[i], c), "", pm.Text.Segments()); p != "" {
 			pm.Path, pm.Text = p, nil
@@ -113,8 +127,11 @@ func (b *build) registerPart(i, c int, pm *codegen.Module, cacheable bool, faile
 		}
 	}
 	if filepath.Dir(pm.Path) != b.work {
-		k := partKey(keys[i], c)
-		b.addPart(*pm, b.textKey(i, k), n, partID{i, c})
+		var key string
+		if cacheable {
+			key = b.textKey(i, partKey(keys[i], c))
+		}
+		b.addPart(*pm, key, n, partID{i, c})
 		return nil
 	}
 	b.partMu.Lock()
