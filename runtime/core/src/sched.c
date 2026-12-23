@@ -2135,6 +2135,7 @@ RT_DATA static _Atomic bool procs_custom;
 RT_DATA static bool procs_container, procs_update;
 RT_ROOT static rt_g *procs_g;                  // sets a new default; sysmon readies it
 static _Atomic uint32_t procs_parked;  // 1 while procs_g waits
+static _Atomic bool procs_started;     // procs_g is created (once, by one caller)
 static int64_t procs_checked;          // sysmon's last look at the limit
 
 static int32_t procs_default(void) {
@@ -2162,11 +2163,22 @@ static void procs_proc(void *arg) {
 
 // From sysmon: once a second, a changed default wakes procs_g.
 static void procs_poll(int64_t now) {
-  if (!procs_update || !procs_g || atomic_load(&procs_custom) || now - procs_checked < 1000000000) return;
+  rt_g *g = __atomic_load_n(&procs_g, __ATOMIC_ACQUIRE);
+  if (!procs_update || !g || atomic_load(&procs_custom) || now - procs_checked < 1000000000) return;
   procs_checked = now;
   if (procs_default() == atomic_load(&sched.nprocs)) return;
   uint32_t one = 1;
-  if (atomic_compare_exchange_strong(&procs_parked, &one, 0)) rt_ready(procs_g);
+  if (atomic_compare_exchange_strong(&procs_parked, &one, 0)) rt_ready(g);
+}
+
+// Creates procs_g once. SetDefaultGOMAXPROCS can run on several threads at
+// once: only the caller that claims procs_started creates it, so there is
+// one procs goroutine and one owner of procs_parked.
+static void procs_start(void) {
+  bool no = false;
+  if (!procs_update || atomic_load(&procs_started) || !atomic_compare_exchange_strong(&procs_started, &no, true))
+    return;
+  __atomic_store_n(&procs_g, new_system_g(procs_proc, NULL), __ATOMIC_RELEASE);
 }
 
 // From the runtime package's init, with the GODEBUG settings (the program's
@@ -2184,15 +2196,19 @@ RT_API int32_t rt_cgroup_procs_differ(void) {
 RT_API void rt_maxprocs_config(int32_t container, int32_t update) {
   procs_container = container != 0;
   procs_update = update != 0;
+  // The first cgroup lookup writes static state: do it here, at startup on
+  // one thread, also when GOMAXPROCS is set. Later SetDefaultGOMAXPROCS
+  // calls, which can run at once, then only read it.
+  if (procs_container) (void)os_cgroup_cpu_limit();
   if (atomic_load(&procs_custom)) return;
   procs_set(procs_default(), true);
-  if (procs_update && !procs_g) procs_g = new_system_g(procs_proc, NULL);
+  procs_start();
 }
 
 RT_API void rt_set_default_gomaxprocs(void) {
   atomic_store(&procs_custom, false);
   procs_set(procs_default(), true);
-  if (procs_update && !procs_g) procs_g = new_system_g(procs_proc, NULL);
+  procs_start();
 }
 
 RT_API int32_t rt_gomaxprocs(int32_t n) {
