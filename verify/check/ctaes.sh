@@ -36,7 +36,8 @@ trap 'rm -rf "$W"' EXIT
 # disassembly are only nearby symbols there, so only a linked binary uses them.
 check() {
 	min=${2:-1} isobj=${3:+1}
-	"$NM" -S --defined-only "$1" 2>/dev/null | awk 'NF == 4 { print $4, $2 }' > "$W/sizes"
+	"$NM" -S --defined-only "$1" > "$W/nm" || return 2
+	awk 'NF == 4 { print $4, $2 }' "$W/nm" > "$W/sizes" || return 2
 	"$OBJDUMP" -d -r --no-show-raw-insn "$1" > "$W/dis" || { echo "ctaes: objdump $1 failed" >&2; return 2; }
 	awk -v funcs="$FUNCS" -v file="$1" -v sizes="$W/sizes" -v min="$min" -v isobj="${isobj:-0}" '
 	BEGIN {
@@ -104,14 +105,19 @@ case "${1:-}" in
 	;;
 -selftest)
 	m=verify/check/testdata/ctaes_mutant.c
-	for fn in $(grep -o 'rt_aes_mutant_[a-z0-9_]*(' "$m" | tr -d '(' | sort -u); do
+	mutants=$(grep -o 'rt_aes_mutant_[a-z0-9_]*(' "$m" | tr -d '(' | sort -u)
+	[ -n "$mutants" ] || { echo "ctaes: no mutants in $m" >&2; exit 2; }
+	for fn in $mutants; do
 		for tg in x86_64-linux-gnu aarch64-linux-gnu; do
 			"$CC" --target=$tg -O2 -ffreestanding -std=c11 -c "$m" -o "$W/m.o" || exit 2
-			if CTAES_FUNCS="^$fn\$" check "$W/m.o" 1 obj > "$W/out" 2>&1; then
-				echo "ctaes: selftest: $fn on $tg passed, want a finding"; cat "$W/out"; st=1
-			else
-				echo "ok selftest $fn $tg: $(grep -c ': ' "$W/out") findings"
-			fi
+			rc=0
+			FUNCS="^$fn\$" check "$W/m.o" 1 obj > "$W/out" 2>&1 || rc=$?
+			case $rc in
+			0) echo "ctaes: selftest: $fn on $tg passed, want a finding"; cat "$W/out"; st=1 ;;
+			1) if ! grep -qF "$W/m.o: $fn: " "$W/out"; then cat "$W/out" >&2; exit 2; fi
+			   echo "ok selftest $fn $tg: $(grep -cF "$W/m.o: $fn: " "$W/out") findings" ;;
+			*) cat "$W/out" >&2; exit 2 ;;
+			esac
 		done
 	done
 	;;
