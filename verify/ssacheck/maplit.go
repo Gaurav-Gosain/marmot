@@ -47,19 +47,20 @@ type MapLit struct {
 }
 
 // MapLits checks lits, the folded map literals of one function. staticLoad reports a load of
-// a package variable that the compiler read as a static value (StaticLoads checks those). It
-// returns the number of literals checked and the reasons for a reject.
-func MapLits(lits []MapLit, staticLoad func(*ssa.UnOp) bool) (int, []string) {
+// a package variable that the compiler read as a static value (StaticLoads checks those).
+// staticImage confirms that the allocation has an image and is not dynamic.
+// MapLits returns the number of literals checked and the reasons for a reject.
+func MapLits(lits []MapLit, staticLoad func(*ssa.UnOp) bool, staticImage func(*ssa.Alloc) bool) (int, []string) {
 	var bad []string
 	for _, l := range lits {
-		if why := mapLit(l, staticLoad); why != "" {
+		if why := mapLit(l, staticLoad, staticImage); why != "" {
 			bad = append(bad, fmt.Sprintf("a folded map literal %s, but %s", describe(l.Map), why))
 		}
 	}
 	return len(lits), bad
 }
 
-func mapLit(l MapLit, staticLoad func(*ssa.UnOp) bool) string {
+func mapLit(l MapLit, staticLoad func(*ssa.UnOp) bool, staticImage func(*ssa.Alloc) bool) string {
 	m := l.Map
 	if len(l.Folded) == 0 {
 		return "it folds no update"
@@ -124,10 +125,10 @@ func mapLit(l MapLit, staticLoad func(*ssa.UnOp) bool) string {
 	}
 	fn := m.Parent()
 	for _, u := range l.Folded {
-		if !isStatic(u.Key, fn, staticLoad, 0) {
+		if !isStatic(u.Key, fn, staticLoad, staticImage, 0) {
 			return fmt.Sprintf("the key of %s is not static", describe(u))
 		}
-		if !isStatic(u.Value, fn, staticLoad, 0) {
+		if !isStatic(u.Value, fn, staticLoad, staticImage, 0) {
 			return fmt.Sprintf("the value of %s is not static", describe(u))
 		}
 	}
@@ -136,7 +137,7 @@ func mapLit(l MapLit, staticLoad func(*ssa.UnOp) bool) string {
 
 // isStatic reports whether v is known at compile time, by the static rule of the package
 // comment.
-func isStatic(v ssa.Value, fn *ssa.Function, staticLoad func(*ssa.UnOp) bool, depth int) bool {
+func isStatic(v ssa.Value, fn *ssa.Function, staticLoad func(*ssa.UnOp) bool, staticImage func(*ssa.Alloc) bool, depth int) bool {
 	if depth > 8 {
 		return false
 	}
@@ -150,11 +151,11 @@ func isStatic(v ssa.Value, fn *ssa.Function, staticLoad func(*ssa.UnOp) bool, de
 	case *ssa.ChangeType:
 		switch x.X.(type) {
 		case *ssa.Function, *ssa.Global, *ssa.Const:
-			return isStatic(x.X, fn, staticLoad, depth+1)
+			return isStatic(x.X, fn, staticLoad, staticImage, depth+1)
 		}
 		return false
 	case *ssa.Alloc:
-		return x.Heap && x.Parent() == fn
+		return x.Heap && x.Parent() == fn && staticImage != nil && staticImage(x)
 	case *ssa.UnOp:
 		if x.Op != token.MUL {
 			return false
@@ -163,7 +164,7 @@ func isStatic(v ssa.Value, fn *ssa.Function, staticLoad func(*ssa.UnOp) bool, de
 		case *ssa.Global:
 			return staticLoad != nil && staticLoad(x)
 		case *ssa.Alloc:
-			return !y.Heap && y.Parent() == fn
+			return !y.Heap && y.Parent() == fn && staticImage != nil && staticImage(y)
 		}
 		return false
 	case *ssa.Slice:
@@ -172,9 +173,9 @@ func isStatic(v ssa.Value, fn *ssa.Function, staticLoad func(*ssa.UnOp) bool, de
 			return false
 		}
 		_, arr := a.Type().(*types.Pointer).Elem().Underlying().(*types.Array)
-		return arr
+		return arr && staticImage != nil && staticImage(a)
 	case *ssa.MakeInterface:
-		return isStatic(x.X, fn, staticLoad, depth+1)
+		return isStatic(x.X, fn, staticLoad, staticImage, depth+1)
 	}
 	return false
 }

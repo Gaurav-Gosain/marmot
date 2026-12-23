@@ -66,7 +66,7 @@ func (f *funcGen) checkMapLits(s *staticInit) {
 	seen := func(ld *ssa.UnOp) bool {
 		return s.loadSeen[ld] || f.m.static != nil && f.m.static.loadSeen[ld]
 	}
-	n, bad := ssacheck.MapLits(f.mapLitChecks, seen)
+	n, bad := ssacheck.MapLits(f.mapLitChecks, seen, s.isStaticObj)
 	f.m.vc.MapLit.Add(int64(n))
 	if len(bad) > 0 {
 		f.reject(famMapLit, "escape", "folded map literals", bad)

@@ -75,7 +75,7 @@ func TestMapLits(t *testing.T) {
 		{"another map", MapLit{Map: a, Folded: ups[b][1:]}, "does not write the map"},
 		{"nothing", MapLit{Map: a}, "folds no update"},
 	} {
-		n, bad := MapLits([]MapLit{c.lit}, nil)
+		n, bad := MapLits([]MapLit{c.lit}, nil, nil)
 		if n != 1 {
 			t.Errorf("%s: checked %d literals, want 1", c.name, n)
 		}
@@ -98,11 +98,11 @@ func f() map[string]int { return map[string]int{"a": C, "b": 2} }
 `)
 	maps, ups := mapUpdates(pkg.Func("f"))
 	lit := MapLit{Map: maps[0], Folded: ups[maps[0]]}
-	if _, bad := MapLits([]MapLit{lit}, nil); len(bad) != 1 || !strings.Contains(bad[0], "is not static") {
+	if _, bad := MapLits([]MapLit{lit}, nil, nil); len(bad) != 1 || !strings.Contains(bad[0], "is not static") {
 		t.Errorf("a load that no checker accepted folds: %v", bad)
 	}
 	yes := func(*ssa.UnOp) bool { return true }
-	if _, bad := MapLits([]MapLit{lit}, yes); len(bad) > 0 {
+	if _, bad := MapLits([]MapLit{lit}, yes, nil); len(bad) > 0 {
 		t.Errorf("a checked static load is rejected: %v", bad)
 	}
 }
@@ -127,8 +127,23 @@ func TestMapLitNeedsStaticImage(t *testing.T) {
 	for _, name := range []string{"slice", "pointer", "local", "boxed"} {
 		maps, ups := mapUpdates(pkg.Func(name))
 		lit := MapLit{Map: maps[0], Folded: ups[maps[0]]}
-		if _, bad := MapLits([]MapLit{lit}, nil); len(bad) != 1 || !strings.Contains(bad[0], "is not static") {
+		if _, bad := MapLits([]MapLit{lit}, nil, nil); len(bad) != 1 || !strings.Contains(bad[0], "is not static") {
 			t.Errorf("%s: expected rejection without a static image, got %v", name, bad)
 		}
+	}
+}
+
+func TestMapLitStaticImage(t *testing.T) {
+	pkg := buildSSA(t, `package p
+ func f() map[int][]int {
+  a := [1]int{42}
+  return map[int][]int{0: a[:]}
+ }`)
+	maps, ups := mapUpdates(pkg.Func("f"))
+	lit := MapLit{Map: maps[0], Folded: ups[maps[0]]}
+	backing := lit.Folded[0].Value.(*ssa.Slice).X
+	image := func(a *ssa.Alloc) bool { return a == backing }
+	if _, bad := MapLits([]MapLit{lit}, nil, image); len(bad) != 0 {
+		t.Fatalf("rejected the checked backing array: %v", bad)
 	}
 }
