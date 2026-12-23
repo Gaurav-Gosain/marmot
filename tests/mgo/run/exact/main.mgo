@@ -1,7 +1,8 @@
-// The exact corpus: with MARMOT_GPU_EXACT=1, gpu.Sin and gpu.Cos give the
-// CPU device's bits on every device (package kmath's integer code). The
-// inputs cover every float32 exponent with both signs: subnormals, the
-// largest values, infinities and NaNs. Without the switch only the CPU
+// The exact corpus: with MARMOT_GPU_EXACT=1, gpu.Sin, Cos, Exp, Log, Tanh
+// and Pow give the CPU device's bits on every device (package kmath's
+// integer code). The inputs cover every float32 exponent with both signs:
+// subnormals, the largest values, infinities and NaNs. Pow pairs them with
+// edge exponents, integers, fractions and the inputs themselves. Without the switch only the CPU
 // device is checked, since Metal, Vulkan and WebGPU then use their own
 // functions.
 package main
@@ -20,6 +21,18 @@ kernel func trig(t gpu.Thread, x []float32, out []float32) {
 	out[2*i] = gpu.Sin(x[i])
 	out[2*i+1] = gpu.Cos(x[i])
 }
+
+kernel func funcs(t gpu.Thread, x, y []float32, out []float32) {
+	i := t.Global.X
+	out[4*i] = gpu.Exp(x[i])
+	out[4*i+1] = gpu.Log(x[i])
+	out[4*i+2] = gpu.Tanh(x[i])
+	out[4*i+3] = gpu.Pow(x[i], y[i])
+}
+
+// powYs are the exponents for Pow, by the input's index: a 0 takes another
+// input.
+var powYs = [...]float32{0.5, -0.5, 2, 3, -1, -3, 1.5, -2.25, 0.3, 7, -13, 1e-3, 100, 0x1p63, 1, 0}
 
 // inputs are 64 mantissas for each exponent and sign.
 func inputs() []float32 {
@@ -44,38 +57,65 @@ func inputs() []float32 {
 
 func main() {
 	xs := inputs()
-	g, c := make([]float32, 2*len(xs)), make([]float32, 2*len(xs))
+	ys := make([]float32, len(xs))
+	for i := range ys {
+		ys[i] = powYs[i%len(powYs)]
+		if ys[i] == 0 {
+			ys[i] = xs[(i*7919)%len(xs)]
+		}
+	}
+	g, c := make([]float32, 6*len(xs)), make([]float32, 6*len(xs))
 	grid := gpu.Grid{X: uint32(len(xs) / block)}
-	<-gpu.Launch(trig, grid, gpu.Block{X: block}, xs, g)
-	<-gpu.LaunchOn(gpu.CPU(), trig, grid, gpu.Block{X: block}, xs, c)
+	n := 2 * len(xs)
+	<-gpu.Launch(trig, grid, gpu.Block{X: block}, xs, g[:n])
+	<-gpu.LaunchOn(gpu.CPU(), trig, grid, gpu.Block{X: block}, xs, c[:n])
+	<-gpu.Launch(funcs, grid, gpu.Block{X: block}, xs, ys, g[n:])
+	<-gpu.LaunchOn(gpu.CPU(), funcs, grid, gpu.Block{X: block}, xs, ys, c[n:])
 	fmt.Println("trig inputs:", len(xs))
 	// The CPU device's results: the same bits as Go's code on any machine.
 	h := uint32(2166136261)
-	for _, v := range c {
+	for _, v := range c[:n] {
 		h = (h ^ math.Float32bits(v)) * 16777619
 	}
 	fmt.Printf("cpu checksum: %08x\n", h)
+	h = uint32(2166136261)
+	for _, v := range c[n:] {
+		h = (h ^ math.Float32bits(v)) * 16777619
+	}
+	fmt.Printf("exp, log, tanh and pow cpu checksum: %08x\n", h)
 	dev := gpu.Default().Name()
 	exact := gpu.Exact || dev == "cpu"
-	bad := 0
+	bad, bad2 := 0, 0
 	for i := range g {
-		if math.Float32bits(g[i]) != math.Float32bits(c[i]) {
-			if bad++; exact && bad <= 5 {
-				name := [2]string{"sin", "cos"}[i%2]
-				fmt.Printf("%s %#x on %s: %#x, want %#x\n", name, math.Float32bits(xs[i/2]), dev,
-					math.Float32bits(g[i]), math.Float32bits(c[i]))
-			}
+		if math.Float32bits(g[i]) == math.Float32bits(c[i]) {
+			continue
+		}
+		var name string
+		var x, y float32
+		if i < n {
+			bad++
+			name, x = [2]string{"sin", "cos"}[i%2], xs[i/2]
+		} else {
+			bad2++
+			j := i - n
+			name, x, y = [4]string{"exp", "log", "tanh", "pow"}[j%4], xs[j/4], ys[j/4]
+		}
+		if exact && bad+bad2 <= 10 {
+			fmt.Printf("%s %#x %#x on %s: %#x, want %#x\n", name, math.Float32bits(x), math.Float32bits(y), dev,
+				math.Float32bits(g[i]), math.Float32bits(c[i]))
 		}
 	}
 	// stdout is the same with and without MARMOT_GPU_EXACT=1. On a GPU,
 	// stderr says which check ran: the gates look for "exact: compared".
 	if exact {
 		fmt.Println("sin and cos differ from the CPU device:", bad)
+		fmt.Println("exp, log, tanh and pow differ from the CPU device:", bad2)
 		if dev != "cpu" {
 			println("exact: compared", len(g), "values on", dev)
 		}
 	} else {
 		fmt.Println("sin and cos differ from the CPU device:", 0)
-		println("device functions:", bad, "of", len(g), "values differ on", dev)
+		fmt.Println("exp, log, tanh and pow differ from the CPU device:", 0)
+		println("device functions:", bad+bad2, "of", len(g), "values differ on", dev)
 	}
 }

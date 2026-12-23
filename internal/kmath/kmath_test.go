@@ -6,6 +6,8 @@ import (
 	"math/rand/v2"
 	"os"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -42,6 +44,35 @@ func TestConstants(t *testing.T) {
 		{"one", one, 1},
 		{"half", half, 0.5},
 		{"threshold", threshold, 1 << 29},
+		{"ln2Hi", ln2Hi, 6.93147180369123816490e-01},
+		{"ln2Lo", ln2Lo, 1.90821492927058770002e-10},
+		{"log2e", log2e, 1.44269504088896338700e+00},
+		{"expOver", expOver, 7.09782712893383973096e+02},
+		{"expUnder", expUnder, 7.45133219101941108420e+02},
+		{"nearZero", nearZero, 1.0 / (1 << 28)},
+		{"expP1", expP1, 1.66666666666666657415e-01},
+		{"expP2", expP2, -2.77777777770155933842e-03},
+		{"expP3", expP3, 6.61375632143793436117e-05},
+		{"expP4", expP4, -1.65339022054652515390e-06},
+		{"expP5", expP5, 4.13813679705723846039e-08},
+		{"logL1", logL1, 6.666666666666735130e-01},
+		{"logL2", logL2, 3.999999999940941908e-01},
+		{"logL3", logL3, 2.857142874366239149e-01},
+		{"logL4", logL4, 2.222219843214978396e-01},
+		{"logL5", logL5, 1.818357216161805012e-01},
+		{"logL6", logL6, 1.531383769920937332e-01},
+		{"logL7", logL7, 1.479819860511658591e-01},
+		{"sqrt2h", sqrt2h, math.Sqrt2 / 2},
+		{"tanhMax", tanhMax, 0.5 * 8.8029691931113054295988e+01},
+		{"tanhSmall", tanhSmall, 0.625},
+		{"tanhP0", tanhP0, -9.64399179425052238628e-1},
+		{"tanhP1", tanhP1, -9.92877231001918586564e1},
+		{"tanhP2", tanhP2, -1.61468768441708447952e3},
+		{"tanhQ0", tanhQ0, 1.12811678491632931402e2},
+		{"tanhQ1", tanhQ1, 2.23548839060100448583e3},
+		{"tanhQ2", tanhQ2, 4.84406305325125486048e3},
+		{"powBig", powBig, 1 << 63},
+		{"two", two, 2},
 	} {
 		if got := math.Float64bits(c.want); got != c.bits {
 			t.Errorf("%s = %#x, want %#x", c.name, c.bits, got)
@@ -77,6 +108,11 @@ func TestSoftOps(t *testing.T) {
 		if got, want := mul(ab, bb), math.Float64bits(a*b); got != want {
 			t.Fatalf("mul(%v, %v) = %#x, want %#x", a, b, got, want)
 		}
+		if b != 0 {
+			if got, want := div(ab, bb), math.Float64bits(a/b); got != want {
+				t.Fatalf("div(%v, %v) = %#x, want %#x", a, b, got, want)
+			}
+		}
 		hi, _ := bits.Mul64(ab, bb)
 		if got := mulHi(ab, bb); got != hi {
 			t.Fatalf("mulHi(%#x, %#x) = %#x, want %#x", ab, bb, got, hi)
@@ -97,6 +133,12 @@ func TestSoftOps(t *testing.T) {
 			}
 		}
 		x := r.Uint32()
+		if p := x & 0x7fffffff; p != 0 && p < 0x7f800000 {
+			want := math.Float64bits(math.Sqrt(float64(math.Float32frombits(p))))
+			if got := sqrt64(from32(p)); got != want {
+				t.Fatalf("sqrt64(%#x) = %#x, want %#x", p, got, want)
+			}
+		}
 		if x&0x7f800000 != 0x7f800000 {
 			if got, want := from32(x), math.Float64bits(float64(math.Float32frombits(x))); got != want {
 				t.Fatalf("from32(%#x) = %#x, want %#x", x, got, want)
@@ -114,32 +156,82 @@ func TestSoftOps(t *testing.T) {
 	}
 }
 
-// edges are inputs at the ends of the paths of sin and cos.
+// edges are inputs at the ends of the paths of the functions.
 var edges = []uint32{
 	0, 0x80000000, 1, 0x80000001, 0x007fffff, 0x00800000, 0x7f7fffff, 0xff7fffff,
 	0x7f800000, 0xff800000, 0x7fc00000, 0xffc00000, 0x7f800001, 0xff800001, 0x7fbfffff,
 	math.Float32bits(1 << 29), math.Float32bits(1<<29) - 1, math.Float32bits(math.Pi / 4),
 	math.Float32bits(math.Pi), math.Float32bits(math.Pi / 2), math.Float32bits(1e10), math.Float32bits(-1e30),
+	0x3f800000, 0xbf800000, 0x3f000000, 0xbf000000, 0x40000000, 0xc0000000, 0x40400000, 0xc0400000,
+	0x3f200000, 0xbf200000, 0x3f1fffff, 0x3e800000, 0x42b17218, 0x42b17217, 0xc2cff1b5, 0xc2ce8ed0,
+	math.Float32bits(44.01), math.Float32bits(-44.02), math.Float32bits(709.8), math.Float32bits(-745.2),
+	math.Float32bits(1 << 24), math.Float32bits(1<<24 + 2), math.Float32bits(0x1p63), math.Float32bits(-0x1p64),
+	math.Float32bits(0x1p-28), math.Float32bits(-0x1p-29), math.Float32bits(math.Sqrt2 / 2), 0x3f3504f4,
+}
+
+// powY is the exponent the checks pair with the base x: its bits mix
+// x into random bits, small and large integers, fractions near 1 and
+// the edges.
+func powY(x uint32) uint32 {
+	h := x * 0x9e3779b1
+	h ^= h >> 15
+	h *= 0x85ebca6b
+	h ^= h >> 13
+	switch h >> 29 {
+	case 2:
+		return math.Float32bits(float32(int32(h&0xff) - 128))
+	case 3:
+		return math.Float32bits(float32(int32(h&0xffff)-32768) / 4096)
+	case 4:
+		return h&0x807fffff | (124+h>>8%7)<<23
+	case 5:
+		return edges[h%uint32(len(edges))]
+	case 6:
+		return math.Float32bits(float32(int32(h>>8&0xfffff) - 0x80000))
+	}
+	return h
+}
+
+func pow1(x uint32) uint32 { return Pow(x, powY(x)) }
+
+func gpuPow1(f float32) float32 {
+	return gpu.Pow(f, math.Float32frombits(powY(math.Float32bits(f))))
+}
+
+// funcs are the functions and their references. Pow takes the exponent
+// powY of its base.
+var funcs = []struct {
+	name string
+	soft func(uint32) uint32
+	ref  func(float32) float32
+}{
+	{"Sin", Sin, gpu.Sin}, {"Cos", Cos, gpu.Cos}, {"Exp", Exp, gpu.Exp}, {"Log", Log, gpu.Log},
+	{"Tanh", Tanh, gpu.Tanh}, {"Pow", pow1, gpuPow1},
 }
 
 func check(t *testing.T, x uint32) bool {
 	f := math.Float32frombits(x)
 	ok := true
-	if got, want := Sin(x), math.Float32bits(gpu.Sin(f)); got != want {
-		t.Errorf("Sin(%#x %g) = %#x, want %#x", x, f, got, want)
-		ok = false
-	}
-	if got, want := Cos(x), math.Float32bits(gpu.Cos(f)); got != want {
-		t.Errorf("Cos(%#x %g) = %#x, want %#x", x, f, got, want)
-		ok = false
+	for _, fn := range funcs {
+		if got, want := fn.soft(x), math.Float32bits(fn.ref(f)); got != want {
+			t.Errorf("%s(%#x %g) = %#x, want %#x", fn.name, x, f, got, want)
+			ok = false
+		}
 	}
 	return ok
 }
 
-// TestSinCos checks the edges and a spread of inputs over all exponents.
-func TestSinCos(t *testing.T) {
+// TestFuncs checks the edges, the pairs of edges for Pow and a spread of
+// inputs over all exponents.
+func TestFuncs(t *testing.T) {
 	for _, x := range edges {
 		check(t, x)
+		for _, y := range edges {
+			fx, fy := math.Float32frombits(x), math.Float32frombits(y)
+			if got, want := Pow(x, y), math.Float32bits(gpu.Pow(fx, fy)); got != want {
+				t.Errorf("Pow(%#x %g, %#x %g) = %#x, want %#x", x, fx, y, fy, got, want)
+			}
+		}
 	}
 	step := uint32(4099)
 	if testing.Short() {
@@ -155,17 +247,18 @@ func TestSinCos(t *testing.T) {
 	}
 }
 
-// TestSinCosAll checks every float32 input. It runs with
-// MARMOT_KMATH_ALL=1 only: it takes many minutes.
-func TestSinCosAll(t *testing.T) {
+// TestAll checks every float32 input, for Pow with the exponent powY. It
+// runs with MARMOT_KMATH_ALL=1 only: it takes many minutes. Set
+// MARMOT_KMATH_FUNCS to a list such as Exp,Pow to check those only.
+func TestAll(t *testing.T) {
 	if os.Getenv("MARMOT_KMATH_ALL") != "1" {
 		t.Skip("set MARMOT_KMATH_ALL=1 to check every float32 input")
 	}
-	for _, fn := range []struct {
-		name string
-		soft func(uint32) uint32
-		ref  func(float32) float32
-	}{{"Sin", Sin, gpu.Sin}, {"Cos", Cos, gpu.Cos}} {
+	only := os.Getenv("MARMOT_KMATH_FUNCS")
+	for _, fn := range funcs {
+		if only != "" && !slices.Contains(strings.Split(only, ","), fn.name) {
+			continue
+		}
 		start := time.Now()
 		var bad, next atomic.Uint64
 		var mu sync.Mutex

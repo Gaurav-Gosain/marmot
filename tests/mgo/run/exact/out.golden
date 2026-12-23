@@ -1,3 +1,5 @@
 trig inputs: 32768
 cpu checksum: 5ebba235
+exp, log, tanh and pow cpu checksum: dce8619f
 sin and cos differ from the CPU device: 0
+exp, log, tanh and pow differ from the CPU device: 0

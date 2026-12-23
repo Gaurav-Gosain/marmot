@@ -13,8 +13,8 @@ import (
 // can differ from package math in the last bit of the float64 value where
 // math uses assembly, as on amd64. WebGPU, Metal and Vulkan compute them
 // with the GPU's own built in functions, some of them with less precision.
-// With MARMOT_GPU_EXACT=1 (Exact), Sin and Cos run package kmath's integer
-// code there, which gives the bits of this code.
+// With MARMOT_GPU_EXACT=1 (Exact), Sin, Cos, Exp, Log, Tanh and Pow run
+// package kmath's integer code there, which gives the bits of this code.
 
 func Sqrt(x float32) float32  { return quiet(float32(math.Sqrt(float64(x)))) }
 func Abs(x float32) float32   { return quiet(float32(math.Abs(float64(x)))) }
@@ -413,6 +413,9 @@ func pow(x, y float64) float64 {
 		case y > 0:
 			return inf(1)
 		}
+	case (y == 0.5 || y == -0.5) && x < 0:
+		// math.Sqrt's NaN has the sign bit on amd64 and not on arm64.
+		return nan()
 	case y == 0.5:
 		return math.Sqrt(x)
 	case y == -0.5:

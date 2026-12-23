@@ -38,8 +38,8 @@ func TestKmathFuncs(t *testing.T) {
 }
 
 // TestExactKernels lowers tests/mgo/run/parity with MARMOT_GPU_EXACT's tag
-// for Vulkan, Metal and WebGPU. Each kernel that calls gpu.Sin or gpu.Cos
-// then calls kmath's code, the SPIR-V passes spirv-val when it is on the
+// for Vulkan, Metal and WebGPU. Each kernel that calls gpu.Sin, Cos, Exp,
+// Log, Tanh or Pow then calls kmath's code, the SPIR-V passes spirv-val when it is on the
 // PATH, and the kernels without them do not change.
 func TestExactKernels(t *testing.T) {
 	dir, err := filepath.Abs(filepath.Join(testdata, "run", "parity"))
@@ -83,7 +83,7 @@ func TestExactKernels(t *testing.T) {
 	exact, plain := 0, 0
 	val, _ := exec.LookPath("spirv-val")
 	for _, k := range gen("linux", "marmot_vulkan,marmot_gpu_exact") {
-		if !strings.Contains(k.WGSL, "fn mgo_k_Sin(") && !strings.Contains(k.WGSL, "fn mgo_k_Cos(") {
+		if !strings.Contains(k.WGSL, "fn mgo_k_") {
 			plain++
 			continue
 		}
@@ -111,12 +111,14 @@ func TestExactKernels(t *testing.T) {
 		}
 	}
 	if exact == 0 {
-		t.Fatal("no kernel of tests/mgo/run/parity calls kmath's Sin or Cos")
+		t.Fatal("no kernel of tests/mgo/run/parity calls kmath")
 	}
 	t.Logf("%d kernels with kmath, %d without; spirv-val: %v", exact, plain, val != "")
 	for _, k := range gen("darwin", "marmot_metal,marmot_gpu_exact") {
-		if strings.Contains(k.WGSL, "fn mgo_k_Sin(") && !strings.Contains(k.MSL, "static uint mgo_k_Sin(") {
-			t.Errorf("MSL without mgo_k_Sin:\n%s", firstLines(k.MSL, 40))
+		for _, name := range []string{"Sin", "Cos", "Exp", "Log", "Tanh", "Pow"} {
+			if strings.Contains(k.WGSL, "fn mgo_k_"+name+"(") && !strings.Contains(k.MSL, "static uint mgo_k_"+name+"(") {
+				t.Errorf("MSL without mgo_k_%s:\n%s", name, firstLines(k.MSL, 40))
+			}
 		}
 	}
 	// Without the tag no kernel calls kmath.

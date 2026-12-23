@@ -262,7 +262,7 @@ type kernelGen struct {
 	// atomicAt is the index expression of the atomic call being built: an
 	// index of an atomic slice anywhere else is an error.
 	atomicAt *ast.IndexExpr
-	// exact: Sin and Cos of package gpu run package kmath's integer code
+	// exact: the functions of exactMath run package kmath's integer code
 	// (MARMOT_GPU_EXACT=1), so every device gives the CPU device's bits.
 	exact bool
 	// lib: g builds a function of package kmath, which may use uint64.
@@ -1027,6 +1027,10 @@ func (g *kernelGen) u32(e ast.Expr) kExpr {
 	return kBitcastU32{g.expr(e)}
 }
 
+// exactMath are the functions of package gpu that package kmath has, by
+// their number of arguments.
+var exactMath = map[string]int{"Sin": 1, "Cos": 1, "Exp": 1, "Log": 1, "Tanh": 1, "Pow": 2}
+
 var gpuMath = map[string]int{
 	"Sqrt": 1, "Abs": 1, "Floor": 1, "Ceil": 1, "Sin": 1, "Cos": 1, "Exp": 1, "Log": 1, "Tanh": 1, "Pow": 2,
 }
@@ -1138,11 +1142,15 @@ func (g *kernelGen) call(c *ast.CallExpr) kExpr {
 	}
 	if sel, ok := c.Fun.(*ast.SelectorExpr); ok {
 		if f, ok := g.info.Uses[sel.Sel].(*types.Func); ok && f.Pkg() != nil && f.Pkg().Path() == GPUPath {
-			if name := f.Name(); g.exact && (name == "Sin" || name == "Cos") && len(c.Args) == 1 {
+			if name := f.Name(); g.exact && exactMath[name] == len(c.Args) {
 				// The integer code of package kmath on the bits: the CPU
 				// device's result on every device.
 				g.calls[name] = true
-				return kFromBits{kCall{name: "mgo_k_" + name, args: []kExpr{kBitsF32{g.expr(c.Args[0])}}, t: kU32}}
+				k := kCall{name: "mgo_k_" + name, t: kU32}
+				for _, a := range c.Args {
+					k.args = append(k.args, kBitsF32{g.expr(a)})
+				}
+				return kFromBits{k}
 			}
 			if n, ok := gpuMath[f.Name()]; ok && n == len(c.Args) {
 				m := kMath{name: strings.ToLower(f.Name())}
