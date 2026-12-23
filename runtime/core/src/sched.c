@@ -2135,7 +2135,7 @@ RT_DATA static _Atomic bool procs_custom;
 RT_DATA static bool procs_container, procs_update;
 RT_ROOT static rt_g *procs_g;                  // sets a new default; sysmon readies it
 static _Atomic uint32_t procs_parked;  // 1 while procs_g waits
-static _Atomic bool procs_started;     // procs_g is created (once, by one caller)
+RT_DATA static _Atomic bool procs_started;  // procs_g is created (once, by one caller)
 static int64_t procs_checked;          // sysmon's last look at the limit
 
 static int32_t procs_default(void) {
