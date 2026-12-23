@@ -1318,15 +1318,15 @@ func (rn *runner) cause(src string, m mode) string {
 			off = append(off, s)
 		}
 	}
-	c := "cause: no default-on switch (the base code generation)"
+	c := "No single switch made the program pass."
 	if len(off) > 0 {
-		c = "cause: " + strings.Join(off, ", ") + " (passes with =0)"
+		c = "cause: " + strings.Join(off, ", ") + " (passes with =0)."
 	}
 	if slices.Contains(m.args, "-release") {
 		if why, _ := rn.checkMode(dir, file, mode{"O2", []string{"-O", "2"}}, want); why == "" {
-			c += "; passes at -O 2"
+			c += " The program passes at -O 2."
 		} else {
-			c += "; fails at -O 2 too"
+			c += " The program also fails at -O 2."
 		}
 	}
 	return c

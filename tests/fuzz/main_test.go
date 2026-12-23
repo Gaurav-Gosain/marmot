@@ -135,8 +135,7 @@ func TestShrinkKeepsSide(t *testing.T) {
 	}
 }
 
-// -cause reads its switches from internal/envtab. An empty list would make every cause read
-// "no default-on switch", so the test fails when the table yields none.
+// -cause needs at least one default-on switch from internal/envtab to run a comparison.
 func TestDefaultOnSwitches(t *testing.T) {
 	sw := defaultOnSwitches()
 	if len(sw) == 0 {
