@@ -250,7 +250,7 @@ var Table = []Var{
 	{Name: "MARMOT_GCSTRESS", Kind: Debug, Default: "off", Area: "runtime-c", Note: "=N forces a GC every N allocations"},
 	{Name: "MARMOT_GCTRACE", Kind: Debug, Default: "off", Area: "runtime-c", Note: "GC trace: 1 per cycle, 2 heap by size class, 3 more"},
 	{Name: "MARMOT_GPU_VULKAN_DEVICE", Kind: Config, Default: "first discrete GPU", Area: "runtime-c", Note: "=N runs Vulkan kernels on physical device N in the loader's order"},
-	{Name: "MARMOT_GPU_FAULT", Kind: Debug, Default: "off", Area: "runtime-c", Note: "GPU fault injection for tests (nolib, nodevice, badptx, oom, kernel, watchdog, noflush; badmsl: Metal rejects the MSL; badspirv: Vulkan rejects the SPIR-V)"},
+	{Name: "MARMOT_GPU_FAULT", Kind: Debug, Default: "off", Area: "runtime-c", Note: "GPU fault injection for tests (nolib, nodevice, badptx, oom, kernel, watchdog, noflush; badmsl: Metal rejects the MSL; badspirv: Vulkan rejects the SPIR-V; cpudriver: a CPU driver such as SwiftShader can be the Vulkan device)"},
 	{Name: "MARMOT_GPUTRACE", Kind: Debug, Default: "off", Area: "runtime-c", Note: "=1 one line per expensive GPU step"},
 	{Name: "MARMOT_X86_LEVEL", Kind: Debug, Default: "off", Area: "runtime-c", Note: "=N caps the x86-64 level that picks function copies; =1 runs the baseline copies"},
 	{Name: "MARMOT_POISON", Kind: Debug, Default: "off", Area: "runtime-c", Note: "poison-on-free with quarantine (write-after-free detection)"},

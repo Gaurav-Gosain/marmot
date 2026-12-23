@@ -834,7 +834,15 @@ static uint32_t vk_flags; // RT_VK_DENORM: float controls keep 32-bit subnormals
 static char vk_why[200];  // why there is no device, when one was asked for
 
 #define RT_VK_DENORM 1u
-#define RT_VK_INT64 2u // shaderInt64: the exact Sin and Cos (package kmath)
+
+// cpu_driver reports whether MARMOT_GPU_FAULT=cpudriver lets a CPU driver
+// (SwiftShader, llvmpipe) be the Vulkan device, also without RTE rounding.
+// Tests use it to run kernels on a device without the features of the GPU
+// at hand, such as 64-bit integers (shaderInt64).
+static bool cpu_driver(void) {
+  const char *e = rt_getenv("MARMOT_GPU_FAULT");
+  return e && !strcmp(e, "cpudriver");
+}
 
 // usable reports whether p runs the kernels: Vulkan 1.3, a compute queue,
 // the float controls and zero-initialized workgroup memory. *family is the
@@ -847,10 +855,12 @@ static bool usable(VkPhysicalDevice p, uint32_t *family) {
   vkGetPhysicalDeviceProperties2(p, &p2);
   if (p2.properties.apiVersion < ((1u << 22) | (3u << 12)))
     return false;
-  if (p2.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU)
+  if (p2.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU && !cpu_driver())
     return false; // a CPU driver (llvmpipe): the CPU device is faster
+  // SwiftShader does not report RTE rounding. Under cpudriver the test
+  // runs the exact corpus, whose functions do no float arithmetic.
   if (!fc.shaderSignedZeroInfNanPreserveFloat32 ||
-      !fc.shaderRoundingModeRTEFloat32)
+      (!fc.shaderRoundingModeRTEFloat32 && !cpu_driver()))
     return false;
   VkPhysicalDeviceVulkan13Features f13 = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
@@ -895,7 +905,7 @@ static bool vk_init(void) {
   const char *e = rt_getenv("MARMOT_GPU");
   if (e && e[0] == '0')
     return false;
-  if (!gpu_nodes()) {
+  if (!gpu_nodes() && !cpu_driver()) {
     snprintf(vk_why, sizeof vk_why, "this machine has no GPU device node (/dev/dri/renderD*, /dev/nvidiactl)");
     return false;
   }
@@ -1010,21 +1020,13 @@ static bool vk_init(void) {
                                  .queueFamilyIndex = family,
                                  .queueCount = 1,
                                  .pQueuePriorities = &prio};
-  // 64-bit integers when the device has them: kernels built with
-  // MARMOT_GPU_EXACT=1 use them, and run on the CPU device without them.
-  VkPhysicalDeviceFeatures2 have = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-  vkGetPhysicalDeviceFeatures2(phys, &have);
-  VkPhysicalDeviceFeatures feats = {.shaderInt64 = have.features.shaderInt64};
-  if (have.features.shaderInt64)
-    vk_flags |= RT_VK_INT64;
   VkPhysicalDeviceVulkan13Features f13 = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
       .shaderZeroInitializeWorkgroupMemory = 1};
   VkDeviceCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
                             .pNext = &f13,
                             .queueCreateInfoCount = 1,
-                            .pQueueCreateInfos = &qci,
-                            .pEnabledFeatures = &feats};
+                            .pQueueCreateInfos = &qci};
   if (vkCreateDevice(phys, &dci, NULL, &dev) != VK_SUCCESS)
     return false;
 #define D(name)                                                                \
@@ -1122,7 +1124,7 @@ RT_API void rt_vk_why(char *out, int32_t len) {
     snprintf(out, (size_t)len, "%s", vk_why);
 }
 
-// rt_vk_props fills out[0..6] with the device's flags (RT_VK_DENORM, RT_VK_INT64), the
+// rt_vk_props fills out[0..6] with the device's flags (RT_VK_DENORM), the
 // largest block (threads), its largest x, y and z, and the largest grid x
 // (blocks), and name with the device name. It returns 1, or 0 without a
 // device.
@@ -1244,14 +1246,6 @@ RT_API void *rt_vk_pipeline(const uint32_t *code, uintptr_t nbytes,
     r = VK_SUCCESS;
     goto fail;
   }
-  // The capabilities come first: a module with Int64 (11) needs
-  // shaderInt64.
-  for (uint32_t i = 5; i < nbytes / 4 && (code[i] & 0xffffu) == 17u && (code[i] >> 16) == 2u; i += 2)
-    if (code[i + 1] == 11u && !(vk_flags & RT_VK_INT64)) {
-      what = "the device has no 64-bit integers (shaderInt64)";
-      r = VK_SUCCESS;
-      goto fail;
-    }
   what = "the driver rejects the SPIR-V module";
   VkShaderModuleCreateInfo smi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
                                   .codeSize = nbytes,
