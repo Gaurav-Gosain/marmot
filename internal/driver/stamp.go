@@ -64,6 +64,11 @@ func (b *build) buildStamp(goos, goarch string) string {
 	if cpu, _ := backendFlag("mcpu"); cpu == "native" {
 		return ""
 	}
+	// A response file: its options are not in the stamp (run1 rejects it
+	// before this; the check here keeps any other caller from reuse).
+	if checkBackendFlags() != nil {
+		return ""
+	}
 	vcsKey := func() string { return "" }
 	switch {
 	case b.vcsEarly != nil:

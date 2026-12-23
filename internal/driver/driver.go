@@ -343,6 +343,9 @@ func (b *build) run1() (string, error) {
 	if err := checkArchLevel(goarch); err != nil {
 		return "", err
 	}
+	if err := checkBackendFlags(); err != nil {
+		return "", err
+	}
 	if goos == "darwin" && runtime.GOOS == "darwin" {
 		setMacOSTarget() // macostarget.go: objects and link agree
 	}
@@ -1268,6 +1271,21 @@ func checkArchLevel(goarch string) error {
 	case "arm64":
 		_, err := target.ParseGOARM64(os.Getenv("GOARM64"))
 		return err
+	}
+	return nil
+}
+
+// checkBackendFlags rejects a response file (a word @path) in
+// MARMOT_BACKEND_FLAGS. LLVM expands it after it reads the variable, so the
+// options in the file would reach the backend unseen by the driver: the
+// -mcpu=native check, the -mcpu and -mattr the driver derives from GOAMD64
+// and GOARM64, and the build stamp, which records only the path and so
+// returns an executable built from other options.
+func checkBackendFlags() error {
+	for _, w := range backendFlagWords(os.Getenv("MARMOT_BACKEND_FLAGS")) {
+		if strings.HasPrefix(w, "@") {
+			return fmt.Errorf("MARMOT_BACKEND_FLAGS: %s is a response file, and marmot does not read response files. Write the options in MARMOT_BACKEND_FLAGS", w)
+		}
 	}
 	return nil
 }

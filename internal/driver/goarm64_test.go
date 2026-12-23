@@ -89,6 +89,35 @@ func TestArchLevelFlags(t *testing.T) {
 			t.Errorf("MARMOT_BACKEND_FLAGS=%q: stamp %q, want none", c.flags, got)
 		}
 	}
+	// A response file in any form LLVM expands (any word that starts with
+	// @, also a quoted one or an option's value): the build stops before it
+	// reads the stamp, and the stamp is none. A word with @ inside is not
+	// a response file.
+	for _, c := range []struct {
+		flags string
+		bad   bool
+	}{
+		{"@/tmp/marmot-cpu.rsp", true},
+		{"-no-bce @cpu.rsp", true},
+		{"\"@cpu.rsp\"", true},
+		{"'@cpu.rsp' -no-bce", true},
+		{"-o @cpu.rsp", true},
+		{"\t@x\n", true},
+		{"-pgo-gen=a@b.profraw", false},
+		{"-mcpu=x86-64-v3", false},
+		{"", false},
+	} {
+		t.Setenv("MARMOT_BACKEND_FLAGS", c.flags)
+		err := checkBackendFlags()
+		if (err != nil) != c.bad {
+			t.Errorf("MARMOT_BACKEND_FLAGS=%q: error %v, want rejected %v", c.flags, err, c.bad)
+		}
+		if c.bad {
+			if got := (&build{}).buildStamp("linux", "amd64"); got != "" {
+				t.Errorf("MARMOT_BACKEND_FLAGS=%q: stamp %q, want none", c.flags, got)
+			}
+		}
+	}
 	for _, c := range []struct {
 		s    string
 		want []string
