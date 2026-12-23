@@ -94,8 +94,12 @@ def check_tools():
         sys.exit(2)
 
 
-check_tools()
-MARMOT_ROOT_DIR = marmot_root()
+# Parser tests import this module without a backend installation.
+MARMOT_ROOT_DIR = ROOT
+if __name__ == "__main__":
+    check_tools()
+    MARMOT_ROOT_DIR = marmot_root()
+
 # seconds per RUN line (marmot build -nocache waits for build slots under load).
 # MARMOT_TEST_TIMEOUT=N sets it, 0 none: a freezable queue job must not keep a
 # wall timer, or a bench freeze kills its tests (watchdog-per-job timed out
