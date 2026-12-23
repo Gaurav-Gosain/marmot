@@ -89,3 +89,46 @@ func TestListCacheKey(t *testing.T) {
 		t.Error("a new GOROOT VERSION file gives the same key")
 	}
 }
+
+// A pattern can acquire its first match in a directory that had no
+// embedded files when the graph was cached.
+func TestListCacheEmbedDirs(t *testing.T) {
+	for _, tc := range []struct{ pattern, empty string }{
+		{"static", "static/empty/child"},
+		{"static/*/*.txt", "static/empty"},
+		{"all:static", "static/_hidden"},
+	} {
+		t.Run(tc.pattern, func(t *testing.T) {
+			dir := t.TempDir()
+			cache := filepath.Join(t.TempDir(), "list")
+			p := &packages.Package{
+				ID: "p", PkgPath: "p", Name: "p",
+				GoFiles:       []string{filepath.Join(dir, "p.go")},
+				EmbedFiles:    []string{filepath.Join(dir, "static/sub/a.txt")},
+				EmbedPatterns: []string{filepath.Join(dir, tc.pattern)},
+			}
+			for _, name := range []string{p.GoFiles[0], p.EmbedFiles[0]} {
+				if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(name, []byte("package p\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			empty := filepath.Join(dir, tc.empty)
+			if err := os.MkdirAll(empty, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeListCache(cache, "sig", []*packages.Package{p}, dir, false, nil)
+			if _, _, hit := readListCache(cache, "sig", dir); !hit {
+				t.Fatal("unchanged tree missed the cache")
+			}
+			if err := os.WriteFile(filepath.Join(empty, "b.txt"), []byte("b"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, hit := readListCache(cache, "sig", dir); hit {
+				t.Fatal("the cache missed a new embedded file")
+			}
+		})
+	}
+}

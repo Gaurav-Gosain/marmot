@@ -51,6 +51,7 @@ func TestUpToDateFileSet(t *testing.T) {
 		// keepTime: the change keeps each file's size and modification
 		// time, as an edit in the same clock tick as the build's read does.
 		keepTime bool
+		addFiles []struct{ path, want string }
 	}{{
 		name: "cgo-only import",
 		files: map[string]string{
@@ -73,12 +74,29 @@ func TestUpToDateFileSet(t *testing.T) {
 	}, {
 		name: "embedded directory",
 		files: map[string]string{
-			"main.go":      "package main\n\nimport \"embed\"\n\n//go:embed static\nvar static embed.FS\n\nfunc main() {\n\tents, _ := static.ReadDir(\"static\")\n\tprintln(len(ents))\n}\n",
-			"static/a.txt": "a\n",
+			"main.go": `package main
+
+import "embed"
+
+//go:embed static
+var static embed.FS
+
+func main() {
+	for _, dir := range []string{"static", "static/sub", "static/sub/deep"} {
+		ents, _ := static.ReadDir(dir)
+		println(len(ents))
+	}
+}
+`,
+			"static/sub/deep/a.txt": "a\n",
 		},
-		change: map[string]string{"static/b.txt": "b\n"},
-		before: "1\n",
-		after:  "2\n",
+		before:   "1\n1\n1\n",
+		change:   map[string]string{"static/b.txt": "b\n"},
+		after:    "2\n1\n1\n",
+		addFiles: []struct{ path, want string }{
+			{"static/sub/c.txt", "2\n2\n1\n"},
+			{"static/sub/deep/d.txt", "2\n2\n2\n"},
+		},
 	}, {
 		name:     "same size and time",
 		files:    map[string]string{"main.go": "package main\n\nfunc main() { println(\"one\") }\n"},
@@ -138,6 +156,12 @@ func TestUpToDateFileSet(t *testing.T) {
 			}
 			if log := build(c.after); strings.Contains(log, "up to date") {
 				t.Errorf("a build after the change was up to date:\n%s", log)
+			}
+			for _, add := range c.addFiles {
+				write(map[string]string{add.path: "new\n"})
+				if log := build(add.want); strings.Contains(log, "up to date") {
+					t.Errorf("a build after adding %s was up to date:\n%s", add.path, log)
+				}
 			}
 		})
 	}
