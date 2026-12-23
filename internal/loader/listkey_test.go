@@ -90,15 +90,19 @@ func TestListCacheKey(t *testing.T) {
 	}
 }
 
-// A pattern can acquire its first match in a directory that had no
-// embedded files when the graph was cached.
+// A pattern can acquire a match in an empty directory or when a regular
+// file replaces a symlink without changing the directory's entry names.
 func TestListCacheEmbedDirs(t *testing.T) {
-	for _, tc := range []struct{ pattern, empty string }{
-		{"static", "static/empty/child"},
-		{"static/*/*.txt", "static/empty"},
-		{"all:static", "static/_hidden"},
+	for _, tc := range []struct {
+		pattern, dir string
+		symlink      bool
+	}{
+		{"static", "static/empty/child", false},
+		{"static", "static/sub", true},
+		{"static/*/*.txt", "static/empty", false},
+		{"all:static", "static/_hidden", false},
 	} {
-		t.Run(tc.pattern, func(t *testing.T) {
+		t.Run(tc.pattern+" in "+tc.dir, func(t *testing.T) {
 			dir := t.TempDir()
 			cache := filepath.Join(t.TempDir(), "list")
 			p := &packages.Package{
@@ -115,15 +119,25 @@ func TestListCacheEmbedDirs(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			empty := filepath.Join(dir, tc.empty)
-			if err := os.MkdirAll(empty, 0o755); err != nil {
+			dest := filepath.Join(dir, tc.dir, "b.txt")
+			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 				t.Fatal(err)
+			}
+			if tc.symlink {
+				if err := os.Symlink("a.txt", dest); err != nil {
+					t.Skipf("cannot create symlink: %v", err)
+				}
 			}
 			writeListCache(cache, "sig", []*packages.Package{p}, dir, false, nil)
 			if _, _, hit := readListCache(cache, "sig", dir); !hit {
 				t.Fatal("unchanged tree missed the cache")
 			}
-			if err := os.WriteFile(filepath.Join(empty, "b.txt"), []byte("b"), 0o644); err != nil {
+			if tc.symlink {
+				if err := os.Remove(dest); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(dest, []byte("b"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			if _, _, hit := readListCache(cache, "sig", dir); hit {

@@ -51,6 +51,7 @@ func TestUpToDateFileSet(t *testing.T) {
 		// keepTime: the change keeps each file's size and modification
 		// time, as an edit in the same clock tick as the build's read does.
 		keepTime bool
+		symlink  string // replace this link with a regular file in change
 		addFiles []struct{ path, want string }
 	}{{
 		name: "cgo-only import",
@@ -98,6 +99,27 @@ func main() {
 			{"static/sub/deep/d.txt", "2\n2\n2\n"},
 		},
 	}, {
+		name: "embedded symlink becomes a file",
+		files: map[string]string{
+			"main.go": `package main
+
+import "embed"
+
+//go:embed static
+var static embed.FS
+
+func main() {
+	ents, _ := static.ReadDir("static")
+	println(len(ents))
+}
+`,
+			"static/a.txt": "a\n",
+		},
+		symlink: "static/b.txt",
+		change:  map[string]string{"static/b.txt": "b\n"},
+		before:  "1\n",
+		after:   "2\n",
+	}, {
 		name:     "same size and time",
 		files:    map[string]string{"main.go": "package main\n\nfunc main() { println(\"one\") }\n"},
 		change:   map[string]string{"main.go": "package main\n\nfunc main() { println(\"two\") }\n"},
@@ -122,6 +144,11 @@ func main() {
 			}
 			write(map[string]string{"go.mod": "module example.com/m\n\ngo 1.24\n"})
 			write(c.files)
+			if c.symlink != "" {
+				if err := os.Symlink("a.txt", filepath.Join(src, c.symlink)); err != nil {
+					t.Skipf("cannot create symlink: %v", err)
+				}
+			}
 			out := filepath.Join(filepath.Dir(src), "out")
 			build := func(want string) string {
 				t.Helper()
@@ -144,6 +171,11 @@ func main() {
 			for name := range c.change {
 				if fi, err := os.Stat(filepath.Join(src, name)); err == nil {
 					times[name] = fi.ModTime()
+				}
+			}
+			if c.symlink != "" {
+				if err := os.Remove(filepath.Join(src, c.symlink)); err != nil {
+					t.Fatal(err)
 				}
 			}
 			write(c.change)
