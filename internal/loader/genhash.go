@@ -8,6 +8,7 @@ import (
 	"go/printer"
 	"go/token"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,7 +30,7 @@ import (
 //   - every compiler directive (//go:noinline, //go:linkname, //go:embed,
 //     ...) with the declaration it is attached to, and the cgo preamble:
 //     they change what a caller compiles;
-//   - for generic functions, the adjusted file and line of each node
+//   - for generic functions, the adjusted file and line of each token
 //     (lines): instances carry the lines of the generic body.
 //
 // Files are taken in name order so that the hash does not depend on how
@@ -89,7 +90,7 @@ func genHash(fset *token.FileSet, files []*ast.File) string {
 }
 
 // lines records where a generic function's code sits: the adjusted file
-// and the line of every node of the declaration. Instances carry these
+// and the line of every token of the declaration. Instances carry these
 // lines (pcln, runtime.Caller, panics), so a line added above the
 // function, a line break inside it or a move to another file must change
 // the hash, though the code does not change.
@@ -100,15 +101,32 @@ func lines(fset *token.FileSet, d *ast.FuncDecl) string {
 	physical := fset.PositionFor(d.Pos(), false).Filename
 	b.WriteString("at " + strconv.Quote(filepath.Base(physical)))
 	last := physical
-	ast.Inspect(d, func(n ast.Node) bool {
-		if n != nil {
-			p := fset.Position(n.Pos())
-			if p.Filename != last {
-				b.WriteString(" file " + strconv.Quote(p.Filename))
-				last = p.Filename
-			}
-			b.WriteString(" " + strconv.Itoa(p.Line))
+	write := func(pos token.Pos) {
+		if !pos.IsValid() {
+			return
 		}
+		p := fset.Position(pos)
+		if p.Filename != last {
+			b.WriteString(" file " + strconv.Quote(p.Filename))
+			last = p.Filename
+		}
+		b.WriteString(" " + strconv.Itoa(p.Line))
+	}
+	// SSA also uses positions inside nodes, such as CallExpr.Lparen.
+	// Inspect visits child nodes. Visit each node's own token.Pos fields
+	// regardless of their names, plus its computed end position.
+	posType := reflect.TypeFor[token.Pos]()
+	ast.Inspect(d, func(n ast.Node) bool {
+		if n == nil {
+			return false
+		}
+		v := reflect.ValueOf(n).Elem()
+		for i := range v.NumField() {
+			if field := v.Field(i); field.Type() == posType {
+				write(token.Pos(field.Int()))
+			}
+		}
+		write(n.End())
 		return true
 	})
 	b.WriteString("\n")
