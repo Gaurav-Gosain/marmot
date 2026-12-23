@@ -4,7 +4,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 // A broken interpreter fails the run: runInterp marks a load error, which the
@@ -82,5 +84,35 @@ func TestCauseNoPassingSwitch(t *testing.T) {
 	got := rn.cause("package main\nfunc main() {}\n", mode{})
 	if got != "No single switch made the program pass." {
 		t.Errorf("unexpected verdict for failed reruns: %q", got)
+	}
+}
+
+func TestInterpUnavailable(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "interp")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexec sleep 30\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, bin, reason string
+		timeout           time.Duration
+	}{
+		{"launch", filepath.Join(dir, "absent-interp"), "absent-interp", 0},
+		{"timeout", fake, "timeout", 20 * time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rn := runner{root: root, work: dir, interp: tc.bin, interpTimeout: tc.timeout, marmot: filepath.Join(dir, "absent-marmot")}
+			why, detail, _, ir := rn.checkLog3("package main\nfunc main() {}\n", []mode{{}}, true)
+			if ir.ran || ir.load || ir.why != "" || !strings.Contains(detail, tc.reason) {
+				t.Errorf("missing comparison reported as %+v, log %q", ir, detail)
+			}
+			if !strings.HasPrefix(why, "compile error: ") || sameSide("ssa or front end: failure")(why) || sameSide("lowering: failure")(why) {
+				t.Errorf("expected an unclassified compiler failure, got %q", why)
+			}
+		})
 	}
 }

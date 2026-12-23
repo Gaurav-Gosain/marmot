@@ -474,7 +474,8 @@ func sh(timeout time.Duration, dir string, env []string, name string, args ...st
 
 type runner struct {
 	root, mroot, work, marmot string
-	interp, std               string // -interp: the interpreter binary and its standard library
+	interp, std               string        // -interp: the interpreter binary and its standard library
+	interpTimeout             time.Duration // zero uses the default
 	mu                        sync.Mutex
 	n                         int
 	goFails                   int // programs that stock Go does not build (a generator bug)
@@ -492,7 +493,7 @@ type interpResult struct {
 
 // runInterp runs file with the interpreter and compares the run with want.
 func (rn *runner) runInterp(dir, file string, want outcome) interpResult {
-	got, bad := sh(time.Minute, dir, nil, rn.interp, "-std", rn.std, file)
+	got, bad := sh(cmp.Or(rn.interpTimeout, time.Minute), dir, nil, rn.interp, "-std", rn.std, file)
 	r := interpResult{ran: true, stdout: got.stdout, errs: got.stderr}
 	r.detail = fmt.Sprintf("== interp run: exit %d %s\n-- stdout\n%s-- stderr\n%s", got.code, bad, got.stdout, got.stderr)
 	switch {
