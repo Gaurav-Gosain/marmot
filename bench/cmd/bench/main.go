@@ -273,7 +273,7 @@ func main() {
 	setupRSS(work)
 
 	progs := discover()
-	if *realProgs {
+	if *realProgs && !*updateExp {
 		progs = append(progs, discoverReal()...)
 	}
 	if *programs != "" {
@@ -296,7 +296,7 @@ func main() {
 		return
 	}
 	if *updateExp {
-		updateExpected(progs)
+		check(updateExpected(progs))
 		return
 	}
 
@@ -483,6 +483,9 @@ func discover() []Program {
 			continue
 		}
 		src, err := os.ReadFile(filepath.Join(root, "bench", "programs", e.Name(), "main.go"))
+		if *updateExp && err != nil && !os.IsNotExist(err) {
+			check(err)
+		}
 		if err != nil {
 			continue
 		}
@@ -834,32 +837,66 @@ func strippedSize(bin string) int64 {
 	return fi.Size()
 }
 
-func updateExpected(progs []Program) {
+// Stage the selected outputs before replacing any reference. VERSION
+// records the last successful unfiltered refresh of the whole suite.
+func updateExpected(progs []Program) error {
+	if len(progs) == 0 {
+		return errors.New("no benchmark matches the selection")
+	}
 	dir := filepath.Join(root, "bench", "expected")
-	check(os.MkdirAll(dir, 0o755))
-	// VERSION names the Go that wrote the files, so a run can say when its Go is another one.
-	v, err := goVersion()
-	check(err)
-	check(os.WriteFile(filepath.Join(dir, "VERSION"), []byte(v+"\n"), 0o644))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	stage, err := os.MkdirTemp(dir, ".update-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	var files []string
 	for _, p := range progs {
 		out := filepath.Join(work, "ref-"+p.Name)
 		b := exec.Command("go", "build", "-o", out, p.Pkg)
 		b.Dir = root
 		if o, err := b.CombinedOutput(); err != nil {
-			check(fmt.Errorf("%s: %v\n%s", p.Name, err, o))
+			return fmt.Errorf("%s: %w\n%s", p.Name, err, o)
 		}
 		// Run twice: a program with nondeterministic output cannot be a benchmark.
 		t0 := time.Now()
 		a, err := runOnce(out)
-		check(err)
-		el := time.Since(t0)
-		b2, _ := runOnce(out)
-		if a != b2 {
-			check(fmt.Errorf("%s: nondeterministic output", p.Name))
+		if err != nil {
+			return fmt.Errorf("%s: first run: %w", p.Name, err)
 		}
-		check(os.WriteFile(filepath.Join(dir, p.Name+".txt"), []byte(a), 0o644))
+		el := time.Since(t0)
+		b2, err := runOnce(out)
+		if err != nil {
+			return fmt.Errorf("%s: second run: %w", p.Name, err)
+		}
+		if a != b2 {
+			return fmt.Errorf("%s: nondeterministic output", p.Name)
+		}
+		name := p.Name + ".txt"
+		if err := os.WriteFile(filepath.Join(stage, name), []byte(a), 0o644); err != nil {
+			return err
+		}
+		files = append(files, name)
 		fmt.Printf("expected %s (go %.1fs)\n", p.Name, el.Seconds())
 	}
+	if *programs == "" && *tiers == "" {
+		v, err := goVersion()
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(stage, "VERSION"), []byte(v+"\n"), 0o644); err != nil {
+			return err
+		}
+		files = append(files, "VERSION")
+	}
+	for _, name := range files {
+		if err := os.Rename(filepath.Join(stage, name), filepath.Join(dir, name)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func collectMeta(tcl []Toolchain) Meta {
