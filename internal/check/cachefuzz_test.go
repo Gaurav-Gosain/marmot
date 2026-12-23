@@ -12,7 +12,7 @@ func storeDecodeSeeds(t testing.TB) ([]byte, []byte) {
 	if err := gob.NewEncoder(&buf).Encode(&Result{}); err != nil {
 		t.Fatal(err)
 	}
-	run := buf.Bytes()
+	run := bytes.Clone(buf.Bytes())
 	buf.Reset()
 	if err := gob.NewEncoder(&buf).Encode(deadResult{Libs: []string{"x"}}); err != nil {
 		t.Fatal(err)
