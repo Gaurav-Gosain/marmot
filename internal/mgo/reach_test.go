@@ -1,6 +1,7 @@
 package mgo
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -109,5 +110,41 @@ func TestReachedFilesNoWalk(t *testing.T) {
 	}
 	if len(files) != 1 || files[0].Name != filepath.Join(root, "main"+Ext) {
 		t.Fatalf("ReachedFiles = %v, want main%s only", names(files), Ext)
+	}
+}
+
+func TestReachedFilesReadErrors(t *testing.T) {
+	for _, name := range []string{"extra.mgo", "imports.go", "sub", "go.mod"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			for file, src := range map[string]string{
+				"go.mod": "module m\n", "main.go": "package main\nfunc main() {}\n",
+				"extra.mgo":  "package main\nfunc init() { println(1) }\n",
+				"imports.go": "package main\nimport _ \"m/sub\"\n",
+			} {
+				if err := os.WriteFile(filepath.Join(root, file), []byte(src), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Mkdir(filepath.Join(root, "sub"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(root, name)
+			if err := os.Chmod(path, 0); err != nil {
+				t.Fatal(err)
+			}
+			defer os.Chmod(path, 0o755)
+			if f, err := os.Open(path); err == nil {
+				f.Close()
+				t.Skip("this user can read files with mode 000")
+			}
+			for _, pattern := range []string{".", "./...", "all"} {
+				_, err := ReachedFiles(root, []string{pattern})
+				var pe *os.PathError
+				if !errors.As(err, &pe) || pe.Path != path || !errors.Is(err, os.ErrPermission) {
+					t.Errorf("ReachedFiles(%s) = %v, want permission error for %s", pattern, err, path)
+				}
+			}
+		})
 	}
 }
