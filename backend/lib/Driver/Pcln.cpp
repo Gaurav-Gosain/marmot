@@ -20,6 +20,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <numeric>
 #include <set>
 #ifdef __APPLE__
 #include <fcntl.h>
@@ -807,9 +808,43 @@ std::string encode(Table &t, uint64_t base, uint32_t quantum, unsigned version,
     rec += full.substr(cut);
     return addStr(rec);
   };
+  // Files and inlined functions are written as varints at each use, so the
+  // most used get the smallest numbers: files by uses, and at the start of
+  // the string table the names of inlined calls by uses per byte (mallocgc
+  // and newobject are a third of them). In order of first use a name took 3
+  // bytes at most of the 250000 inlined calls of a large program. Ties keep
+  // the order of first use, so the table stays deterministic.
+  std::vector<uint32_t> fileUses(t.files.size()), fileOrder(t.files.size()), fileNo(t.files.size());
+  llvm::StringMap<uint32_t> nameUses;
+  std::vector<llvm::StringMapEntry<uint32_t> *> names;
+  for (auto &[lo, f] : t.funcs) {
+    for (auto &r : f.rows)
+      if (std::get<2>(r) < fileUses.size())
+        ++fileUses[std::get<2>(r)];
+    if (version < 3)
+      continue;
+    for (const Inline &in : f.inl) {
+      if (in.callFile < fileUses.size())
+        ++fileUses[in.callFile];
+      auto [it, fresh] = nameUses.try_emplace(in.name, 0);
+      ++it->second;
+      if (fresh)
+        names.push_back(&*it);
+    }
+  }
+  std::iota(fileOrder.begin(), fileOrder.end(), 0);
+  llvm::stable_sort(fileOrder, [&](uint32_t a, uint32_t b) { return fileUses[a] > fileUses[b]; });
+  for (uint32_t i = 0; i < fileOrder.size(); ++i)
+    fileNo[fileOrder[i]] = i;
+  llvm::stable_sort(names, [](const auto *a, const auto *b) {
+    return uint64_t(a->second) * (b->getKeyLength() + 1) > uint64_t(b->second) * (a->getKeyLength() + 1);
+  });
+  for (const auto *n : names)
+    prefixed(nm(n->getKey().str()), true);
+  auto fileOf = [&](uint32_t f) { return f < fileNo.size() ? fileNo[f] : f; };
   std::vector<uint32_t> fileRec;
-  for (const std::string &f : t.files)
-    fileRec.push_back(prefixed(f, false));
+  for (uint32_t f : fileOrder)
+    fileRec.push_back(prefixed(t.files[f], false));
 
   std::string ftab, lines, inlIdx, inl, smIdx, sm;
   uint32_t nsm = 0;
@@ -868,7 +903,7 @@ std::string encode(Table &t, uint64_t base, uint32_t quantum, unsigned version,
       for (auto &in : f.inl) {
         uvarint(inl, in.parent + 1);
         uvarint(inl, prefixed(nm(in.name), true));
-        uvarint(inl, in.callFile);
+        uvarint(inl, fileOf(in.callFile));
         uvarint(inl, in.callLine);
       }
       uvarint(inl, segs.size());
@@ -915,7 +950,7 @@ std::string encode(Table &t, uint64_t base, uint32_t quantum, unsigned version,
     uint32_t entryFile = rows.empty() ? 0 : std::get<2>(rows.front());
     uvarint(lines, rows.empty() ? 0 : rows.size() - 1);
     uvarint(lines, entryLine);
-    uvarint(lines, entryFile);
+    uvarint(lines, fileOf(entryFile));
     uint64_t pc = rows.empty() ? f.lo : std::get<0>(rows.front());
     int64_t line = entryLine;
     uint32_t file = entryFile;
@@ -926,7 +961,7 @@ std::string encode(Table &t, uint64_t base, uint32_t quantum, unsigned version,
       bool fileChange = rfile != file;
       svarint(lines, delta * 2 + (fileChange ? 1 : 0));
       if (fileChange)
-        uvarint(lines, rfile);
+        uvarint(lines, fileOf(rfile));
       pc = rpc;
       line = rline;
       file = rfile;
