@@ -147,12 +147,17 @@ func main() {
 
 func buildSigProg(t *testing.T, mainSrc string) (*ssa.Program, []*ssa.Package, map[*types.Package][]*ast.File) {
 	t.Helper()
+	srcs := append(sigSrcs[:len(sigSrcs):len(sigSrcs)], struct{ path, src string }{"main", mainSrc})
+	return buildSourceProgram(t, srcs)
+}
+
+func buildSourceProgram(t *testing.T, srcs []struct{ path, src string }) (*ssa.Program, []*ssa.Package, map[*types.Package][]*ast.File) {
+	t.Helper()
 	fset := token.NewFileSet()
 	prog := ssa.NewProgram(fset, loaderMode)
 	done := map[string]*types.Package{}
 	files := map[*types.Package][]*ast.File{}
 	var pkgs []*ssa.Package
-	srcs := append(sigSrcs[:len(sigSrcs):len(sigSrcs)], struct{ path, src string }{"main", mainSrc})
 	for _, s := range srcs {
 		f, err := parser.ParseFile(fset, s.path+".go", s.src, 0)
 		if err != nil {
