@@ -81,7 +81,8 @@ static int32_t prof_hz;
 static void prof_timer_start(rt_m *m, bool self) {
   if (__atomic_load_n(&m->prof_timer, __ATOMIC_ACQUIRE) || m->tid == 0) return;
   clockid_t cid = CLOCK_THREAD_CPUTIME_ID;
-  if (!self && (!m->thread || pthread_getcpuclockid((pthread_t)m->thread, &cid) != 0)) return;
+  void *th = self ? NULL : m_thread(m);
+  if (!self && (!th || pthread_getcpuclockid((pthread_t)th, &cid) != 0)) return;
   struct sigevent sev;
   __builtin_memset(&sev, 0, sizeof sev);
   sev.sigev_notify = SIGEV_THREAD_ID;

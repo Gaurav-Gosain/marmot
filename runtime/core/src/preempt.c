@@ -282,7 +282,7 @@ void preempt_sysmon(int64_t now) {
     if (now - p->sysmon_schedwhen < PREEMPT_SLICE || now - p->preempt_sent < PREEMPT_SLICE) continue;
     if (!work_waiting(p, now)) continue;
     rt_m *m = __atomic_load_n(&p->m, __ATOMIC_RELAXED);
-    if (!m || m->incgo > 0 || !m->thread) continue;
+    if (!m || m->incgo > 0 || !m_thread(m)) continue;
     if (!preempt_setup()) return;
     p->preempt_sent = now;
     atomic_store_explicit(&m->preempt_req, 1, memory_order_release);

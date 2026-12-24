@@ -592,7 +592,7 @@ struct rt_m {
   bool stop_sig;             // stopped by signal, between calls (sched_any_sigstop)
   uintptr_t stop_hi;         // top of the stack stop_sp is on
   struct wbuf *wbq;          // objects the write barrier shaded, not yet handed to the mark
-  void *thread;              // pthread_t
+  void *thread;              // pthread_t: atomic, see m_thread
   uint64_t fastrand;
   uintptr_t sigstack;        // alternate signal stack
   int32_t tid;               // kernel thread id (linux), for per-thread profile timers
@@ -633,6 +633,12 @@ struct rt_m {
   uint64_t tv2_ts;           // tracev2: the time of its last event
 #endif
 };
+
+// m->thread (pthread_t) is written by the M's own thread when it starts
+// (mstart, a cgo callback's new M, m0) and cleared when it exits, and other
+// threads read it to signal the M (preemption, SIGQUIT dump, profile
+// timers). Every access is atomic, and a reader loads it once.
+static inline void *m_thread(rt_m *m) { return __atomic_load_n(&m->thread, __ATOMIC_ACQUIRE); }
 
 // Current M. The thread pointer is read with volatile asm on every call, so
 // the compiler never reuses a value across a goroutine switch that moved the

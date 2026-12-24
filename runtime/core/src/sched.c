@@ -699,7 +699,7 @@ static void mstart(void *arg) {
 #ifdef RT_TSAN
   m->g0.tsan_fiber = __tsan_get_current_fiber();
 #endif
-  m->thread = THREAD_SELF();
+  __atomic_store_n(&m->thread, (void *)THREAD_SELF(), __ATOMIC_RELEASE);
   signal_init_thread(m);
   if (dit_all) {
     dit_write(true);
@@ -2050,7 +2050,7 @@ void sched_each_g(rt_g *self, bool system, void (*fn)(rt_g *g, uint32_t st, cons
 void sched_each_running_m(rt_m *self, bool system, void (*fn)(rt_m *m, rt_g *g)) {
   for (rt_m *m = __atomic_load_n(&sched.allm, __ATOMIC_ACQUIRE); m; m = m->alllink) {
     rt_g *g = __atomic_load_n(&m->curg, __ATOMIC_ACQUIRE);
-    if (m == self || !g || !m->thread || (g->system && !system)) continue;
+    if (m == self || !g || !m_thread(m) || (g->system && !system)) continue;
     if (atomic_load(&g->status) != G_RUNNING) continue;
     fn(m, g);
   }
@@ -2646,7 +2646,7 @@ static void cgo_needm(rt_m *m) {
     m->foreign = true;
     m->fastrand = rt_fastrand() | 1;
     setm(m);
-    m->thread = THREAD_SELF();
+    __atomic_store_n(&m->thread, (void *)THREAD_SELF(), __ATOMIC_RELEASE);
     signal_init_thread(m);
     void *st = os_map(G0_STACK);
     if (!st) rt_throw("cgo callback: cannot allocate a scheduler stack");
@@ -3644,7 +3644,7 @@ void sched_init(void) {
 #ifdef RT_TSAN
   m->g0.tsan_fiber = __tsan_get_current_fiber();
 #endif
-  m->thread = THREAD_SELF();
+  __atomic_store_n(&m->thread, (void *)THREAD_SELF(), __ATOMIC_RELEASE);
   m->fastrand = rt_fastrand() | 1;
   sched.mcount = 1;
   sched.allm = m;

@@ -336,7 +336,8 @@ static void sigtrap(int sig, siginfo_t *info, void *ctx) {
 #endif
 
 void signal_preempt(rt_m *m) {
-  if (m->thread) pthread_kill((pthread_t)m->thread, SIGURG);
+  void *t = m_thread(m);  // once: the M clears it when its thread exits
+  if (t) pthread_kill((pthread_t)t, SIGURG);
 }
 
 static void fault_print(const char *what, int sig, int code, uintptr_t addr, uintptr_t pc) {

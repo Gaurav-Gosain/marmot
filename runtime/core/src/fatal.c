@@ -359,7 +359,8 @@ static void dump_m(rt_m *m, rt_g *g) {
   g->dumped = 1;
   atomic_store(&quit_target, m);
   atomic_store(&quit_state, QUIT_ASKED);
-  if (pthread_kill((pthread_t)m->thread, SIGQUIT) == 0) {
+  void *t = m_thread(m);
+  if (t && pthread_kill((pthread_t)t, SIGQUIT) == 0) {
     int64_t end = os_nanotime() + 1000000000LL;
     struct timespec ms = {0, 1000000};
     while (atomic_load(&quit_state) != QUIT_DONE && (atomic_load(&quit_state) == QUIT_PRINTING || os_nanotime() < end))
