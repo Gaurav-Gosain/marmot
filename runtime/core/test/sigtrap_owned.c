@@ -10,6 +10,7 @@
 // expect-stdout: ok
 // env: MARMOT_ASYNCPREEMPT=1
 // wasm: skip (no signals)
+// tsan: skip (TSan runs a sent SIGTRAP at once, as a synchronous signal, also inside its own atomics: the handler's instrumented loads then wait for the TSan slot lock that thread holds)
 #include "rtest.h"
 #include <limits.h>
 #include <pthread.h>
