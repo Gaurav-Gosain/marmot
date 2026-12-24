@@ -260,7 +260,7 @@ Vendored at a pinned version under `tests/world` (see `tests/world/README.md`), 
 | go env runs once per variable in a build (loader) | MARMOT_FASTSTART (=0 turns it off) | on |
 | A value stored into a variable that closures capture escapes only if a load of it or a capturing closure escapes (esccapture.go) | MARMOT_ESC_CAPTURE | off |
 | Per-site itab caches for assertions to non-empty interfaces (itabcache.go) | MARMOT_ITABCACHE | off |
-| Allocation without zeroing (rtcore rt_alloc_nozero, 569d095; poison fill c8e0a15) | callers only | on |
+| Allocation without zeroing (rt_alloc_nozero in the runtime) | callers only | on |
 | API module keys of incremental dev builds (driver/stamp.go moduleKey) | MARMOT_API_KEYS=0 turns off | on |
 
 Stress modes used by the conformance runner: `gcstress` (`MARMOT_GCSTRESS=1`), `poison` (`MARMOT_POISON=1`), `lifetime` (`MARMOT_LIFETIME=all`).
@@ -270,7 +270,7 @@ Stress modes used by the conformance runner: `gcstress` (`MARMOT_GCSTRESS=1`), `
 | Target | Status | Tested |
 | --- | --- | --- |
 | darwin/arm64 | primary. Builds target the Apple M1 or later, also when the host reports a generic CPU (a macOS virtual machine). | all tiers above |
-| linux/amd64 | built and run natively on a Linux test host (scripts/linux/at.sh). Executables link with ld.lld when it is installed; `MARMOT_LD=bfd` selects GNU ld. | 748 of 755 conformance tests pass (tree `7b2c578`) |
+| linux/amd64 | built and run natively on Linux. Executables link with ld.lld when it is installed; `MARMOT_LD=bfd` selects GNU ld. | 748 of 755 conformance tests pass |
 | linux/arm64 | cross-built from linux/amd64: `marmot sysroot add -libc musl linux/arm64` once, then `marmot build -static -target linux/arm64`. A tuios built this way (`-release -static`) runs on an emulated aarch64 guest. | no tests run on arm64 in CI |
 
 ## Tools
