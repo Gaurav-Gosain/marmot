@@ -2,6 +2,13 @@
 
 #include "internal.h"
 
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#include <unistd.h>
+#define RT_TSAN_SIGNALS 1  // the runtime itself built with -fsanitize=thread
+#endif
+#endif
+
 // Lock word states.
 enum { UNLOCKED = 0, LOCKED = 1, CONTENDED = 2 };
 
@@ -23,8 +30,20 @@ static void lock_slow(_Atomic uint32_t *v) {
     cpu_relax();
   }
   // Mark contended and sleep until it is released.
-  while (atomic_exchange_explicit(v, CONTENDED, memory_order_acquire) != UNLOCKED)
+  while (atomic_exchange_explicit(v, CONTENDED, memory_order_acquire) != UNLOCKED) {
+#if RT_TSAN_SIGNALS
+    // A worldsema waiter sleeps here with its P running, and the stop of
+    // the world stops it with a signal (sigurg). TSan defers a signal that
+    // arrives outside an intercepted call, and the futex wait is a raw
+    // syscall: the signal waited for the release and the release for the
+    // stop, so a TSan run hung. Wake every millisecond and make one
+    // intercepted blocking call, which runs the deferred handlers.
+    os_futex_wait(v, CONTENDED, 1000000);
+    usleep(0);
+#else
     os_futex_wait(v, CONTENDED, -1);
+#endif
+  }
 }
 
 INLINE void lock_word(_Atomic uint32_t *v) {
