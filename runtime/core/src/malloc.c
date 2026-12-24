@@ -33,8 +33,10 @@ RT_DATA _Atomic uint64_t heap_live;
 #if RT_OS_DARWIN
 bool rt_madv_reuse;  // unless MARMOT_MADV_REUSE=0 (os_reuse)
 #endif
-RT_DATA uint64_t heap_sys, heap_released;
-RT_DATA uint64_t heap_inuse;  // bytes of spans that hold objects (gc's HeapInuse), under heap_lock
+// Written under heap_lock, read without it by sysmon (gc_idle_wanted) and
+// rt_gc_stats: atomic, as heap_live.
+RT_DATA _Atomic uint64_t heap_sys, heap_released;
+RT_DATA _Atomic uint64_t heap_inuse;  // bytes of spans that hold objects (gc's HeapInuse)
 RT_DATA _Atomic uint64_t stat_mallocs, stat_total_alloc, stat_frees;
 RT_DATA uint64_t next_gc = 4 << 20;
 RT_DATA uint64_t gc_trigger = 4 << 20;  // heap_live that starts a cycle (next_gc unless marking is concurrent)

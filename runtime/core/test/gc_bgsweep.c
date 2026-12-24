@@ -17,7 +17,7 @@ const uint8_t rt_wb_kind = RT_WB_FLAG;
 extern _Atomic int32_t gc_sweep_hold;
 extern _Atomic _Bool sweep_deferred;
 extern _Atomic uint64_t heap_live;
-extern uint64_t heap_inuse, heap_sys;
+extern _Atomic uint64_t heap_inuse, heap_sys;
 
 #define NLIVE 10000
 #define OBJ 64
