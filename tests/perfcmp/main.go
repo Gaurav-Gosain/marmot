@@ -6,7 +6,10 @@
 //	go run ./tests/perfcmp -a ROOT_BEFORE -b ROOT_AFTER
 //	go run ./tests/perfcmp -a ROOT -b ROOT -b-env MARMOT_TIER0_MIR=1 -modes dev
 //
-// Each program is built once per side and mode, then run -runs times with
+// Each program is built once per side and mode. One untimed run per side
+// checks stdout followed by stderr against the other side and, when present,
+// bench/expected. A mismatch fails the program and skips its timed runs.
+// Each passing program then runs -runs times with
 // the sides alternating (A B, B A, ...) so drift in machine load hits both.
 // A line is WORSE when B is slower than A by more than 2% in wall or CPU
 // time, or uses more than 3% more memory; the geomean line gives the
@@ -253,7 +256,7 @@ func main() {
 		ok    bool
 	}
 	builds := make([][]built, len(modes))
-	buildFails := make([][]string, len(modes))
+	failRows := make([][]string, len(modes))
 	for mi, mode := range modes {
 		bs := make([]built, len(progs))
 		for k, p := range progs {
@@ -261,7 +264,7 @@ func main() {
 			for i, s := range sides {
 				bin, _, err := build(s, p, mode, work)
 				if err != nil {
-					buildFails[mi] = append(buildFails[mi], fmt.Sprintf("%-12s build %s failed: %v", p.name, s.label, err))
+					failRows[mi] = append(failRows[mi], fmt.Sprintf("%-12s build %s failed: %v", p.name, s.label, err))
 					o.failed = append(o.failed, fmt.Sprintf("%s %s: build %s failed", p.name, mode, s.label))
 					bs[k].ok = false
 					break
@@ -269,6 +272,25 @@ func main() {
 				bs[k].bins[i] = bin
 				if st, err := os.Stat(bin); err == nil {
 					bs[k].sizes[i] = st.Size()
+				}
+			}
+			if !bs[k].ok {
+				continue
+			}
+			if err := checkOutput(repo, p, sides, bs[k].bins); err != nil {
+				failRows[mi] = append(failRows[mi], fmt.Sprintf("%-12s FAILED %v", p.name, err))
+				o.failed = append(o.failed, fmt.Sprintf("%s %s: output check failed", p.name, mode))
+				bs[k].ok = false
+				continue
+			}
+			// The output check warmed these files. Give timing fresh copies
+			// just as for a build without an output check.
+			for i, bin := range bs[k].bins {
+				if err := freshCopy(bin); err != nil {
+					failRows[mi] = append(failRows[mi], fmt.Sprintf("%-12s build %s failed: fresh copy of %s: %v", p.name, sides[i].label, bin, err))
+					o.failed = append(o.failed, fmt.Sprintf("%s %s: build %s failed", p.name, mode, sides[i].label))
+					bs[k].ok = false
+					break
 				}
 			}
 		}
@@ -335,7 +357,7 @@ func main() {
 		var blind []string           // programs with fewer than 4 runs a side: no noise of their own
 		lost0 := countersLost.Load()
 		if n == 1 {
-			for _, l := range buildFails[mi] {
+			for _, l := range failRows[mi] {
 				fmt.Println(l)
 			}
 		}
@@ -1122,9 +1144,6 @@ func build(s side, p program, mode, work string) (string, time.Duration, error) 
 			fmt.Printf("bincache: no key for %s %s %s (%v): building\n", p.name, mode, s.label, err)
 		} else if ok, err := cacheGet(*flBinCache, k, bin); err == nil && ok {
 			fmt.Printf("bincache: %s %s %s from %s\n", p.name, mode, s.label, k)
-			if err := freshCopy(bin); err != nil {
-				return "", 0, fmt.Errorf("fresh copy of %s: %v", bin, err)
-			}
 			return bin, 0, nil
 		} else {
 			key = k
@@ -1141,18 +1160,19 @@ func build(s side, p program, mode, work string) (string, time.Duration, error) 
 			fmt.Printf("bincache: keeping %s %s %s failed: %v\n", p.name, mode, s.label, err)
 		}
 	}
-	if err := freshCopy(bin); err != nil {
-		return "", 0, fmt.Errorf("fresh copy of %s: %v", bin, err)
-	}
 	return bin, d, nil
 }
 
-func runOnce(s side, p program, bin string) (sample, error) {
+func programCommand(s side, p program, bin string) *exec.Cmd {
 	name, args := progArgv(p, bin)
 	cmd := exec.Command(name, args...)
 	cmd.Dir = p.dir
 	cmd.Env = append(os.Environ(), s.env...)
-	cmd.Stdout, cmd.Stderr = nil, nil
+	return cmd
+}
+
+func runOnce(s side, p program, bin string) (sample, error) {
+	cmd := programCommand(s, p, bin)
 	// The counters count the child through inherit: open them on this thread, fork
 	// from it, and keep it locked until the child is reaped. Without counters
 	// (no perf, or not Linux) cycles and llc stay 0 and the LLC check is off.

@@ -88,3 +88,24 @@ chmod +x "$3"
 		})
 	}
 }
+
+func TestCompareOutput(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want []byte
+		diff string
+	}{
+		{"ok", "ok", nil, ""},
+		{"ok\n", "ok\n", []byte("ok\n"), ""},
+		{"ok\n", "ok", nil, `line 1, A "ok\n", B "ok"`},
+		{"ok\n", "ok\n\n", nil, `line 2, A <EOF>, B "\n"`},
+		{"x", "x", []byte{}, `line 1, B "x", expected <EOF>`},
+		{"x", "y", []byte("y"), `line 1, A "x", expected "y"`},
+		{"\xff", "\xfe", nil, `line 1, A "\xff", B "\xfe"`},
+	} {
+		err := compareOutput([2]string{tc.a, tc.b}, tc.want)
+		if tc.diff == "" && err != nil || tc.diff != "" && (err == nil || !strings.Contains(err.Error(), tc.diff)) {
+			t.Errorf("A %q B %q reference %q: got %v, want difference %q", tc.a, tc.b, tc.want, err, tc.diff)
+		}
+	}
+}
