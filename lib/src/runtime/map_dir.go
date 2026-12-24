@@ -422,8 +422,16 @@ func zeroFor(t *_type) unsafe.Pointer {
 	if t.size <= maxZero {
 		return unsafe.Pointer(&zeroVal[0])
 	}
-	return mallocgc(t.size, t)
+	return newZero(t)
 }
+
+// newZero is zeroFor for a large type. It is a call of its own, mapaccess1 and
+// mapaccess2 read the element type once, and a nil map and a missing key share
+// one zeroFor: anything larger is over the size that -release inlines (at -O 2
+// by a few instructions), and then each lookup is a call.
+//
+//go:noinline
+func newZero(t *_type) unsafe.Pointer { return mallocgc(t.size, t) }
 
 // mapaccess1 implements v := m[k]. It never returns nil: a missing key
 // yields a pointer to a zero value that must not be written.
@@ -431,14 +439,13 @@ func mapaccess1(t *maptype, m *hmap, key unsafe.Pointer) unsafe.Pointer {
 	if raceenabled && m != nil {
 		raceReadAddr(unsafe.Pointer(m))
 	}
+	elem := t.elem
 	if m == nil {
 		mapNilHashCheck(t, key)
-		return zeroFor(t.elem)
-	}
-	if e := m.lookup(key); e != nil {
+	} else if e := m.lookup(key); e != nil {
 		return e
 	}
-	return zeroFor(t.elem)
+	return zeroFor(elem)
 }
 
 // mapaccess2 implements v, ok := m[k].
@@ -446,23 +453,28 @@ func mapaccess2(t *maptype, m *hmap, key unsafe.Pointer) (unsafe.Pointer, bool) 
 	if raceenabled && m != nil {
 		raceReadAddr(unsafe.Pointer(m))
 	}
+	elem := t.elem
 	if m == nil {
 		mapNilHashCheck(t, key)
-		return zeroFor(t.elem), false
-	}
-	if e := m.lookup(key); e != nil {
+	} else if e := m.lookup(key); e != nil {
 		return e, true
 	}
-	return zeroFor(t.elem), false
+	return zeroFor(elem), false
 }
 
 // mapNilHashCheck panics for unhashable interface keys used on a nil map,
 // as the gc runtime does.
 func mapNilHashCheck(t *maptype, key unsafe.Pointer) {
-	if t.key.kind == kindInterface {
-		typehash(t.key, key, 0)
+	if k := t.key; k.kind == kindInterface {
+		nilHash(k, key)
 	}
 }
+
+// nilHash hashes a key only to panic for an unhashable one. It is a call of
+// its own, as newZero is, to keep mapaccess1 and mapaccess2 small.
+//
+//go:noinline
+func nilHash(k *_type, key unsafe.Pointer) { typehash(k, key, 0) }
 
 // ---- tables and the directory ----
 
