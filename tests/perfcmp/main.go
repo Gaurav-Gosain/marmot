@@ -1481,7 +1481,7 @@ func healLock() {
 
 // settle waits, at most 5 minutes, until the 1 minute load average is below a quarter of
 // the CPUs, so the timing does not start inside the load of perfcmp's own builds.
-func settle() {
+var settle = func() {
 	limit := float64(runtime.NumCPU()) / 4
 	end := time.Now().Add(5 * time.Minute)
 	if l := load1(); l >= limit {
