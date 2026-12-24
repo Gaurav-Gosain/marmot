@@ -132,9 +132,10 @@ static void timer_add(rt_timer *t) {
   heap_add(t);
   t->state = T_PENDING;
   bool first = theap[0] == t;
+  int64_t when = t->when;  // read under tlock: once it is unlocked the timer can fire and be re-armed
   update_next();
   spin_unlock(&tlock);
-  if (first) sched_timer_added(t->when);
+  if (first) sched_timer_added(when);
 }
 
 static void tlock_unlock(void *unused) { spin_unlock(&tlock); }
@@ -350,7 +351,7 @@ RT_API void *rt_timer_reset(void *h, int64_t when, void (*fn)(void *, uintptr_t)
       timer_frames(t, __builtin_frame_address(0));
     }
   }
-  if (first) sched_timer_added(t->when);
+  if (first) sched_timer_added(when);  // the argument: t can fire and be re-armed once tlock is unlocked
   return t;
 }
 
