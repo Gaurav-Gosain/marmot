@@ -680,7 +680,10 @@ typedef struct schedt {
   int32_t nmsys;              // Ms not counted for deadlock (sysmon)
   int32_t nmidlelocked;       // Ms asleep until their locked goroutine runs (lockedm_wait)
   rt_m *allm;
-  rt_p *allp[256];           // MAXPROCS
+  // MAXPROCS. Each slot is atomic: procs_set swaps two slots with the
+  // world stopped, and sysmon (retake), the watchdog (sched_progress) and
+  // Ms without a P read them without sched.lock.
+  rt_p *_Atomic allp[256];
   _Atomic int32_t nallp;      // allocated Ps
   _Atomic int32_t nprocs;     // GOMAXPROCS
   rt_m *_Atomic timer_m;      // idle M sleeping until the next timer
