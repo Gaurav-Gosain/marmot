@@ -1,0 +1,26 @@
+op nil unhashable recovered: assignment to entry in nil map
+inc nil unhashable recovered: assignment to entry in nil map
+op unhashable recovered: runtime error: hash of unhashable type []int
+len 0
+op div recovered: runtime error: integer divide by zero
+len after op div 0
+two div recovered: runtime error: integer divide by zero
+len after two div 0
+op div nil recovered: runtime error: integer divide by zero
+two div nil recovered: runtime error: integer divide by zero
+op call nil recovered: f
+op call recovered: f
+len after op call 0
+op shift recovered: runtime error: negative shift amount
+len after op shift 1
+op shift nil recovered: assignment to entry in nil map
+op rem recovered: runtime error: integer divide by zero
+len after op rem 1
+float div 1 NaN
+op ushift nil recovered: assignment to entry in nil map
+write 101 delete 1 2
+grow 8 199 200
+str ab 1
+nan 3 2
+nil nan recovered: assignment to entry in nil map
+nil str recovered: assignment to entry in nil map

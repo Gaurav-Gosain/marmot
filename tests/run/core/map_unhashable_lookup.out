@@ -1,0 +1,5 @@
+two nil recovered: hash of unhashable type: []int
+two empty recovered: hash of unhashable type: []int
+read nil recovered: hash of unhashable type: []int
+read empty recovered: hash of unhashable type: []int
+len 0

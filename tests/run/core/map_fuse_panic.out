@@ -1,0 +1,13 @@
+iface recovered: runtime error: comparing uncomparable type []int
+array recovered: runtime error: comparing uncomparable type []int
+struct recovered: runtime error: comparing uncomparable type map[int]int
+len after panics 0
+nil iface recovered: runtime error: comparing uncomparable type []int
+nil plain recovered: assignment to entry in nil map
+nil key recovered: assignment to entry in nil map
+key recovered: runtime error: hash of unhashable type []int
+len after key 0
+true false 2
+p 18
+x 2
+nan entries 2
