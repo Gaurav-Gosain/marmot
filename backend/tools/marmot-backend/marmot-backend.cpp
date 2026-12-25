@@ -137,6 +137,10 @@ static cl::opt<std::string> tier1Spool(
     cl::desc("-tier0 batch: spool the modules it compiles in DIR for background tier 1 and use "
              "the -O2 objects tier 1 cached (needs -cache-dir)"),
     cl::value_desc("DIR"));
+static cl::opt<bool> tier1SpoolCached(
+    "tier1-spool-cached",
+    cl::desc("-tier1-spool: also spool the modules whose tier0 objects come from the cache and that "
+             "have no -O2 object yet"));
 static cl::opt<bool> tier1Run(
     "tier1-run",
     cl::desc("Background tier 1: compile the modules of -tier1-spool at -O2 into -cache-dir, at "
@@ -298,7 +302,7 @@ static std::string optionKey(int argc, char **argv) {
       continue;
     StringRef name = t.ltrim('-').split('=').first;
     if (takesValue(name) || name == "time" || name == "prepare-only" || name == "serve" ||
-        name == "tier1-run") {
+        name == "tier1-run" || name == "tier1-spool-cached") {
       if (takesValue(name) && !t.contains('=') && i + 1 < toks.size())
         ++i;
       continue;
@@ -367,6 +371,7 @@ int main(int argc, char **argv) {
   opts.prepareOnly = prepareOnly;
   if (tier0 && !cacheDir.empty())
     opts.tier1Spool = tier1Spool;
+  opts.tier1SpoolCached = tier1SpoolCached;
   if (prepareOnly && (batchFile.empty() || cacheDir.empty())) {
     errs() << "marmot-backend: -prepare-only needs -batch and -cache-dir\n";
     return 1;

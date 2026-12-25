@@ -24,6 +24,8 @@ const tier1Default = true
 // MARMOT_TIER1=1 turns it on, MARMOT_TIER1=0 off. MARMOT_TIER1=sync is
 // on, and the build waits for the runner (tests: every later build of a
 // test run links the -O2 objects of the packages earlier builds compiled).
+// sync also compiles the packages that are in the cache at tier0 only
+// (tier1Sync).
 func (b *build) tier1() bool {
 	if !b.tier0() || b.cfg.NoCache || !b.haveBackend() {
 		return false
@@ -36,6 +38,12 @@ func (b *build) tier1() bool {
 	}
 	return tier1Default
 }
+
+// tier1Sync reports MARMOT_TIER1=sync. Its builds also spool the modules
+// whose tier0 objects come from the cache, so that install-std gives every
+// std package an -O2 object, also after a build with MARMOT_TIER1=0. Other
+// builds spool only what they compile: a warm build adds no work.
+func tier1Sync() bool { return os.Getenv("MARMOT_TIER1") == "sync" }
 
 func (b *build) tier1Spool() string {
 	return filepath.Join(cacheDir(b.cfg.Root), "tier1")
@@ -71,7 +79,7 @@ func (b *build) startTier1() {
 		b.logf("tier1: %v", err)
 		return
 	}
-	if os.Getenv("MARMOT_TIER1") == "sync" {
+	if tier1Sync() {
 		if err := cmd.Wait(); err != nil {
 			b.logf("tier1: %v", err)
 		}

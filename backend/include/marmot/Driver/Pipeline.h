@@ -68,6 +68,9 @@ struct CompileOptions {
   // tier0 batch: spool the modules it compiles here for background tier 1
   // (runTier1) and use the -O2 objects tier 1 cached.
   std::string tier1Spool;
+  // Spool a module on a tier0 cache hit too, when tier 1 has no object of it.
+  // By default only compiled modules are spooled, so a warm build adds no work.
+  bool tier1SpoolCached = false;
   bool prepareOnly = false;    // batch: fill the cache (phase 1 for -wpo), write no outputs
   bool gpuStrict = false;      // -gpu-strict: a kernel func that cannot compile to PTX fails the build
   std::string gpuLibdevice;    // -gpu-libdevice=PATH (-gpu=fast): kernel math runs libdevice's code

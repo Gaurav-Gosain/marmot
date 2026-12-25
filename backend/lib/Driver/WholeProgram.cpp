@@ -1652,8 +1652,9 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
   if (const char *e = std::getenv("MARMOT_PARSE_THREADS"))
     parseCap = std::max(1, std::atoi(e));
   std::atomic<unsigned> busy{0};
-  // Background tier 1: every module compiled here is linked (copied if
-  // that fails) into the spool as KEY.mlir with KEY.fp: the hash of the
+  // Background tier 1: every module compiled here (with tier1SpoolCached,
+  // also every module that has only tier0 objects in the cache) is linked
+  // (copied if that fails) into the spool as KEY.mlir with KEY.fp: the hash of the
   // options it was compiled with, a space, and the hash of the module text.
   // The text hash makes the spool self-checking: a module whose bytes
   // changed after the spool (a flipped byte that still parses) would give a
@@ -1752,6 +1753,8 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
           writePcln(rest, pc2);
         }
         writeParts(bool(obj2));
+        if (tier1 && opts.tier1SpoolCached && !opts.prepareOnly)
+          spoolTier1(j.in, t1Key);
         return;
       }
     }

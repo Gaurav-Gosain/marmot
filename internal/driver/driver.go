@@ -1164,6 +1164,9 @@ func (b *build) backendArgs(emitKind, batch string) []string {
 		args = append(args, "-cache-dir", filepath.Join(b.cfg.Root, "build", "cache", "backend"))
 		if b.tier1() {
 			args = append(args, "-tier1-spool", b.tier1Spool())
+			if tier1Sync() {
+				args = append(args, "-tier1-spool-cached")
+			}
 		}
 	}
 	if b.rtBitcode != "" {
