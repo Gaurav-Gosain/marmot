@@ -38,7 +38,8 @@ import (
 // Other transforms where a wrong analysis changes behavior, same
 // switches and default:
 //
-//	MARMOT_MAPFUSE       v := m[k]; ...; m[k] = w as one mapassign
+//	MARMOT_MAPFUSE       v := m[k]; ...; m[k] = w as one mapassign (m[k] op= x is
+//	                     one mapassign in every build, as in gc: mapfuse.go)
 //	MARMOT_APPENDMAKE    append(s, make([]T, n)...) without the temporary; on by
 //	                     default, =0 turns it off
 //	MARMOT_DEFERELIDE    open-coded defers without the _defer record when

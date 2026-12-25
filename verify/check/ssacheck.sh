@@ -86,14 +86,12 @@ sums=$(awk '{for (i = 3; i <= NF; i++) { split($i, a, "="); s[a[1]] += a[2] }} E
 # A checker that checked nothing over the whole corpus did not run (MARMOT_PASSCHECK lost on the
 # way, or a hook removed): that is a failure, not "0 rejects".
 # Every counter of the log is in one of two lists: a new counter must be added to one of them.
-must="escape noptr bigval bigread defer roconv deadinit deferelide staticload maplit appendmake buf"
-# may be 0: escape_skipped counts decisions the checker could not check; byvalue, region and
-# mapfuse count the decisions of switches that are off by default (MARMOT_BYVALUE,
-# MARMOT_REGIONS, MARMOT_MAPFUSE). A run with MARMOT_REGIONS=1 or MARMOT_MAPFUSE=1 (or
-# MARMOT_LIFETIME=all) must check some of that switch's decisions.
+must="escape noptr bigval bigread defer roconv deadinit deferelide staticload maplit appendmake buf mapfuse"
+# may be 0: escape_skipped counts decisions the checker could not check; byvalue and region
+# count the decisions of switches that are off by default (MARMOT_BYVALUE, MARMOT_REGIONS). A
+# run with MARMOT_REGIONS=1 (or MARMOT_LIFETIME=all) must check some region calls.
 may="escape_skipped byvalue"
 if [ "${MARMOT_LIFETIME:-}" = all ] || [ "${MARMOT_REGIONS:-}" = 1 ]; then must="$must region"; else may="$may region"; fi
-if [ "${MARMOT_LIFETIME:-}" = all ] || [ "${MARMOT_MAPFUSE:-}" = 1 ]; then must="$must mapfuse"; else may="$may mapfuse"; fi
 for k in $must; do
 	case " $sums" in *" $k="[1-9]*) ;; *) echo "ssacheck: the $k checker checked nothing"; st=2 ;; esac
 done

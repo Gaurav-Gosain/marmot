@@ -12,19 +12,33 @@ import (
 
 // Map read-modify-write fusion. For
 //
-//	v := m[k]; ...; m[k] = w        (m[k] op= x, m[k]++)
+//	m[k] op= x, m[k]++              (always: gc's order)
+//	v := m[k]; ...; m[k] = w        (MARMOT_MAPFUSE)
 //
 // in one block, where everything between the lookup and the update is
 // arithmetic that cannot panic (no calls, loads, stores, divisions or
 // conversions that can fail), the lookup becomes one mapassign that
 // returns the slot (inserting the zero value when k is missing, which is
 // what the lookup would have read), and the update stores to that slot.
-// Nothing runs between that could observe the early insertion: the only
-// difference is a nil map, which now panics at the lookup instead of at
-// the update, with nothing observable in between.
+//
+// gc compiles m[k] op= x as one mapassign when op cannot panic (for / and %
+// it reads, divides, then assigns; a shift by a negative count panics after
+// the assignment), so the nil map check and the key's hash
+// come in the assignment's order: a nil map panics with the assignment's
+// message, also for a key of an unhashable dynamic type. go/ssa gives the
+// read and the write of one op= the same position (the '['); x is evaluated
+// before the read. In the two-statement form the only difference is a nil map, which panics at the lookup
+// instead of at the update, with nothing observable in between.
+// verify/ssacheck mapfuse.go checks each fusion.
+
+// opAssign reports whether l and u are the read and the write of one
+// m[k] op= x or m[k]++.
+func opAssign(l *ssa.Lookup, u *ssa.MapUpdate) bool {
+	return l.Pos().IsValid() && l.Pos() == u.Pos()
+}
 
 func (f *funcGen) findMapFusions() {
-	if !optMapFuse || os.Getenv("MARMOT_NO_MAPFUSE") != "" || f.safe(famMapFuse) {
+	if os.Getenv("MARMOT_NO_MAPFUSE") != "" || f.safe(famMapFuse) {
 		return
 	}
 	for _, b := range f.fn.Blocks {
@@ -36,13 +50,15 @@ func (f *funcGen) findMapFusions() {
 			if _, isMap := l.X.Type().Underlying().(*types.Map); !isMap || f.sunk[l] {
 				continue
 			}
+			signedShift := false // a shift by a signed count runs between: only m[k] op= x
 			for k := i + 1; k < len(b.Instrs); k++ {
 				x := b.Instrs[k]
 				if len(f.sinkBefore[x]) > 0 || f.sunk[x] || f.skipInstr[x] {
 					break
 				}
 				if u, ok := x.(*ssa.MapUpdate); ok {
-					if u.Map == l.X && sameKey(u.Key, l.Index) {
+					if u.Map == l.X && sameKey(u.Key, l.Index) &&
+						(opAssign(l, u) || optMapFuse && !signedShift) {
 						if f.fuseLookup == nil {
 							f.fuseLookup = map[*ssa.Lookup]*ssa.MapUpdate{}
 							f.fuseSlot = map[*ssa.MapUpdate]string{}
@@ -53,6 +69,11 @@ func (f *funcGen) findMapFusions() {
 					break
 				}
 				if !cannotPanic(x) {
+					if isSignedShift(x) {
+						// gc's m[k] <<= s assigns first, then panics for a negative s
+						signedShift = true
+						continue
+					}
 					break
 				}
 			}
@@ -67,6 +88,11 @@ func sameKey(a, b ssa.Value) bool {
 	ca, ok1 := a.(*ssa.Const)
 	cb, ok2 := b.(*ssa.Const)
 	return ok1 && ok2 && types.Identical(ca.Type(), cb.Type()) && ca.Value != nil && cb.Value != nil && ca.Value.ExactString() == cb.Value.ExactString()
+}
+
+func isSignedShift(x ssa.Instruction) bool {
+	y, ok := x.(*ssa.BinOp)
+	return ok && (y.Op == token.SHL || y.Op == token.SHR) && !cannotPanic(x)
 }
 
 // cannotPanic reports whether x has no side effects and cannot panic.
