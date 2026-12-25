@@ -1,8 +1,9 @@
 package ssacheck
 
-// Map read-modify-write fusion (internal/codegen mapfuse.go, MARMOT_MAPFUSE): for
+// Map read-modify-write fusion (internal/codegen mapfuse.go): for
 //
-//	v := m[k]; ...; m[k] = w        (m[k] op= x, m[k]++)
+//	m[k] op= x, m[k]++              (every build: gc's order)
+//	v := m[k]; ...; m[k] = w        (MARMOT_MAPFUSE)
 //
 // the lookup becomes one mapassign that inserts k with the zero value when it is missing and
 // returns its slot, and the update stores w through that slot. The insertion then happens at
@@ -31,10 +32,16 @@ package ssacheck
 //	between   every instruction between l and u, DebugRefs aside, is pure and cannot panic:
 //	          arithmetic other than integer division and remainder (gc reads, divides,
 //	          then assigns) and shifts by a signed count (allowed in m[k] op= x: gc
-//	          assigns, then the shift panics), comparisons of values whose comparison reaches no interface (an
-//	          interface, or an array or struct that holds one, can hold an uncomparable
-//	          dynamic type), negation and complement, conversions between basic types other
-//	          than strings, ChangeType, Extract and Field
+//	          assigns, then the shift panics), comparisons of values whose comparison
+//	          reaches no interface (an interface, or an array or struct that holds one,
+//	          can hold an uncomparable dynamic type), negation and complement, conversions
+//	          between basic types other than strings, ChangeType, Extract and Field
+//
+// A string + between the two allocates, so a collection can run while only the slot pointer
+// holds the map's memory. The slot points into the middle of the map's slot array: the stack
+// scan keeps the array live from it (runtime/core gc.c find_object takes interior pointers),
+// and a precise frame record must keep it too. A concatenation that is too long throws in gc
+// (runtime/string.go), so its order against the insertion cannot be seen.
 //
 // tests/run/core/map_fuse_panic.go and map_opassign_order.go hold gc's output for each case.
 
