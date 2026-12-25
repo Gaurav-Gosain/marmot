@@ -27,7 +27,9 @@ import (
 // come in the assignment's order: a nil map panics with the assignment's
 // message, also for a key of an unhashable dynamic type. go/ssa gives the
 // read and the write of one op= the same position (the '['); x is evaluated
-// before the read. In the two-statement form the only difference is a nil map, which panics at the lookup
+// before the read. In the two-statement form the lookup hashes the key
+// first, so it is fused only with a key type that holds no interface;
+// otherwise the only difference is a nil map, which panics at the lookup
 // instead of at the update, with nothing observable in between.
 // verify/ssacheck mapfuse.go checks each fusion.
 
@@ -58,7 +60,7 @@ func (f *funcGen) findMapFusions() {
 				}
 				if u, ok := x.(*ssa.MapUpdate); ok {
 					if u.Map == l.X && sameKey(u.Key, l.Index) &&
-						(opAssign(l, u) || optMapFuse && !signedShift) {
+						(opAssign(l, u) || optMapFuse && !signedShift && !containsInterface(mapTypeOf(l.X.Type()).Key(), 0)) {
 						if f.fuseLookup == nil {
 							f.fuseLookup = map[*ssa.Lookup]*ssa.MapUpdate{}
 							f.fuseSlot = map[*ssa.MapUpdate]string{}
