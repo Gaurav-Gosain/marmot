@@ -21,6 +21,10 @@ package model
 // Re-read at 9c608f07 (findrunnable): the change is in the retired-P path (GOMAXPROCS shrank,
 // 1eafe4b0); one P that is never retired does not reach it.
 
+// Re-read for the deadline read under tlock (rt_timer_reset): the reset passes
+// sched_timer_added its when argument, the deadline its critical section set, as the model's
+// reset does; timerq_test.go checks that value with the late read of t->when as a mutant.
+
 // Re-read for the timer wake change (timers_check, timerproc): the new flags only decide whether
 // a readied goroutine wakes another P; with one P, none is idle either way.
 

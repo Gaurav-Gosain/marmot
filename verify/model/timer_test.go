@@ -18,6 +18,11 @@ package model
 // Checked: from every reachable state some M can still run the timer. Mutants: no wakep when
 // there is no timer M, and the wakep skip without the park condition, both lose the timer.
 
+// Re-read for the deadline read under tlock (timer_add): timer_add passes sched_timer_added the
+// deadline it read before the unlock. Here one timer is added once and nothing writes its
+// deadline again, so the two reads agree; timerq_test.go checks the deadline a notify passes
+// against a sleep that re-arms the timer, with the late read as a mutant.
+
 // Re-read at 9c608f07 (findrunnable): the change is in the retired-P path (GOMAXPROCS shrank,
 // 1eafe4b0), which this model does not reach.
 

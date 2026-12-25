@@ -47,6 +47,10 @@ package model
 // Re-read for the finalizer order change (gc_collect_body): as in gcconc_test.go, only the
 // finalizer marking moved, inside the mark phase; no stop or card step changed.
 
+// Re-read for the atomic m->thread (preempt_sysmon): the M's thread is now loaded once,
+// atomically (m_thread), and an M without one gets no request, as before: a request not sent, a run
+// the model already has. The allp slot it reads is atomic too; the model has a fixed set of Ps.
+
 // Re-read for the deferred sweep (gc_collect_body): the first stop, its signal-stop retries and
 // the fallback for an asynchronously parked goroutine are unchanged; the sweep after the
 // second stop has no stop of its own.

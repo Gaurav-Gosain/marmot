@@ -69,7 +69,7 @@ model/gcconc_test.go runtime/core/src/sched.c rt_safepoint 1624762b61bb9ca4 pp
 model/gcconc_test.go runtime/core/src/signal.c sigurg ae23cbaf5dbe6a93
 
 model/preempt_test.go runtime/core/src/preempt.c preempt_signal 73dc9fb3d674a9ae pp
-model/preempt_test.go runtime/core/src/preempt.c preempt_sysmon cb24b8138699ec53 pp
+model/preempt_test.go runtime/core/src/preempt.c preempt_sysmon 823863c9b11715d1 pp
 model/preempt_test.go runtime/core/src/preempt.c rt_preempt_park e5b53f84e6e7c0a1
 model/preempt_test.go runtime/core/src/preempt.c preempt_trap d2792d8714d1e529 pp
 model/preempt_test.go runtime/core/src/sched.c sched_any_async_parked 3889d9c225364f95
@@ -80,7 +80,7 @@ model/preempt_test.go runtime/core/src/gc.c gc_collect_body efa0304489e43ebc pp
 model/preempt_test.go runtime/core/src/preempt.c preempt_kept 094f6df7bec5d048 pp
 model/preempt_test.go runtime/core/src/preempt.c refuse 6fdd45a8b258bb9d
 
-model/timer_test.go runtime/core/src/timer.c timer_add 2c6ee16ab5b4fe46
+model/timer_test.go runtime/core/src/timer.c timer_add 66e1db77a4d11985
 model/timer_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526
 model/timer_test.go runtime/core/src/sched.c findrunnable e77175571c0da8a8
 model/timer_test.go runtime/core/src/sched.c wakep cc864a32203c9a5f
@@ -90,17 +90,20 @@ model/timerq_test.go runtime/core/src/timer.c siftup cef8fcb406795d17
 model/timerq_test.go runtime/core/src/timer.c siftdown 4bf03f74988d80b7
 model/timerq_test.go runtime/core/src/timer.c heap_add fd700e00e5bcda00
 model/timerq_test.go runtime/core/src/timer.c heap_remove e6d1df9b80f1ea64
-model/timerq_test.go runtime/core/src/timer.c timer_add 2c6ee16ab5b4fe46
+model/timerq_test.go runtime/core/src/timer.c timer_add 66e1db77a4d11985
 model/timerq_test.go runtime/core/src/timer.c timerproc 656bd30abd3ae35d
 model/timerq_test.go runtime/core/src/timer.c timers_check eb654dc13624dcd3
 model/timerq_test.go runtime/core/src/timer.c rt_timer_new_stopped 026e1104443bd54d
 model/timerq_test.go runtime/core/src/timer.c rt_timer_start ba8c609bd4543c37
-model/timerq_test.go runtime/core/src/timer.c rt_timer_reset 1ab64799fedd4d40
+model/timerq_test.go runtime/core/src/timer.c rt_timer_reset ac33e1caa6e7cc6e
+model/timerq_test.go runtime/core/src/timer.c rt_sleep 1ea4609c57e934d3
+model/timerq_test.go runtime/core/src/timer.c sleep_park 953f3de436566eb8
+model/timerq_test.go runtime/core/src/timer.c sleep_wake 8d8e0c779f6b8f8d
 model/timerq_test.go runtime/core/src/timer.c rt_timer_stop 652ff1f2ac8fb2f7
 
 model/timer1p_test.go runtime/core/src/timer.c timers_check eb654dc13624dcd3
 model/timer1p_test.go runtime/core/src/timer.c timerproc 656bd30abd3ae35d
-model/timer1p_test.go runtime/core/src/timer.c rt_timer_reset 1ab64799fedd4d40
+model/timer1p_test.go runtime/core/src/timer.c rt_timer_reset ac33e1caa6e7cc6e
 model/timer1p_test.go lib/src/runtime/time.go timerFire 3eeac7d010421361
 model/timer1p_test.go runtime/core/src/sched.c sched_timer_added d532df24532a9526
 model/timer1p_test.go runtime/core/src/sched.c findrunnable e77175571c0da8a8

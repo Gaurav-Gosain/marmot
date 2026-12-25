@@ -31,6 +31,17 @@ package model
 // Re-read for the timer wake change (timers_check, timerproc): both set flags that only decide
 // whether rt_ready wakes another P. The heap and fire queue steps are unchanged.
 
+// Re-read for the deadline read under tlock (timer_add, rt_timer_reset): both tell the
+// scheduler of a new first timer after they unlock (sched_timer_added), and before the change
+// timer_add read t->when there. Added to the model: a sleep script ('z', rt_sleep with
+// g->sleeptimer, an inline timer: timers_check runs sleep_wake itself), where the goroutine
+// writes the deadline without the lock and parks, and its old M runs sleep_park (timer_add)
+// and then the notify; the timer can fire, and the woken goroutine sleep again, before that
+// notify. The resets ('r') notify after their critical section too. A deadline is a version
+// (arm: one per write of t->when). Checked: the deadline each notify passes is the one its
+// critical section set. Mutant: the read of t->when after the unlock, which passes the next
+// sleep's deadline.
+
 import (
 	"fmt"
 	"strings"
@@ -50,6 +61,13 @@ const (
 	tqMaxG = 2  // goroutines
 )
 
+// the M that runs sleep_park for a goroutine
+const (
+	tqParkNone   = iota
+	tqParkAdd    // timer_add's critical section
+	tqParkNotify // after the unlock: sched_timer_added
+)
+
 type tqState struct {
 	heap  [tqMaxT]int8
 	tlen  int8
@@ -63,12 +81,32 @@ type tqState struct {
 	sub   [tqMaxG]uint8 // step within rt_timer_reset
 	h     [tqMaxG]int8  // the goroutine's handle
 	t     [tqMaxG]int8  // fixed: fresh; old: the local t
+	arm   [tqMaxT]int8  // writes of t->when: the deadline's version
+	inl   [tqMaxT]bool  // an inline timer (itimer_new): timers_check runs it
+	zt    [tqMaxG]int8  // g->sleeptimer, -1 none
+	sleep [tqMaxG]bool  // parked in rt_sleep until its timer fires
+	park  [tqMaxG]uint8 // the M that runs sleep_park (tqPark*)
+	nv    [tqMaxG]int8  // the deadline sleep_park's timer_add set, read under tlock
+	nvr   [tqMaxG]int8  // the deadline the reset set
 }
 
 type tqRun struct {
 	scripts []string
 	old     bool // the reset before 73e1c4dd
 	noState bool // check only the place and idx invariant (for the mutant)
+	late    bool // mutant: the notify reads t->when after the unlock
+}
+
+// notify: sched_timer_added after the unlock, for the deadline set (set) of timer t
+func (r *tqRun) notify(s *tqState, t, set int8, who string) string {
+	passed := set
+	if r.late {
+		passed = s.arm[t]
+	}
+	if passed != set {
+		return fmt.Sprintf("%s: sched_timer_added gets deadline %d of timer %d, the add set %d", who, passed, t, set)
+	}
+	return ""
 }
 
 func (s *tqState) alloc(st uint8) (int8, string) {
@@ -197,9 +235,24 @@ func (r *tqRun) moves(s tqState) []tqMove {
 			add(n, "", fmt.Sprintf("timer %d due", t))
 		}
 	}
-	// timers_check: a due timer moves to the fire queue
+	// timers_check: a due timer moves to the fire queue; an inline one runs at once
 	for i := int8(0); i < s.tlen; i++ {
-		if t := s.heap[i]; s.due[t] {
+		if t := s.heap[i]; s.due[t] && s.inl[t] {
+			n := s
+			e := r.heapRemove(&n, t)
+			n.st[t] = tqDone
+			for g := range n.zt {
+				if n.zt[g] == t && n.sleep[g] {
+					n.sleep[g] = false // sleep_wake: rt_sleep returns
+					n.pc[g]++
+					n.sub[g] = 0
+				}
+			}
+			add(n, e, fmt.Sprintf("timers_check runs inline timer %d", t))
+		}
+	}
+	for i := int8(0); i < s.tlen; i++ {
+		if t := s.heap[i]; s.due[t] && !s.inl[t] {
 			n := s
 			e := r.heapRemove(&n, t)
 			n.st[t] = tqFired
@@ -218,8 +271,24 @@ func (r *tqRun) moves(s tqState) []tqMove {
 		n.st[t] = tqDone
 		add(n, "", fmt.Sprintf("timerproc runs timer %d", t))
 	}
+	// the M that runs sleep_park
+	for g := range r.scripts {
+		switch t := s.zt[g]; s.park[g] {
+		case tqParkAdd:
+			n := s
+			e := r.timerAdd(&n, t)
+			n.nv[g] = n.arm[t]
+			n.park[g] = tqParkNotify
+			add(n, e, fmt.Sprintf("M of G%d: sleep_park timer_add", g))
+		case tqParkNotify:
+			n := s
+			e := r.notify(&n, t, n.nv[g], fmt.Sprintf("M of G%d after timer_add", g))
+			n.park[g] = tqParkNone
+			add(n, e, fmt.Sprintf("M of G%d: sched_timer_added", g))
+		}
+	}
 	for g, sc := range r.scripts {
-		if int(s.pc[g]) == len(sc) {
+		if int(s.pc[g]) == len(sc) || s.sleep[g] {
 			continue
 		}
 		n := s
@@ -241,6 +310,25 @@ func (r *tqRun) moves(s tqState) []tqMove {
 				n.st[t] = tqStopped
 			}
 			done()
+		case 'z': // rt_sleep
+			if n.sub[g] == 0 { // write the deadline, no lock
+				if n.zt[g] < 0 {
+					var t int8
+					if t, e = n.alloc(tqNone); e == "" {
+						n.inl[t] = true
+						n.zt[g] = t
+					}
+				}
+				if e == "" {
+					n.arm[n.zt[g]]++
+					n.sub[g] = 1
+				}
+			} else if n.park[g] == tqParkNone { // rt_park: sleep_park runs on the old M
+				n.sleep[g] = true
+				n.park[g] = tqParkAdd
+			} else {
+				continue // the M of the last sleep is still in sleep_park
+			}
 		case 'r':
 			if r.old {
 				e = r.resetOld(&n, g, done)
@@ -270,9 +358,15 @@ func (r *tqRun) reset(n *tqState, g int, done func()) string {
 				return e
 			}
 		}
+		n.arm[t]++ // t->when = when
 		e := r.heapAdd(n, t)
 		n.st[t], n.due[t] = tqPending, false
 		n.h[g] = t
+		n.nvr[g] = n.arm[t]
+		n.sub[g] = 2
+		return e
+	case 2: // after the unlock: sched_timer_added(when)
+		e := r.notify(n, n.h[g], n.nvr[g], fmt.Sprintf("G%d after rt_timer_reset", g))
 		done()
 		return e
 	default: // rt_timer_new_stopped, no lock
@@ -334,7 +428,7 @@ func (r *tqRun) explore() (int, string) {
 		s0.idx[i] = -1
 	}
 	for g := range s0.h {
-		s0.h[g], s0.t[g] = -1, -1
+		s0.h[g], s0.t[g], s0.zt[g] = -1, -1, -1
 	}
 	type node struct {
 		parent *node
@@ -379,6 +473,9 @@ var tqConfigs = [][]string{
 	{"srr", "srr"},
 	{"srpr", "sr"},
 	{"sprr", "srp"},
+	{"zzz"},
+	{"zz", "zz"},
+	{"zz", "srr"},
 }
 
 func TestTimerQueue(t *testing.T) {
@@ -398,6 +495,15 @@ func TestTimerQueueBefore73e1c4dd(t *testing.T) {
 	_, bad := r.explore()
 	if !strings.Contains(bad, "in the heap and the fire queue") {
 		t.Fatalf("the reset before 73e1c4dd is not caught: %q", bad)
+	}
+	t.Log(bad)
+}
+
+func TestTimerQueueNotifyAfterUnlock(t *testing.T) {
+	r := &tqRun{scripts: []string{"zz"}, late: true}
+	_, bad := r.explore()
+	if !strings.Contains(bad, "sched_timer_added gets deadline") {
+		t.Fatalf("the read of t->when after the unlock is not caught: %q", bad)
 	}
 	t.Log(bad)
 }
