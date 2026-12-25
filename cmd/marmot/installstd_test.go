@@ -31,6 +31,11 @@ func TestPlainStd(t *testing.T) {
 	if want := []string{"fmt", "reflect", "strconv"}; !slices.Equal(got, want) {
 		t.Errorf("plainStd = %v, want %v", got, want)
 	}
+	// The third program: the same, without package reflect in the closure.
+	got = noReflectStd([]string{"fmt", "reflect", "strconv", "text/template", "mixed", "absent"}, facts)
+	if want := []string{"strconv"}; !slices.Equal(got, want) {
+		t.Errorf("noReflectStd = %v, want %v", got, want)
+	}
 }
 
 // After install-std, a dev build of a program without reflect lookups (the
@@ -155,6 +160,29 @@ func TestInstallStdHits(t *testing.T) {
 	t.Logf("text/template program, MARMOT_TIER1=sync: %d tier 1 objects of %d", n2, total2)
 	if total2 < 10 || n2 < total2-2 {
 		t.Errorf("text/template program: %d tier 1 objects of %d after install-std, want all but the main package and the entry", n2, total2)
+	}
+	// A program without package reflect (ke=false rc=false hr=false) links the
+	// tier 1 objects of the third program. Without that program it linked none:
+	// its runtime stayed at tier 0.
+	src3 := filepath.Join(dir, "bare")
+	if err := os.MkdirAll(src3, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"go.mod":  "module example.com/bare\n\ngo 1.27\n",
+		"main.go": "package main\n\nfunc main() { println(len(map[string]int{\"ok\": 1})) }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(src3, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n3, total3, out3 := tier1Objects(t, run, src3, filepath.Join(dir, "bare1"))
+	if !strings.Contains(out3, "program flags ke=false rc=false hr=false") {
+		t.Errorf("program without imports: the program flags are not ke=false rc=false hr=false:\n%s", out3)
+	}
+	t.Logf("program without imports, MARMOT_TIER1=sync: %d tier 1 objects of %d", n3, total3)
+	if total3 < 5 || n3 < total3-2 {
+		t.Errorf("program without imports: %d tier 1 objects of %d after install-std, want all but the main package and the entry", n3, total3)
 	}
 }
 

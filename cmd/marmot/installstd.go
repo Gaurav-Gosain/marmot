@@ -24,10 +24,14 @@ import (
 // all-std program has both flags (text/template, net/rpc), so its modules
 // serve only programs that have them too. A second program of the std
 // packages whose imports have neither fact has neither flag, and its modules
-// serve the other programs. The first build writes the facts for that choice
-// (driver.StdFactsEnv). Measured on linux/amd64: 170 packages in 32 s and
-// 193 MB of cache; tuios's first dev build then takes 233 of its 506 modules
-// from it (21.3 s and 137 MB instead of 24.2 s and 157 MB).
+// serve the other programs that have package reflect (fmt imports it). The
+// flags also say whether the program has package reflect, so a third program,
+// of the packages whose imports do not reach reflect, serves the programs
+// without it: a program that imports nothing still links runtime. The first
+// build writes the facts for these choices (driver.StdFactsEnv). Measured on
+// linux/amd64 with two programs: 170 packages in 32 s and 193 MB of cache;
+// tuios's first dev build then takes 233 of its 506 modules from it (21.3 s
+// and 137 MB instead of 24.2 s and 157 MB).
 
 // stdSkip are the std packages a program cannot import here: internal and
 // vendored packages, commands, and packages of other platforms or tools.
@@ -122,11 +126,22 @@ func installStd(args []string) int {
 	}
 	if fs, err := driver.ReadStdFacts(facts); err != nil {
 		fmt.Fprintln(os.Stderr, "marmot: install-std: no package facts, so no program without reflect lookups:", err)
-	} else if plain := plainStd(all, fs); len(plain) > 0 {
-		fmt.Printf("install-std: compiling %d std packages without method lookups or reflect calls\n", len(plain))
-		if err := buildStd(self, dir+"-plain", target, plain); err != nil {
-			fmt.Fprintln(os.Stderr, "marmot: install-std:", err)
-			return 1
+	} else {
+		for _, s := range []struct {
+			dir, what string
+			pkgs      []string
+		}{
+			{dir + "-plain", "without method lookups or reflect calls", plainStd(all, fs)},
+			{dir + "-noreflect", "that do not import reflect", noReflectStd(all, fs)},
+		} {
+			if len(s.pkgs) == 0 {
+				continue
+			}
+			fmt.Printf("install-std: compiling %d std packages %s\n", len(s.pkgs), s.what)
+			if err := buildStd(self, s.dir, target, s.pkgs); err != nil {
+				fmt.Fprintln(os.Stderr, "marmot: install-std:", err)
+				return 1
+			}
 		}
 	}
 	size, files := driver.CacheSize(root)
@@ -174,7 +189,24 @@ func buildStd(self, dir, target string, pkgs []string, env ...string) error {
 // all-std build). A program of them has the program flags ke=false
 // rc=false. A package without facts counts as having them.
 func plainStd(pkgs []string, facts map[string]driver.StdFact) []string {
-	memo := map[string]bool{} // path -> the closure has a fact
+	return closureWithout(pkgs, facts, func(_ string, f driver.StdFact) bool {
+		return f.MethodLookup || f.ReflectCall
+	})
+}
+
+// noReflectStd returns the packages of plainStd whose import closure does not
+// have package reflect either. A program of them has the program flags
+// ke=false rc=false hr=false.
+func noReflectStd(pkgs []string, facts map[string]driver.StdFact) []string {
+	return closureWithout(pkgs, facts, func(p string, f driver.StdFact) bool {
+		return p == "reflect" || f.MethodLookup || f.ReflectCall
+	})
+}
+
+// closureWithout returns the packages of pkgs whose import closure, themselves
+// included, has no package that bad reports. A package without facts is bad.
+func closureWithout(pkgs []string, facts map[string]driver.StdFact, bad func(string, driver.StdFact) bool) []string {
+	memo := map[string]bool{} // path -> the closure has a bad package
 	var has func(string) bool
 	has = func(p string) bool {
 		if v, ok := memo[p]; ok {
@@ -182,7 +214,7 @@ func plainStd(pkgs []string, facts map[string]driver.StdFact) []string {
 		}
 		memo[p] = true // cycle guard; import cycles do not occur
 		f, ok := facts[p]
-		v := !ok || f.MethodLookup || f.ReflectCall
+		v := !ok || bad(p, f)
 		for _, d := range f.Imports {
 			if v {
 				break

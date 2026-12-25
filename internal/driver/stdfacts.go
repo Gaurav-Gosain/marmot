@@ -15,7 +15,8 @@ import (
 // install-std sets this on the build of its all-std program (whose flags are
 // ke=true rc=true: text/template and net/rpc look up methods) and reads the
 // file to choose the std packages of a second program without those facts,
-// whose modules then serve programs with ke=false rc=false. Internal: set
+// whose modules then serve programs with ke=false rc=false hr=true, and of a
+// third without package reflect too, for ke=false rc=false hr=false. Internal: set
 // by install-std only, not a user switch, and it does not change the build.
 const StdFactsEnv = "MARMOT_INSTALLSTD_FACTS"
 
