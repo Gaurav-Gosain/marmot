@@ -45,6 +45,7 @@ const (
 	famStaticLoad                     // static loads in a package init (staticglobal.go), by the init's symbol
 	famMapLit                         // folded map literals (maplit.go)
 	famAppendMake                     // fused appends of make (memory.go)
+	famMapFuse                        // fused map read-modify-writes (mapfuse.go)
 )
 
 // Fallback is a function compiled without a kind of decision that a

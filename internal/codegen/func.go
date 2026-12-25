@@ -119,8 +119,9 @@ type funcGen struct {
 	constOperands     bool                           // the binary op being emitted has two constant operands
 	fuseLookup        map[*ssa.Lookup]*ssa.MapUpdate // map read-modify-write pairs (mapfuse.go)
 	fuseSlot          map[*ssa.MapUpdate]string
-	fmDone            bool   // fmText is computed (fastmathAttr)
-	fmText            string // the fast-math attribute of float operations, or ""
+	mapFuseChecks     []ssacheck.MapFuse // the fused pairs, for the checker (mapfuse.go)
+	fmDone            bool               // fmText is computed (fastmathAttr)
+	fmText            string             // the fast-math attribute of float operations, or ""
 }
 
 // function emits fn. shared functions get linkonce_odr linkage.
@@ -390,6 +391,13 @@ func (f *funcGen) gen(sym string, shared bool) {
 	f.findConstLits()
 	f.sinkAllocs()
 	f.findMapFusions()
+	if f.m.p.passcheck.On("escape") && len(f.mapFuseChecks) > 0 {
+		n, bad := ssacheck.MapFuses(f.mapFuseChecks, optMapFuse)
+		f.m.vc.MapFuse.Add(int64(n))
+		if len(bad) > 0 {
+			f.reject(famMapFuse, "escape", "a fused map update", bad)
+		}
+	}
 	f.findRounded()
 	f.snapInitSetup()
 	// Phis are block arguments; name them all first because branches

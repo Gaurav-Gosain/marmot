@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
+	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -23,7 +24,7 @@ import (
 // the update, with nothing observable in between.
 
 func (f *funcGen) findMapFusions() {
-	if !optMapFuse || os.Getenv("MARMOT_NO_MAPFUSE") != "" {
+	if !optMapFuse || os.Getenv("MARMOT_NO_MAPFUSE") != "" || f.safe(famMapFuse) {
 		return
 	}
 	for _, b := range f.fn.Blocks {
@@ -47,6 +48,7 @@ func (f *funcGen) findMapFusions() {
 							f.fuseSlot = map[*ssa.MapUpdate]string{}
 						}
 						f.fuseLookup[l] = u
+						f.mapFuseChecks = append(f.mapFuseChecks, ssacheck.MapFuse{Lookup: l, Update: u})
 					}
 					break
 				}
