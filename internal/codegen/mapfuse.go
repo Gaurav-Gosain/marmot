@@ -82,6 +82,10 @@ func cannotPanic(x ssa.Instruction) bool {
 		case token.SHL, token.SHR:
 			b, ok := y.Y.Type().Underlying().(*types.Basic)
 			return ok && b.Info()&types.IsUnsigned != 0
+		case token.EQL, token.NEQ:
+			// An interface (also inside an array or struct) can hold an uncomparable
+			// dynamic type: the comparison panics.
+			return !containsInterface(y.X.Type(), 0)
 		}
 		return true
 	case *ssa.UnOp:
