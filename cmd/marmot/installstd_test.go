@@ -95,8 +95,6 @@ func TestInstallStdHits(t *testing.T) {
 		}
 		return string(out)
 	}
-	out := run(dir, nil, "install-std")
-	t.Logf("install-std:\n%s", out)
 	src := filepath.Join(dir, "prog")
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		t.Fatal(err)
@@ -109,6 +107,26 @@ func TestInstallStdHits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A build with tier 1 off caches the std packages of this program at tier 0.
+	// install-std must compile them at -O 2 all the same: once it skipped each
+	// package that was in the cache, and the program kept the tier 0 objects.
+	// Another program with the same imports: a second build of the same source
+	// is up to date and prints no backend line.
+	src0 := filepath.Join(dir, "before")
+	if err := os.MkdirAll(src0, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"go.mod":  "module example.com/before\n\ngo 1.27\n",
+		"main.go": "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"strings\"\n)\n\nfunc main() { fmt.Fprintln(os.Stdout, strings.ToLower(\"OK\")) }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(src0, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(src0, []string{"MARMOT_TIER1=0"}, "build", "-o", filepath.Join(dir, "before0"), ".")
+	out := run(dir, nil, "install-std")
+	t.Logf("install-std:\n%s", out)
 	// Tier 1 first: the build links the -O 2 std objects of install-std
 	// (the backend's "N tier 1 objects"). sync waits for the runner, which
 	// compiles the main package, so nothing runs on after the test.
