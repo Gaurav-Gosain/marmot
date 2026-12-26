@@ -163,6 +163,7 @@ var Table = []Var{
 	{Name: "MARMOT_TIER0_NORA", Kind: Debug, Default: "off", Area: "tier0", Note: "turns off the register allocator"},
 	{Name: "MARMOT_TIER0_ADDR", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "folds addresses into memory operands"},
 	{Name: "MARMOT_TIER0_ALU32", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "32-bit ALU instructions for 32-bit ops (x86-64)"},
+	{Name: "MARMOT_TIER0_CMP32", Kind: Switch, Default: "off", Area: "tier0", Due: "2027-01-31", Note: "=1 compares 32-bit integers directly on x86-64"},
 	{Name: "MARMOT_TIER0_CALLSAVE", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "values over calls in caller-saved registers"},
 	{Name: "MARMOT_TIER0_DIVCONST", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "division by a constant without div (x86-64)"},
 	{Name: "MARMOT_TIER0_DOMCHECKS", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "dominated nil checks go straight to the non-nil side"},

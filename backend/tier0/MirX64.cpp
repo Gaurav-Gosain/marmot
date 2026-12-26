@@ -608,6 +608,21 @@ void Emitter::zeroMem(unsigned base, int64_t off, uint64_t n) {
 }
 
 void Emitter::cmpFlags(const Inst &c) {
+  static const bool cmp32 = [] {
+    const char *e = getenv("MARMOT_TIER0_CMP32");
+    return e && *e == '1';
+  }();
+  // cmpl computes the flags at the source width for both signed and
+  // unsigned predicates. Every i32 constant fits the immediate form.
+  if (cmp32 && c.w == 32) {
+    unsigned l = gp(c.a, S0);
+    uint64_t bits;
+    if (konst(c.b, bits))
+      a.aluImm(7, l, int32_t(bits), false);
+    else
+      a.cmp(l, gp(c.b, S1), false);
+    return;
+  }
   bool sgn = isSignedPred(LL::ICmpPredicate(c.aux));
   unsigned l = sgn ? gpSigned(c.a, c.w, S0) : gp(c.a, S0);
   uint64_t bits;

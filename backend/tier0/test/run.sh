@@ -28,6 +28,14 @@ t_basic() {
   ./$t > /dev/null
   echo "$t: ok"
 }
+t_cmp32() {
+  for i in 0 1; do
+    MARMOT_TIER0_MIR=1 MARMOT_TIER0_CMP32=$i "$T0" "$src/cmp32.mlir" cmp32.o > /dev/null
+    "$L/clang" -O1 "$src/cmp32_main.c" cmp32.o -o cmp32
+    ./cmp32
+  done
+  echo "cmp32: ok"
+}
 t_sat() {
   MARMOT_TIER0_MIR=1 MARMOT_TIER0_SATNARROW=1 "$T0" "$src/sat.mlir" sat.o > /dev/null
   "$L/clang" -O1 -w "$src/sat_main.c" sat.o -o sat
@@ -261,6 +269,7 @@ t_abi() {
 }
 
 for t in intrinsics wide ext card cse; do run $t t_basic $t; done
+run cmp32 t_cmp32
 run sat t_sat
 run inline t_inline
 run inlconst t_inlconst

@@ -162,7 +162,7 @@ public:
   void and_(unsigned d, unsigned s, bool w = true) { rr(w, {0x21}, s, d); }
   void or_(unsigned d, unsigned s, bool w = true) { rr(w, {0x09}, s, d); }
   void xor_(unsigned d, unsigned s, bool w = true) { rr(w, {0x31}, s, d); }
-  void cmp(unsigned a, unsigned c) { rr(true, {0x39}, c, a); }  // flags of a - c
+  void cmp(unsigned a, unsigned c, bool w = true) { rr(w, {0x39}, c, a); }  // flags of a - c
   void test(unsigned a, unsigned c) { rr(true, {0x85}, c, a); }
   void adc(unsigned d, unsigned s) { rr(true, {0x11}, s, d); }
   void sbb(unsigned d, unsigned s) { rr(true, {0x19}, s, d); }

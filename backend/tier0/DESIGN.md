@@ -182,6 +182,10 @@ Run the executable from the build directory. It checks each original allocation 
 
 ### MIR optimizations
 
+`MARMOT_TIER0_CMP32=1` uses a 32-bit comparison for 32-bit integers on x86-64.
+It skips sign extension and accepts all 32-bit constants as immediate operands.
+The switch defaults to off.
+
 `MARMOT_TIER0_TIEBACK=1` lets an integer update reuse the register of a loop parameter.
 The switch defaults to off. The update must make the last read of that parameter in the
 block. The block must jump directly to the header and pass the result back as that parameter.
