@@ -74,9 +74,10 @@ public:
 };
 
 // Performs the moves as if all sources were read first. Destinations must
-// be disjoint and memory bases must stay fixed. Within a cycle every read
-// of a destination must cover that exact place. The target must preserve
-// the cycle place across other moves, including memory copies.
+// be disjoint and memory bases must stay fixed. A copy at the same address
+// must not widen its source. Cycles require whole places. The emitters use
+// Mem only as input or only as output in any one assignment set.
+// The target must preserve the cycle place across other moves.
 inline void parallelMove(std::vector<Move> moves, MoveOps &ops) {
   std::vector<Move> pending;
   pending.reserve(moves.size());
@@ -123,8 +124,11 @@ inline void parallelMove(std::vector<Move> moves, MoveOps &ops) {
       swapped = true;
     }
     if (swapped) continue;
-    // Else keep the first destination's value in the cycle place; its
-    // readers read that.
+    // Each remaining source reads at most one destination, and every
+    // destination has a reader. Thus these moves form disjoint cycles.
+    // Save the first destination and redirect its reader. This opens a
+    // chain of ready moves ending at the scratch read, so the scratch
+    // is free again before we can get stuck on another cycle.
     Place d = pending[0].dst;
     bool fp = false;
     for (const Move &m : pending)

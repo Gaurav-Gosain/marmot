@@ -186,6 +186,10 @@ t_tlinks() {
   ./tlinks
   echo "tlinks: ok"
 }
+t_parmove() {
+  "$L/clang++" -std=c++17 -O2 -I"$src/.." "$src/parmove_test.cpp" -o parmove
+  ./parmove
+}
 t_limm() {
   "$L/clang++" -std=c++17 -O2 -I"$src/.." "$src/limm_test.cpp" -o limm
   ./limm > /dev/null
@@ -257,6 +261,7 @@ run domchecks t_domchecks
 run tlinks t_tlinks
 for s in $SEEDS; do run "abi seed $s" t_abi $s; done
 run limm t_limm
+run parmove t_parmove
 run narrowabi t_narrowabi
 run divconst t_divconst
 run walks t_walks
