@@ -57,7 +57,8 @@ func TestLangPrograms(t *testing.T) {
 			t.Fatalf("seed %d produced different source or failed to type-check:\n%s", seed, src)
 		}
 		for _, mark := range []string{"range iter {", "continue outer", "break outer", "goto done", "lang-range-exhaust",
-			"case T:", "langEditor[T].change", "lang-word", "lang-int64"} {
+			"case T:", "langEditor[T].change", "lang-word", "lang-int64",
+			"clear(alias)", "clear(s[", "lang-arrays", "lang-string"} {
 			if !strings.Contains(src, mark) {
 				t.Errorf("seed %d lacks %q", seed, mark)
 			}
@@ -90,6 +91,7 @@ func TestLangReduce(t *testing.T) {
 	src := program(3)
 	for _, tc := range []struct{ label, call, stmt string }{
 		{"lang-range-goto", "langRange(", "goto done"},
+		{"lang-arrays", "langArrays(", "clear(alias)"},
 		{"lang-word", "langDispatch(", "case T:"},
 	} {
 		keep := func(s string) bool {

@@ -8,6 +8,8 @@ func (g *gen) langCalls() {
 	}
 	g.emit(`println("lang-word", langDispatch(langWord(%s)))`, g.anyVar())
 	g.emit(`println("lang-int64", langDispatch(int64(%s)))`, g.anyVar())
+	g.emit(`println("lang-arrays", langArrays(int64(%s)))`, g.anyVar())
+	g.emit(`println("lang-string", langString(byte(%s)))`, g.anyVar())
 }
 
 // Exercise the yield protocol on exhaustion and on five different early exits.
@@ -107,4 +109,57 @@ func langDispatch[T langNumber](x T) int64 {
 		langCase[T]([]T{c.read()}) + langCase[T](nil)
 }
 `, types[g.r.Intn(len(types))].typ, []string{"+=", "-=", "^="}[g.r.Intn(3)], 1+g.r.Intn(15), 16+g.r.Intn(15))
+}
+
+// Split the same slice two ways. One append must allocate, the other writes
+// across its own source. An array conversion takes a snapshot, unlike a pointer.
+func (g *gen) langArrays() {
+	k := 1 + g.r.Intn(4)
+	n := k + 2 + g.r.Intn(5)
+	g.emit(`
+func langArrays(x int64) int64 {
+	type block struct { rows [2][%[1]d]%[2]s }
+	var a block
+	s := a.rows[0][:]
+	for i := range s {
+		s[i] = %[2]s(x + int64(i)*%[3]d)
+	}
+	a.rows[1] = [%[1]d]%[2]s(s)
+	p := (*[%[1]d]%[2]s)(s)
+	b := a
+	grown := append(s[:%[4]d:%[4]d], s[:%[5]d]...)
+	inplace := append(s[:%[4]d], s[:%[5]d]...)
+	var sum int64
+	for i, v := range inplace {
+		sum = sum*31 + int64(v) - int64(grown[i])
+	}
+	copy(s, s[%[4]d:])
+	clear(s[%[5]d:])
+	if a != b && b.rows[0] == b.rows[1] {
+		sum++
+	}
+	for i, v := range *p {
+		sum = sum*17 + int64(max(v, grown[i])) - int64(min(v, a.rows[1][i]))
+	}
+	m := map[block]int64{a: sum, b: 7}
+	alias := m
+	sum ^= int64(len(m))
+	clear(alias)
+	return sum + m[a] + int64(len(m))
+}
+`, n+k, types[g.r.Intn(len(types))].typ, 1+g.r.Intn(11), k, n)
+}
+
+func (g *gen) langString() {
+	bad := []string{"\xff", "\xc0\xaf", "\xed\xa0\x80", "\xf4\x90\x80\x80"}
+	g.emit(`
+func langString(b byte) int64 {
+	s := %[1]q + string([]byte{b}) + "λ\xe2\x82"
+	var sum int64
+	for i, r := range s {
+		sum = sum*%[2]d + int64(i) ^ int64(r)
+	}
+	return sum
+}
+`, bad[g.r.Intn(len(bad))], 17+g.r.Intn(31))
 }

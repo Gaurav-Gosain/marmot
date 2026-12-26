@@ -402,6 +402,8 @@ func program(seed int64) string {
 	if *flLang {
 		g.langRange()
 		g.langDispatch()
+		g.langArrays()
+		g.langString()
 	}
 	g.emit("func main() {")
 	g.ind = 1
