@@ -156,6 +156,10 @@ func (r *Reporter) WriteSkipped(ds []Diagnostic) {
 	for i := range ds {
 		d := &ds[i]
 		if d.skipped {
+			if r.Mode == ModeJSON {
+				_ = WriteJSON(r.W, ds[i:i+1])
+				continue
+			}
 			fmt.Fprintf(r.W, "%s:%d: %s\n%s\n", RelPath(r.Dir, d.Span.File), d.Span.Line, d.Message, d.Notes[len(d.Notes)-1])
 		}
 	}

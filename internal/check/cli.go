@@ -286,7 +286,7 @@ func FixMain(args []string, version string) int {
 	}
 	start := time.Now()
 	res, err := Fix(fo)
-	if err != nil {
+	if err != nil && res == nil {
 		return rep.Usage("marmot fix: " + err.Error())
 	}
 	code := 0
@@ -312,6 +312,9 @@ func FixMain(args []string, version string) int {
 		if res.Diff != "" {
 			_ = enc.Encode(map[string]string{"kind": "diff", "diff": res.Diff})
 		}
+		if err != nil {
+			return rep.Fail(err)
+		}
 		diag.WriteResult(rep.W, diag.Result{Command: "fix", OK: code == 0, Errors: len(res.RolledBack) + len(res.Skipped), DurationMs: time.Since(start).Milliseconds(), ExitCode: code})
 		return code
 	}
@@ -332,6 +335,9 @@ func FixMain(args []string, version string) int {
 	}
 	for _, a := range res.RolledBack {
 		fmt.Printf("%s:%d: rolled back, the package no longer type checked or its tests failed: %s [%s %s]\n", diag.RelPath(wd, a.File), a.Line, a.Title, a.Check, a.Analyzer)
+	}
+	if err != nil {
+		return rep.Fail(err)
 	}
 	switch {
 	case len(res.Applied) == 0 && len(res.RolledBack) == 0 && len(res.Skipped) > 0:

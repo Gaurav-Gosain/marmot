@@ -161,7 +161,11 @@ func cmdFix(args []string) int {
 	fs, ff := newFixFlags()
 	fs.SetOutput(io.Discard)
 	if err := fs.Parse(args); err != nil {
-		return usageError("fix", err)
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		msg, help := flagUsage("fix", err.Error())
+		return ff.output.reporter("fix").Usage(msg, help...)
 	}
 	codesFlag, all, tags, of := ff.codes, ff.all, ff.tags, ff.output
 	rep := of.reporter("fix")
@@ -185,7 +189,7 @@ func cmdFix(args []string) int {
 	}
 	toolArgs = append(toolArgs, fs.Args()...)
 	if *codesFlag == "" && (*ff.only != "" || *ff.diff || *ff.test || *ff.upgrade != "") {
-		return runCheckTool("fix", toolArgs)
+		return runCheckToolWithReporter("fix", toolArgs, rep)
 	}
 	codes := map[string]bool{}
 	for c := range strings.SplitSeq(*codesFlag, ",") {
@@ -220,12 +224,23 @@ func cmdFix(args []string) int {
 		_, err := driver.Build(cfg)
 		return err
 	})
-	if err != nil {
-		return rep.Fail(err)
+	final := *codesFlag != ""
+	if code := reportFix(rep, done, last, err, final); code != 0 || final {
+		return code
 	}
+	return runCheckToolWithReporter("fix", toolArgs, rep)
+}
+
+// Emit changes that reached disk even when a subsequent round failed.
+// On a clean build with no code filter the analyzer writes the result.
+func reportFix(rep *diag.Reporter, done []diag.Applied, last []diag.Diagnostic, err error, final bool) int {
 	remaining, _ := diag.Counts(last)
+	code := 0
+	if remaining > 0 {
+		code = 1
+	}
 	if rep.Mode == diag.ModeJSON {
-		enc := json.NewEncoder(os.Stderr)
+		enc := json.NewEncoder(rep.W)
 		enc.SetEscapeHTML(false)
 		for _, a := range done {
 			_ = enc.Encode(struct {
@@ -233,18 +248,25 @@ func cmdFix(args []string) int {
 				diag.Applied
 			}{"fix", a})
 		}
+		if err != nil {
+			rep.WriteSkipped(last)
+			return rep.Fail(err)
+		}
 		if remaining > 0 {
-			diag.WriteJSON(os.Stderr, last)
+			diag.WriteJSON(rep.W, last)
 		}
 		// When the check fixes follow, marmot-check writes the one result
 		// line of the command.
-		if remaining > 0 || *codesFlag != "" {
-			diag.WriteResult(os.Stderr, diag.Result{Command: "fix", OK: remaining == 0, Errors: remaining, DurationMs: time.Since(rep.Start).Milliseconds()})
+		if remaining > 0 || final {
+			diag.WriteResult(rep.W, diag.Result{Command: "fix", ExitCode: code, OK: remaining == 0, Errors: remaining, DurationMs: time.Since(rep.Start).Milliseconds()})
 		}
 	} else {
 		rep.WriteSkipped(last)
 		for _, a := range done {
 			fmt.Printf("%s:%d: %s [%s]\n", diag.RelPath(rep.Dir, a.File), a.Line, a.Title, a.Code)
+		}
+		if err != nil {
+			return rep.Fail(err)
 		}
 		switch {
 		case len(done) == 0 && remaining == 0:
@@ -255,14 +277,7 @@ func cmdFix(args []string) int {
 			fmt.Printf("%d fixed, the build is clean\n", len(done))
 		}
 	}
-	if remaining > 0 {
-		return 1
-	}
-	if *codesFlag == "" {
-		// The build is clean: apply the check fixes too.
-		return runCheckTool("fix", toolArgs)
-	}
-	return 0
+	return code
 }
 
 // Make at most four rounds of edits, then diagnose once more so the

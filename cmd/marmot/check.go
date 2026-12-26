@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/Gaurav-Gosain/marmot/internal/checkflags"
+	"github.com/Gaurav-Gosain/marmot/internal/diag"
 	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
@@ -53,9 +54,12 @@ func checkTool() (string, error) {
 // runCheckTool runs a subcommand of marmot-check with the same standard
 // streams and returns its exit status.
 func runCheckTool(sub string, args []string) int {
+	return runCheckToolWithReporter(sub, args, (outputFlags{}).reporter(sub))
+}
+
+func runCheckToolWithReporter(sub string, args []string, rep *diag.Reporter) int {
 	tool, err := checkTool()
 	if err != nil {
-		rep := (outputFlags{}).reporter(sub)
 		return rep.Usage("marmot " + sub + ": " + err.Error())
 	}
 	cmd := exec.Command(tool, append([]string{sub}, args...)...)
@@ -66,7 +70,6 @@ func runCheckTool(sub string, args []string) int {
 		if errors.As(err, &ee) && ee.ExitCode() >= 0 {
 			return ee.ExitCode()
 		}
-		rep := (outputFlags{}).reporter(sub)
 		return rep.Usage(fmt.Sprintf("marmot %s: %v", sub, err))
 	}
 	return 0

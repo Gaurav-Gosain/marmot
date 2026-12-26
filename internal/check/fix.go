@@ -106,7 +106,7 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		start := time.Now()
 		r, err := Run(fo.Options)
 		if err != nil {
-			return nil, err
+			return res, err
 		}
 		res.Skipped = nil
 		cands := res.candidates(r, fo.All, scope)
@@ -119,7 +119,7 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		chosen = res.skipChanged(chosen, start)
 		files, err := applyEdits(chosen)
 		if err != nil {
-			return nil, err
+			return res, err
 		}
 		if fo.Diff {
 			res.Diff = diffFiles(files, dir)
@@ -152,7 +152,7 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		for _, d := range dirs {
 			fs, err := applyEdits(byDir[d])
 			if err != nil {
-				return nil, err
+				return res, err
 			}
 			res.writeFiles(fs, true)
 			if ok, _ := verify(fo, fs); ok {
