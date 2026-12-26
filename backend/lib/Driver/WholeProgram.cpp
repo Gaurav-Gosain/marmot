@@ -14,6 +14,7 @@
 //     else uses become internal, imported functions are linked in as
 //     available_externally, then the normal optimize and emit step runs.
 #include "marmot/Driver/WholeProgram.h"
+#include "marmot/Dialect/Go/EscapeGraph.h"
 #include "marmot/Dialect/Go/Passes.h"
 #include "marmot/Driver/Pcln.h"
 #include "marmot/Loops/Loops.h"
@@ -790,7 +791,8 @@ std::string fingerprint(const CompileOptions &opts) {
       // so the same key (as MARMOT_KEEP_SYMBOLS=0).
       if ((!*v || !strcmp(v, "0")) && (!strcmp(e, "MARMOT_REPARSE_NOVERIFY") ||
                                         !strcmp(e, "MARMOT_REPARSE_NOFAST") ||
-                                        !strcmp(e, "MARMOT_REPARSE_BC")))
+                                        !strcmp(e, "MARMOT_REPARSE_BC") ||
+                                        !strcmp(e, "MARMOT_ESCAPE_GRAPH")))
         continue;
       os << "|" << e << "=" << v;
     }
@@ -2469,6 +2471,15 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
         opts, threads, cacheDir, total, stats, errs);
   }
 
+  const bool useGraph = opts.escape && opts.optLevel != '0' && on("MARMOT_ESCAPE_GRAPH");
+  const bool checkGraph = useGraph && !strcmp(getenv("MARMOT_ESCAPE_GRAPH"), "check");
+  struct GraphState {
+    std::optional<go::EscapeGraph> graph;
+    std::string input;
+    unsigned evaluations = 0, reused = 0;
+  };
+  std::vector<GraphState> graphs(useGraph ? mods.size() : 0);
+
   // Phase 1a: hash inputs; declared functions (cached by input hash).
   parallel([&](unsigned i, raw_ostream &es, PhaseTimes &t) {
     ModuleInfo &m = mods[i];
@@ -2498,6 +2509,8 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
       });
       cache.put(m.mlirHash, "decls", text);
       decls = text;
+      if (useGraph)
+        graphs[i].graph.emplace(moduleOp(i));
       releaseParsed(i, false);
     }
     SmallVector<StringRef, 0> lines;
@@ -2526,19 +2539,45 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     unsigned maxRounds = 16;
     if (const char *e = std::getenv("MARMOT_ESCAPE_ROUNDS"))
       maxRounds = std::max(1, std::atoi(e));
+    std::vector<std::string> found(mods.size());
     for (unsigned round = 0; round < maxRounds; ++round) {
-      std::vector<std::string> found(mods.size());
       parallel([&](unsigned i, raw_ostream &es, PhaseTimes &t) {
         std::string in = restrictTable(table, mods[i]);
-        std::string key = hashHex(mods[i].mlirHash + "|esc|" + in);
-        if (auto hit = cache.get(key, "esc")) {
-          found[i] = *hit;
+        if (useGraph && round && graphs[i].input == in) {
+          ++graphs[i].reused;
           return;
         }
-        if (!ensureParsed(i, es, t))
-          return;
-        applyTable(moduleOp(i), in);
-        found[i] = escapeSummaries(moduleOp(i));
+        std::string key = hashHex(mods[i].mlirHash + (useGraph ? "|escgraph|" : "|esc|") + in);
+        if (useGraph)
+          graphs[i].input = in;
+        if (!checkGraph) {
+          if (auto hit = cache.get(key, "esc")) {
+            found[i] = std::move(*hit);
+            return;
+          }
+        }
+        if (useGraph) {
+          GraphState &state = graphs[i];
+          if (!state.graph) {
+            if (!ensureParsed(i, es, t))
+              return;
+            state.graph.emplace(moduleOp(i));
+          }
+          found[i] = state.graph->summarize(table);
+          ++state.evaluations;
+        }
+        if (!useGraph || checkGraph) {
+          if (!ensureParsed(i, es, t))
+            return;
+          applyTable(moduleOp(i), in);
+          std::string summary = escapeSummaries(moduleOp(i));
+          if (checkGraph && found[i] != summary) {
+            es << jobs[i].in << ": escape summaries differ in round " << round + 1
+               << ". Unset MARMOT_ESCAPE_GRAPH and retry.\n";
+            return;
+          }
+          found[i] = std::move(summary);
+        }
         cache.put(key, "esc", found[i]);
         releaseParsed(i, false);
       });
@@ -2568,10 +2607,22 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
         same = it != table.end() && it->second == e.getValue();
       }
       table = std::move(next);
-          stats.escapeRounds = round + 1;
+      stats.escapeRounds = round + 1;
       if (same)
         break;
     }
+    if (useGraph && memLog) {
+      unsigned built = 0, evaluated = 0, reused = 0;
+      for (const GraphState &state : graphs) {
+        built += state.graph.has_value();
+        evaluated += state.evaluations;
+        reused += state.reused;
+      }
+      *memLog << "memlog escape-graph " << built << " modules " << evaluated
+              << " evaluations " << reused << " reused " << (checkGraph ? evaluated : 0)
+              << " checked\n";
+    }
+    graphs.clear();
     for (auto &e : table)
       for (bool b : e.getValue())
         stats.noEscapeParams += b;

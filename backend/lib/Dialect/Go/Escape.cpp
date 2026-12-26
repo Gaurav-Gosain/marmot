@@ -6,6 +6,7 @@
 // aggregates that contain it, block arguments it flows into) and gives up at
 // the first use it does not understand. It is deliberately simple and
 // conservative: every unknown use is an escape.
+#include "marmot/Dialect/Go/EscapeGraph.h"
 #include "marmot/Dialect/Go/Passes.h"
 #include "marmot/Dialect/Go/TargetLayout.h"
 
@@ -15,7 +16,9 @@
 #include "mlir/IR/SymbolTable.h"
 #include "mlir/Interfaces/ControlFlowInterfaces.h"
 #include "mlir/Interfaces/DataLayoutInterfaces.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SCCIterator.h"
 #include "llvm/ADT/TypeSwitch.h"
 
@@ -51,7 +54,7 @@ public:
   explicit EscapeAnalysis(ModuleOp m) : symbols(m) {}
 
   // Whether callee parameter i is known not to escape.
-  bool paramNoEscape(LLVM::LLVMFuncOp callee, unsigned i) {
+  bool paramNoEscape(LLVM::LLVMFuncOp callee, unsigned i, bool trustSummary = true) {
     if (i >= callee.getNumArguments())
       return false;
     // C library functions that only read or write through their pointers.
@@ -59,7 +62,7 @@ public:
     if (n == "memmove" || n == "memcpy" || n == "memset" || n == "memcmp" ||
         n == "bcmp" || n == "strlen")
       return true;
-    return callee.getArgAttr(i, kNoEscape) ||
+    return (trustSummary && callee.getArgAttr(i, kNoEscape)) ||
            callee.getArgAttr(i, LLVM::LLVMDialect::getNoCaptureAttrName());
   }
 
@@ -67,7 +70,8 @@ public:
   // two dynamic instances must never be live at once; flowing into a block
   // argument is then treated as an escape. forSummary: stricter rules so the
   // result is valid as a no-capture promise (pointer comparisons escape).
-  bool escapes(Value root, bool inCycle, bool forSummary) {
+  bool escapes(Value root, bool inCycle, bool forSummary,
+               llvm::function_ref<bool(LLVM::LLVMFuncOp, unsigned)> callEscapes = {}) {
     SmallVector<Value> work{root};
     llvm::SmallPtrSet<Value, 16> seen{root};
     auto taint = [&](Value v) {
@@ -127,7 +131,7 @@ public:
               auto fn = symbols.lookup<LLVM::LLVMFuncOp>(*callee);
               if (!fn)
                 return true;
-              return !paramNoEscape(fn, idx);
+              return callEscapes ? callEscapes(fn, idx) : !paramNoEscape(fn, idx);
             })
             // go dialect
             .Case([&](NilCheckOp) { return false; })
@@ -209,6 +213,76 @@ private:
 void marmot::go::summarizeEscapes(ModuleOp m) {
   EscapeAnalysis ea(m);
   ea.summarize(m);
+}
+
+EscapeGraph::EscapeGraph(ModuleOp module) {
+  llvm::DenseMap<Operation *, unsigned> first;
+  module.walk([&](LLVM::LLVMFuncOp f) {
+    if (f.isExternal())
+      return;
+    first[f] = parameters.size();
+    bool visible = f.getLinkage() != LLVM::Linkage::Internal &&
+                   f.getLinkage() != LLVM::Linkage::Private;
+    if (visible)
+      initial += f.getSymName().str() + "\t";
+    for (unsigned i = 0; i < f.getNumArguments(); ++i) {
+      parameters.emplace_back();
+      if (visible) {
+        parameters.back().output = initial.size();
+        initial += '1';
+      }
+    }
+    if (visible)
+      initial += '\n';
+  });
+
+  EscapeAnalysis analysis(module);
+  module.walk([&](LLVM::LLVMFuncOp f) {
+    if (f.isExternal())
+      return;
+    unsigned base = first.lookup(f);
+    for (unsigned i = 0; i < f.getNumArguments(); ++i) {
+      unsigned caller = base + i;
+      auto callEscapes = [&](LLVM::LLVMFuncOp callee, unsigned arg) {
+        if (arg >= callee.getNumArguments())
+          return true;
+        if (analysis.paramNoEscape(callee, arg, callee.isExternal()))
+          return false;
+        if (callee.isExternal())
+          external.push_back({callee.getSymName().str(), callee.getNumArguments(), arg, caller});
+        else
+          parameters[first.lookup(callee) + arg].callers.push_back(caller);
+        return false;
+      };
+      Value arg = f.getArgument(i);
+      if ((!holdsPointer(arg.getType()) && !f.getArgAttr(i, kNoEscape)) ||
+          analysis.escapes(arg, false, true, callEscapes))
+        escapes.push_back(caller);
+    }
+  });
+}
+
+std::string EscapeGraph::summarize(const llvm::StringMap<std::vector<bool>> &table) const {
+  std::string result = initial;
+  std::vector<unsigned> work = escapes;
+  for (const ExternalCall &call : external) {
+    auto it = table.find(call.name);
+    if (it == table.end() || it->second.size() != call.arity || !it->second[call.argument])
+      work.push_back(call.caller);
+  }
+  std::vector<char> seen(parameters.size());
+  while (!work.empty()) {
+    unsigned i = work.back();
+    work.pop_back();
+    if (seen[i])
+      continue;
+    seen[i] = true;
+    const Parameter &p = parameters[i];
+    if (p.output != std::string::npos)
+      result[p.output] = '0';
+    work.insert(work.end(), p.callers.begin(), p.callers.end());
+  }
+  return result;
 }
 
 namespace {
