@@ -30,7 +30,7 @@ func TestFixImportRounds(t *testing.T) {
 			}
 			imp := importer.Default()
 			calls := 0
-			build := func() error {
+			build := func(_ func(string, []byte)) error {
 				calls++
 				fset := token.NewFileSet()
 				file, err := parser.ParseFile(fset, path, nil, 0)

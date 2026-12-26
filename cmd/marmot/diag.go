@@ -209,9 +209,9 @@ func cmdFix(args []string) int {
 		return rep.Usage("marmot: " + err.Error())
 	}
 	defer func() { _ = os.RemoveAll(tmp) }() // best effort: a temp dir
-	done, last, err := fixRounds(rep, codes, *all, func() error {
+	done, last, err := fixRounds(rep, codes, *all, func(record func(string, []byte)) error {
 		cfg := driver.Config{
-			Root: root, Dir: rep.Dir, Output: filepath.Join(tmp, "prog"), OptLevel: "0", Emit: "exe",
+			RecordInput: record, Root: root, Dir: rep.Dir, Output: filepath.Join(tmp, "prog"), OptLevel: "0", Emit: "exe",
 			GC: "precise", Dialect: "llvm", Patterns: patterns, Stderr: io.Discard, AllErrors: true,
 		}
 		if *tags != "" {
@@ -266,14 +266,16 @@ func cmdFix(args []string) int {
 
 // Make at most four rounds of edits, then diagnose once more so the
 // remaining errors describe the files on disk, including any skipped fixes.
-func fixRounds(rep *diag.Reporter, codes map[string]bool, all bool, build func() error) ([]diag.Applied, []diag.Diagnostic, error) {
+func fixRounds(rep *diag.Reporter, codes map[string]bool, all bool, build func(func(string, []byte)) error) ([]diag.Applied, []diag.Diagnostic, error) {
 	var done []diag.Applied
 	for round := 0; ; round++ {
-		err := build()
+		inputs := diag.NewBuildInputs()
+		err := build(inputs.Record)
 		if err == nil {
 			return done, nil, nil
 		}
 		last := rep.Diagnose(err)
+		inputs.Bind(last)
 		if round == 4 {
 			return done, last, nil
 		}

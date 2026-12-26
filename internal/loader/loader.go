@@ -29,6 +29,10 @@ import (
 
 // Config controls loading.
 type Config struct {
+	// RecordInput receives source bytes before parsing or compilation.
+	// Calls may overlap. Only the fix command needs these snapshots.
+	RecordInput func(path string, data []byte)
+
 	Dir      string   // working directory for pattern resolution
 	Root     string   // marmot repository root (holds lib/src and build/)
 	Tags     []string // extra build tags; "marmot" is always added
@@ -204,7 +208,6 @@ func Load(cfg Config) (*Program, error) {
 		return nil, err
 	}
 	cfg.modCache = mc
-	filePatterns := len(cfg.Patterns) > 0 && strings.HasSuffix(cfg.Patterns[0], ".go")
 	t0 := time.Now()
 	if goasmOn() {
 		if err := goasmPrepass(pcfg, patterns); err != nil {
@@ -238,7 +241,7 @@ func Load(cfg Config) (*Program, error) {
 		}
 		pkgs, cgoPkgs = roots, cg
 	} else {
-		if pkgs, err = loadFull(pcfg, patterns, filePatterns); err != nil {
+		if pkgs, err = loadFull(pcfg, patterns, cfg.RecordInput); err != nil {
 			return nil, err
 		}
 		var all []*packages.Package
@@ -637,12 +640,15 @@ func confSig(cfg Config, goroot string, pcfg *packages.Config) string {
 }
 
 // loadFull loads and type checks every package with go/packages.
-func loadFull(pcfg *packages.Config, patterns []string, filePatterns bool) ([]*packages.Package, error) {
-	if swap := goasmSwapFiles(); len(swap) > 0 {
+func loadFull(pcfg *packages.Config, patterns []string, record func(string, []byte)) ([]*packages.Package, error) {
+	if swap := goasmSwapFiles(); len(swap) > 0 || record != nil {
 		// The assembly importer's file swap (goasmswap.go) goes to the parser.
 		pcfg.ParseFile = func(fset *token.FileSet, name string, src []byte) (*ast.File, error) {
 			if data, ok := swap[name]; ok {
 				src = data
+			}
+			if record != nil {
+				record(name, src)
 			}
 			return parser.ParseFile(fset, name, src, parser.AllErrors|parser.ParseComments|parser.SkipObjectResolution)
 		}

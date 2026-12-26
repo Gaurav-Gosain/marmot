@@ -119,6 +119,9 @@ func (b *build) cgoObjects(pkgs map[string]*cgo.Package, bitcode bool) ([]string
 			if err != nil {
 				return nil, nil, nil, err
 			}
+			if b.cfg.RecordInput != nil {
+				b.cfg.RecordInput(src, data)
+			}
 			h := sha256.New()
 			fmt.Fprintf(h, "%s\n%s\n%q\n%s/%s\n%s\n", ccSig, filepath.Base(src), flags, b.goos, b.goarch, headers)
 			h.Write(data)

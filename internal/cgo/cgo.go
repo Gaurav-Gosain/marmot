@@ -51,6 +51,10 @@ const version = "marmot-cgo-9"
 
 // Config describes the build a package is prepared for.
 type Config struct {
+	// RecordInput receives source bytes before parsing or compilation.
+	// Calls may overlap. Only the fix command needs these snapshots.
+	RecordInput func(path string, data []byte)
+
 	CC         string   // the C compiler (clang)
 	CCFlags    []string // flags for every C compile (cross builds: --target, --sysroot)
 	GOOS       string
@@ -182,6 +186,9 @@ func Prepare(cfg Config, dir, importPath string, files []string) (*Package, erro
 		data, err := os.ReadFile(f)
 		if err != nil {
 			return nil, err
+		}
+		if cfg.RecordInput != nil {
+			cfg.RecordInput(f, data)
 		}
 		fmt.Fprintf(h, "%s %x\n", filepath.Base(f), sha256.Sum256(data))
 	}

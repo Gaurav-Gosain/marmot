@@ -474,6 +474,15 @@ func (st *incrState) parseFiles(p *packages.Package) ([]*ast.File, error) {
 	for i, name := range p.CompiledGoFiles {
 		wg.Go(func() {
 			src := srcs[i]
+			if record := st.cfg.RecordInput; record != nil {
+				if src == nil {
+					src, errs[i] = os.ReadFile(name)
+					if errs[i] != nil {
+						return
+					}
+				}
+				record(name, src.([]byte))
+			}
 			files[i], errs[i] = parser.ParseFile(st.fset, name, src, parser.AllErrors|parser.ParseComments|parser.SkipObjectResolution)
 		})
 	}

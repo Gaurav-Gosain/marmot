@@ -255,6 +255,7 @@ func (f *fileFix) replace(from string, expected []byte) error {
 			}
 		}
 	}
+	// A concurrent save between the last check and rename can still be lost.
 	return os.Rename(from, path)
 }
 

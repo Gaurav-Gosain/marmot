@@ -37,6 +37,10 @@ import (
 
 // Config holds the build options from the command line.
 type Config struct {
+	// RecordInput receives source bytes before parsing or compilation.
+	// Calls may overlap. Only the fix command needs these snapshots.
+	RecordInput func(path string, data []byte)
+
 	Root     string // repository root
 	Dir      string // working directory
 	Output   string // -o
@@ -423,7 +427,8 @@ func (b *build) run1() (string, error) {
 	var fmaMu sync.Mutex
 	fmaBlocked := map[token.Pos]bool{}
 	lcfg := loader.Config{
-		Dir: cfg.Dir, Root: cfg.Root, Tags: b.loaderTags(), GOOS: b.srcGOOS(), GOARCH: goarch, Patterns: cfg.Patterns,
+		RecordInput: cfg.RecordInput,
+		Dir:         cfg.Dir, Root: cfg.Root, Tags: b.loaderTags(), GOOS: b.srcGOOS(), GOARCH: goarch, Patterns: cfg.Patterns,
 		Log: b.logf, Tests: cfg.Test, AllErrors: cfg.AllErrors, Overlay: cfg.Overlay, ModFlag: cfg.ModFlag, HostPackages: b.hostPackages(), CC: llvmTool("clang"), CCFlags: b.cgoLoaderFlags(),
 		TestmainFiles: b.coverTestmainFiles(),
 		BeforeSSA: func(all []*packages.Package) error {
