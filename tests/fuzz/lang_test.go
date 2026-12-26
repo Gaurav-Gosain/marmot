@@ -58,7 +58,9 @@ func TestLangPrograms(t *testing.T) {
 		}
 		for _, mark := range []string{"range iter {", "continue outer", "break outer", "goto done", "lang-range-exhaust",
 			"case T:", "langEditor[T].change", "lang-word", "lang-int64",
-			"clear(alias)", "clear(s[", "lang-arrays", "lang-string"} {
+			"clear(alias)", "clear(s[", "lang-arrays", "lang-string",
+			"lang-shift", "lang-f32", "lang-f64", "lang-complex",
+			"lang-wrap-i8", "lang-wrap-i16", "lang-wrap-i32", "lang-wrap-i64"} {
 			if !strings.Contains(src, mark) {
 				t.Errorf("seed %d lacks %q", seed, mark)
 			}
@@ -91,6 +93,7 @@ func TestLangReduce(t *testing.T) {
 	src := program(3)
 	for _, tc := range []struct{ label, call, stmt string }{
 		{"lang-range-goto", "langRange(", "goto done"},
+		{"lang-complex", "langComplex(", "imag(c)"},
 		{"lang-arrays", "langArrays(", "clear(alias)"},
 		{"lang-word", "langDispatch(", "case T:"},
 	} {

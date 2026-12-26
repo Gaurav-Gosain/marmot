@@ -68,7 +68,7 @@ var (
 	flGen   = flag.Int64("print", 0, "print the program for this seed and exit")
 	flExt   = flag.Bool("ext", true, "also generate maps, strings, floats and goroutines")
 	flExt3  = flag.Bool("ext3", true, "with -ext2: also generate defers, panics and recover, closures, interfaces, generics, select and Goexit (with -interp: the shapes of gen4.go)")
-	flLang  = flag.Bool("lang", false, "also generate range over functions and labelled loop exits")
+	flLang  = flag.Bool("lang", false, "also generate iterators, generic dispatch, aliasing, invalid UTF-8 and numeric boundaries")
 	flMode  = flag.String("modes", "", "comma list of marmot builds to compare with stock Go: dev, O2, release, race; empty: one build with -O and -release")
 	flCause = flag.Bool("cause", true, "after a difference, rebuild with each default-on switch set to 0 (internal/envtab) and name the switches that make it pass")
 	flCov   = flag.Int("coverage", 0, "build this many programs with each default-on switch or Config entry set to 0 and print the ones that change no program")
@@ -404,6 +404,7 @@ func program(seed int64) string {
 		g.langDispatch()
 		g.langArrays()
 		g.langString()
+		g.langNumbers()
 	}
 	g.emit("func main() {")
 	g.ind = 1

@@ -10,6 +10,10 @@ func (g *gen) langCalls() {
 	g.emit(`println("lang-int64", langDispatch(int64(%s)))`, g.anyVar())
 	g.emit(`println("lang-arrays", langArrays(int64(%s)))`, g.anyVar())
 	g.emit(`println("lang-string", langString(byte(%s)))`, g.anyVar())
+	g.emit("langWrap(int64(%s))", g.anyVar())
+	g.emit(`println("lang-shift", langShift(int64(%[1]s), 63), langShift(int64(%[1]s), 64), langShift(int64(%[1]s), 1<<32 + %[2]d))`, g.anyVar(), 1+g.r.Intn(31))
+	g.emit("langFloat(-0x1p63, 0x1p63-1024, 0x1p64-2048, -0x1p31, 0x1p31-128, 0x1p32-256)")
+	g.emit(`println("lang-complex", langComplex(int8(%s), int8(%s)))`, g.anyVar(), g.anyVar())
 }
 
 // Exercise the yield protocol on exhaustion and on five different early exits.
@@ -162,4 +166,49 @@ func langString(b byte) int64 {
 	return sum
 }
 `, bad[g.r.Intn(len(bad))], 17+g.r.Intn(31))
+}
+
+// Both operands of a shift are variables. Truncating count to 32 bits
+// changes the result for a count whose high word is nonzero.
+func (g *gen) langNumbers() {
+	g.emit(`
+//go:noinline
+func langShift(x, count int64) uint64 {
+	u := uint64(x) | 1
+	return u << count ^ u >> count ^ uint64((x | -256) >> count)
+}
+`)
+	g.emit("func langWrap(x int64) {")
+	g.emit("\tdelta := x & 7 + 1")
+	for _, bits := range []int{8, 16, 32, 64} {
+		op := "+"
+		if g.r.Intn(2) == 0 {
+			g.emit("\tvar s%d int%d = 1<<%d - 1", bits, bits, bits-1)
+			g.emit("\tvar u%d uint%d = 1<<%d - 1", bits, bits, bits)
+		} else {
+			op = "-"
+			g.emit("\tvar s%d int%d = -1<<%d", bits, bits, bits-1)
+			g.emit("\tvar u%d uint%d", bits, bits)
+		}
+		g.emit(`	println("lang-wrap-i%[1]d", s%[1]d %[2]s int%[1]d(delta), u%[1]d %[2]s uint%[1]d(delta))`, bits, op)
+	}
+	g.emit("}")
+	// Use the previous representable value below each positive limit.
+	// A conversion at the limit itself would be implementation-dependent.
+	g.emit(`
+//go:noinline
+func langFloat(lo, hi, u float64, a, b, c float32) {
+	println("lang-f64", int64(lo), int64(hi), uint64(u))
+	println("lang-f32", int32(a), int32(b), uint32(c))
+}
+`)
+	// Byte-sized components keep even the complex64 products exact.
+	g.emit(`
+func langComplex(x, y int8) int64 {
+	a := complex(%[1]s(x), %[1]s(y))
+	b := complex(%[1]s(y) + %[2]d, %[1]s(x) - %[3]d)
+	c := a*b %[4]s a
+	return int64(real(c)) << 32 ^ int64(imag(c))
+}
+`, []string{"float32", "float64"}[g.r.Intn(2)], 1+g.r.Intn(9), 1+g.r.Intn(9), []string{"+", "-"}[g.r.Intn(2)])
 }
