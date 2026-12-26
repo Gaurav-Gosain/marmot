@@ -6,6 +6,8 @@ func (g *gen) langCalls() {
 	for exit, label := range []string{"continue", "break", "return", "goto", "inner", "exhaust"} {
 		g.emit(`println("lang-range-%s", langRange(int64(%s), %d))`, label, g.anyVar(), exit)
 	}
+	g.emit(`println("lang-word", langDispatch(langWord(%s)))`, g.anyVar())
+	g.emit(`println("lang-int64", langDispatch(int64(%s)))`, g.anyVar())
 }
 
 // Exercise the yield protocol on exhaustion and on five different early exits.
@@ -56,4 +58,53 @@ done:
 	return total + 17
 }
 `, types[g.r.Intn(len(types))].typ, n, 1+g.r.Intn(31), g.r.Intn(stop), stop)
+}
+
+// A bound value method copies its receiver. The pointer and the interface
+// method value must still see subsequent writes through the embedded method set.
+func (g *gen) langDispatch() {
+	g.emit(`
+type langWord %[1]s
+type langNumber interface { langWord | int64 }
+type langCell[T langNumber] struct { v T }
+
+func (c langCell[T]) read() T { return c.v }
+func (c *langCell[T]) change(x T) { c.v %[2]s x }
+
+type langReader[T langNumber] interface { read() T }
+type langEditor[T langNumber] interface {
+	langReader[T]
+	change(T)
+}
+
+func langCase[T langNumber](v any) int64 {
+	switch y := v.(type) {
+	case T:
+		return int64(y) + 1
+	case int64:
+		return y - 2
+	case []T:
+		return int64(y[0]) ^ 3
+	}
+	return 4
+}
+
+//go:noinline
+func langEdit[T langNumber](e langEditor[T], x T) int64 {
+	read := e.read
+	set := langEditor[T].change
+	set(e, x)
+	return int64(read())
+}
+
+func langDispatch[T langNumber](x T) int64 {
+	c := langCell[T]{x}
+	before := c.read
+	change := c.change
+	change(%[3]d)
+	after := langEdit[T](&c, %[4]d)
+	return langCase[T](before())*31 + langCase[T](after)*17 +
+		langCase[T]([]T{c.read()}) + langCase[T](nil)
+}
+`, types[g.r.Intn(len(types))].typ, []string{"+=", "-=", "^="}[g.r.Intn(3)], 1+g.r.Intn(15), 16+g.r.Intn(15))
 }
