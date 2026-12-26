@@ -97,10 +97,7 @@ func (s *FixScope) Skip(d *Diagnostic) bool {
 	}
 	for _, e := range d.Fixes[0].Edits {
 		if reason := s.reason(e); reason != "" {
-			d.Notes = append(d.Notes, "Skipped this fix. "+reason)
-			d.Fixes = nil
-			d.Rendered = ""
-			d.skipped = true
+			SkipFix(d, reason)
 			return true
 		}
 	}
@@ -163,4 +160,12 @@ func (r *Reporter) WriteSkipped(ds []Diagnostic) {
 			fmt.Fprintf(r.W, "%s:%d: %s\n%s\n", RelPath(r.Dir, d.Span.File), d.Span.Line, d.Message, d.Notes[len(d.Notes)-1])
 		}
 	}
+}
+
+// SkipFix retains the finding and explains why no edits were made.
+func SkipFix(d *Diagnostic, reason string) {
+	d.Notes = append(d.Notes, "Skipped this fix. "+reason)
+	d.Fixes = nil
+	d.Rendered = ""
+	d.skipped = true
 }

@@ -131,17 +131,52 @@ func ApplyFixes(ds []Diagnostic, codes map[string]bool, maybe bool) ([]Applied, 
 		applied = append(applied, Applied{File: d.Span.File, Code: d.Code, Title: fx.Title, Line: d.Span.Line})
 	}
 
+	if err := writeBatch(batch); err != nil {
+		return nil, err
+	}
+	return applied, nil
+}
+
+// FileChange is a formatted analyzer edit with its original content and
+// the target resolved when the analyzer read the file.
+type FileChange struct {
+	Path, Target  string
+	Before, After []byte
+}
+
+// WriteFiles installs a whole batch, including verification rollbacks,
+// with the same checks and staging used by ApplyFixes.
+func WriteFiles(changes []FileChange) error {
+	files := map[string]*fileFix{}
+	var batch []*fileFix
+	for _, c := range changes {
+		target, err := sourceTarget(c.Path)
+		if err != nil || c.Target != "" && c.Target != target {
+			return &FixError{c.Path, "stale"}
+		}
+		if f := files[target]; f != nil {
+			if !bytes.Equal(f.source.data, c.Before) || !bytes.Equal(f.data, c.After) {
+				return &FixError{c.Path, "overlap"}
+			}
+			f.aliases[c.Path] = true
+			continue
+		}
+		f := &fileFix{source: &srcFile{path: c.Path, target: target, data: c.Before}, data: c.After, aliases: map[string]bool{c.Path: true}}
+		files[target] = f
+		batch = append(batch, f)
+	}
+	return writeBatch(batch)
+}
+
+func writeBatch(batch []*fileFix) error {
 	sort.Slice(batch, func(i, j int) bool { return batch[i].source.target < batch[j].source.target })
 	for i, f := range batch {
 		defer f.cleanup()
 		if err := f.stage(i < len(batch)-1); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	if err := installFixes(batch); err != nil {
-		return nil, err
-	}
-	return applied, nil
+	return installFixes(batch)
 }
 
 func installFixes(batch []*fileFix) error {
@@ -186,16 +221,18 @@ func (f *srcFile) editOffset(line, col int) int {
 
 func (f *fileFix) stage(backup bool) error {
 	path := f.source.target
-	sort.Slice(f.edits, func(i, j int) bool { return f.edits[i].start < f.edits[j].start })
-	var buf bytes.Buffer
-	last := 0
-	for _, e := range f.edits {
-		buf.Write(f.source.data[last:e.start])
-		buf.WriteString(e.text)
-		last = e.end
+	if len(f.edits) > 0 {
+		sort.Slice(f.edits, func(i, j int) bool { return f.edits[i].start < f.edits[j].start })
+		var buf bytes.Buffer
+		last := 0
+		for _, e := range f.edits {
+			buf.Write(f.source.data[last:e.start])
+			buf.WriteString(e.text)
+			last = e.end
+		}
+		buf.Write(f.source.data[last:])
+		f.data = buf.Bytes()
 	}
-	buf.Write(f.source.data[last:])
-	f.data = buf.Bytes()
 
 	mode, err := checkSource(path, f.source.data, nil)
 	if err != nil {

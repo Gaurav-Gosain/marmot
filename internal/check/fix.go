@@ -24,7 +24,7 @@ type FixOptions struct {
 	Upgrade string // raise the go version of the modules first ("1.26" or "go1.26")
 }
 
-// Applied is one fix that was written (or, with Diff, would be).
+// Applied is one fix that was written and verified.
 type Applied struct {
 	File     string `json:"file"`
 	Line     int    `json:"line"`
@@ -117,16 +117,20 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		chosen, conflicts := selectFixes(cands)
 		res.Conflicts = conflicts
 		chosen = res.skipChanged(chosen, start)
-		files, err := applyEdits(chosen)
+		if len(chosen) == 0 {
+			break
+		}
+		files, err := applyEdits(chosen, start, nil)
 		if err != nil {
 			return res, err
 		}
 		if fo.Diff {
 			res.Diff = diffFiles(files, dir)
-			res.Applied = append(res.Applied, appliedOf(chosen)...)
 			break
 		}
-		res.writeFiles(files, true)
+		if err := res.writeFiles(files, true); err != nil {
+			return res, err
+		}
 		if ok, _ := verify(fo, files); ok {
 			res.Applied = append(res.Applied, appliedOf(chosen)...)
 			if conflicts == 0 {
@@ -137,7 +141,13 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		}
 		// Undo the round, then keep the fixes of one directory at a time
 		// when they verify.
-		res.writeFiles(files, false)
+		if err := res.writeFiles(files, false); err != nil {
+			return res, err
+		}
+		original := map[string]*fileState{}
+		for _, file := range files {
+			original[file.path] = file
+		}
 		byDir := map[string][]candidate{}
 		var dirs []string
 		for _, c := range chosen {
@@ -150,17 +160,21 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		sort.Strings(dirs)
 		progress := false
 		for _, d := range dirs {
-			fs, err := applyEdits(byDir[d])
+			fs, err := applyEdits(byDir[d], start, original)
 			if err != nil {
 				return res, err
 			}
-			res.writeFiles(fs, true)
+			if err := res.writeFiles(fs, true); err != nil {
+				return res, err
+			}
 			if ok, _ := verify(fo, fs); ok {
 				res.Applied = append(res.Applied, appliedOf(byDir[d])...)
 				progress = true
 				continue
 			}
-			res.writeFiles(fs, false)
+			if err := res.writeFiles(fs, false); err != nil {
+				return res, err
+			}
 			res.RolledBack = append(res.RolledBack, appliedOf(byDir[d])...)
 		}
 		if !progress {
@@ -217,8 +231,8 @@ type fileEdit struct {
 }
 
 type fileState struct {
-	path     string
-	old, new []byte
+	path, target string
+	old, new     []byte
 }
 
 // selectFixes keeps fixes whose edits overlap no fix taken before them
@@ -289,19 +303,36 @@ func reformat(old, fixed []byte) []byte {
 	return fixed
 }
 
-func applyEdits(cs []candidate) ([]*fileState, error) {
+func applyEdits(cs []candidate, start time.Time, original map[string]*fileState) ([]*fileState, error) {
 	byFile := map[string][]fileEdit{}
 	var order []string
 	data := map[string][]byte{}
+	targets := map[string]string{}
 	for _, c := range cs {
 		for _, e := range c.edits {
 			src, ok := data[e.File]
 			if !ok {
-				b, err := os.ReadFile(e.File)
-				if err != nil {
-					return nil, err
+				if prior := original[e.File]; prior != nil {
+					src, targets[e.File] = prior.old, prior.target
+				} else {
+					target, err := filepath.EvalSymlinks(e.File)
+					if err != nil {
+						return nil, err
+					}
+					target, err = filepath.Abs(target)
+					if err != nil {
+						return nil, err
+					}
+					src, err = os.ReadFile(target)
+					if err != nil {
+						return nil, err
+					}
+					if diag.ChangedAfter(e.File, start) {
+						return nil, &diag.FixError{File: e.File, Reason: "stale"}
+					}
+					targets[e.File] = target
 				}
-				data[e.File], src = b, b
+				data[e.File] = src
 				order = append(order, e.File)
 			}
 			a, b := offset(src, e.Span.Line, e.Span.Col), offset(src, e.Span.EndLine, e.Span.EndCol)
@@ -328,7 +359,7 @@ func applyEdits(cs []candidate) ([]*fileState, error) {
 			last = e.b
 		}
 		b.Write(src[last:])
-		out = append(out, &fileState{path: f, old: src, new: reformat(src, b.Bytes())})
+		out = append(out, &fileState{path: f, target: targets[f], old: src, new: reformat(src, b.Bytes())})
 	}
 	return out, nil
 }
@@ -364,16 +395,16 @@ func (res *FixResult) skipChanged(cs []candidate, start time.Time) []candidate {
 				ok = ok && !v
 				continue
 			}
-			st, err := os.Stat(e.File)
-			moved := err != nil || st.ModTime().After(start)
-			changed[e.File] = moved
-			if moved {
-				res.Notes = append(res.Notes, "changed while the fixes were computed, left alone: "+e.File)
+			changed[e.File] = diag.ChangedAfter(e.File, start)
+			if changed[e.File] {
 				ok = false
 			}
 		}
 		if ok {
 			out = append(out, c)
+		} else {
+			diag.SkipFix(&c.d, "The file changed during analysis.")
+			res.Skipped = append(res.Skipped, c.d)
 		}
 	}
 	return out
@@ -382,25 +413,16 @@ func (res *FixResult) skipChanged(cs []candidate, start time.Time) []candidate {
 // writeFiles writes the fixed contents (forward) or restores the old ones,
 // each only if the file still holds the other version: a file someone
 // edited in between is left as they left it.
-func (res *FixResult) writeFiles(fs []*fileState, forward bool) {
+func (res *FixResult) writeFiles(fs []*fileState, forward bool) error {
+	var changes []diag.FileChange
 	for _, f := range fs {
-		data, want := f.new, f.old
+		before, after := f.old, f.new
 		if !forward {
-			data, want = f.old, f.new
+			before, after = after, before
 		}
-		cur, err := os.ReadFile(f.path)
-		if err != nil || !bytes.Equal(cur, want) {
-			res.Notes = append(res.Notes, "changed by someone else meanwhile, not written: "+f.path)
-			continue
-		}
-		mode := os.FileMode(0o644)
-		if st, err := os.Stat(f.path); err == nil {
-			mode = st.Mode().Perm()
-		}
-		if err := os.WriteFile(f.path, data, mode); err != nil {
-			res.Notes = append(res.Notes, "could not write "+f.path+": "+err.Error())
-		}
+		changes = append(changes, diag.FileChange{Path: f.path, Target: f.target, Before: before, After: after})
 	}
+	return diag.WriteFiles(changes)
 }
 
 // verify type checks the tree after a change (only the changed packages
