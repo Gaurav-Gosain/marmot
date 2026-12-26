@@ -610,7 +610,7 @@ void Emitter::zeroMem(unsigned base, int64_t off, uint64_t n) {
 void Emitter::cmpFlags(const Inst &c) {
   static const bool cmp32 = [] {
     const char *e = getenv("MARMOT_TIER0_CMP32");
-    return e && *e == '1';
+    return !(e && *e == '0');
   }();
   // cmpl computes the flags at the source width for both signed and
   // unsigned predicates. Every i32 constant fits the immediate form.
@@ -1615,7 +1615,7 @@ void Emitter::emit(uint32_t i) {
     uint32_t t = te.block, fb = fe.block;
     static const bool edgeFall = [] {
       const char *e = getenv("MARMOT_TIER0_EDGEFALL");
-      return e && *e == '1';
+      return !(e && *e == '0');
     }();
     // Edge arguments may already be in their parameter locations. In
     // that case a branch can go directly to the target, just as for an

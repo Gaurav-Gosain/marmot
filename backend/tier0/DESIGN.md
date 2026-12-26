@@ -182,20 +182,21 @@ Run the executable from the build directory. It checks each original allocation 
 
 ### MIR optimizations
 
-`MARMOT_TIER0_TIEFP=1` extends the x86-64 `MARMOT_TIER0_TIE` optimization to scalar floating-point addition, subtraction, multiplication and division.
+The following four optimizations are on by default. Set a switch to `0` to disable that optimization.
+
+`MARMOT_TIER0_TIEFP` extends the x86-64 `MARMOT_TIER0_TIE` optimization to scalar floating-point addition, subtraction, multiplication and division.
 The result can reuse the first input register at its last use. Operand order stays the same.
-The switch defaults to off.
+Setting `MARMOT_TIER0_TIE=0` also disables this optimization.
 
-`MARMOT_TIER0_EDGEFALL=1` lets x86-64 branch directly to a block when each argument already occupies its destination.
-This can remove an extra jump on the other path. The switch defaults to off.
+`MARMOT_TIER0_EDGEFALL` lets x86-64 branch directly to a block when each argument already occupies its destination.
+This can remove an extra jump on the other path.
 
-`MARMOT_TIER0_CMP32=1` uses a 32-bit comparison for 32-bit integers on x86-64.
+`MARMOT_TIER0_CMP32` uses a 32-bit comparison for 32-bit integers on x86-64.
 It skips sign extension and accepts all 32-bit constants as immediate operands.
-The switch defaults to off.
 
-`MARMOT_TIER0_TIEBACK=1` lets an integer update reuse the register of a loop parameter.
-The switch defaults to off. The update must make the last read of that parameter in the
-block. The block must jump directly to the header and pass the result back as that parameter.
+`MARMOT_TIER0_TIEBACK` lets an integer update reuse the register of a loop parameter on x86-64 and arm64.
+The update must make the last read of that parameter in the block.
+The block must jump directly to the header and pass the result back as that parameter.
 The allocator keeps the parameter's register through its full interval, including any loop exit.
 It rejects the tie if a call can clobber the result before the jump.
 

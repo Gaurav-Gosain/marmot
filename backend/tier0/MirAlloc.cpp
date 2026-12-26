@@ -106,11 +106,11 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
   std::vector<uint32_t> uses(nv, 0);
   static const bool tieBack = [] {
     const char *e = getenv("MARMOT_TIER0_TIEBACK");
-    return e && *e == '1';
+    return !(e && *e == '0');
   }();
   static const bool tieFp = [] {
     const char *e = getenv("MARMOT_TIER0_TIEFP");
-    return e && *e == '1';
+    return !(e && *e == '0');
   }();
   std::vector<char> backUpdate;
   if (tieBack) backUpdate.resize(nv);

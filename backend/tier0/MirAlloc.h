@@ -36,9 +36,8 @@ struct RegClass {
 struct TargetRegs {
   RegClass gpr, fpr;
   bool fmaIsCall = false;  // FMA is a call to the C library (x86-64-v2)
-  // Two-address operations (x86-64): the result of an integer add, sub,
-  // and, or, xor, mul or shift may take the register of its first operand
-  // when that operand's interval ends there (the emitter skips the mov).
+  // Two-address integer and scalar floating-point operations (x86-64)
+  // may reuse the first input register when its interval ends here.
   bool tieFirst = false;
   // The emitter stores and reloads the values of Alloc::saves around calls,
   // so an interval with calls inside may live in a caller saved register.
