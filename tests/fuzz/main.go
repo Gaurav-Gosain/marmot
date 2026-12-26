@@ -444,7 +444,7 @@ func program(seed int64) string {
 
 type outcome struct {
 	stdout, stderr string
-	code           int
+	code           int  // negative signal number if killed by a signal
 	ok             bool // built and ran to an exit
 }
 
@@ -460,13 +460,17 @@ func sh(timeout time.Duration, dir string, env []string, name string, args ...st
 	var so, se bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &so, &se
 	err := cmd.Run()
-	o := outcome{stdout: so.String(), stderr: so.String() + se.String()}
-	o.stderr = se.String()
+	o := outcome{stdout: so.String(), stderr: se.String()}
 	if ctx.Err() != nil {
 		return o, "timeout"
 	}
 	if ee, ok := err.(*exec.ExitError); ok {
 		o.code = ee.ExitCode()
+		// ExitCode returns -1 for every signal. Keep signal deaths apart
+		// from one another and from all ordinary exit codes.
+		if status, ok := ee.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+			o.code = -int(status.Signal())
+		}
 	} else if err != nil {
 		return o, err.Error()
 	}

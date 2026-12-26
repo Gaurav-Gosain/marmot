@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -14,6 +13,7 @@ type failureID struct {
 	want, got            string
 	field                int
 	wantPanic, gotPanic  string
+	wantCode, gotCode    int
 }
 
 type comparison struct {
@@ -79,13 +79,23 @@ func buildFailure(b outcome, bad string) comparison {
 }
 
 func runDifference(want, got outcome, bad string) comparison {
+	c := compareRun(want, got, bad)
+	if c.differs() {
+		c.id.wantCode, c.id.gotCode = want.code, got.code
+		c.id.wantPanic = crashText(want)
+		c.id.gotPanic = crashText(got)
+	}
+	return c
+}
+
+func compareRun(want, got outcome, bad string) comparison {
 	switch {
 	case bad == "timeout":
 		return comparison{id: failureID{category: "run timeout"}, why: "run: " + bad}
 	case bad != "":
 		return comparison{id: failureID{category: "run launch", got: diagnostic(bad)}, why: "run: " + bad}
 	case got.code != want.code:
-		id := failureID{category: "exit", want: strconv.Itoa(want.code), got: strconv.Itoa(got.code)}
+		id := failureID{category: "exit"}
 		return comparison{id: id, why: fmt.Sprintf("exit %d, want %d", got.code, want.code)}
 	case got.stdout != want.stdout:
 		return outputDifference("stdout", want.stdout, got.stdout)
@@ -97,15 +107,23 @@ func runDifference(want, got outcome, bad string) comparison {
 	return comparison{}
 }
 
-// The last line of normalized stderr is the panic or fatal error, if any.
-// Keep both, even when an earlier println already differs.
-func panicText(s string) string {
-	s = strings.TrimSuffix(s, "\n")
-	line := s[strings.LastIndexByte(s, '\n')+1:]
-	if strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ") {
-		return number.ReplaceAllString(line, "#")
+// A panic can follow ordinary println output. Prefer it over an earlier
+// line, even when exit status or stdout is the first difference reported.
+// Some runtimes print an abort message without a Go panic.
+func crashText(o outcome) string {
+	var fallback string
+	for line := range strings.SplitSeq(o.stderr, "\n") {
+		if strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ") {
+			return number.ReplaceAllString(line, "#")
+		}
+		if o.code != 0 && fallback == "" {
+			text := number.ReplaceAllString(strings.TrimSpace(line), "#")
+			if strings.Trim(text, "# \t") != "" {
+				fallback = text
+			}
+		}
 	}
-	return ""
+	return fallback
 }
 
 // fmt.Println writes labels like "loopvars" to stdout. The built-in
@@ -114,9 +132,6 @@ func panicText(s string) string {
 // the first differing field. Identical unlabeled shapes can still collide.
 func outputDifference(stream, want, got string) comparison {
 	id := failureID{category: stream}
-	if stream == "stderr" {
-		id.wantPanic, id.gotPanic = panicText(want), panicText(got)
-	}
 	n, w, g := differingLine(want, got)
 	id.want, id.got = number.ReplaceAllString(w, "#"), number.ReplaceAllString(g, "#")
 	wf, gf := strings.Fields(w), strings.Fields(g)

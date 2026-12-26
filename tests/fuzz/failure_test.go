@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func stdoutDiff(w, g string) comparison {
@@ -28,6 +29,23 @@ func TestRejectChangedFailure(t *testing.T) {
 	dev, release := mode{name: "dev"}, mode{name: "release"}
 	lowering := interpResult{ran: true}
 	left := stderrDiff("sd 3\npanic: a 1\ntrace", "sd 8\nfatal error: b 2\ntrace")
+	crash := func(msg string) outcome { return outcome{code: 2, stderr: msg} }
+	nilPtr := crash("sd 7\npanic: runtime error: nil pointer dereference\nstack")
+	index := crash("sd 7\npanic: runtime error: index out of range [3]\nstack")
+	killed := func(sig string) outcome {
+		o, bad := sh(5*time.Second, t.TempDir(), nil, "/bin/sh", "-c", "kill -"+sig+" $$")
+		if bad != "" || o.code >= 0 {
+			t.Fatalf("expected signal %s, got %+v, %q", sig, o, bad)
+		}
+		return o
+	}
+	term, kill := killed("TERM"), killed("KILL")
+	signalOutput := func(o outcome) comparison {
+		got := o
+		got.stdout = "edge 2"
+		return runDifference(o, got, "")
+	}
+	printed := outcome{code: 2, stdout: "edge 1", stderr: "panic: x"}
 	for _, tc := range []struct {
 		name         string
 		first, other comparison
@@ -45,6 +63,13 @@ func TestRejectChangedFailure(t *testing.T) {
 		{"launch", timeout, runDifference(outcome{}, outcome{}, "permission denied")},
 		{"exit got", runDifference(outcome{}, outcome{code: 1}, ""), runDifference(outcome{}, outcome{code: 2}, "")},
 		{"exit want", runDifference(outcome{code: 1}, outcome{}, ""), runDifference(outcome{code: 2}, outcome{}, "")},
+		{"exit panic", runDifference(outcome{}, nilPtr, ""), runDifference(outcome{}, index, "")},
+		{"reference panic", runDifference(nilPtr, outcome{}, ""), runDifference(index, outcome{}, "")},
+		{"stdout panic", runDifference(printed, nilPtr, ""), runDifference(printed, index, "")},
+		{"timeout panic", runDifference(outcome{}, nilPtr, "timeout"), runDifference(outcome{}, index, "timeout")},
+		{"signal", runDifference(outcome{}, term, ""), runDifference(outcome{}, kill, "")},
+		{"stdout signal", signalOutput(term), signalOutput(kill)},
+		{"abort", runDifference(outcome{}, crash("42\nSIGSEGV at 0x123"), ""), runDifference(outcome{}, crash("42\nruntime abort 9"), "")},
 		{"mode", out.inMode(dev, lowering), out.inMode(release, lowering)},
 		{"same side", out.inMode(dev, lowering), build.inMode(dev, lowering)},
 	} {
