@@ -8,67 +8,6 @@ namespace marmot {
 namespace tier0 {
 namespace mir {
 
-void parallelMove(std::vector<Move> moves, MoveOps &ops) {
-  std::vector<Move> pending;
-  pending.reserve(moves.size());
-  for (Move &m : moves)
-    if (m.dst.k != Place::None && m.src.k != Place::None && !m.dst.same(m.src)) pending.push_back(m);
-  while (!pending.empty()) {
-    bool done = false;
-    for (size_t i = 0; i < pending.size(); i++) {
-      const Place &d = pending[i].dst;
-      bool read = false;
-      for (size_t j = 0; j < pending.size() && !read; j++)
-        if (j != i && d.overlaps(pending[j].src)) read = true;
-      if (read) continue;
-      ops.move(d, pending[i].src);
-      pending.erase(pending.begin() + long(i));
-      done = true;
-      break;
-    }
-    if (done) continue;
-    // Every destination is still to be read: a cycle. A move d <- s between
-    // two general registers, s itself a destination still to be written,
-    // that the target swaps: d gets its value, and s the old value of d, so
-    // the readers of d read s and the readers of s read d from then on (a
-    // cycle of k registers takes k-1 swaps). s must be a destination: a
-    // register that only a move reads keeps its value.
-    bool swapped = false;
-    for (size_t i = 0; i < pending.size() && !swapped; i++) {
-      Place d = pending[i].dst, s = pending[i].src;
-      if (d.k != Place::Reg || s.k != Place::Reg || d.fp || s.fp) continue;
-      bool sDst = false;
-      for (const Move &m : pending) sDst |= m.dst.same(s);
-      if (!sDst || !ops.swap(d.reg, s.reg)) continue;
-      pending.erase(pending.begin() + long(i));
-      for (Move &m : pending)
-        if (m.src.same(d))
-          m.src = s;
-        else if (m.src.same(s))
-          m.src = d;
-      for (size_t j = 0; j < pending.size();)
-        if (pending[j].dst.same(pending[j].src))
-          pending.erase(pending.begin() + long(j));
-        else
-          j++;
-      swapped = true;
-    }
-    if (swapped) continue;
-    // Else keep the first destination's value in the cycle place; its
-    // readers read that.
-    Place d = pending[0].dst;
-    bool fp = false;
-    for (const Move &m : pending)
-      if (d.overlaps(m.src)) fp = m.src.fp;
-    Place t = ops.cyclePlace(fp);
-    Place from = d;
-    from.fp = fp;
-    ops.move(t, from);
-    for (Move &m : pending)
-      if (d.overlaps(m.src)) m.src = t;
-  }
-}
-
 // MARMOT_TIER0_ROTATE: 1 on, 0 off, unset the target's default (dflt).
 bool rotateOn(bool dflt) {
   static const char *e = getenv("MARMOT_TIER0_ROTATE");
