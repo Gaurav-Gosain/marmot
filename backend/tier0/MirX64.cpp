@@ -1828,6 +1828,7 @@ void Emitter::run() {
   build(mg, fn, f, true);
   hints();
   allocate(f, regs(), al);
+  if (allocCheckOn) verifyAllocation(f, al, Target::X64Elf, leafRegsOn());
   layout();
   fnStart = a.here();
   size_t relocFrom = w.checkpoint().rels;

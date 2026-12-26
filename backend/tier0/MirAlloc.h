@@ -85,6 +85,13 @@ bool stackMapsOn();
 bool isCall(const Inst &in, const TargetRegs &t);
 void allocate(const Func &f, const TargetRegs &t, Alloc &a);
 
+// MARMOT_TIER0_ALLOCCHECK=1. The emitter supplies its target and whether
+// r10 holds values instead of move cycles. Tests can inspect a rejection
+// without aborting or constructing an MLIR function.
+extern const bool allocCheckOn;
+std::string allocationError(const Func &f, const Alloc &a, Target target, bool r10, llvm::StringRef name);
+void verifyAllocation(const Func &f, const Alloc &a, Target target, bool r10);
+
 } // namespace mir
 } // namespace tier0
 } // namespace marmot

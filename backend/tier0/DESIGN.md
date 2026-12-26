@@ -153,6 +153,35 @@ On failure, the compiler prints the function, step and assignments, then stops.
 Step zero indicates invalid input. The step after the last operation can indicate a missing move.
 The check covers the operations that the resolver requests. It does not decode machine instructions.
 
+### Checking register allocation
+
+`MARMOT_TIER0_ALLOCCHECK=1` checks each MIR function after allocation and before frame layout.
+The check is off by default. A failure identifies the function, instruction and value, then stops compilation.
+
+`MirAllocCheck.cpp` reads only the allocation result. This includes locations, fused comparisons, callee save masks,
+call saves and stack maps. The checker derives uses, definitions and predecessors from MIR.
+It uses no allocator intervals, liveness, hints or use counts.
+It derives clobbers from the target ABI and excludes the fixed registers that each emitter uses for instructions and moves.
+
+Each value has one location. The checker works backward from each read, recording the value required in that register or slot.
+A definition satisfies the requirement. A write of another value fails the check.
+At a branch, the requirements of all successors must hold together. A worklist repeats this check through loops until requirements stop changing.
+Each edge reads all arguments before writing any block parameter. The prologue must supply every remaining value at entry.
+The checker permits a two-address result to replace its first input only when no later use needs the old value.
+It checks the defining instruction of each rematerialized constant and frame address.
+
+The checker reverses x86-64 reloads, result writes, call clobbers, argument reads and saves in that order.
+Both targets call memory helpers. Only x86-64 calls a helper for a fused multiply-add.
+Every live spill or save slot must appear in `callLive` when a map restricts scanning.
+This includes integers that can hold pointers. Callees preserve live registers in scanned storage.
+Functions that call `rt_setjmp` use slots and whole-frame scanning.
+The check covers value locations. Frame object lifetime analysis, stack map encoding and machine instruction encoding are separate.
+
+Build the standalone target `tier0-alloc-test` to test incorrect assignments.
+Run the executable from the build directory. It checks each original allocation before changing one part and checking the diagnostic.
+
+### MIR optimizations
+
 `MARMOT_TIER0_DOMCHECKS=1` (default off) decides a conditional branch on a compare that a
 dominating branch already decided: a block with one predecessor knows the compare of the edge
 into it, every block knows what its dominators knew, and a compare with the same predicate and

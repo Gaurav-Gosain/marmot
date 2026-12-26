@@ -56,10 +56,24 @@ t_inlconst() {
   n0=$("$L/llvm-objdump" -r inl0.o | grep -cE '[ _]vbyte(-0x4)?$' || true); n1=$("$L/llvm-objdump" -r inl1.o | grep -cE '[ _]vbyte(-0x4)?$' || true)
   [ "$n0" = 1 ] && [ "$n1" = 0 ] && echo "inlconst: ok ($n0 -> $n1 calls)" || { echo "inlconst: $n0 -> $n1 calls (want 1 -> 0)"; exit 1; }
 }
+t_alloccheck() {
+  # Keep the output path (the unit name) fixed for the byte comparison.
+  for c in 0 1; do
+    TIER0_MIR_WHY=1 MARMOT_TIER0_MIR=1 MARMOT_STACKMAPS=1 MARMOT_TIER0_ALLOCCHECK=$c \
+      "$T0" "$src/alloccheck.mlir" alloc.o >alloc.log 2>&1 || { cat alloc.log; exit 1; }
+    if grep -q 'mir fallback' alloc.log || ! grep -q '3 functions, 0 fallbacks' alloc.log; then
+      cat alloc.log
+      exit 1
+    fi
+    if [ "$c" = 0 ]; then cp alloc.o control.o; else cmp control.o alloc.o; fi
+  done
+  echo "alloccheck: ok"
+}
 t_callsave() {
   # Values saved around calls (MARMOT_TIER0_CALLSAVE=1, MIR, x86-64): same result, other code.
   for c in 0 1; do
-    MARMOT_TIER0_MIR=1 MARMOT_TIER0_CALLSAVE=$c "$T0" "$src/callsave.mlir" cs$c.o > /dev/null
+    MARMOT_TIER0_ALLOCCHECK=1 MARMOT_STACKMAPS=1 MARMOT_TIER0_MIR=1 MARMOT_TIER0_CALLSAVE=$c \
+      "$T0" "$src/callsave.mlir" cs$c.o > /dev/null
     "$L/clang" -O1 -w "$src/callsave_main.c" cs$c.o -o cs$c
     ./cs$c
   done
@@ -129,7 +143,8 @@ t_leafregs() {
   # callee saved registers.
   if [ "$(uname)" != Darwin ]; then
     for r in 0 1; do
-      MARMOT_TIER0_MIR=1 MARMOT_TIER0_LEAFREGS=$r MARMOT_TIER0_MOVECHECK=1 "$T0" "$src/leafregs.mlir" lr$r.o > /dev/null
+      MARMOT_TIER0_MIR=1 MARMOT_TIER0_LEAFREGS=$r MARMOT_TIER0_MOVECHECK=1 MARMOT_TIER0_ALLOCCHECK=1 \
+        "$T0" "$src/leafregs.mlir" lr$r.o > /dev/null
       "$L/clang" -O1 -w "$src/leafregs_main.c" lr$r.o -o lr$r
       ./lr$r
       MARMOT_TIER0_LEAFREGS=$r "$T0" "$src/intrinsics.mlir" in$r.o > /dev/null
@@ -238,7 +253,7 @@ t_abi() {
     "$L/mlir-translate" --mlir-to-llvmir $m.mlir -o $m.ll
     "$L/clang" -O0 -c -w $m.ll -o $m.llvm.o
   done
-  MARMOT_TIER0_MOVECHECK=1 "$T0" a.mlir a.t0.o > /dev/null
+  MARMOT_TIER0_MOVECHECK=1 MARMOT_TIER0_ALLOCCHECK=1 MARMOT_STACKMAPS=1 "$T0" a.mlir a.t0.o > /dev/null
   "$L/clang" -O1 -w main.c a.llvm.o b.llvm.o -o ref
   "$L/clang" -O1 -w main.c a.t0.o b.llvm.o -o t0
   ./ref > ref.txt; ./t0 > t0.txt
@@ -249,6 +264,7 @@ for t in intrinsics wide ext card cse; do run $t t_basic $t; done
 run sat t_sat
 run inline t_inline
 run inlconst t_inlconst
+run alloccheck t_alloccheck
 run callsave t_callsave
 run rotate t_rotate
 run loopalign t_loopalign

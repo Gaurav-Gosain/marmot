@@ -1457,6 +1457,7 @@ void Emitter::run() {
   uint64_t t2 = timeOn ? nowNs() : 0;
   hints();
   allocate(f, regs(), al);
+  if (allocCheckOn) verifyAllocation(f, al, Target::Arm64MachO, false);
   uint64_t t3 = timeOn ? nowNs() : 0;
   if (timeOn) {
     phaseTimes.check += t1 - t0;
