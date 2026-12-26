@@ -1107,9 +1107,12 @@ patches and changes nothing:
 
     marmot fix -diff -only modernize
 
-For build errors, `marmot fix` stops the current round if a file has changed or edits overlap.
-It also rejects invalid byte ranges and symbolic links.
-It replaces each file by renaming a temporary file in the same folder.
+For build errors, `marmot fix` applies the first fix when two fixes overlap.
+It checks the file again in the next round.
+After four rounds of edits, it reports any remaining errors.
+A changed file, an invalid byte range or overlapping edits within one fix stop the round.
+For a symbolic link, the command replaces the target and keeps the link.
+It renames a temporary file in the same folder as the target.
 
 | Flag | Effect |
 | --- | --- |
@@ -1319,7 +1322,7 @@ Other commands use the same envelope (`schema`, `kind`) with their own kinds:
 
 If `marmot fix` rejects an edit for a build error, the result includes `fixError`.
 Its `file` field names the affected file.
-Its `reason` field is `stale`, `overlap`, `invalid` or `symlink`.
+Its `reason` field is `stale`, `overlap` or `invalid`.
 
 In json mode all errors are listed (no cap), duplicates removed, in a stable order. `marmot fix
 --json` writes one `{"kind":"fix","file","code","title","line"}` line per applied fix, then the

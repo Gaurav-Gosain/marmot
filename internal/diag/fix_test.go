@@ -134,9 +134,7 @@ func TestFixConflicts(t *testing.T) {
 		ds           []Diagnostic
 	}{
 		{"within one fix", "overlap", []Diagnostic{fixDiagnostic(replace, fixEdit(path, 7, 10, "x"))}},
-		{"between fixes", "overlap", []Diagnostic{fixDiagnostic(replace), fixDiagnostic(replace)}},
 		{"insert twice", "overlap", []Diagnostic{fixDiagnostic(insert, insert)}},
-		{"insert first", "overlap", []Diagnostic{fixDiagnostic(insert), fixDiagnostic(replace)}},
 		{"insert inside", "overlap", []Diagnostic{fixDiagnostic(replace, fixEdit(path, 6, 6, "x"))}},
 		{"split rune", "invalid", []Diagnostic{fixDiagnostic(fixEdit(path, 8, 9, "x"))}},
 		{"past line", "invalid", []Diagnostic{fixDiagnostic(fixEdit(path, 5, 42, "x"))}},
@@ -147,21 +145,6 @@ func TestFixConflicts(t *testing.T) {
 			checkFixFiles(t, dir, map[string]string{"a.go": fixInput})
 		})
 	}
-}
-
-func TestFixSymlink(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "a.go")
-	writeFixInput(t, filepath.Join(dir, "target.go"), fixInput)
-	if err := os.Symlink("target.go", path); err != nil {
-		t.Fatal(err)
-	}
-	ds := Finish([]Diagnostic{fixDiagnostic(fixEdit(path, 5, 10, "name"))}, NewSources(), Options{})
-	rejectFix(t, ds, path, "symlink")
-	if dest, err := os.Readlink(path); err != nil || dest != "target.go" {
-		t.Errorf("link changed: %q, %v", dest, err)
-	}
-	checkFixFiles(t, dir, map[string]string{"a.go": fixInput, "target.go": fixInput})
 }
 
 func TestFixReadOnlyFolder(t *testing.T) {

@@ -30,9 +30,7 @@ func (e *FixError) Error() string {
 	case "stale":
 		return e.File + " has changed since diagnosis. Run marmot fix again."
 	case "overlap":
-		return "Edits overlap in " + e.File + ". Apply the fixes separately."
-	case "symlink":
-		return e.File + " is a symbolic link. Apply the fix to the target file."
+		return "Edits in one fix overlap in " + e.File + ". Apply the fix manually."
 	default:
 		return "The edit range in " + e.File + " is invalid. Check the file before editing it."
 	}
@@ -43,13 +41,18 @@ type replacement struct {
 	text       string
 }
 
+func (x replacement) overlaps(y replacement) bool {
+	return x.start == y.start || x.start < y.end && y.start < x.end
+}
+
 type fileFix struct {
-	source *srcFile
-	edits  []replacement
-	data   []byte
-	mode   os.FileMode
-	temp   string
-	backup string
+	aliases map[string]bool
+	source  *srcFile
+	edits   []replacement
+	data    []byte
+	mode    os.FileMode
+	temp    string
+	backup  string
 }
 
 // ApplyFixes applies the first suggestion of each selected diagnostic.
@@ -71,15 +74,23 @@ func ApplyFixes(ds []Diagnostic, codes map[string]bool, maybe bool) ([]Applied, 
 		if len(fx.Edits) == 0 {
 			continue
 		}
+		// Check a suggestion as a unit. A conflict with an earlier
+		// suggestion can be retried after the next diagnosis.
+		type pending struct {
+			file *fileFix
+			name string
+			edit replacement
+		}
+		var group []pending
+		conflict := false
 		for _, e := range fx.Edits {
 			if e.source == nil || e.source.path != e.File {
 				return nil, &FixError{e.File, "stale"}
 			}
-			f := files[e.File]
+			f := files[e.source.target]
 			if f == nil {
-				f = &fileFix{source: e.source}
-				files[e.File] = f
-				batch = append(batch, f)
+				f = &fileFix{source: e.source, aliases: make(map[string]bool)}
+				files[e.source.target] = f
 			} else if !bytes.Equal(f.source.data, e.source.data) {
 				return nil, &FixError{e.File, "stale"}
 			}
@@ -91,12 +102,34 @@ func ApplyFixes(ds []Diagnostic, codes map[string]bool, maybe bool) ([]Applied, 
 			if a < 0 || b < a || e.Span.File != "" && e.Span.File != e.File {
 				return nil, &FixError{e.File, "invalid"}
 			}
-			f.edits = append(f.edits, replacement{a, b, e.NewText})
+			r := replacement{a, b, e.NewText}
+			for _, prev := range group {
+				if prev.file == f && r.overlaps(prev.edit) {
+					return nil, &FixError{e.File, "overlap"}
+				}
+			}
+			for _, prev := range f.edits {
+				if r.overlaps(prev) {
+					conflict = true
+				}
+			}
+			group = append(group, pending{f, e.File, r})
+		}
+		if conflict {
+			continue
+		}
+		for _, p := range group {
+			f := p.file
+			if len(f.edits) == 0 {
+				batch = append(batch, f)
+			}
+			f.aliases[p.name] = true
+			f.edits = append(f.edits, p.edit)
 		}
 		applied = append(applied, Applied{File: d.Span.File, Code: d.Code, Title: fx.Title, Line: d.Span.Line})
 	}
 
-	sort.Slice(batch, func(i, j int) bool { return batch[i].source.path < batch[j].source.path })
+	sort.Slice(batch, func(i, j int) bool { return batch[i].source.target < batch[j].source.target })
 	for i, f := range batch {
 		defer f.cleanup()
 		if err := f.stage(i < len(batch)-1); err != nil {
@@ -149,16 +182,11 @@ func (f *srcFile) editOffset(line, col int) int {
 }
 
 func (f *fileFix) stage(backup bool) error {
-	path := f.source.path
+	path := f.source.target
 	sort.Slice(f.edits, func(i, j int) bool { return f.edits[i].start < f.edits[j].start })
 	var buf bytes.Buffer
 	last := 0
-	for i, e := range f.edits {
-		// Two insertions at one position, or an insertion and a
-		// replacement starting there, depend on the order of the edits.
-		if e.start < last || i > 0 && e.start == f.edits[i-1].start {
-			return &FixError{path, "overlap"}
-		}
+	for _, e := range f.edits {
 		buf.Write(f.source.data[last:e.start])
 		buf.WriteString(e.text)
 		last = e.end
@@ -171,14 +199,30 @@ func (f *fileFix) stage(backup bool) error {
 		return err
 	}
 	f.mode = mode
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".marmot-fix-*")
+	f.temp, err = stageData(path, f.data, mode)
 	if err != nil {
 		return err
 	}
-	f.temp = tmp.Name()
-	_, err = tmp.Write(f.data)
+	if backup {
+		// Hard links are cheap, but not every filesystem supports them.
+		f.backup = f.temp + ".orig"
+		if linkBackup(path, f.backup) != nil {
+			f.backup, err = stageData(path, f.source.data, mode)
+		}
+	}
+	return err
+}
+
+var linkBackup = os.Link
+
+func stageData(path string, data []byte, mode os.FileMode) (string, error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".marmot-fix-*")
+	if err != nil {
+		return "", err
+	}
+	_, err = tmp.Write(data)
 	if err == nil {
-		err = tmp.Chmod(f.mode)
+		err = tmp.Chmod(mode)
 	}
 	if err == nil {
 		err = tmp.Sync()
@@ -187,26 +231,29 @@ func (f *fileFix) stage(backup bool) error {
 		err = closeErr
 	}
 	if err != nil {
-		return fmt.Errorf("cannot write the fix for %s: %w", path, err)
+		_ = os.Remove(tmp.Name())
+		return "", fmt.Errorf("cannot write the fix for %s: %w", path, err)
 	}
-	// Keep the original inode for rollback until the last rename succeeds.
-	if backup {
-		if err := os.Link(path, f.temp+".orig"); err != nil {
-			return err
-		}
-		f.backup = f.temp + ".orig"
-	}
-	return nil
+	return tmp.Name(), nil
 }
 
 func (f *fileFix) replace(from string, expected []byte) error {
-	path := f.source.path
+	path := f.source.target
 	mode, err := checkSource(path, expected)
 	if err != nil {
 		return err
 	}
 	if mode != f.mode {
 		return &FixError{path, "stale"}
+	}
+	// Follow the diagnosed link only while it still points to the same
+	// target. Rollback always restores the actual destination we wrote.
+	if from == f.temp {
+		for name := range f.aliases {
+			if target, err := sourceTarget(name); err != nil || target != path {
+				return &FixError{name, "stale"}
+			}
+		}
 	}
 	return os.Rename(from, path)
 }
@@ -221,11 +268,6 @@ func checkSource(path string, expected []byte) (os.FileMode, error) {
 	}
 	if err != nil {
 		return 0, err
-	}
-	// Rename would replace a symlink itself, while reading it follows
-	// the target. Refuse to change either one.
-	if st.Mode()&os.ModeSymlink != 0 {
-		return 0, &FixError{path, "symlink"}
 	}
 	if !st.Mode().IsRegular() || st.Size() != int64(len(expected)) {
 		return 0, &FixError{path, "stale"}

@@ -14,12 +14,13 @@ import (
 
 // srcFile is a loaded source file.
 type srcFile struct {
-	path  string
-	data  []byte
-	lines []int // byte offset of the start of each line
-	fset  *token.FileSet
-	ast   *ast.File // nil when the file does not parse
-	tf    *token.File
+	path   string
+	target string // resolved path of the source snapshot
+	data   []byte
+	lines  []int // byte offset of the start of each line
+	fset   *token.FileSet
+	ast    *ast.File // nil when the file does not parse
+	tf     *token.File
 }
 
 // srcPkg is the set of files of one package directory, parsed.
@@ -43,16 +44,29 @@ func NewSources() *Sources {
 	return &Sources{files: map[string]*srcFile{}, pkgs: map[string]*srcPkg{}}
 }
 
+func sourceTarget(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(resolved)
+}
+
 func (s *Sources) file(path string) *srcFile {
 	if f, ok := s.files[path]; ok {
 		return f
 	}
-	data, err := os.ReadFile(path)
+	target, err := sourceTarget(path)
 	if err != nil {
 		s.files[path] = nil
 		return nil
 	}
-	f := &srcFile{path: path, data: data, fset: token.NewFileSet()}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		s.files[path] = nil
+		return nil
+	}
+	f := &srcFile{path: path, target: target, data: data, fset: token.NewFileSet()}
 	f.lines = append(f.lines, 0)
 	for i, c := range data {
 		if c == '\n' {

@@ -209,9 +209,7 @@ func cmdFix(args []string) int {
 		return rep.Usage("marmot: " + err.Error())
 	}
 	defer func() { _ = os.RemoveAll(tmp) }() // best effort: a temp dir
-	var done []diag.Applied
-	var last []diag.Diagnostic
-	for range 4 {
+	done, last, err := fixRounds(rep, codes, *all, func() error {
 		cfg := driver.Config{
 			Root: root, Dir: rep.Dir, Output: filepath.Join(tmp, "prog"), OptLevel: "0", Emit: "exe",
 			GC: "precise", Dialect: "llvm", Patterns: patterns, Stderr: io.Discard, AllErrors: true,
@@ -220,19 +218,10 @@ func cmdFix(args []string) int {
 			cfg.Tags = strings.Split(*tags, ",")
 		}
 		_, err := driver.Build(cfg)
-		if err == nil {
-			last = nil
-			break
-		}
-		last = rep.Diagnose(err)
-		applied, werr := diag.ApplyFixes(last, codes, *all)
-		if werr != nil {
-			return rep.Fail(werr)
-		}
-		if len(applied) == 0 {
-			break
-		}
-		done = append(done, applied...)
+		return err
+	})
+	if err != nil {
+		return rep.Fail(err)
 	}
 	remaining, _ := diag.Counts(last)
 	if rep.Mode == diag.ModeJSON {
@@ -273,6 +262,27 @@ func cmdFix(args []string) int {
 		return runCheckTool("fix", toolArgs)
 	}
 	return 0
+}
+
+// Make at most four rounds of edits, then diagnose once more so the
+// remaining errors describe the files on disk, including any skipped fixes.
+func fixRounds(rep *diag.Reporter, codes map[string]bool, all bool, build func() error) ([]diag.Applied, []diag.Diagnostic, error) {
+	var done []diag.Applied
+	for round := 0; ; round++ {
+		err := build()
+		if err == nil {
+			return done, nil, nil
+		}
+		last := rep.Diagnose(err)
+		if round == 4 {
+			return done, last, nil
+		}
+		applied, err := diag.ApplyFixes(last, codes, all)
+		if err != nil || len(applied) == 0 {
+			return done, last, err
+		}
+		done = append(done, applied...)
+	}
 }
 
 // framedTestArgs returns the arguments of a test binary with
