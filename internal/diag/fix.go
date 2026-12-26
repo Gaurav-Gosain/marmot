@@ -53,6 +53,8 @@ type fileFix struct {
 	mode    os.FileMode
 	temp    string
 	backup  string
+	inPlace bool
+	staged  os.FileInfo
 }
 
 // ApplyFixes applies the first suggestion of each selected diagnostic.
@@ -157,6 +159,7 @@ func installFixes(batch []*fileFix) error {
 			return err
 		}
 		f.temp = ""
+		f.staged = nil // Rollback checks the installed bytes instead.
 	}
 	return nil
 }
@@ -194,36 +197,49 @@ func (f *fileFix) stage(backup bool) error {
 	buf.Write(f.source.data[last:])
 	f.data = buf.Bytes()
 
-	mode, err := checkSource(path, f.source.data)
+	mode, err := checkSource(path, f.source.data, nil)
 	if err != nil {
 		return err
 	}
 	f.mode = mode
-	f.temp, err = stageData(path, f.data, mode)
+	f.temp, err = stageData(path, f.data)
 	if err != nil {
 		return err
 	}
-	if backup {
+	f.inPlace, err = keepInode(path, f.temp)
+	if err != nil {
+		return err
+	}
+	if f.inPlace {
+		// A link to the original would change with an in-place write.
+		f.backup, err = stageData(path, f.source.data)
+	} else if backup {
 		// Hard links are cheap, but not every filesystem supports them.
 		f.backup = f.temp + ".orig"
 		if linkBackup(path, f.backup) != nil {
-			f.backup, err = stageData(path, f.source.data, mode)
+			f.backup, err = stageData(path, f.source.data)
+			if err == nil {
+				// The backup must preserve the attributes on rollback too.
+				f.inPlace, err = keepInode(path, f.backup)
+			}
 		}
+	}
+	// Making a hard-link backup changes ctime. Snapshot it afterwards
+	// so a later link, ownership or attribute change cancels the write.
+	if err == nil {
+		f.staged, err = os.Lstat(path)
 	}
 	return err
 }
 
 var linkBackup = os.Link
 
-func stageData(path string, data []byte, mode os.FileMode) (string, error) {
+func stageData(path string, data []byte) (string, error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".marmot-fix-*")
 	if err != nil {
 		return "", err
 	}
 	_, err = tmp.Write(data)
-	if err == nil {
-		err = tmp.Chmod(mode)
-	}
 	if err == nil {
 		err = tmp.Sync()
 	}
@@ -239,7 +255,15 @@ func stageData(path string, data []byte, mode os.FileMode) (string, error) {
 
 func (f *fileFix) replace(from string, expected []byte) error {
 	path := f.source.target
-	mode, err := checkSource(path, expected)
+	var data []byte
+	if f.inPlace {
+		var err error
+		data, err = os.ReadFile(from)
+		if err != nil {
+			return err
+		}
+	}
+	mode, err := checkSource(path, expected, f.staged)
 	if err != nil {
 		return err
 	}
@@ -255,6 +279,18 @@ func (f *fileFix) replace(from string, expected []byte) error {
 			}
 		}
 	}
+	if f.inPlace {
+		if err := overwrite(path, data); err != nil {
+			if undo := overwrite(path, expected); undo != nil {
+				backup := f.backup
+				f.backup = "" // Keep the full copy for manual recovery.
+				return errors.Join(err, fmt.Errorf("cannot restore %s from %s: %w", path, backup, undo))
+			}
+			return err
+		}
+		_ = os.Remove(from)
+		return nil
+	}
 	// A concurrent save between the last check and rename can still be lost.
 	return os.Rename(from, path)
 }
@@ -262,13 +298,16 @@ func (f *fileFix) replace(from string, expected []byte) error {
 // Check before staging and again immediately before each rename. Rename
 // checks only directory permissions, so require write access to the file
 // too, without truncating it.
-func checkSource(path string, expected []byte) (os.FileMode, error) {
+func checkSource(path string, expected []byte, staged os.FileInfo) (os.FileMode, error) {
 	st, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, &FixError{path, "stale"}
 	}
 	if err != nil {
 		return 0, err
+	}
+	if staged != nil && (!os.SameFile(staged, st) || metadataChanged(staged, st)) {
+		return 0, &FixError{path, "stale"}
 	}
 	if !st.Mode().IsRegular() || st.Size() != int64(len(expected)) {
 		return 0, &FixError{path, "stale"}
@@ -297,4 +336,24 @@ func (f *fileFix) cleanup() {
 	if f.backup != "" {
 		_ = os.Remove(f.backup)
 	}
+}
+
+// Do not truncate until all replacement bytes have been written. Keep
+// the backup until the write, sync and close have all succeeded.
+var overwrite = func(path string, data []byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	_, err = file.WriteAt(data, 0)
+	if err == nil {
+		err = file.Truncate(int64(len(data)))
+	}
+	if err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	return err
 }
