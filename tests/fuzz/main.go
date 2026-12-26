@@ -674,7 +674,7 @@ const failLogMax = 64 << 10
 // survive truncation. The second section records the final replay.
 func failLog(seed int64, metadata string, first, replay comparison) []byte {
 	var s strings.Builder
-	fmt.Fprintf(&s, "%sseed %d: %s\n== build and runs\n%s\n", metadata, seed, first.why, first.detail)
+	fmt.Fprintf(&s, "%sseed %d: %s\n== build and runs\n%s\n", metadata+replay.shrinkLog, seed, first.why, first.detail)
 	if replay.why != "" || replay.detail != "" {
 		fmt.Fprintf(&s, "\n== shrunk program: %s\n%s\n", replay.why, replay.detail)
 	}

@@ -69,7 +69,7 @@ func TestRejectChangedFailure(t *testing.T) {
 		{"timeout panic", runDifference(outcome{}, nilPtr, "timeout"), runDifference(outcome{}, index, "timeout")},
 		{"signal", runDifference(outcome{}, term, ""), runDifference(outcome{}, kill, "")},
 		{"stdout signal", signalOutput(term), signalOutput(kill)},
-		{"abort", runDifference(outcome{}, crash("42\nSIGSEGV at 0x123"), ""), runDifference(outcome{}, crash("42\nruntime abort 9"), "")},
+		{"abort", runDifference(outcome{}, crash("42\nSIGSEGV: segmentation violation"), ""), runDifference(outcome{}, crash("42\nSIGABRT: abort"), "")},
 		{"mode", out.inMode(dev, lowering), out.inMode(release, lowering)},
 		{"same side", out.inMode(dev, lowering), build.inMode(dev, lowering)},
 	} {

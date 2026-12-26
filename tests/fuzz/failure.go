@@ -14,11 +14,14 @@ type failureID struct {
 	field                int
 	wantPanic, gotPanic  string
 	wantCode, gotCode    int
+	wantRace, gotRace    string
+	wantLabel, gotLabel  string
 }
 
 type comparison struct {
 	id          failureID
 	why, detail string // display only
+	shrinkLog   string
 	failed      mode
 	ir          interpResult
 }
@@ -81,9 +84,16 @@ func buildFailure(b outcome, bad string) comparison {
 func runDifference(want, got outcome, bad string) comparison {
 	c := compareRun(want, got, bad)
 	if c.differs() {
+		w, wr := raceReport(want.stderr)
+		g, gr := raceReport(got.stderr)
+		if c.id.category == "stderr" && (wr != "" || gr != "") {
+			// Stack addresses, access order and goroutine numbers are
+			// scheduling details, not the failing observation.
+			c.id = outputDifference("stderr", normStderr(w), normStderr(g)).id
+		}
 		c.id.wantCode, c.id.gotCode = want.code, got.code
-		c.id.wantPanic = crashText(want)
-		c.id.gotPanic = crashText(got)
+		c.id.wantPanic, c.id.gotPanic = crashText(want), crashText(got)
+		c.id.wantRace, c.id.gotRace = wr, gr
 	}
 	return c
 }
@@ -107,58 +117,115 @@ func compareRun(want, got outcome, bad string) comparison {
 	return comparison{}
 }
 
-// A panic can follow ordinary println output. Prefer it over an earlier
-// line, even when exit status or stdout is the first difference reported.
-// Some runtimes print an abort message without a Go panic.
+// The signal can follow a generic fatal error, or stand alone in
+// an abort, quit or cgo report. Never use an ordinary print as a crash.
+var signalLine = regexp.MustCompile(`^(?:\[signal )?(SIG[A-Z0-9]+):|^\[signal ([0-9]+) addr=`)
+
 func crashText(o outcome) string {
-	var fallback string
+	var msg, signal string
 	for line := range strings.SplitSeq(o.stderr, "\n") {
-		if strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ") {
-			return number.ReplaceAllString(line, "#")
+		if msg == "" && (strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ") || line == "fatal: fault in signal handler") {
+			msg = number.ReplaceAllString(line, "#")
 		}
-		if o.code != 0 && fallback == "" {
-			text := number.ReplaceAllString(strings.TrimSpace(line), "#")
-			if strings.Trim(text, "# \t") != "" {
-				fallback = text
+		if signal == "" {
+			if m := signalLine.FindStringSubmatch(line); m != nil {
+				signal = m[1] + m[2]
 			}
 		}
 	}
-	return fallback
+	return strings.TrimSpace(msg + " " + signal)
 }
 
-// fmt.Println writes labels like "loopvars" to stdout. The built-in
-// println writes labels like "sd" to stderr. Some prints (fmt.Printf,
-// println(v0)) have no label. Keep the nonnumeric text of both lines and
-// the first differing field. Identical unlabeled shapes can still collide.
+// Keep the first user frame of each conflicting access, not the frames
+// that created the goroutines. The accesses can arrive in either order.
+func raceReport(stderr string) (string, string) {
+	before, report, ok := strings.Cut(stderr, "WARNING: DATA RACE\n")
+	if !ok {
+		return stderr, ""
+	}
+	before = strings.TrimSuffix(before, "==================\n")
+	report, _, _ = strings.Cut(report, "\n==================")
+	first, second, _ := strings.Cut(report, "\nPrevious ")
+	frame := func(stack string) string {
+		for line := range strings.SplitSeq(stack, "\n") {
+			if strings.HasPrefix(line, "Goroutine ") {
+				break
+			}
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "main.") {
+				if i := strings.LastIndexByte(line, '('); i > 0 {
+					return line[:i]
+				}
+			}
+		}
+		return ""
+	}
+	a, b := frame(first), frame(second)
+	return before, strings.TrimSpace("race " + min(a, b) + " " + max(a, b))
+}
+
 func outputDifference(stream, want, got string) comparison {
 	id := failureID{category: stream}
 	n, w, g := differingLine(want, got)
+	why := stream + " differs: " + describeLine(n, w, g)
+	w, id.wantLabel = observation(w)
+	g, id.gotLabel = observation(g)
 	id.want, id.got = number.ReplaceAllString(w, "#"), number.ReplaceAllString(g, "#")
 	wf, gf := strings.Fields(w), strings.Fields(g)
 	for id.field < min(len(wf), len(gf)) && wf[id.field] == gf[id.field] {
 		id.field++
 	}
-	return comparison{id: id, why: stream + " differs: " + describeLine(n, w, g)}
+	return comparison{id: id, why: why}
 }
+
+func raceChanged(a, b string) bool { return a != "" && b != "" && a != b }
 
 // reduce repeats the original comparison in all requested modes. Only
 // candidates use the failing mode alone. Replay with the original settings.
 func reduce(src string, modes []mode, first comparison, check func(string, []mode) comparison) (string, comparison, string) {
-	stable := true
-	for range 2 {
-		if !first.sameFailure(check(src, modes)) {
-			stable = false
+	repeats := [2]comparison{check(src, modes), check(src, modes)}
+	var log string
+	// Relax only the side whose race stacks actually varied. A missing
+	// race or a different category still makes the failure intermittent.
+	var want, got bool
+	for _, c := range repeats {
+		want = want || raceChanged(first.id.wantRace, c.id.wantRace)
+		got = got || raceChanged(first.id.gotRace, c.id.gotRace)
+	}
+	project := func(c comparison) comparison {
+		if want && c.id.wantRace != "" {
+			c.id.wantRace = "race"
+		}
+		if got && c.id.gotRace != "" {
+			c.id.gotRace = "race"
+		}
+		return c
+	}
+	if want || got {
+		log = "Race functions varied across runs. The reducer matches the race without function names.\n"
+		first = project(first)
+	}
+	for _, c := range repeats {
+		if !first.sameFailure(project(c)) {
+			return src, comparison{shrinkLog: log}, " (intermittent failure, skipped shrinking)"
 		}
 	}
-	if !stable {
-		return src, comparison{}, " (intermittent failure, skipped shrinking)"
-	}
 	failed := []mode{first.failed}
+	if labeled := labelPrints(src, first.id.category); labeled != src {
+		probe := project(check(labeled, modes))
+		if labeledMatch(first, probe) {
+			src, first = labeled, probe
+			log += "The reducer added labels to the failing output stream.\n"
+		} else {
+			log += "The reducer could not confirm a label for this failure. It uses the original output.\n"
+		}
+	}
 	src = shrinkWith(src, func(s string) bool {
-		return first.sameFailure(check(s, failed))
+		return first.sameFailure(project(check(s, failed)))
 	})
 	replay := check(src, modes)
-	if !first.sameFailure(replay) {
+	replay.shrinkLog = log
+	if !first.sameFailure(project(replay)) {
 		if !replay.differs() {
 			if replay.detail == "" {
 				replay.why = "No difference."
