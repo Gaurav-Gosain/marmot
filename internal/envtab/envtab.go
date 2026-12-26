@@ -272,6 +272,7 @@ var Table = []Var{
 	{Name: "MARMOT_PARSE_CHECK", Kind: Debug, Default: "off", Area: "backend", Note: "checks the fast reader against the MLIR parser"},
 	{Name: "MARMOT_SPLIT_DUMP", Kind: Debug, Default: "off", Area: "backend", Note: "=DIR dumps split groups"},
 	{Name: "MARMOT_TIER0_MIR_BISECT", Kind: Debug, Default: "0-4096", Area: "tier0", Note: "=LO-HI limits MIR to a name-hash range (bisect)"},
+	{Name: "MARMOT_TIER0_MOVECHECK", Kind: Debug, Default: "off", Area: "tier0", Note: "=1 checks parallel moves and stops on the first error"},
 	{Name: "TIER0_MIR_DUMP", Kind: Debug, Default: "off", Area: "tier0", Note: "prints the MIR of each function"},
 	{Name: "TIER0_MIR_STATS", Kind: Debug, Default: "off", Area: "tier0", Note: "prints how many functions MIR covers"},
 	{Name: "TIER0_MIR_TIME", Kind: Debug, Default: "off", Area: "tier0", Note: "prints the time of each MIR phase (arm64)"},

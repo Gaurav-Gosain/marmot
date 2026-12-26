@@ -140,10 +140,18 @@ The second code generator, on its own IR (`Mir.h`), for both targets:
   Constants and frame addresses are made again at each use. Compares used only by the branch
   of their block are emitted at the branch. Functions that call `rt_setjmp` keep every value
   in memory.
-- `MirEmit.*`: the parallel move (edges, call arguments and results, returns, incoming
-  parameters) shared by the emitters: moves ordered so that no source is overwritten before it
-  is read, cycles broken through one scratch register per class.
+- `ParMove.h` orders parallel moves for edges, arguments, results, returns and incoming
+  parameters. It breaks cycles with a swap, a scratch register or a temporary slot.
+- `MirEmit.*` handles block order, stack maps and the optional check in `ParMoveCheck.h`.
 - `MirArm64.cpp`, `MirX64.cpp`: the emitters. Floats live in FP registers.
+
+`MARMOT_TIER0_MOVECHECK=1` enables a check for each set of parallel moves. The check is off
+by default. It replays moves and swaps with a distinct token for each input byte.
+It compares the destinations with the values that the sources held before the first move.
+It also checks for writes outside the destinations and cycle scratch space.
+On failure, the compiler prints the function, step and assignments, then stops.
+Step zero indicates invalid input. The step after the last operation can indicate a missing move.
+The check covers the operations that the resolver requests. It does not decode machine instructions.
 
 `MARMOT_TIER0_DOMCHECKS=1` (default off) decides a conditional branch on a compare that a
 dominating branch already decided: a block with one predecessor knows the compare of the edge

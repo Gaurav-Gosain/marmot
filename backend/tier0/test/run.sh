@@ -129,7 +129,7 @@ t_leafregs() {
   # callee saved registers.
   if [ "$(uname)" != Darwin ]; then
     for r in 0 1; do
-      MARMOT_TIER0_MIR=1 MARMOT_TIER0_LEAFREGS=$r "$T0" "$src/leafregs.mlir" lr$r.o > /dev/null
+      MARMOT_TIER0_MIR=1 MARMOT_TIER0_LEAFREGS=$r MARMOT_TIER0_MOVECHECK=1 "$T0" "$src/leafregs.mlir" lr$r.o > /dev/null
       "$L/clang" -O1 -w "$src/leafregs_main.c" lr$r.o -o lr$r
       ./lr$r
       MARMOT_TIER0_LEAFREGS=$r "$T0" "$src/intrinsics.mlir" in$r.o > /dev/null
@@ -238,7 +238,7 @@ t_abi() {
     "$L/mlir-translate" --mlir-to-llvmir $m.mlir -o $m.ll
     "$L/clang" -O0 -c -w $m.ll -o $m.llvm.o
   done
-  "$T0" a.mlir a.t0.o > /dev/null
+  MARMOT_TIER0_MOVECHECK=1 "$T0" a.mlir a.t0.o > /dev/null
   "$L/clang" -O1 -w main.c a.llvm.o b.llvm.o -o ref
   "$L/clang" -O1 -w main.c a.t0.o b.llvm.o -o t0
   ./ref > ref.txt; ./t0 > t0.txt

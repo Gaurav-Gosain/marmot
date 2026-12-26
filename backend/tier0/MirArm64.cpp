@@ -514,7 +514,7 @@ void Emitter::prologue() {
     }
     moves.push_back({place(v), src});
   }
-  parallelMove(moves, *this);
+  emitMoves(moves, *this, fn);
   // Narrow integers arrive with their other bits undefined.
   for (size_t i = 0; i < locs.size(); i++) {
     VId v = f.params[i];
@@ -762,7 +762,7 @@ void Emitter::edgeMoves(uint32_t ei) {
     if (al.loc[p].k == Loc::None) continue;
     moves.push_back({place(p), place(f.edgeArgs[i])});
   }
-  if (!moves.empty()) parallelMove(moves, *this);
+  if (!moves.empty()) emitMoves(moves, *this, fn);
 }
 
 void Emitter::call(const Inst &in) {
@@ -795,7 +795,7 @@ void Emitter::call(const Inst &in) {
     moves.push_back({d, place(c.args[i])});
   }
   if (c.indirect) moves.push_back({Place::reg_(SC, false), place(c.callee)});
-  parallelMove(moves, *this);
+  emitMoves(moves, *this, fn);
   for (auto [r, wd] : sext) e(sbfx0(r, r, wd));
   if (c.sretObj >= 0) addConst(X8, SP, int64_t(objOff[size_t(c.sretObj)]));
   if (c.indirect) {
@@ -823,7 +823,7 @@ void Emitter::call(const Inst &in) {
     if (!fp && intWidth(t) < 64) e(ubfx0(r, r, intWidth(t)));  // the other bits are undefined
     moves.push_back({place(v), Place::reg_(r, fp)});
   }
-  parallelMove(moves, *this);
+  emitMoves(moves, *this, fn);
 }
 
 void Emitter::ret(const Inst &in) {
@@ -855,7 +855,7 @@ void Emitter::ret(const Inst &in) {
         moves.push_back({Place::reg_(rg, fp), place(r.pieces[i])});
         if (!fp && signExt && intWidth(t) < 64) sext.push_back({rg, intWidth(t)});
       }
-      parallelMove(moves, *this);
+      emitMoves(moves, *this, fn);
       for (auto [rg, wd] : sext) e(sbfx0(rg, rg, wd));
     }
   }
@@ -1252,7 +1252,7 @@ void Emitter::emit(uint32_t i) {
     std::vector<Move> moves{{Place::reg_(0, false), place(in.a)},
                             {Place::reg_(1, false), place(in.b)},
                             {Place::reg_(2, false), place(in.c)}};
-    parallelMove(moves, *this);
+    emitMoves(moves, *this, fn);
     uint64_t at = here();
     e(bl(0));
     w.reloc(Sect::Text, at, Reloc::Branch26, w.symbol(in.aux ? "_memset" : "_memmove"));

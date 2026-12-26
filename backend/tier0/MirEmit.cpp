@@ -1,12 +1,29 @@
 // MirEmit.cpp: see MirEmit.h.
 #include "MirEmit.h"
+#include "ParMoveCheck.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 
 namespace marmot {
 namespace tier0 {
 namespace mir {
+
+void emitMoves(const std::vector<Move> &moves, MoveOps &ops, LL::LLVMFuncOp fn) {
+  static const bool check = [] {
+    const char *e = getenv("MARMOT_TIER0_MOVECHECK");
+    return e && e[0] == '1' && !e[1];
+  }();
+  if (!check) return parallelMove(moves, ops);
+  if (auto error = movecheck::resolve(moves, ops)) {
+    std::fprintf(stderr, "Parallel move check failed in %s at step %zu. %s. Check these assignments.\n",
+                 fn.getSymName().str().c_str(), error.step, error.message.c_str());
+    for (const Move &m : moves)
+      std::fprintf(stderr, "  %s <- %s\n", movecheck::name(m.dst).c_str(), movecheck::name(m.src).c_str());
+    std::abort();
+  }
+}
 
 // MARMOT_TIER0_ROTATE: 1 on, 0 off, unset the target's default (dflt).
 bool rotateOn(bool dflt) {

@@ -14,6 +14,9 @@ namespace marmot {
 namespace tier0 {
 namespace mir {
 
+// MARMOT_TIER0_MOVECHECK=1 checks each move set as the target emits it.
+void emitMoves(const std::vector<Move> &moves, MoveOps &ops, LL::LLVMFuncOp fn);
+
 // Stack maps of one function (MARMOT_STACKMAPS=1), for the pc table
 // (ModuleGen::Lines): per call that returns, the frame words the collector
 // scans while the call runs. A frame is fp - 8 * frameSize/8 .. fp (fp = sp

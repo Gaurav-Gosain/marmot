@@ -520,7 +520,7 @@ void Emitter::prologue() {
     }
     moves.push_back({place(v), src});
   }
-  parallelMove(moves, *this);
+  emitMoves(moves, *this, fn);
   for (size_t i = 0; i < locs.size(); i++) {
     VId v = f.params[i];
     if (locs[i].fp || al.loc[v].k == Loc::None || f.vals[v].width >= 64) continue;
@@ -869,7 +869,7 @@ void Emitter::edgeMoves(uint32_t ei) {
     if (al.loc[p].k == Loc::None) continue;
     moves.push_back({place(p), place(f.edgeArgs[i])});
   }
-  if (!moves.empty()) parallelMove(moves, *this);
+  if (!moves.empty()) emitMoves(moves, *this, fn);
 }
 
 // Stores (before a call) or reloads (after it) the values that live in
@@ -923,7 +923,7 @@ void Emitter::call(const Inst &in) {
     moves.push_back({d, place(c.args[i])});
   }
   if (c.indirect) moves.push_back({Place::reg_(S0, false), place(c.callee)});
-  parallelMove(moves, *this);
+  emitMoves(moves, *this, fn);
   for (auto [r, wd] : sext) signExtend(r, wd);
   if (mem) a.lea(X::RDI, X::RSP, d32(int64_t(objOff[size_t(c.sretObj)])));
   if (c.indirect)
@@ -968,7 +968,7 @@ void Emitter::call(const Inst &in) {
     a.fstp(X::RSP, d32(int64_t(tempOff)), dx);
     a.loadF(x, X::RSP, d32(int64_t(tempOff)), dx);
   }
-  parallelMove(moves, *this);
+  emitMoves(moves, *this, fn);
   callSaves(in, true);
 }
 
@@ -1019,7 +1019,7 @@ void Emitter::ret(const Inst &in) {
         moves.push_back({Place::reg_(rg, false), place(r.pieces[i])});
         if (signExt && intWidth(t) < 64) sext.push_back({rg, intWidth(t)});
       }
-      parallelMove(moves, *this);
+      emitMoves(moves, *this, fn);
       for (auto [rg, wd] : sext) signExtend(rg, wd);
     }
   }
@@ -1155,7 +1155,7 @@ void Emitter::emit(uint32_t i) {
     std::vector<Move> moves{{Place::reg_(0, true), place(in.a)},
                             {Place::reg_(1, true), place(in.b)},
                             {Place::reg_(2, true), place(in.c)}};
-    parallelMove(moves, *this);
+    emitMoves(moves, *this, fn);
     if (!dbl(in.dst))
       for (unsigned r = 0; r < 3; r++)
         a.cvtss2sd(r, r);
@@ -1399,7 +1399,7 @@ void Emitter::emit(uint32_t i) {
     std::vector<Move> moves{{Place::reg_(S0, false), place(in.a)},
                             {Place::reg_(S2, false), place(in.b)},
                             {Place::reg_(S1, false), place(in.c)}};
-    parallelMove(moves, *this);
+    emitMoves(moves, *this, fn);
     if (n == 64) {
       if (left) {
         a.shldCl(S0, S2);
@@ -1522,7 +1522,7 @@ void Emitter::emit(uint32_t i) {
     std::vector<Move> moves{{Place::reg_(X::RDI, false), place(in.a)},
                             {Place::reg_(X::RSI, false), place(in.b)},
                             {Place::reg_(X::RDX, false), place(in.c)}};
-    parallelMove(moves, *this);
+    emitMoves(moves, *this, fn);
     callSym(symName(in.aux ? "memset" : "memmove"));
     return;
   }
@@ -1566,7 +1566,7 @@ void Emitter::emit(uint32_t i) {
                             {Place::reg_(MV, false), place(in.c)}};
     // r11 is the move scratch: the moves into it come last (a move never
     // needs the scratch to write a register).
-    parallelMove(moves, *this);
+    emitMoves(moves, *this, fn);
     a.lockCmpxchg(MV, S2, 0, size);  // rax <- old
     a.setcc(X::E, S1);
     a.movzx8(S1, S1);
