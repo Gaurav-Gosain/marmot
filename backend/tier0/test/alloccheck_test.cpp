@@ -219,13 +219,48 @@ void loop() {
   e.fault("badFusion", 3, q, "Invalid fused", [](Alloc &a) { a.fused[3] = 1; });
 }
 
+// An update in a separate latch. The header and the exit both need p.
+// A read after the update in the latch must prevent the tie.
+void backUpdate(bool lateRead) {
+  Example e;
+  e.regs.gpr.caller = {6, 7, 8, 9};
+  VId initial = e.param(), step = e.param();
+  e.emit(Op::Br).extra = 0;
+  e.block();
+  VId p = e.param();
+  VId c = e.result(e.emit(Op::ICmp, p, step));
+  e.emit(Op::CondBr, c).extra = 1;
+  e.f.insts.back().aux2 = 2;
+  e.block();
+  VId q = e.result(e.emit(Op::Add, p, step));
+  if (lateRead) e.result(e.emit(Op::Sub, p, step));
+  e.emit(Op::Br).extra = 3;
+  e.block();
+  e.ret({p});
+  e.f.edges = {{1, 0, 1}, {2, 1, 1}, {3, 1, 1}, {1, 1, 2}};
+  e.f.edgeArgs = {initial, q};
+  ++e.f.vals[initial].uses;
+  ++e.f.vals[q].uses;
+  e.f.blocks[1].preds = {0, 2};
+  e.f.blocks[2].preds = e.f.blocks[3].preds = {1};
+  e.run();
+  if (e.a.loc[p].k != Loc::Reg || e.a.loc[q].k != Loc::Reg ||
+      (e.a.loc[p].reg == e.a.loc[q].reg) == lateRead) {
+    std::fprintf(stderr, "Unexpected loop register assignment. Check the last read in the latch.\n");
+    std::exit(1);
+  }
+}
+
 } // namespace
 
 int main() {
   setenv("MARMOT_STACKMAPS", "1", 1);
+  setenv("MARMOT_TIER0_TIEBACK", "1", 1);
   subtraction();
   arithmetic();
   calls();
   loop();
+  backUpdate(false);
+  backUpdate(true);
   std::printf("Caught %u allocation faults.\n", caught);
 }

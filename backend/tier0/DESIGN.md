@@ -182,7 +182,13 @@ Run the executable from the build directory. It checks each original allocation 
 
 ### MIR optimizations
 
-`MARMOT_TIER0_DOMCHECKS=1` (default off) decides a conditional branch on a compare that a
+`MARMOT_TIER0_TIEBACK=1` lets an integer update reuse the register of a loop parameter.
+The switch defaults to off. The update must make the last read of that parameter in the
+block. The block must jump directly to the header and pass the result back as that parameter.
+The allocator keeps the parameter's register through its full interval, including any loop exit.
+It rejects the tie if a call can clobber the result before the jump.
+
+`MARMOT_TIER0_DOMCHECKS` (on by default, =0 off) decides a conditional branch on a compare that a
 dominating branch already decided: a block with one predecessor knows the compare of the edge
 into it, every block knows what its dominators knew, and a compare with the same predicate and
 operands (or swapped operands, or the inverse predicate) is decided; constants match by value.

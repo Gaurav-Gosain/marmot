@@ -104,6 +104,12 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
   std::vector<uint32_t> clobber;                        // positions of calls
   std::vector<std::pair<uint32_t, uint32_t>> plainCalls; // (position, instruction) of Op::Call clobbers
   std::vector<uint32_t> uses(nv, 0);
+  static const bool tieBack = [] {
+    const char *e = getenv("MARMOT_TIER0_TIEBACK");
+    return e && *e == '1';
+  }();
+  std::vector<char> backUpdate;
+  if (tieBack) backUpdate.resize(nv);
   std::vector<std::pair<VId, uint32_t>> far;            // (value, block) uses in another block
   auto wanted = [&](VId v) { return a.loc[v].k == Loc::None; };
   // A call followed by unreachable (a panic) does not return, so nothing it
@@ -176,6 +182,22 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
       });
     }
     span[bi].second = p - 1;
+    // Here end[x] still means the last actual read so far, before the
+    // predecessor writes and live-out extensions below. On an unconditional
+    // back edge, x can die at v = x op y if the edge gives x its next value v.
+    // Any later read in the latch (including another edge argument) rules
+    // this out. Uses in other blocks will see a fresh x on every visit.
+    if (tieBack && !b.dead && b.end > b.begin && f.insts[b.end - 1].op == Op::Br) {
+      const Edge &e = f.edges[f.insts[b.end - 1].extra];
+      if (e.block != 0 && span[e.block].first && span[e.block].first < s) {
+        for (uint32_t i = e.argBegin; i < e.argEnd; ++i) {
+          VId v = f.edgeArgs[i], x = f.blocks[e.block].params[i - e.argBegin];
+          if (defBlock[v] == bi && f.vals[v].def != None && f.insts[f.vals[v].def].a == x &&
+              end[x] == start[v])
+            backUpdate[v] = 1;
+        }
+      }
+    }
   }
   // Parameters of the function that nothing reads take no register (the
   // prologue skips a parameter without a place).
@@ -247,8 +269,8 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
   }();
   std::vector<uint32_t> paramOf, paramIdx;
   std::vector<char> pinned;
+  if (tieParam || tieBack) pinned.assign(nv, 0);
   if (tieParam) {
-    pinned.assign(nv, 0);
     paramOf.assign(nv, ~0u);
     paramIdx.assign(nv, 0);
     for (uint32_t b = 0; b < nb; b++)
@@ -325,13 +347,23 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
       // because the edge writes it, and the value written is v: v in x's
       // register makes the copy before the operation and the move on the
       // back edge disappear.
-      if (tieParam && !fp && f.vals[v].def != ~0u) {
+      if ((tieParam || tieBack) && !fp && f.vals[v].def != ~0u) {
         const Inst &d = f.insts[f.vals[v].def];
         VId x = d.a;
         bool two = d.op == Op::Add || d.op == Op::Sub || d.op == Op::And || d.op == Op::Or || d.op == Op::Xor ||
                    d.op == Op::Mul || d.op == Op::Shl || d.op == Op::LShr || d.op == Op::AShr;
-        if (two && d.dst == v && x != None && x < nv && x != d.b && paramOf[x] != ~0u && f.vals[x].uses == 1 &&
-            a.loc[x].k == Loc::Reg && f.vals[x].cls == Cls::Int && !(cross && !(calleeMask >> a.loc[x].reg & 1))) {
+        bool canTie = two && d.dst == v && x != None && x < nv && x != d.b && a.loc[x].k == Loc::Reg &&
+                      f.vals[x].cls == Cls::Int && !(cross && !(calleeMask >> a.loc[x].reg & 1));
+        // The sole use of v is the edge. Its whole interval fits inside
+        // x's reservation, which can extend beyond the latch (e.g. to a
+        // loop exit). Leave x active and prevent later eviction.
+        if (tieBack && canTie && backUpdate[v] && uses[v] == 1 && end[v] <= end[x] &&
+            std::find(active.begin(), active.end(), x) != active.end()) {
+          a.loc[v] = a.loc[x];
+          pinned[x] = 1;
+          continue;
+        }
+        if (tieParam && canTie && paramOf[x] != ~0u && f.vals[x].uses == 1) {
           uint32_t h = paramOf[x], idx = paramIdx[x];
           // v must be computed in x's own block: then each computation of v
           // follows a fresh x. A use of x further on (in a loop body after
