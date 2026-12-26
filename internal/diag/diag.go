@@ -52,6 +52,10 @@ type Edit struct {
 	File    string `json:"file"`
 	Span    Span   `json:"span"`
 	NewText string `json:"newText"`
+
+	// Share the immutable source and byte offsets used to diagnose this file.
+	// Only in-process fixes have an expected source.
+	source *srcFile
 }
 
 // Applicability says how safe a fix is to apply without looking (the rustc
@@ -270,6 +274,14 @@ func Finish(ds []Diagnostic, src *Sources, opt Options) []Diagnostic {
 	src.Enrich(ds, opt)
 	for i := range ds {
 		cgoHelp(&ds[i], src)
+		for _, fix := range ds[i].Fixes {
+			for j := range fix.Edits {
+				e := &fix.Edits[j]
+				if e.source == nil {
+					e.source = src.file(e.File)
+				}
+			}
+		}
 		ds[i].Primary = demangleCgo(ds[i].Primary)
 		for j := range ds[i].Labels {
 			ds[i].Labels[j].Text = demangleCgo(ds[i].Labels[j].Text)

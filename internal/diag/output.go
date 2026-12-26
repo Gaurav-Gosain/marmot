@@ -107,6 +107,8 @@ type Result struct {
 	ExitCode   int    `json:"exitCode,omitempty"`
 	// Verify is the summary of marmot verify (internal/verify.Summary).
 	Verify any `json:"verify,omitempty"`
+	// FixError identifies the first edit that prevents a fix.
+	FixError *FixError `json:"fixError,omitempty"`
 }
 
 // jsonDiag is the wire form: the diagnostic plus the schema version.

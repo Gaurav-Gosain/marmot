@@ -1,6 +1,7 @@
 package diag
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -64,7 +65,9 @@ func (r *Reporter) Fail(err error) int {
 		if e == 0 {
 			e = 1
 		}
-		_ = WriteResult(r.W, Result{Command: r.Command, OK: false, Errors: e, Warnings: w, DurationMs: r.ms(), ExitCode: 1})
+		var rejected *FixError
+		errors.As(err, &rejected)
+		_ = WriteResult(r.W, Result{Command: r.Command, OK: false, Errors: e, Warnings: w, DurationMs: r.ms(), ExitCode: 1, FixError: rejected})
 	}
 	return 1
 }
