@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,13 +17,13 @@ func TestRunInterpLoadError(t *testing.T) {
 	fake := filepath.Join(dir, "interp")
 	os.WriteFile(fake, []byte("#!/bin/sh\necho 'interp: cannot load runtime' >&2\nexit 2\n"), 0o755)
 	rn := &runner{interp: fake, std: dir}
-	r := rn.runInterp(dir, filepath.Join(dir, "p.go"), outcome{code: 0, ok: true})
+	r := rn.runInterp(context.Background(), dir, filepath.Join(dir, "p.go"), outcome{code: 0, ok: true})
 	if !r.load || r.why == "" {
 		t.Errorf("runInterp with a broken interpreter = %+v, want a load error", r)
 	}
 	// A program that panics exits 2 too: that is a difference, not a load error.
 	os.WriteFile(fake, []byte("#!/bin/sh\necho 'panic: x' >&2\nexit 2\n"), 0o755)
-	if r := rn.runInterp(dir, filepath.Join(dir, "p.go"), outcome{code: 0, ok: true}); r.load {
+	if r := rn.runInterp(context.Background(), dir, filepath.Join(dir, "p.go"), outcome{code: 0, ok: true}); r.load {
 		t.Errorf("runInterp with a panic = %+v, want no load error", r)
 	}
 }
@@ -33,7 +34,7 @@ func TestRefTimeoutCounted(t *testing.T) {
 	root, _ := filepath.Abs("../..")
 	rn := &runner{root: root, work: t.TempDir()}
 	// select {} would end at once: the runtime reports the deadlock.
-	result := rn.check("package main\n\nimport \"time\"\n\nfunc main() { time.Sleep(time.Hour) }\n", nil)
+	result := rn.check(context.Background(), "package main\n\nimport \"time\"\n\nfunc main() { time.Sleep(time.Hour) }\n", nil)
 	if result.id.category != "" || rn.refFails != 1 || rn.goFails != 0 {
 		t.Errorf("check of a program that never ends: why %q, refFails %d, goFails %d; want refFails 1", result.why, rn.refFails, rn.goFails)
 	}
@@ -106,7 +107,7 @@ func TestInterpUnavailable(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rn := runner{root: root, work: dir, interp: tc.bin, interpTimeout: tc.timeout, marmot: filepath.Join(dir, "absent-marmot")}
-			result := rn.check("package main\nfunc main() {}\n", []mode{{}})
+			result := rn.check(context.Background(), "package main\nfunc main() {}\n", []mode{{}})
 			ir, detail, why := result.ir, result.detail, result.why
 			if ir.ran || ir.load || ir.why != "" || !strings.Contains(ir.unavailable, tc.reason) || !strings.Contains(detail, tc.reason) {
 				t.Errorf("missing comparison reported as %+v, log %q", ir, detail)

@@ -109,22 +109,22 @@ func TestBlockEnd(t *testing.T) {
 // Under -interp dropping b changes the side. Without -interp both
 // failures have the same identity.
 func TestShrinkKeepsSide(t *testing.T) {
-	src := "package main\n\nfunc main() {\n\ta()\n\tb()\n\tc()\n}\n"
+	src := "package main\n\nfunc main() {\n\tprintln(\"a\")\n\tprintln(\"b\")\n\tprintln(\"c\")\n}\n"
 	m := mode{name: "release"}
 	out := stdoutDiff("edge 1", "edge 2")
 	for _, interp := range []bool{true, false} {
 		first := out.inMode(m, interpResult{ran: interp})
-		got := shrinkWith(src, func(s string) bool {
-			if !strings.Contains(s, "a()") {
+		got, _ := shrink(t.Context(), src, "", 100, func(s string) bool {
+			if !strings.Contains(s, "println(\"a\")") {
 				return false
 			}
 			ir := interpResult{ran: interp}
-			if interp && !strings.Contains(s, "b()") {
+			if interp && !strings.Contains(s, "println(\"b\")") {
 				ir.why = "stdout differs"
 			}
 			return first.sameFailure(out.inMode(m, ir))
 		})
-		if !strings.Contains(got, "a()") || strings.Contains(got, "b()") != interp || strings.Contains(got, "c()") {
+		if !strings.Contains(got, "println(\"a\")") || strings.Contains(got, "println(\"b\")") != interp || strings.Contains(got, "println(\"c\")") {
 			t.Errorf("shrink with interp=%t:\n%s", interp, got)
 		}
 	}

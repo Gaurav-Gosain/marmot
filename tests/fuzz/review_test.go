@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -79,7 +80,7 @@ func TestRaceSchedule(t *testing.T) {
 	race := func(name string) comparison { return raceExit(name, name).inMode(modes[1], interpResult{}) }
 	first := race("first")
 	calls := 0
-	got, replay, note := reduce(pairSource, modes, first, func(s string, ms []mode) comparison {
+	got, replay, note := reduce(pairSource, modes, first, func(_ context.Context, s string, ms []mode) comparison {
 		calls++
 		if !strings.HasSuffix(s, "}\n") || !strings.Contains(s, "println(1)") {
 			return comparison{}
@@ -115,7 +116,7 @@ func TestUnlabeledObservations(t *testing.T) {
 				src = "package main\nvar m map[int]int\nfunc main() {\n\tprintln(\"dd\")\n\tfor k := 0; k < 8; k++ {\n\t\tprintln(k, m[k])\n\t}\n}\n"
 			}
 			modes, _ := parseModes("dev,release")
-			check := func(s string, ms []mode) comparison {
+			check := func(_ context.Context, s string, ms []mode) comparison {
 				if !strings.HasSuffix(s, "}\n") {
 					return comparison{}
 				}
@@ -143,7 +144,7 @@ func TestUnlabeledObservations(t *testing.T) {
 				}
 				return stderrDiff(want, got).inMode(modes[1], interpResult{})
 			}
-			first := check(src, modes)
+			first := check(t.Context(), src, modes)
 			got, replay, note := reduce(src, modes, first, check)
 			_, v0 := prefix(got, "v0")
 			if note != "" || !replay.differs() || !strings.Contains(got, "__fuzz") || (key && !strings.Contains(got, `"dd"`)) || (!key && !v0) {
@@ -156,7 +157,7 @@ func TestUnlabeledObservations(t *testing.T) {
 func TestLabelFallback(t *testing.T) {
 	modes, _ := parseModes("dev,release")
 	first := stderrDiff("11100", "11099").inMode(modes[1], interpResult{})
-	got, replay, note := reduce(pairSource, modes, first, func(s string, ms []mode) comparison {
+	got, replay, note := reduce(pairSource, modes, first, func(_ context.Context, s string, ms []mode) comparison {
 		if strings.Contains(s, "__fuzz") {
 			return first.inMode(modes[0], interpResult{})
 		}

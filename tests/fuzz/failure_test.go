@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -86,7 +87,7 @@ func TestRejectChangedFailure(t *testing.T) {
 					return tc.other
 				}
 			}
-			got := shrinkWith(pairSource, func(s string) bool { return tc.first.sameFailure(check(s)) })
+			got, _ := shrink(t.Context(), pairSource, "", 100, func(s string) bool { return tc.first.sameFailure(check(s)) })
 			t.Logf("%d candidate checks", checks)
 			if got != pairSource {
 				t.Errorf("accepted a change from %+v to %+v:\n%s", tc.first.id, tc.other.id, got)
@@ -104,7 +105,7 @@ func TestReductionReplay(t *testing.T) {
 	same := stdoutDiff("edge -8\n", "edge 6\n").inMode(modes[1], interpResult{})
 	other := stdoutDiff("keys 1\n", "keys 2\n").inMode(modes[1], interpResult{})
 	checks, repeats, replays := 0, 0, 0
-	check := func(s string, ms []mode) comparison {
+	check := func(_ context.Context, s string, ms []mode) comparison {
 		if len(ms) == 2 {
 			if s == pairSource {
 				repeats++
@@ -136,7 +137,7 @@ func TestReductionReplay(t *testing.T) {
 func TestIntermittentFailure(t *testing.T) {
 	first := runDifference(outcome{}, outcome{}, "timeout")
 	calls := 1
-	check := func(src string, _ []mode) comparison {
+	check := func(_ context.Context, src string, _ []mode) comparison {
 		calls++
 		if src != pairSource {
 			t.Error("tried to shrink an intermittent failure")

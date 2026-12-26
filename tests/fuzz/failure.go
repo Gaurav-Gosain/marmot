@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -22,6 +23,7 @@ type comparison struct {
 	id          failureID
 	why, detail string // display only
 	shrinkLog   string
+	reproduced  bool
 	failed      mode
 	ir          interpResult
 }
@@ -180,10 +182,10 @@ func outputDifference(stream, want, got string) comparison {
 
 func raceChanged(a, b string) bool { return a != "" && b != "" && a != b }
 
-// reduce repeats the original comparison in all requested modes. Only
-// candidates use the failing mode alone. Replay with the original settings.
-func reduce(src string, modes []mode, first comparison, check func(string, []mode) comparison) (string, comparison, string) {
-	repeats := [2]comparison{check(src, modes), check(src, modes)}
+// Use all modes for confirmation, the label probe and replay.
+// Smaller candidates need only the failing mode.
+func reduce(src string, modes []mode, first comparison, check func(context.Context, string, []mode) comparison) (string, comparison, string) {
+	repeats := [2]comparison{check(context.Background(), src, modes), check(context.Background(), src, modes)}
 	var log string
 	// Relax only the side whose race stacks actually varied. A missing
 	// race or a different category still makes the failure intermittent.
@@ -211,21 +213,38 @@ func reduce(src string, modes []mode, first comparison, check func(string, []mod
 		}
 	}
 	failed := []mode{first.failed}
-	if labeled := labelPrints(src, first.id.category); labeled != src {
-		probe := project(check(labeled, modes))
-		if labeledMatch(first, probe) {
-			src, first = labeled, probe
+	ctx, cancel := context.WithTimeout(context.Background(), *flTime)
+	// The label probe is a candidate too. Charge it to the same
+	// budget and run the type check before starting either compiler.
+	labeled := labelPrints(src, first.id.category)
+	target := first
+	original := src
+	src, note := shrink(ctx, src, labeled, *flLimit, func(s string) bool {
+		if s == labeled {
+			probe := project(check(ctx, s, modes))
+			if !labeledMatch(first, probe) {
+				return false
+			}
+			target = probe
+			return true
+		}
+		return target.sameFailure(project(check(ctx, s, failed)))
+	})
+	cancel()
+	// The deadline may have interrupted the probe.
+	if src == original {
+		target = first
+	}
+	if labeled != original {
+		if target.id != first.id {
 			log += "The reducer added labels to the failing output stream.\n"
 		} else {
 			log += "The reducer could not confirm a label for this failure. It uses the original output.\n"
 		}
 	}
-	src = shrinkWith(src, func(s string) bool {
-		return first.sameFailure(project(check(s, failed)))
-	})
-	replay := check(src, modes)
+	replay := check(context.Background(), src, modes)
 	replay.shrinkLog = log
-	if !first.sameFailure(project(replay)) {
+	if !target.sameFailure(project(replay)) {
 		if !replay.differs() {
 			if replay.detail == "" {
 				replay.why = "No difference."
@@ -233,7 +252,8 @@ func reduce(src string, modes []mode, first comparison, check func(string, []mod
 				replay.why = "The comparison failed."
 			}
 		}
-		return src, replay, " (replay did not reproduce the same failure)"
+		return src, replay, note + " (replay did not reproduce the same failure)"
 	}
-	return src, replay, ""
+	replay.reproduced = true
+	return src, replay, note
 }

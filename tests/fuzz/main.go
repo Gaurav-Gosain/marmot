@@ -58,6 +58,8 @@ var (
 	flO     = flag.String("O", "", "marmot -O level")
 	flKeep  = flag.Bool("keep", false, "keep all generated programs under .work/fuzz")
 	flShr   = flag.Bool("shrink", true, "shrink failing programs")
+	flLimit = flag.Int("shrink-checks", 200, "maximum candidate checks per failure")
+	flTime  = flag.Duration("shrink-time", 5*time.Minute, "time limit for candidate checks per failure")
 	flExt2  = flag.Bool("ext2", true, "also generate loops over slices, structs, fmt verbs, json round trips, sorts and struct-keyed maps")
 	flMem   = flag.Bool("mem", true, "include append chains, retained slices and tree builders that hunt use-after-free")
 	flStr   = flag.Bool("stress", false, "build and run with MARMOT_GCSTRESS=1")
@@ -449,7 +451,11 @@ type outcome struct {
 }
 
 func sh(timeout time.Duration, dir string, env []string, name string, args ...string) (outcome, string) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	return shContext(context.Background(), timeout, dir, env, name, args...)
+}
+
+func shContext(parent context.Context, timeout time.Duration, dir string, env []string, name string, args ...string) (outcome, string) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
@@ -499,8 +505,8 @@ type interpResult struct {
 }
 
 // runInterp runs file with the interpreter and compares the run with want.
-func (rn *runner) runInterp(dir, file string, want outcome) interpResult {
-	got, bad := sh(cmp.Or(rn.interpTimeout, time.Minute), dir, nil, rn.interp, "-std", rn.std, file)
+func (rn *runner) runInterp(ctx context.Context, dir, file string, want outcome) interpResult {
+	got, bad := shContext(ctx, cmp.Or(rn.interpTimeout, time.Minute), dir, nil, rn.interp, "-std", rn.std, file)
 	r := interpResult{ran: true, stdout: got.stdout, errs: got.stderr}
 	r.detail = fmt.Sprintf("== interp run: exit %d %s\n-- stdout\n%s-- stderr\n%s", got.code, bad, got.stdout, got.stderr)
 	switch {
@@ -560,7 +566,7 @@ func parseModes(s string) ([]mode, error) {
 
 // check returns the first marmot difference and any interpreter result.
 // A failed reference build or run leaves the failure identity empty.
-func (rn *runner) check(src string, ms []mode) comparison {
+func (rn *runner) check(ctx context.Context, src string, ms []mode) comparison {
 	rn.mu.Lock()
 	rn.n++
 	id := rn.n
@@ -570,14 +576,20 @@ func (rn *runner) check(src string, ms []mode) comparison {
 	defer os.RemoveAll(dir)
 	file := filepath.Join(dir, "p.go")
 	os.WriteFile(file, []byte(src), 0o644)
-	ref, bad := sh(2*time.Minute, rn.root, nil, "go", "build", "-o", filepath.Join(dir, "ref"), file)
+	ref, bad := shContext(ctx, 2*time.Minute, rn.root, nil, "go", "build", "-o", filepath.Join(dir, "ref"), file)
+	if ctx.Err() != nil {
+		return comparison{}
+	}
 	if bad != "" || ref.code != 0 {
 		rn.mu.Lock()
 		rn.goFails++
 		rn.mu.Unlock()
 		return comparison{detail: "Stock Go could not build the program."}
 	}
-	want, bad := sh(10*time.Second, dir, nil, filepath.Join(dir, "ref"))
+	want, bad := shContext(ctx, 10*time.Second, dir, nil, filepath.Join(dir, "ref"))
+	if ctx.Err() != nil {
+		return comparison{}
+	}
 	if bad != "" {
 		// The program was not compared: count it, so the run cannot pass on fewer programs.
 		rn.mu.Lock()
@@ -587,10 +599,10 @@ func (rn *runner) check(src string, ms []mode) comparison {
 	}
 	var ir interpResult
 	if rn.interp != "" {
-		ir = rn.runInterp(dir, file, want)
+		ir = rn.runInterp(ctx, dir, file, want)
 	}
 	for _, m := range ms {
-		c := rn.checkMode(dir, file, m, want)
+		c := rn.checkMode(ctx, dir, file, m, want)
 		if c.differs() {
 			return c.inMode(m, ir)
 		}
@@ -611,21 +623,21 @@ func (rn *runner) buildEnv() []string {
 }
 
 // checkMode builds file with marmot in mode m, runs it and compares the run with want.
-func (rn *runner) checkMode(dir, file string, m mode, want outcome, extra ...string) comparison {
+func (rn *runner) checkMode(ctx context.Context, dir, file string, m mode, want outcome, extra ...string) comparison {
 	exe := filepath.Join(dir, "got")
 	if m.name != "" {
 		exe += "-" + m.name
 	}
 	args := append(append([]string{"build", "-o", exe}, m.args...), file)
 	env := append(rn.buildEnv(), extra...)
-	b, bad := sh(2*time.Minute, rn.root, env, rn.marmot, args...)
+	b, bad := shContext(ctx, 2*time.Minute, rn.root, env, rn.marmot, args...)
 	build := fmt.Sprintf("marmot %s\nenv %s\nexit %d %s\n%s%s", strings.Join(args, " "), strings.Join(env, " "), b.code, bad, b.stdout, b.stderr)
 	if bad != "" || b.code != 0 {
 		c := buildFailure(b, bad)
 		c.detail = build
 		return c
 	}
-	got, bad := sh(10*time.Second, dir, append(stressEnv(), extra...), exe)
+	got, bad := shContext(ctx, 10*time.Second, dir, append(stressEnv(), extra...), exe)
 	c := runDifference(want, got, bad)
 	if c.differs() {
 		c.detail = fmt.Sprintf("%s\n== go run: exit %d\n-- stdout\n%s-- stderr\n%s\n== marmot run: exit %d %s\n-- stdout\n%s-- stderr\n%s",
@@ -732,41 +744,6 @@ func describeLine(n int, want, got string) string {
 
 func diffLine(want, got string) string {
 	return describeLine(differingLine(want, got))
-}
-
-// shrinkWith removes blocks, then lines, while keep accepts the result.
-func shrinkWith(src string, keep func(string) bool) string {
-	lines := strings.Split(strings.TrimRight(src, "\n"), "\n")
-	for changed := true; changed; {
-		changed = false
-		for i := len(lines) - 1; i >= 0; i-- {
-			j := blockEnd(lines, i)
-			if j < 0 {
-				continue
-			}
-			cand := append(append([]string{}, lines[:i]...), lines[j+1:]...)
-			if keep(strings.Join(cand, "\n") + "\n") {
-				lines = cand
-				changed = true
-				i = min(i, len(lines))
-			}
-		}
-	}
-	for changed := true; changed; {
-		changed = false
-		for i := len(lines) - 1; i >= 0; i-- {
-			t := strings.TrimSpace(lines[i])
-			if t == "package main" || t == "func main() {" || t == "" {
-				continue
-			}
-			cand := append(append([]string{}, lines[:i]...), lines[i+1:]...)
-			if keep(strings.Join(cand, "\n") + "\n") {
-				lines = cand
-				changed = true
-			}
-		}
-	}
-	return strings.Join(lines, "\n") + "\n"
 }
 
 // blockEnd returns the last line of the block that line i opens: i ends in "{" and the
@@ -889,7 +866,7 @@ func main() {
 			if *flKeep {
 				os.WriteFile(filepath.Join(work, fmt.Sprintf("seed%d.go", seed)), []byte(src), 0o644)
 			}
-			first := rn.check(src, modes)
+			first := rn.check(context.Background(), src, modes)
 			ir := first.ir
 			if ir.unavailable != "" || ir.load {
 				mu.Lock()
@@ -941,7 +918,7 @@ func main() {
 				first.why += note
 			}
 			save(".go", []byte(src))
-			if *flCause && note == "" {
+			if *flCause && (!*flShr || replay.reproduced) {
 				cause = rn.cause(src, first.failed)
 			}
 			if cause != "" {
@@ -1320,12 +1297,12 @@ func (rn *runner) cause(src string, m mode) string {
 	if bad != "" {
 		return ""
 	}
-	if !rn.checkMode(dir, file, m, want).differs() {
+	if !rn.checkMode(context.Background(), dir, file, m, want).differs() {
 		return ""
 	}
 	var off []string
 	for _, s := range defaultOnSwitches() {
-		if !rn.checkMode(dir, file, m, want, s+"=0").differs() {
+		if !rn.checkMode(context.Background(), dir, file, m, want, s+"=0").differs() {
 			off = append(off, s)
 		}
 	}
@@ -1334,7 +1311,7 @@ func (rn *runner) cause(src string, m mode) string {
 		c = "cause: " + strings.Join(off, ", ") + " (passes with =0)."
 	}
 	if slices.Contains(m.args, "-release") {
-		if !rn.checkMode(dir, file, mode{"O2", []string{"-O", "2"}}, want).differs() {
+		if !rn.checkMode(context.Background(), dir, file, mode{"O2", []string{"-O", "2"}}, want).differs() {
 			c += " The program passes at -O 2."
 		} else {
 			c += " The program also fails at -O 2."
