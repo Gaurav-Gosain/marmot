@@ -16,18 +16,23 @@ import (
 // The failure log keeps the full build output of the first failing check and
 // of the shrunk program, and stays within failLogMax.
 func TestFailLog(t *testing.T) {
-	out := string(failLog(4252, "compile error: marmot-backend failed: exit status 1",
-		"marmot build -o got p.go\nline 1 of the error\nline 2 of the error\n", "stdout differs", "shrunk output\n"))
+	first := comparison{
+		why:    "compile error: marmot-backend failed: exit status 1",
+		detail: "marmot build -o got p.go\nline 1 of the error\nline 2 of the error\n",
+	}
+	replay := comparison{why: "stdout differs", detail: "shrunk output\n"}
+	out := string(failLog(4252, "", first, replay))
 	for _, want := range []string{"seed 4252: compile error", "line 2 of the error", "== shrunk program: stdout differs", "shrunk output"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("log lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(string(failLog(1, "exit 1, want 0", "x", "", "")), "shrunk program") {
+	if strings.Contains(string(failLog(1, "", first, comparison{})), "shrunk program") {
 		t.Error("a log without shrinking names a shrunk program")
 	}
-	big := string(failLog(1, "compile error", strings.Repeat("x", 3*failLogMax), "", ""))
-	if len(big) != failLogMax || !strings.HasSuffix(big, "[cut: the log is longer than 64 KB]\n") {
+	first.why = strings.Repeat("x", 3*failLogMax)
+	big := string(failLog(1, "mode release\n", first, comparison{}))
+	if !strings.HasPrefix(big, "mode release\nseed 1") || len(big) != failLogMax || !strings.HasSuffix(big, "[cut: the log is longer than 64 KB]\n") {
 		t.Errorf("capped log: %d bytes, tail %q", len(big), big[len(big)-40:])
 	}
 }
@@ -101,36 +106,26 @@ func TestBlockEnd(t *testing.T) {
 	}
 }
 
-// Under -interp a shrink keeps the side of the first failure: here dropping the line "b"
-// still fails, but in the SSA, so the shrunk program must keep it. Without a side, any
-// failure keeps a candidate.
+// Under -interp dropping b changes the side. Without -interp both
+// failures have the same identity.
 func TestShrinkKeepsSide(t *testing.T) {
 	src := "package main\n\nfunc main() {\n\ta()\n\tb()\n\tc()\n}\n"
-	check := func(s string) string {
-		switch {
-		case strings.Contains(s, "a()") && strings.Contains(s, "b()"):
-			return "lowering: release: stdout differs"
-		case strings.Contains(s, "a()"):
-			return "ssa or front end: release: stdout differs"
-		}
-		return ""
-	}
-	got := shrinkWith(src, check, sameSide("lowering: release: stdout differs"))
-	if !strings.Contains(got, "b()") || strings.Contains(got, "c()") {
-		t.Errorf("shrink with the lowering side:\n%s", got)
-	}
-	plain := func(s string) string {
-		if strings.Contains(s, "a()") {
-			return "stdout differs"
-		}
-		return ""
-	}
-	if got := shrinkWith(src, plain, sameSide("stdout differs")); strings.Contains(got, "b()") || !strings.Contains(got, "a()") {
-		t.Errorf("shrink without a side:\n%s", got)
-	}
-	for why, want := range map[string]string{"lowering: x": "lowering", "ssa or front end: dev: y": "ssa or front end", "stdout differs": "", "": ""} {
-		if s := sideOf(why); s != want {
-			t.Errorf("sideOf(%q) = %q, want %q", why, s, want)
+	m := mode{name: "release"}
+	out := stdoutDiff("edge 1", "edge 2")
+	for _, interp := range []bool{true, false} {
+		first := out.inMode(m, interpResult{ran: interp})
+		got := shrinkWith(src, func(s string) bool {
+			if !strings.Contains(s, "a()") {
+				return false
+			}
+			ir := interpResult{ran: interp}
+			if interp && !strings.Contains(s, "b()") {
+				ir.why = "stdout differs"
+			}
+			return first.sameFailure(out.inMode(m, ir))
+		})
+		if !strings.Contains(got, "a()") || strings.Contains(got, "b()") != interp || strings.Contains(got, "c()") {
+			t.Errorf("shrink with interp=%t:\n%s", interp, got)
 		}
 	}
 }

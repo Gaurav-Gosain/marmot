@@ -1,0 +1,128 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func stdoutDiff(w, g string) comparison {
+	return runDifference(outcome{stdout: w}, outcome{stdout: g}, "")
+}
+
+func stderrDiff(w, g string) comparison {
+	return runDifference(outcome{stderr: w}, outcome{stderr: g}, "")
+}
+
+func compileError(msg string) comparison {
+	return buildFailure(outcome{code: 1, stderr: msg}, "")
+}
+
+const pairSource = "package main\nfunc main() {\n\tprintln(1)\n\tprintln(2)\n}\n"
+
+// Deleting println(2) exposes a different failure. Deleting println(1)
+// makes the program pass. Deleting the brace breaks the reference.
+func TestRejectChangedFailure(t *testing.T) {
+	out := stdoutDiff("edge 1\n", "edge 2\n")
+	build := compileError("marmot-backend failed: exit status 1\nLLVM ERROR: bad operand 5")
+	timeout := runDifference(outcome{}, outcome{}, "timeout")
+	dev, release := mode{name: "dev"}, mode{name: "release"}
+	lowering := interpResult{ran: true}
+	left := stderrDiff("sd 3\npanic: a 1\ntrace", "sd 8\nfatal error: b 2\ntrace")
+	for _, tc := range []struct {
+		name         string
+		first, other comparison
+	}{
+		{"stdout to compile", out, build},
+		{"stdout label", out, stdoutDiff("loopvars 1\n", "loopvars 2\n")},
+		{"stdout field", stdoutDiff("gen 2 3", "gen 4 3"), stdoutDiff("gen 2 3", "gen 2 4")},
+		{"unlabeled", stdoutDiff("1", "2"), stdoutDiff("1 3", "2 3")},
+		{"stderr label", stderrDiff("c1 4", "c1 3"), stderrDiff("c2 4", "c2 3")},
+		{"want panic", left, stderrDiff("sd 3\npanic: c 1", "sd 8\nfatal error: b 2")},
+		{"got fatal", left, stderrDiff("sd 3\npanic: a 1", "sd 8\nfatal error: c 2")},
+		{"diagnostic", build, compileError("marmot-backend failed: exit status 1\nLLVM ERROR: unknown type 2")},
+		{"build timeout", build, buildFailure(outcome{}, "timeout")},
+		{"run timeout", timeout, buildFailure(outcome{}, "timeout")},
+		{"launch", timeout, runDifference(outcome{}, outcome{}, "permission denied")},
+		{"exit got", runDifference(outcome{}, outcome{code: 1}, ""), runDifference(outcome{}, outcome{code: 2}, "")},
+		{"exit want", runDifference(outcome{code: 1}, outcome{}, ""), runDifference(outcome{code: 2}, outcome{}, "")},
+		{"mode", out.inMode(dev, lowering), out.inMode(release, lowering)},
+		{"same side", out.inMode(dev, lowering), build.inMode(dev, lowering)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checks := 0
+			check := func(s string) comparison {
+				checks++
+				switch {
+				case !strings.HasSuffix(s, "}\n"):
+					return comparison{detail: "stock Go build failed"}
+				case !strings.Contains(s, "println(1)"):
+					return comparison{}
+				default:
+					return tc.other
+				}
+			}
+			got := shrinkWith(pairSource, func(s string) bool { return tc.first.sameFailure(check(s)) })
+			t.Logf("%d candidate checks", checks)
+			if got != pairSource {
+				t.Errorf("accepted a change from %+v to %+v:\n%s", tc.first.id, tc.other.id, got)
+			}
+		})
+	}
+}
+
+// Dropping a line changes the line number and the values. The replay
+// changes the label even though the source has not changed again.
+func TestReductionReplay(t *testing.T) {
+	modes, _ := parseModes("dev,release")
+	first := stdoutDiff("before\nedge 35\n", "before\nedge -9\n")
+	first = first.inMode(modes[1], interpResult{})
+	same := stdoutDiff("edge -8\n", "edge 6\n").inMode(modes[1], interpResult{})
+	other := stdoutDiff("keys 1\n", "keys 2\n").inMode(modes[1], interpResult{})
+	checks, repeats, replays := 0, 0, 0
+	check := func(s string, ms []mode) comparison {
+		if len(ms) == 2 {
+			if s == pairSource {
+				repeats++
+				return first
+			}
+			replays++
+			return other
+		}
+		checks++
+		if len(ms) != 1 || ms[0].name != "release" {
+			t.Fatalf("unexpected modes %v", ms)
+		}
+		if !strings.HasSuffix(s, "}\n") {
+			return comparison{detail: "stock Go build failed"}
+		}
+		if !strings.Contains(s, "println(1)") {
+			return comparison{}
+		}
+		return same
+	}
+	got, replay, note := reduce(pairSource, modes, first, check)
+	t.Logf("%d candidate checks, %d repeats, %d replays", checks, repeats, replays)
+	if got != strings.Replace(pairSource, "\tprintln(2)\n", "", 1) || repeats != 2 || replays != 1 ||
+		replay.id != other.id || !strings.Contains(note, "replay") {
+		t.Errorf("unexpected reduction %q, replay %+v, note %q", got, replay, note)
+	}
+}
+
+func TestIntermittentFailure(t *testing.T) {
+	first := runDifference(outcome{}, outcome{}, "timeout")
+	calls := 1
+	check := func(src string, _ []mode) comparison {
+		calls++
+		if src != pairSource {
+			t.Error("tried to shrink an intermittent failure")
+		}
+		if calls == 2 {
+			return compileError("bad operand")
+		}
+		return first
+	}
+	got, _, note := reduce(pairSource, []mode{{}}, first, check)
+	if got != pairSource || calls != 3 || !strings.Contains(note, "intermittent") {
+		t.Errorf("got %q after %d checks, note %q", got, calls, note)
+	}
+}

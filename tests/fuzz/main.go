@@ -1,7 +1,8 @@
 // Command fuzz is a differential fuzzer: it generates random valid integer and control flow
 // programs, runs them with stock Go and with marmot, and reports any difference in stdout,
 // stderr (up to the first panic line) or exit status. A failing program is shrunk by removing
-// lines while the difference persists.
+// lines that preserve the same failure in the same mode. The original is saved as
+// fail_seedN.orig.go. A failure that does not repeat in three runs is left intact.
 //
 // Run from the repo root: go run ./tests/fuzz -n 200 -seed 1
 //
@@ -553,25 +554,9 @@ func parseModes(s string) ([]mode, error) {
 	return ms, nil
 }
 
-// check compiles and runs src with stock Go and with marmot in each mode of ms. It returns a
-// description of the first difference, or "" when they agree or when stock Go rejects the
-// program.
-func (rn *runner) check(src string, ms []mode) string {
-	why, _, _, _ := rn.checkLog3(src, ms, false)
-	return why
-}
-
-// checkLog is checkLog3 without the interpreter.
-func (rn *runner) checkLog(src string, ms []mode) (why, detail string, failed mode) {
-	why, detail, failed, _ = rn.checkLog3(src, ms, false)
-	return
-}
-
-// checkLog3 is check that also returns the mode that differed and, for the failure log
-// (failLog), the full output of that marmot build and of both runs. With interp (and
-// -interp), it also runs the interpreter: a marmot difference names its side, and the
-// interpreter's own difference comes back in ir.
-func (rn *runner) checkLog3(src string, ms []mode, interp bool) (why, detail string, failed mode, ir interpResult) {
+// check returns the first marmot difference and any interpreter result.
+// A failed reference build or run leaves the failure identity empty.
+func (rn *runner) check(src string, ms []mode) comparison {
 	rn.mu.Lock()
 	rn.n++
 	id := rn.n
@@ -586,7 +571,7 @@ func (rn *runner) checkLog3(src string, ms []mode, interp bool) (why, detail str
 		rn.mu.Lock()
 		rn.goFails++
 		rn.mu.Unlock()
-		return "", "", mode{}, ir
+		return comparison{detail: "Stock Go could not build the program."}
 	}
 	want, bad := sh(10*time.Second, dir, nil, filepath.Join(dir, "ref"))
 	if bad != "" {
@@ -594,75 +579,100 @@ func (rn *runner) checkLog3(src string, ms []mode, interp bool) (why, detail str
 		rn.mu.Lock()
 		rn.refFails++
 		rn.mu.Unlock()
-		return "", "", mode{}, ir
+		return comparison{detail: "Stock Go could not run the program. " + bad}
 	}
-	if interp && rn.interp != "" {
+	var ir interpResult
+	if rn.interp != "" {
 		ir = rn.runInterp(dir, file, want)
 	}
 	for _, m := range ms {
-		if why, detail := rn.checkMode(dir, file, m, want); why != "" {
-			if m.name != "" {
-				why = m.name + ": " + why
-			}
-			if ir.ran {
-				side := "lowering"
-				if ir.why != "" {
-					side = "ssa or front end"
-				}
-				why = side + ": " + why
-			}
-			if ir.detail != "" {
-				detail += "\n" + ir.detail
-			}
-			return why, detail, m, ir
+		c := rn.checkMode(dir, file, m, want)
+		if c.differs() {
+			return c.inMode(m, ir)
 		}
 	}
-	return "", "", mode{}, ir
+	return comparison{ir: ir}
+}
+
+func (m mode) String() string {
+	if m.name != "" {
+		return m.name
+	}
+	return cmp.Or(strings.Join(m.args, " "), "dev")
+}
+
+func (rn *runner) buildEnv() []string {
+	env := []string{"MARMOT_ROOT=" + rn.mroot, "MARMOT_CACHE_MAX_MB=512"}
+	return append(append(env, tier1Off()...), stressEnv()...)
 }
 
 // checkMode builds file with marmot in mode m, runs it and compares the run with want.
-func (rn *runner) checkMode(dir, file string, m mode, want outcome, extra ...string) (why, detail string) {
+func (rn *runner) checkMode(dir, file string, m mode, want outcome, extra ...string) comparison {
 	exe := filepath.Join(dir, "got")
 	if m.name != "" {
 		exe += "-" + m.name
 	}
 	args := append(append([]string{"build", "-o", exe}, m.args...), file)
-	env := append(append(append([]string{"MARMOT_ROOT=" + rn.mroot, "MARMOT_CACHE_MAX_MB=512"}, tier1Off()...), stressEnv()...), extra...)
+	env := append(rn.buildEnv(), extra...)
 	b, bad := sh(2*time.Minute, rn.root, env, rn.marmot, args...)
 	build := fmt.Sprintf("marmot %s\nenv %s\nexit %d %s\n%s%s", strings.Join(args, " "), strings.Join(env, " "), b.code, bad, b.stdout, b.stderr)
 	if bad != "" || b.code != 0 {
-		return "compile error: " + firstLine(b.stdout+b.stderr+bad), build
+		c := buildFailure(b, bad)
+		c.detail = build
+		return c
 	}
 	got, bad := sh(10*time.Second, dir, append(stressEnv(), extra...), exe)
-	runs := func() string {
-		return fmt.Sprintf("%s\n== go run: exit %d\n-- stdout\n%s-- stderr\n%s\n== marmot run: exit %d %s\n-- stdout\n%s-- stderr\n%s",
+	c := runDifference(want, got, bad)
+	if c.differs() {
+		c.detail = fmt.Sprintf("%s\n== go run: exit %d\n-- stdout\n%s-- stderr\n%s\n== marmot run: exit %d %s\n-- stdout\n%s-- stderr\n%s",
 			build, want.code, want.stdout, want.stderr, got.code, bad, got.stdout, got.stderr)
 	}
-	switch {
-	case bad != "":
-		return "run: " + bad, runs()
-	case got.code != want.code:
-		return fmt.Sprintf("exit %d, want %d", got.code, want.code), runs()
-	case got.stdout != want.stdout:
-		return "stdout differs: " + diffLine(want.stdout, got.stdout), runs()
-	case normStderr(got.stderr) != normStderr(want.stderr):
-		return "stderr differs: " + diffLine(normStderr(want.stderr), normStderr(got.stderr)), runs()
+	return c
+}
+
+// Record tool versions only for failing seeds. Limit inherited settings to
+// compiler and runtime options, not the caller's entire environment.
+func (rn *runner) metadata(m mode) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "generator -ext=%t -ext2=%t -ext3=%t -mem=%t -interp=%t -stress=%t\n",
+		*flExt, *flExt2, *flExt3, *flMem, *flIntp, *flStr)
+	if *flFile != "" {
+		fmt.Fprintf(&b, "input %q\n", *flFile)
 	}
-	return "", ""
+	fmt.Fprintf(&b, "mode %s\n", m)
+	for _, tool := range []string{rn.marmot, "go"} {
+		o, bad := sh(10*time.Second, rn.root, nil, tool, "version")
+		if bad != "" || o.code != 0 || o.stdout == "" {
+			fmt.Fprintf(&b, "%s version unavailable (exit %d) %s\n", filepath.Base(tool), o.code, firstLine(bad+o.stderr))
+		} else {
+			fmt.Fprintln(&b, firstLine(o.stdout))
+		}
+	}
+	b.WriteString("environment (GODEBUG unset)\n")
+	names := []string{"GOOS", "GOARCH", "GOFLAGS", "GOCACHE", "GOMAXPROCS", "GOMEMLIMIT", "GOGC", "GOEXPERIMENT", "CGO_ENABLED"}
+	for _, v := range envtab.Table {
+		names = append(names, v.Name)
+	}
+	for _, name := range names {
+		if value, ok := os.LookupEnv(name); ok {
+			fmt.Fprintf(&b, "%s=%q\n", name, value)
+		}
+	}
+	fmt.Fprintf(&b, "build overrides %q\nrun overrides %q\n", rn.buildEnv(), stressEnv())
+	return b.String()
 }
 
 // failLogMax caps a failure log: a build that prints without end must not
 // fill the disk.
 const failLogMax = 64 << 10
 
-// failLog is the text of fail_seedN.log: the difference and the full output
-// of the first failing check, then, when the program was shrunk, those of
-// the shrunk program (which may fail another way). Capped at failLogMax.
-func failLog(seed int64, why, detail, shrunkWhy, shrunkDetail string) []byte {
+// Put the reproduction settings before potentially long output so they
+// survive truncation. The second section records the final replay.
+func failLog(seed int64, metadata string, first, replay comparison) []byte {
 	var s strings.Builder
-	fmt.Fprintf(&s, "seed %d: %s\n== build and runs\n%s\n", seed, why, detail)
-	if shrunkWhy != "" || shrunkDetail != "" {
-		fmt.Fprintf(&s, "\n== shrunk program: %s\n%s\n", shrunkWhy, shrunkDetail)
+	fmt.Fprintf(&s, "%sseed %d: %s\n== build and runs\n%s\n", metadata, seed, first.why, first.detail)
+	if replay.why != "" || replay.detail != "" {
+		fmt.Fprintf(&s, "\n== shrunk program: %s\n%s\n", replay.why, replay.detail)
 	}
 	out := s.String()
 	if len(out) > failLogMax {
@@ -697,59 +707,31 @@ func firstLine(s string) string {
 	return s
 }
 
+func differingLine(want, got string) (int, string, string) {
+	for n := 1; ; n++ {
+		w, wr, wn := strings.Cut(want, "\n")
+		g, gr, gn := strings.Cut(got, "\n")
+		if w != g {
+			return n, w, g
+		}
+		if wn != gn || !wn {
+			// Distinguish a missing final newline from an empty line.
+			return n, want[:len(want)-len(wr)], got[:len(got)-len(gr)]
+		}
+		want, got = wr, gr
+	}
+}
+
+func describeLine(n int, want, got string) string {
+	return fmt.Sprintf("line %d want %q got %q", n, want, got)
+}
+
 func diffLine(want, got string) string {
-	w, g := strings.Split(want, "\n"), strings.Split(got, "\n")
-	for i := 0; i < len(w) || i < len(g); i++ {
-		var a, b string
-		if i < len(w) {
-			a = w[i]
-		}
-		if i < len(g) {
-			b = g[i]
-		}
-		if a != b {
-			return fmt.Sprintf("line %d want %q got %q", i+1, a, b)
-		}
-	}
-	return ""
+	return describeLine(differingLine(want, got))
 }
 
-// shrink removes whole blocks, then single lines, while the program still differs in a mode
-// of ms (any difference).
-func (rn *runner) shrink(src string, ms []mode, why string) string {
-	check := func(s string) string { return rn.check(s, ms) }
-	if *flIntp {
-		check = func(s string) string {
-			w, _, _, _ := rn.checkLog3(s, ms, true)
-			return w
-		}
-	}
-	return shrinkWith(src, check, sameSide(why))
-}
-
-// sides are the names -interp gives the side of a marmot difference (checkLog3).
-var sides = []string{"lowering", "ssa or front end"}
-
-// sideOf returns the side that why names, or "" when it names none.
-func sideOf(why string) string {
-	for _, s := range sides {
-		if strings.HasPrefix(why, s+": ") {
-			return s
-		}
-	}
-	return ""
-}
-
-// sameSide returns the test a shrink candidate must pass: it still fails, and on the side
-// of the first failure when that has one. A lowering bug must not shrink into a program that
-// fails in the SSA.
-func sameSide(why string) func(string) bool {
-	side := sideOf(why)
-	return func(w string) bool { return w != "" && sideOf(w) == side }
-}
-
-// shrinkWith removes blocks, then lines, from src while keep accepts check of the result.
-func shrinkWith(src string, check func(string) string, keep func(string) bool) string {
+// shrinkWith removes blocks, then lines, while keep accepts the result.
+func shrinkWith(src string, keep func(string) bool) string {
 	lines := strings.Split(strings.TrimRight(src, "\n"), "\n")
 	for changed := true; changed; {
 		changed = false
@@ -759,7 +741,7 @@ func shrinkWith(src string, check func(string) string, keep func(string) bool) s
 				continue
 			}
 			cand := append(append([]string{}, lines[:i]...), lines[j+1:]...)
-			if keep(check(strings.Join(cand, "\n") + "\n")) {
+			if keep(strings.Join(cand, "\n") + "\n") {
 				lines = cand
 				changed = true
 				i = min(i, len(lines))
@@ -774,7 +756,7 @@ func shrinkWith(src string, check func(string) string, keep func(string) bool) s
 				continue
 			}
 			cand := append(append([]string{}, lines[:i]...), lines[i+1:]...)
-			if keep(check(strings.Join(cand, "\n") + "\n")) {
+			if keep(strings.Join(cand, "\n") + "\n") {
 				lines = cand
 				changed = true
 			}
@@ -903,7 +885,8 @@ func main() {
 			if *flKeep {
 				os.WriteFile(filepath.Join(work, fmt.Sprintf("seed%d.go", seed)), []byte(src), 0o644)
 			}
-			why, detail, failed, ir := rn.checkLog3(src, modes, *flIntp)
+			first := rn.check(src, modes)
+			ir := first.ir
 			if ir.unavailable != "" || ir.load {
 				mu.Lock()
 				if ir.load {
@@ -915,11 +898,11 @@ func main() {
 				}
 				mu.Unlock()
 				// Preserve a separate Marmot failure without assigning it a side.
-				if why == "" {
+				if !first.differs() {
 					return
 				}
 			}
-			if why == "" && ir.why != "" {
+			if !first.differs() && ir.why != "" {
 				// The interpreter alone differs: never a failure.
 				k := knownLimit(known, ir)
 				mu.Lock()
@@ -935,30 +918,36 @@ func main() {
 				fmt.Printf("interp only, seed %d: %s\n  program: %s\n  This is not a failure. Add the limit to tests/fuzz/interp_known.txt, or report an interpreter bug.\n", seed, ir.why, path)
 				return
 			}
-			if why == "" {
+			if !first.differs() {
 				return
 			}
-			var swhy, sdetail string
+			base := filepath.Join(work, fmt.Sprintf("fail_seed%d", seed))
+			save := func(suffix string, data []byte) {
+				if err := os.WriteFile(base+suffix, data, 0o644); err != nil {
+					fmt.Fprintf(os.Stderr, "fuzz: cannot save the failure. %v\n", err)
+				}
+			}
+			save(".orig.go", []byte(src))
+			metadata := rn.metadata(first.failed)
+			var replay comparison
+			var note, cause string
 			if *flShr {
-				src = rn.shrink(src, []mode{failed}, why)
-				swhy, sdetail, _, _ = rn.checkLog3(src, []mode{failed}, *flIntp)
+				save(".log", failLog(seed, metadata, first, replay))
+				src, replay, note = reduce(src, modes, first, rn.check)
+				first.why += note
 			}
-			cause := ""
-			if *flCause {
-				cause = rn.cause(src, failed)
+			save(".go", []byte(src))
+			if *flCause && note == "" {
+				cause = rn.cause(src, first.failed)
 			}
-			path := filepath.Join(work, fmt.Sprintf("fail_seed%d.go", seed))
-			os.WriteFile(path, []byte(src), 0o644)
-			logPath := filepath.Join(work, fmt.Sprintf("fail_seed%d.log", seed))
-			log := failLog(seed, why, detail, swhy, sdetail)
 			if cause != "" {
-				log = append([]byte(cause+"\n"), log...)
+				metadata += cause + "\n"
 				cause = "\n  " + cause
 			}
-			os.WriteFile(logPath, log, 0o644)
+			save(".log", failLog(seed, metadata, first, replay))
 			mu.Lock()
 			fails++
-			fmt.Printf("FAIL seed %d: %s%s\n  program: %s (%d lines)\n  log: %s\n", seed, why, cause, path, strings.Count(src, "\n"), logPath)
+			fmt.Printf("FAIL seed %d: %s%s\n  program: %s.go (%d lines)\n  log: %s.log\n", seed, first.why, cause, base, strings.Count(src, "\n"), base)
 			mu.Unlock()
 		}()
 	}
@@ -1327,12 +1316,12 @@ func (rn *runner) cause(src string, m mode) string {
 	if bad != "" {
 		return ""
 	}
-	if why, _ := rn.checkMode(dir, file, m, want); why == "" {
+	if !rn.checkMode(dir, file, m, want).differs() {
 		return ""
 	}
 	var off []string
 	for _, s := range defaultOnSwitches() {
-		if why, _ := rn.checkMode(dir, file, m, want, s+"=0"); why == "" {
+		if !rn.checkMode(dir, file, m, want, s+"=0").differs() {
 			off = append(off, s)
 		}
 	}
@@ -1341,7 +1330,7 @@ func (rn *runner) cause(src string, m mode) string {
 		c = "cause: " + strings.Join(off, ", ") + " (passes with =0)."
 	}
 	if slices.Contains(m.args, "-release") {
-		if why, _ := rn.checkMode(dir, file, mode{"O2", []string{"-O", "2"}}, want); why == "" {
+		if !rn.checkMode(dir, file, mode{"O2", []string{"-O", "2"}}, want).differs() {
 			c += " The program passes at -O 2."
 		} else {
 			c += " The program also fails at -O 2."

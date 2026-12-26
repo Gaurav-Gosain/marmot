@@ -27,15 +27,15 @@ func TestRunInterpLoadError(t *testing.T) {
 	}
 }
 
-// A program whose stock Go run times out was not compared: checkLog3 counts it in refFails,
+// A program whose stock Go run times out was not compared: check counts it in refFails,
 // and the run fails.
 func TestRefTimeoutCounted(t *testing.T) {
 	root, _ := filepath.Abs("../..")
 	rn := &runner{root: root, work: t.TempDir()}
 	// select {} would end at once: the runtime reports the deadlock.
-	why, _, _, _ := rn.checkLog3("package main\n\nimport \"time\"\n\nfunc main() { time.Sleep(time.Hour) }\n", nil, false)
-	if why != "" || rn.refFails != 1 || rn.goFails != 0 {
-		t.Errorf("checkLog3 of a program that never ends: why %q, refFails %d, goFails %d; want refFails 1", why, rn.refFails, rn.goFails)
+	result := rn.check("package main\n\nimport \"time\"\n\nfunc main() { time.Sleep(time.Hour) }\n", nil)
+	if result.id.category != "" || rn.refFails != 1 || rn.goFails != 0 {
+		t.Errorf("check of a program that never ends: why %q, refFails %d, goFails %d; want refFails 1", result.why, rn.refFails, rn.goFails)
 	}
 }
 
@@ -106,12 +106,103 @@ func TestInterpUnavailable(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rn := runner{root: root, work: dir, interp: tc.bin, interpTimeout: tc.timeout, marmot: filepath.Join(dir, "absent-marmot")}
-			why, detail, _, ir := rn.checkLog3("package main\nfunc main() {}\n", []mode{{}}, true)
+			result := rn.check("package main\nfunc main() {}\n", []mode{{}})
+			ir, detail, why := result.ir, result.detail, result.why
 			if ir.ran || ir.load || ir.why != "" || !strings.Contains(ir.unavailable, tc.reason) || !strings.Contains(detail, tc.reason) {
 				t.Errorf("missing comparison reported as %+v, log %q", ir, detail)
 			}
-			if !strings.HasPrefix(why, "compile error: ") || sameSide("ssa or front end: failure")(why) || sameSide("lowering: failure")(why) {
+			if !strings.HasPrefix(why, "compile error: ") || result.id.side != "" {
 				t.Errorf("expected an unclassified compiler failure, got %q", why)
+			}
+		})
+	}
+}
+
+// Run the CLI with two small stand-ins. The reference rejects a missing
+// brace. The compiler reports a different diagnostic without println(2).
+// With an intermittent failure it changes only on the second build.
+func TestFailureArtifacts(t *testing.T) {
+	if os.Getenv("FUZZ_FAILURE_CHILD") == "1" {
+		os.Args = []string{"fuzz", "-file", "input.go", "-seed", "8", "-modes", "release", "-cause=false", "-mem=false", "-stress"}
+		main()
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []string{"stable", "intermittent", "replay"} {
+		t.Run(scenario, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(dir, "build", "bin"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			write := func(name, data string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("input.go", pairSource)
+			write("go", `#!/bin/sh
+if [ "$1" = version ]; then echo 'go version test'; exit; fi
+grep -q '^}' "$4" || exit 1
+printf '#!/bin/sh\nexit 0\n' > "$3"
+chmod +x "$3"
+`)
+			write("build/bin/marmot", `#!/bin/sh
+if [ "$1" = version ]; then echo 'marmot test'; exit; fi
+echo build >> calls
+if ! grep -q 'println(2)' "$5" ||
+   { [ "$SCENARIO" = intermittent ] && [ "$(wc -l < calls)" -eq 2 ]; } ||
+   { [ "$SCENARIO" = replay ] && [ -f reduced ]; }; then
+	echo "$5:1:3: unknown type 4" >&2
+elif grep -q 'println(1)' "$5"; then
+	echo "$5:72:8: bad operand 0xf" >&2
+else
+	touch reduced
+	echo 'input.go:5: bad operand -3' >&2
+fi
+exit 1
+`)
+			cmd := exec.Command(exe, "-test.run=^TestFailureArtifacts$")
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "FUZZ_FAILURE_CHILD=1", "SCENARIO="+scenario, "PATH="+dir+":"+os.Getenv("PATH"))
+			out, err := cmd.CombinedOutput()
+			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 || !strings.Contains(string(out), "1 programs, 1 differences") {
+				t.Fatalf("expected one difference and exit 1, got %v: %s", err, out)
+			}
+			line := firstLine(string(out))
+			if !strings.HasPrefix(line, "FAIL seed 8: release: compile error:") ||
+				strings.Contains(line, "intermittent failure") != (scenario == "intermittent") ||
+				strings.Contains(line, "replay did not reproduce") != (scenario == "replay") {
+				t.Errorf("unexpected verdict %q", line)
+			}
+			_, path, ok := strings.Cut(string(out), "  program: ")
+			base, _, found := strings.Cut(path, ".go (")
+			if !ok || !found || filepath.Base(base) != "fail_seed8" {
+				t.Fatalf("missing program path in %q", out)
+			}
+			read := func(suffix string) string {
+				t.Helper()
+				data, err := os.ReadFile(base + suffix)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(data)
+			}
+			want := strings.Replace(pairSource, "\tprintln(1)\n", "", 1)
+			if scenario == "intermittent" {
+				want = pairSource
+			}
+			if read(".orig.go") != pairSource || read(".go") != want {
+				t.Error("incorrect saved sources")
+			}
+			log := read(".log")
+			for _, key := range []string{"seed 8", "-mem=false", "mode release", "MARMOT_GCSTRESS=1", "go version test", "marmot test"} {
+				if !strings.Contains(log, key) {
+					t.Errorf("missing %q in log:\n%s", key, log)
+				}
 			}
 		})
 	}
