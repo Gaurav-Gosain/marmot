@@ -20,7 +20,7 @@ type FixOptions struct {
 	All     bool   // also maybe-incorrect fixes (vet, lint, exhaustive)
 	Diff    bool   // print the changes as patches, change nothing
 	Test    bool   // the tests of changed packages must pass too
-	Rounds  int    // at most this many rounds (default 5)
+	Rounds  int    // at most this many rounds (default and maximum 20)
 	Upgrade string // raise the go version of the modules first ("1.26" or "go1.26")
 }
 
@@ -58,8 +58,8 @@ func Fix(fo FixOptions) (*FixResult, error) {
 	if len(fo.Only) == 0 {
 		fo.Only = DefaultFixChecks
 	}
-	if fo.Rounds <= 0 {
-		fo.Rounds = 5
+	if fo.Rounds <= 0 || fo.Rounds > diag.MaxFixRounds {
+		fo.Rounds = diag.MaxFixRounds
 	}
 	if fo.Diff {
 		fo.Rounds = 1
@@ -113,7 +113,6 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		if len(cands) == 0 {
 			break
 		}
-		res.Rounds++
 		chosen, conflicts := selectFixes(cands)
 		res.Conflicts = conflicts
 		chosen = res.skipChanged(chosen, start)
@@ -124,6 +123,10 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		if err != nil {
 			return res, err
 		}
+		if len(files) == 0 {
+			break
+		}
+		res.Rounds++
 		if fo.Diff {
 			res.Diff = diffFiles(files, dir)
 			break
@@ -132,11 +135,7 @@ func Fix(fo FixOptions) (*FixResult, error) {
 			return res, err
 		}
 		if ok, _ := verify(fo, files); ok {
-			res.Applied = append(res.Applied, appliedOf(chosen)...)
-			if conflicts == 0 {
-				// Chained fixes may still appear: one more round finds them.
-				continue
-			}
+			res.Applied = append(res.Applied, appliedOf(chosen, files)...)
 			continue
 		}
 		// Undo the round, then keep the fixes of one directory at a time
@@ -164,18 +163,21 @@ func Fix(fo FixOptions) (*FixResult, error) {
 			if err != nil {
 				return res, err
 			}
+			if len(fs) == 0 {
+				continue
+			}
 			if err := res.writeFiles(fs, true); err != nil {
 				return res, err
 			}
 			if ok, _ := verify(fo, fs); ok {
-				res.Applied = append(res.Applied, appliedOf(byDir[d])...)
+				res.Applied = append(res.Applied, appliedOf(byDir[d], fs)...)
 				progress = true
 				continue
 			}
 			if err := res.writeFiles(fs, false); err != nil {
 				return res, err
 			}
-			res.RolledBack = append(res.RolledBack, appliedOf(byDir[d])...)
+			res.RolledBack = append(res.RolledBack, appliedOf(byDir[d], fs)...)
 		}
 		if !progress {
 			break
@@ -359,7 +361,9 @@ func applyEdits(cs []candidate, start time.Time, original map[string]*fileState)
 			last = e.b
 		}
 		b.Write(src[last:])
-		out = append(out, &fileState{path: f, target: targets[f], old: src, new: reformat(src, b.Bytes())})
+		if fixed := reformat(src, b.Bytes()); !bytes.Equal(src, fixed) {
+			out = append(out, &fileState{path: f, target: targets[f], old: src, new: fixed})
+		}
 	}
 	return out, nil
 }
@@ -475,9 +479,20 @@ func typeErrors(o Options) ([]string, error) {
 	return out, nil
 }
 
-func appliedOf(cs []candidate) []Applied {
+func appliedOf(cs []candidate, files []*fileState) []Applied {
+	written := map[string]bool{}
+	for _, f := range files {
+		written[f.path] = true
+	}
 	var out []Applied
 	for _, c := range cs {
+		changed := false
+		for _, e := range c.edits {
+			changed = changed || written[e.File]
+		}
+		if !changed {
+			continue
+		}
 		out = append(out, Applied{File: c.d.Span.File, Line: c.d.Span.Line, Check: c.d.Check, Analyzer: c.d.Analyzer, Title: c.d.Fixes[0].Title})
 	}
 	return out

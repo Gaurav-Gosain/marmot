@@ -1109,7 +1109,8 @@ patches and changes nothing:
 
 For build errors, `marmot fix` applies the first fix when two fixes overlap.
 It checks the file again in the next round.
-After four rounds of edits, it reports any remaining errors.
+Each phase stops when the files stop changing or after 20 rounds of edits.
+The command reports any remaining build errors.
 A changed file, an invalid byte range or overlapping edits within one fix stop the round.
 For a symbolic link, the command replaces the target and keeps the link.
 It usually renames a temporary file in the same folder as the target.

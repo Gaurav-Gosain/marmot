@@ -48,12 +48,10 @@ func TestFixImportRounds(t *testing.T) {
 				return nil
 			}
 			done, last, err := fixRounds(&diag.Reporter{Dir: dir}, nil, false, build)
-			if err != nil || len(done) != min(n, 4) || calls != len(done)+1 || len(last) != n-len(done) {
+			if err != nil || len(done) != n || calls != len(done)+1 || len(last) != n-len(done) {
 				t.Fatalf("%d builds, applied %v, remaining %v, error %v", calls, done, last, err)
 			}
-			if n == 5 && last[0].Message != "undefined: sort" {
-				t.Fatalf("unexpected remaining diagnosis: %v", last)
-			}
+
 		})
 	}
 }

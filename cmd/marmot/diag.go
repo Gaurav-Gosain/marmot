@@ -280,7 +280,7 @@ func reportFix(rep *diag.Reporter, done []diag.Applied, last []diag.Diagnostic, 
 	return code
 }
 
-// Make at most four rounds of edits, then diagnose once more so the
+// Stop when no edits apply or the round limit is reached. Diagnose once more so the
 // remaining errors describe the files on disk, including any skipped fixes.
 func fixRounds(rep *diag.Reporter, codes map[string]bool, all bool, build func(func(string, []byte)) error) ([]diag.Applied, []diag.Diagnostic, error) {
 	scope, err := diag.NewFixScope(rep.Dir)
@@ -299,7 +299,7 @@ func fixRounds(rep *diag.Reporter, codes map[string]bool, all bool, build func(f
 		for i := range last {
 			scope.Skip(&last[i])
 		}
-		if round == 4 {
+		if round == diag.MaxFixRounds {
 			return done, last, nil
 		}
 		applied, err := diag.ApplyFixes(last, codes, all)

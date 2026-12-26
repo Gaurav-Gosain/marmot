@@ -11,6 +11,9 @@ import (
 	"unicode/utf8"
 )
 
+// MaxFixRounds limits chains of suggestions that keep changing the same files.
+const MaxFixRounds = 20
+
 // Applied is one fix written to disk.
 type Applied struct {
 	File  string `json:"file"`
@@ -85,6 +88,7 @@ func ApplyFixes(ds []Diagnostic, codes map[string]bool, maybe bool) ([]Applied, 
 		}
 		var group []pending
 		conflict := false
+		changed := false
 		for _, e := range fx.Edits {
 			if e.source == nil || e.source.path != e.File {
 				return nil, &FixError{e.File, "stale"}
@@ -104,6 +108,7 @@ func ApplyFixes(ds []Diagnostic, codes map[string]bool, maybe bool) ([]Applied, 
 			if a < 0 || b < a || e.Span.File != "" && e.Span.File != e.File {
 				return nil, &FixError{e.File, "invalid"}
 			}
+			changed = changed || string(f.source.data[a:b]) != e.NewText
 			r := replacement{a, b, e.NewText}
 			for _, prev := range group {
 				if prev.file == f && r.overlaps(prev.edit) {
@@ -117,7 +122,7 @@ func ApplyFixes(ds []Diagnostic, codes map[string]bool, maybe bool) ([]Applied, 
 			}
 			group = append(group, pending{f, e.File, r})
 		}
-		if conflict {
+		if conflict || !changed {
 			continue
 		}
 		for _, p := range group {
