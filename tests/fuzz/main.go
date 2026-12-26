@@ -11,8 +11,8 @@
 // -ext3 (on by default; off reproduces seeds of older runs) adds defers, panics and recover,
 // closures, interfaces, generics, select and Goexit (gen3.go).
 //
-// Generated programs never panic and never exceed constant ranges: divisors are forced odd,
-// shift counts are reduced modulo a bound, loops have fixed small bounds.
+// -lang adds language constructs such as range over functions. It limits int and uint
+// literals to 32 bits and skips the intentional unrecovered panic at the end of main.
 //
 // -interp also runs each program with the go/ssa interpreter (tests/fuzz/interp) on the SSA
 // that marmot reads. An unavailable comparison fails the run and leaves the side unknown.
@@ -68,6 +68,7 @@ var (
 	flGen   = flag.Int64("print", 0, "print the program for this seed and exit")
 	flExt   = flag.Bool("ext", true, "also generate maps, strings, floats and goroutines")
 	flExt3  = flag.Bool("ext3", true, "with -ext2: also generate defers, panics and recover, closures, interfaces, generics, select and Goexit (with -interp: the shapes of gen4.go)")
+	flLang  = flag.Bool("lang", false, "also generate range over functions and labelled loop exits")
 	flMode  = flag.String("modes", "", "comma list of marmot builds to compare with stock Go: dev, O2, release, race; empty: one build with -O and -release")
 	flCause = flag.Bool("cause", true, "after a difference, rebuild with each default-on switch set to 0 (internal/envtab) and name the switches that make it pass")
 	flCov   = flag.Int("coverage", 0, "build this many programs with each default-on switch or Config entry set to 0 and print the ones that change no program")
@@ -114,6 +115,9 @@ func (g *gen) lit(t ivar) string {
 			return fmt.Sprint(-g.r.Intn(100))
 		}
 		return fmt.Sprint(g.r.Intn(100))
+	}
+	if *flLang && (t.typ == "int" || t.typ == "uint") {
+		t.bits = 32
 	}
 	u := g.r.Uint64()
 	if t.sign {
@@ -395,6 +399,9 @@ func program(seed int64) string {
 			dataReads = append(dataReads, g.recDecls()...) // gen7.go: needs runtime (ext3Imports)
 		}
 	}
+	if *flLang {
+		g.langRange()
+	}
 	g.emit("func main() {")
 	g.ind = 1
 	nv := 4 + g.r.Intn(5)
@@ -423,6 +430,9 @@ func program(seed int64) string {
 			g.emit("println(%s)", g.anyVar())
 		}
 	}
+	if *flLang {
+		g.langCalls()
+	}
 	for _, v := range g.vars {
 		g.emit("println(%s)", v.name)
 	}
@@ -436,7 +446,7 @@ func program(seed int64) string {
 			g.emit("println(len(m), s, len(s), f)")
 		}
 	}
-	if *flExt3 && *flExt2 && g.r.Intn(8) == 0 {
+	if !*flLang && *flExt3 && *flExt2 && g.r.Intn(8) == 0 {
 		g.ext3Final()
 	}
 	g.ind = 0
@@ -650,8 +660,8 @@ func (rn *runner) checkMode(ctx context.Context, dir, file, src string, m mode, 
 // compiler and runtime options, not the caller's entire environment.
 func (rn *runner) metadata(m mode) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "generator -ext=%t -ext2=%t -ext3=%t -mem=%t -interp=%t -stress=%t\n",
-		*flExt, *flExt2, *flExt3, *flMem, *flIntp, *flStr)
+	fmt.Fprintf(&b, "generator -ext=%t -ext2=%t -ext3=%t -mem=%t -interp=%t -stress=%t -lang=%t\n",
+		*flExt, *flExt2, *flExt3, *flMem, *flIntp, *flStr, *flLang)
 	if *flFile != "" {
 		fmt.Fprintf(&b, "input %q\n", *flFile)
 	}

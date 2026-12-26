@@ -358,7 +358,11 @@ var floatVerbs = []string{"%f", "%.2f", "%8.3f", "%-8.1f|", "%e", "%E", "%g", "%
 var strVerbs = []string{"%s", "%q", "%10s", "%-10s|", "%.3s", "%x", "%X", "%v", "%+q", "%#q", "% x", "%8.2s", "%5s"}
 
 func (g *gen) fmtLine() {
-	switch g.r.Intn(5) {
+	k := g.r.Intn(5)
+	if *flLang && !*flExt && (k == 2 || k == 3) {
+		k = 0 // The float f and string s exist only with -ext.
+	}
+	switch k {
 	case 0, 1:
 		v := g.vars[g.r.Intn(len(g.vars))]
 		verb := intVerbs[g.r.Intn(len(intVerbs))]
