@@ -102,6 +102,23 @@ t_rotate() {
     case "$b0" in *sum*) echo "rotate: ok (backward jmp: $b0-> $b1)";; *) echo "rotate: no backward jmp before: $b0"; exit 1;; esac
   fi
 }
+t_edgefall() {
+  if [ "$(uname)" = Darwin ]; then return; fi
+  for i in 0 1; do
+    MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=1 MARMOT_TIER0_TIEPARAM=1 MARMOT_TIER0_EDGEFALL=$i \
+      "$T0" "$src/rotate.mlir" edge$i.o > /dev/null
+    "$L/clang" -O1 "$src/rotate_main.c" edge$i.o -o edge$i
+    ./edge$i
+  done
+  jumps() {
+    "$L/llvm-objdump" -d --no-show-raw-insn "$1" |
+      awk '/^[0-9a-f]+ <.*>:$/ { count = $2 == "<countOdd>:" } count && $2 == "jmp" { n++ } END { print n+0 }'
+  }
+  before=$(jumps edge0.o)
+  after=$(jumps edge1.o)
+  [ "$after" -lt "$before" ] || { echo "Expected fewer jumps in countOdd. Check the false edge."; exit 1; }
+  echo "edgefall: ok ($before -> $after jumps)"
+}
 t_loopalign() {
   # Rotated loop bodies aligned (MARMOT_TIER0_LOOPALIGN=16): same results; on x86-64 every backward
   # conditional branch of the rotated functions targets a 16-byte boundary.
@@ -276,6 +293,7 @@ run inlconst t_inlconst
 run alloccheck t_alloccheck
 run callsave t_callsave
 run rotate t_rotate
+run edgefall t_edgefall
 run loopalign t_loopalign
 run loopinv t_loopinv
 run edgestub t_edgestub

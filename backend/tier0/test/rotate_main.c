@@ -1,9 +1,14 @@
 #include <stdint.h>
 #include <stdio.h>
+int64_t countOdd(int64_t);
 int64_t sum(int64_t); int64_t nest(int64_t, int64_t); int64_t far(int64_t); int64_t args(int64_t); int64_t dowhile(int64_t); int64_t chk(int64_t, int64_t); int64_t first(int64_t, int64_t); int64_t alt(int64_t);
 int main(void) {
   int bad = 0;
   for (int64_t n = -2; n < 40; n++) {
+    if (countOdd(n) != (n > 0 ? n / 2 : 0)) {
+      fprintf(stderr, "countOdd failed for %lld. Check the loop edges.\n", (long long)n);
+      bad = 1;
+    }
     int64_t ws = 0, wn = 0, wf = 0, wa = 0, wd = 0;
     for (int64_t i = 0; i < n; i++) ws += 3 * i;
     for (int64_t i = 0; i < n; i++)

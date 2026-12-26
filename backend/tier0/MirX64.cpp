@@ -1613,7 +1613,23 @@ void Emitter::emit(uint32_t i) {
     }
     const Edge &te = f.edges[in.extra], &fe = f.edges[in.aux2];
     uint32_t t = te.block, fb = fe.block;
-    bool targs = te.argEnd > te.argBegin, fargs = fe.argEnd > fe.argBegin;
+    static const bool edgeFall = [] {
+      const char *e = getenv("MARMOT_TIER0_EDGEFALL");
+      return e && *e == '1';
+    }();
+    // Edge arguments may already be in their parameter locations. In
+    // that case a branch can go directly to the target, just as for an
+    // edge without arguments. Rematerializations always need a move.
+    auto needsMoves = [&](const Edge &ed) {
+      if (!edgeFall) return ed.argEnd > ed.argBegin;
+      const BB &to = f.blocks[ed.block];
+      for (uint32_t i = ed.argBegin; i < ed.argEnd; ++i) {
+        VId p = to.params[i - ed.argBegin];
+        if (al.loc[p].k != Loc::None && !place(p).same(place(f.edgeArgs[i]))) return true;
+      }
+      return false;
+    };
+    bool targs = needsMoves(te), fargs = needsMoves(fe);
     // A rotated header whose body is the false edge (a bounds check with the
     // panic on the true edge): branch back to the body on the inverted
     // condition and jump to the true edge, not the other way round

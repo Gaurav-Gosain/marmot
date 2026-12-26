@@ -182,6 +182,9 @@ Run the executable from the build directory. It checks each original allocation 
 
 ### MIR optimizations
 
+`MARMOT_TIER0_EDGEFALL=1` lets x86-64 branch directly to a block when each argument already occupies its destination.
+This can remove an extra jump on the other path. The switch defaults to off.
+
 `MARMOT_TIER0_CMP32=1` uses a 32-bit comparison for 32-bit integers on x86-64.
 It skips sign extension and accepts all 32-bit constants as immediate operands.
 The switch defaults to off.

@@ -3,6 +3,26 @@
 // block arguments (not rotated), a loop whose latch is a conditional branch (not rotated) and a
 // header whose body is the false edge (a bounds check style test, the exit on the true edge).
 module {
+  // The false edge passes the same count and the tied index back to h.
+  llvm.func @countOdd(%n: i64) -> i64 {
+    %z = llvm.mlir.constant(0 : i64) : i64
+    %one = llvm.mlir.constant(1 : i64) : i64
+    %minus = llvm.mlir.constant(-1 : i64) : i64
+    llvm.br ^h(%z, %minus : i64, i64)
+  ^h(%count: i64, %i: i64):
+    %j = llvm.add %i, %one : i64
+    %more = llvm.icmp "slt" %j, %n : i64
+    llvm.cond_br %more, ^body, ^exit
+  ^body:
+    %bit = llvm.and %j, %one : i64
+    %odd = llvm.icmp "ne" %bit, %z : i64
+    llvm.cond_br %odd, ^inc, ^h(%count, %j : i64, i64)
+  ^inc:
+    %next = llvm.add %count, %one : i64
+    llvm.br ^h(%next, %j : i64, i64)
+  ^exit:
+    llvm.return %count : i64
+  }
   llvm.func @sum(%n: i64) -> i64 {
     %z = llvm.mlir.constant(0 : i64) : i64
     llvm.br ^h(%z, %z : i64, i64)
