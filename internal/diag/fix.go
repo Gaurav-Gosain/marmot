@@ -312,6 +312,9 @@ func checkSource(path string, expected []byte, staged os.FileInfo) (os.FileMode,
 	if !st.Mode().IsRegular() || st.Size() != int64(len(expected)) {
 		return 0, &FixError{path, "stale"}
 	}
+	if st.Mode().Perm()&0222 == 0 {
+		return 0, os.ErrPermission
+	}
 	file, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return 0, err

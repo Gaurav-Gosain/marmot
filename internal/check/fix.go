@@ -4,13 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -39,6 +35,7 @@ type Applied struct {
 
 // FixResult is the outcome of marmot fix.
 type FixResult struct {
+	Skipped    []diag.Diagnostic
 	Applied    []Applied
 	RolledBack []Applied // fixes undone because the tree stopped type checking or a test failed
 	Conflicts  int       // fixes skipped because they overlap a fix applied in the same round
@@ -76,6 +73,10 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		dir = d
 	}
 	fo.Dir = dir
+	scope, err := diag.NewFixScope(dir)
+	if err != nil {
+		return nil, err
+	}
 	if fo.Upgrade != "" && !fo.Diff {
 		v := strings.TrimPrefix(fo.Upgrade, "go")
 		mods, err := workspaceModules(dir)
@@ -107,7 +108,8 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		cands := candidates(r, fo.All)
+		res.Skipped = nil
+		cands := res.candidates(r, fo.All, scope)
 		if len(cands) == 0 {
 			break
 		}
@@ -174,17 +176,8 @@ type candidate struct {
 }
 
 // candidates are the findings with a fix that may be applied.
-func candidates(r *Result, all bool) []candidate {
+func (res *FixResult) candidates(r *Result, all bool, scope *diag.FixScope) []candidate {
 	var out []candidate
-	ok := map[string]bool{}
-	editable := func(f string) bool {
-		v, seen := ok[f]
-		if !seen {
-			v = editableFile(r.Dir, f)
-			ok[f] = v
-		}
-		return v
-	}
 	for _, c := range r.Checks {
 		for _, d := range c.Findings {
 			if len(d.Fixes) == 0 {
@@ -205,7 +198,8 @@ func candidates(r *Result, all bool) []candidate {
 				seen[k] = true
 				es = append(es, e)
 			}
-			if slices.ContainsFunc(es, func(e diag.Edit) bool { return !editable(e.File) }) {
+			if scope.Skip(&d) {
+				res.Skipped = append(res.Skipped, d)
 				continue
 			}
 			if len(es) > 0 {
@@ -485,15 +479,4 @@ func diffFiles(fs []*fileState, dir string) string {
 		b.Write(out)
 	}
 	return b.String()
-}
-
-// editableFile reports whether marmot fix may change f: a Go file under
-// the directory checked (not the build cache, where go list puts cgo
-// output, nor the module cache) that does not say it is generated.
-func editableFile(dir, f string) bool {
-	if dir == "" || !strings.HasPrefix(f, dir+string(filepath.Separator)) {
-		return false
-	}
-	af, err := parser.ParseFile(token.NewFileSet(), f, nil, parser.PackageClauseOnly|parser.ParseComments)
-	return err == nil && !ast.IsGenerated(af)
 }

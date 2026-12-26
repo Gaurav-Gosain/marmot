@@ -290,7 +290,7 @@ func FixMain(args []string, version string) int {
 		return rep.Usage("marmot fix: " + err.Error())
 	}
 	code := 0
-	if len(res.RolledBack) > 0 {
+	if len(res.RolledBack)+len(res.Skipped) > 0 {
 		code = 1
 	}
 	if rep.Mode == diag.ModeJSON {
@@ -308,12 +308,14 @@ func FixMain(args []string, version string) int {
 				Applied
 			}{"rolledBack", a})
 		}
+		diag.WriteJSON(rep.W, res.Skipped)
 		if res.Diff != "" {
 			_ = enc.Encode(map[string]string{"kind": "diff", "diff": res.Diff})
 		}
-		diag.WriteResult(rep.W, diag.Result{Command: "fix", OK: code == 0, Errors: len(res.RolledBack), DurationMs: time.Since(start).Milliseconds(), ExitCode: code})
+		diag.WriteResult(rep.W, diag.Result{Command: "fix", OK: code == 0, Errors: len(res.RolledBack) + len(res.Skipped), DurationMs: time.Since(start).Milliseconds(), ExitCode: code})
 		return code
 	}
+	rep.WriteSkipped(res.Skipped)
 	if res.Diff != "" {
 		fmt.Print(res.Diff)
 		return code
@@ -332,6 +334,8 @@ func FixMain(args []string, version string) int {
 		fmt.Printf("%s:%d: rolled back, the package no longer type checked or its tests failed: %s [%s %s]\n", diag.RelPath(wd, a.File), a.Line, a.Title, a.Check, a.Analyzer)
 	}
 	switch {
+	case len(res.Applied) == 0 && len(res.RolledBack) == 0 && len(res.Skipped) > 0:
+		return code
 	case len(res.Applied) == 0 && len(res.RolledBack) == 0:
 		fmt.Println("nothing to fix")
 	default:

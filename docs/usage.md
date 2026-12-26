@@ -1112,7 +1112,12 @@ It checks the file again in the next round.
 After four rounds of edits, it reports any remaining errors.
 A changed file, an invalid byte range or overlapping edits within one fix stop the round.
 For a symbolic link, the command replaces the target and keeps the link.
-It renames a temporary file in the same folder as the target.
+It usually renames a temporary file in the same folder as the target.
+For hard links or metadata that a rename cannot preserve, it saves a backup and writes in place.
+
+The command edits only files in the main module or workspace modules.
+It skips generated files, files without write permission bits and files in GOROOT, vendor directories or the module cache.
+The diagnostic explains why the command skipped a fix.
 
 | Flag | Effect |
 | --- | --- |

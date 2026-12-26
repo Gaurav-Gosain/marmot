@@ -102,6 +102,7 @@ type Context struct {
 
 // Diagnostic is one reported problem.
 type Diagnostic struct {
+	skipped  bool
 	Kind     string    `json:"kind"` // always "diagnostic"
 	Severity Severity  `json:"severity"`
 	Code     string    `json:"code"`

@@ -23,6 +23,9 @@ func TestFixImportRounds(t *testing.T) {
 	for _, n := range []int{2, 5} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
 			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.org/p\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
 			path := filepath.Join(dir, "a.go")
 			src := "package p\nvar _ = " + strings.Join(uses[:n], "\nvar _ = ") + "\n"
 			if err := os.WriteFile(path, []byte(src), 0o644); err != nil {

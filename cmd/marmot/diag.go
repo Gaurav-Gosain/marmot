@@ -242,6 +242,7 @@ func cmdFix(args []string) int {
 			diag.WriteResult(os.Stderr, diag.Result{Command: "fix", OK: remaining == 0, Errors: remaining, DurationMs: time.Since(rep.Start).Milliseconds()})
 		}
 	} else {
+		rep.WriteSkipped(last)
 		for _, a := range done {
 			fmt.Printf("%s:%d: %s [%s]\n", diag.RelPath(rep.Dir, a.File), a.Line, a.Title, a.Code)
 		}
@@ -267,6 +268,10 @@ func cmdFix(args []string) int {
 // Make at most four rounds of edits, then diagnose once more so the
 // remaining errors describe the files on disk, including any skipped fixes.
 func fixRounds(rep *diag.Reporter, codes map[string]bool, all bool, build func(func(string, []byte)) error) ([]diag.Applied, []diag.Diagnostic, error) {
+	scope, err := diag.NewFixScope(rep.Dir)
+	if err != nil {
+		return nil, nil, err
+	}
 	var done []diag.Applied
 	for round := 0; ; round++ {
 		inputs := diag.NewBuildInputs()
@@ -276,6 +281,9 @@ func fixRounds(rep *diag.Reporter, codes map[string]bool, all bool, build func(f
 		}
 		last := rep.Diagnose(err)
 		inputs.Bind(last)
+		for i := range last {
+			scope.Skip(&last[i])
+		}
 		if round == 4 {
 			return done, last, nil
 		}

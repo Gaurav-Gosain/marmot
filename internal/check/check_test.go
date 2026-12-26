@@ -643,11 +643,12 @@ func TestFixLeavesCgoOutputAlone(t *testing.T) {
 	if n := len(r.Checks[0].Findings); n != 1 {
 		t.Errorf("findings: %d, want the one in main.go", n)
 	}
-	if c := candidates(r, true); len(c) != 0 {
-		t.Errorf("fix candidates in a cgo package: %d", len(c))
+	scope, err := diag.NewFixScope(dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if editableFile(dir, filepath.Join(os.TempDir(), "x.go")) {
-		t.Error("a file outside the module is editable")
+	if c := new(FixResult).candidates(r, true, scope); len(c) != 0 {
+		t.Errorf("fix candidates in a cgo package: %d", len(c))
 	}
 }
 
