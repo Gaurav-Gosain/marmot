@@ -47,11 +47,13 @@ struct ABI {
   }
 };
 
-bool canTie(Op op) {
+bool canTie(Op op, Cls cls, bool x64) {
   switch (op) {
   case Op::Add: case Op::Sub: case Op::And: case Op::Or: case Op::Xor:
   case Op::Mul: case Op::Shl: case Op::LShr: case Op::AShr:
-    return true;
+    return cls == Cls::Int;
+  case Op::FAdd: case Op::FSub: case Op::FMul: case Op::FDiv:
+    return x64 && cls != Cls::Int;
   default: return false;
   }
 }
@@ -208,11 +210,11 @@ class Checker {
     if (in.dst != None) {
       define(in.dst);
       // Some instructions overwrite the destination before reading
-      // their last operand. The only supported tie is to the first
-      // integer input, including a tied loop parameter on either ISA.
+      // their last operand. Allow only a supported first-input tie.
       for (VId v : {in.a, in.b, in.c}) {
         if (v == None || a.loc[v].k == Loc::Remat || home(v) != home(in.dst)) continue;
-        if (v != in.a || !canTie(in.op) || a.loc[v].k != Loc::Reg || f.vals[v].cls != Cls::Int)
+        if (v != in.a || a.loc[v].k != Loc::Reg || f.vals[v].cls != f.vals[in.dst].cls ||
+            !canTie(in.op, f.vals[v].cls, abi.x64))
           fail(v, "Invalid input and result tie");
       }
     }

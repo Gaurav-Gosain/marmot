@@ -126,6 +126,29 @@ void arithmetic() {
   e.fault("staleRemat", 1, sum, "Invalid rematerialization", [&](Alloc &a) { a.loc[sum].k = Loc::Remat; });
 }
 
+void floatTies() {
+  for (Cls cls : {Cls::F32, Cls::F64}) {
+    for (Op op : {Op::FAdd, Op::FSub, Op::FMul, Op::FDiv}) {
+      Example e;
+      e.regs.tieFirst = true;
+      e.regs.fpr.caller = {0, 1, 2};
+      VId x = e.param(cls), y = e.param(cls);
+      VId v = e.result(e.emit(op, x, y), cls);
+      e.ret({v});
+      e.run();
+      if (e.a.loc[x].k != Loc::Reg || e.a.loc[v].k != Loc::Reg || e.a.loc[v].reg != e.a.loc[x].reg) {
+        std::fprintf(stderr, "Expected the result in the first floating-point register. Check the last use.\n");
+        std::exit(1);
+      }
+      e.fault("floatRight", 0, y, "Invalid input", [&](Alloc &a) { a.loc[v] = a.loc[y]; });
+      e.f.rets[0].pieces.push_back(x);
+      ++e.f.vals[x].uses;
+      e.run();
+      e.fault("floatEarly", 1, x, "Location also required", [&](Alloc &a) { a.loc[v] = a.loc[x]; });
+    }
+  }
+}
+
 void calls() {
   Example e;
   VId p = e.param(), y = e.param();
@@ -256,8 +279,10 @@ void backUpdate(bool lateRead) {
 int main() {
   setenv("MARMOT_STACKMAPS", "1", 1);
   setenv("MARMOT_TIER0_TIEBACK", "1", 1);
+  setenv("MARMOT_TIER0_TIEFP", "1", 1);
   subtraction();
   arithmetic();
+  floatTies();
   calls();
   loop();
   backUpdate(false);

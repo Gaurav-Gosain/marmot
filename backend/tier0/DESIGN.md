@@ -182,6 +182,10 @@ Run the executable from the build directory. It checks each original allocation 
 
 ### MIR optimizations
 
+`MARMOT_TIER0_TIEFP=1` extends the x86-64 `MARMOT_TIER0_TIE` optimization to scalar floating-point addition, subtraction, multiplication and division.
+The result can reuse the first input register at its last use. Operand order stays the same.
+The switch defaults to off.
+
 `MARMOT_TIER0_EDGEFALL=1` lets x86-64 branch directly to a block when each argument already occupies its destination.
 This can remove an extra jump on the other path. The switch defaults to off.
 

@@ -108,6 +108,10 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
     const char *e = getenv("MARMOT_TIER0_TIEBACK");
     return e && *e == '1';
   }();
+  static const bool tieFp = [] {
+    const char *e = getenv("MARMOT_TIER0_TIEFP");
+    return e && *e == '1';
+  }();
   std::vector<char> backUpdate;
   if (tieBack) backUpdate.resize(nv);
   std::vector<std::pair<VId, uint32_t>> far;            // (value, block) uses in another block
@@ -406,13 +410,18 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
       // A two-address result in the register of its first operand, which
       // ends here: no copy before the operation (and none at a loop's back
       // edge when the operand is the loop counter).
-      if (t.tieFirst && !fp && f.vals[v].def != ~0u) {
+      if (t.tieFirst && (!fp || tieFp) && f.vals[v].def != ~0u) {
         const Inst &d = f.insts[f.vals[v].def];
         bool two = d.op == Op::Add || d.op == Op::Sub || d.op == Op::And || d.op == Op::Or || d.op == Op::Xor ||
                    d.op == Op::Mul || d.op == Op::Shl || d.op == Op::LShr || d.op == Op::AShr;
         VId x = d.a;
+        // Scalar SSE overwrites its left input. Keep operand order even
+        // for add and mul, so NaN propagation stays the same. When both
+        // inputs are x, the emitter would need a temporary for the right.
+        if (fp)
+          two = x != d.b && (d.op == Op::FAdd || d.op == Op::FSub || d.op == Op::FMul || d.op == Op::FDiv);
         if (two && d.dst == v && x != None && x < nv && a.loc[x].k == Loc::Reg && end[x] == start[v] &&
-            f.vals[x].cls == Cls::Int && !(cross && !(calleeMask >> a.loc[x].reg & 1))) {
+            f.vals[x].cls == f.vals[v].cls && !(cross && !(calleeMask >> a.loc[x].reg & 1))) {
           auto it = std::find(active.begin(), active.end(), x);
           if (it != active.end()) {
             *it = active.back();

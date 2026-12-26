@@ -181,6 +181,7 @@ var Table = []Var{
 	{Name: "MARMOT_TIER0_TIE", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "two-address results in the first operand register"},
 	{Name: "MARMOT_TIER0_TIEPARAM", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "tied loop counters in the allocator"},
 	{Name: "MARMOT_TIER0_TIEBACK", Kind: Switch, Default: "off", Area: "tier0", Due: "2027-01-31", Note: "=1 reuses the loop parameter register for its update on a back edge"},
+	{Name: "MARMOT_TIER0_TIEFP", Kind: Switch, Default: "off", Area: "tier0", Due: "2027-01-31", Note: "=1 reuses the first floating-point input register on x86-64 when TIE is on"},
 	{Name: "MARMOT_PRUNE_METHODS", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-31", Note: "=1 records method pruning facts in each module of a separate build"},
 	{Name: "MARMOT_WASM_DWARF", Kind: Config, Default: "off", Area: "wasm", Note: "=1 keeps DWARF in wasm modules (not workers or web)"},
 	{Name: "MARMOT_WASM_WHOLE", Kind: Switch, Default: "off", Area: "wasm", Due: "2027-01-31", Note: "=1 builds wasm dev and -O 2 with the whole program front end (method pruning). Flip needs: dev rebuilds reuse cached packages (today none), conform wasip1 and the /play bundle green with it on"},
