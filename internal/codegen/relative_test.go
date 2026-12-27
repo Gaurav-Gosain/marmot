@@ -44,7 +44,7 @@ func Run(n int) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, _, err := ssautil.BuildPackage(&types.Config{}, fs, types.NewPackage("p", "p"), []*ast.File{f}, ssa.GlobalDebug)
+	pkg, _, err := ssautil.BuildPackage(&types.Config{}, fs, types.NewPackage("p", "p"), []*ast.File{f}, loaderMode)
 	if err != nil {
 		t.Fatal(err)
 	}
