@@ -142,7 +142,7 @@ func inLoop(b *ssa.BasicBlock) bool {
 
 func (f *funcGen) deferStmt(v *ssa.Defer) {
 	fv, wrapped := f.callClosure(&v.Call, true)
-	own := v.DeferStack == nil || f.isOwnDeferStack(v.DeferStack)
+	own := isOwnDeferStack(v.DeferStack)
 	var rec string
 	if inLoop(v.Block()) || !own || f.safe(famDeferRec) {
 		// The record must outlive this frame (or this iteration).
@@ -272,10 +272,13 @@ func (m *moduleGen) thunk(parent *funcGen, c *ssa.CallCommon, caps []ssa.Value, 
 	return sym
 }
 
-// isOwnDeferStack reports whether ds is this function's own defer stack.
-func (f *funcGen) isOwnDeferStack(ds ssa.Value) bool {
+// isOwnDeferStack reports whether the defer runs before this frame goes
+// away. A range-over-func body gets the enclosing stack via a free variable.
+func isOwnDeferStack(ds ssa.Value) bool {
 	for {
 		switch x := ds.(type) {
+		case nil:
+			return true
 		case *ssa.UnOp:
 			ds = x.X
 			continue

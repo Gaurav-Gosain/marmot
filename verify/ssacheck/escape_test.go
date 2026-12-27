@@ -737,3 +737,39 @@ func inLoop(d *int, n int) int {
 	return s
 }
 `
+
+// Put the closure, its captured variable and a pointer argument in the
+// yield frame. Even a callee that keeps nothing runs after that frame dies.
+func TestRangeFuncDeferEscape(t *testing.T) {
+	pkg := buildSSA(t, `package p
+func use(*int) {}
+func outer(iter func(func() bool)) {
+	defer use(new(int))
+	for range iter {
+		var x, y int
+		defer func() { x++ }()
+		defer use(&y)
+	}
+}`)
+	env := &Env{Summaries: true, BodyLinks: func(*ssa.Function) bool { return true }}
+	outer := pkg.Func("outer")
+	own := map[ssa.Value]bool{}
+	for _, in := range outer.Blocks[0].Instrs {
+		if d, ok := in.(*ssa.Defer); ok {
+			own[d.Call.Args[0]] = true
+		}
+	}
+	if n, bad := Escape(outer, own, env); n != 1 || len(bad) != 0 {
+		t.Fatalf("own stack: checked %d, rejected %v", n, bad)
+	}
+	body := outer.AnonFuncs[0]
+	n, bad := Escape(body, allocsOf(body), env)
+	if n != 3 || len(bad) != 3 {
+		t.Fatalf("yield frame: checked %d, want 3 rejections, got %v", n, bad)
+	}
+	for _, why := range bad {
+		if !strings.Contains(why, "deferred to another function's stack") {
+			t.Errorf("unexpected rejection: %s", why)
+		}
+	}
+}

@@ -261,6 +261,9 @@ func (p *Program) escapeWhy(v ssa.Value, seen map[ssa.Value]bool, noPhi bool) st
 				return "passed to a call through a function value, which may keep it" + at(x)
 			}
 		case *ssa.Defer:
+			if !isOwnDeferStack(x.DeferStack) {
+				return "used by a deferred call that runs after the loop body returns" + at(x)
+			}
 			if inLoop(x.Block()) {
 				return "used by a deferred call in a loop" + at(x)
 			}

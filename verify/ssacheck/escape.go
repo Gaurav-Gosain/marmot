@@ -15,7 +15,7 @@ package ssacheck
 //	harmless  a load through t, a store into t, comparisons and other operators, the
 //	          builtins len, cap, copy, min, max, clear, print, println, calling t itself,
 //	          an argument of a callee whose summary says it does not escape (Summaries),
-//	          a defer outside a loop on the same terms
+//	          a defer outside a loop on the same terms if it uses this function's own stack
 //	escape    everything else: stored as a value, returned, any other call argument, a go
 //	          statement, an interface box, a channel operation
 //
@@ -483,6 +483,9 @@ func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCyc
 	case *ssa.Call:
 		return c.call(&x.Call, t, x, seen, inCycle, ret)
 	case *ssa.Defer:
+		if x.DeferStack != nil && !ownDeferStack(x.Parent(), x.DeferStack) {
+			return "deferred to another function's stack"
+		}
 		if onCycle(x.Block()) {
 			return "deferred in a loop"
 		}

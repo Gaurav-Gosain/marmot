@@ -325,9 +325,10 @@ func (p *Program) escapesF(q *escQuery, v ssa.Value, seen map[ssa.Value]bool, no
 				return true
 			}
 		case *ssa.Defer:
-			// A deferred call runs at function exit: storage reused by a
-			// later loop iteration would be wrong by then.
-			if inLoop(x.Block()) || p.callLeaksF(q, &x.Call, v, nil, map[ssa.Value]bool{}, false, false) {
+			// The callee and arguments must survive the body frame of a
+			// range-over-func loop, or storage reuse on a later iteration.
+			if !isOwnDeferStack(x.DeferStack) || inLoop(x.Block()) ||
+				p.callLeaksF(q, &x.Call, v, nil, map[ssa.Value]bool{}, false, false) {
 				return true
 			}
 		case *ssa.MakeClosure:
