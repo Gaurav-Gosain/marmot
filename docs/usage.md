@@ -1114,7 +1114,8 @@ The command reports any remaining build errors.
 A changed file, an invalid byte range or overlapping edits within one fix stop the round.
 For a symbolic link, the command replaces the target and keeps the link.
 It usually renames a temporary file in the same folder as the target.
-For hard links or metadata that a rename cannot preserve, it saves a backup and writes in place.
+The command skips files with several hard links.
+If a rename cannot preserve metadata, the command saves a backup and writes in place.
 
 The command edits only files in the main module or workspace modules.
 It skips generated files, files without write permission bits and files in GOROOT, vendor directories or the module cache.

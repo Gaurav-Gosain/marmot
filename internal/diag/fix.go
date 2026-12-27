@@ -244,6 +244,10 @@ func (f *fileFix) stage(backup bool) error {
 		return err
 	}
 	f.mode = mode
+	f.staged, err = os.Lstat(path)
+	if err != nil {
+		return err
+	}
 	f.temp, err = stageData(path, f.data)
 	if err != nil {
 		return err
@@ -252,29 +256,15 @@ func (f *fileFix) stage(backup bool) error {
 	if err != nil {
 		return err
 	}
-	if f.inPlace {
-		// A link to the original would change with an in-place write.
+	if f.inPlace || backup {
+		// An independent copy keeps the source link count unchanged.
 		f.backup, err = stageData(path, f.source.data)
-	} else if backup {
-		// Hard links are cheap, but not every filesystem supports them.
-		f.backup = f.temp + ".orig"
-		if linkBackup(path, f.backup) != nil {
-			f.backup, err = stageData(path, f.source.data)
-			if err == nil {
-				// The backup must preserve the attributes on rollback too.
-				f.inPlace, err = keepInode(path, f.backup)
-			}
+		if err == nil && !f.inPlace {
+			f.inPlace, err = keepInode(path, f.backup)
 		}
-	}
-	// Making a hard-link backup changes ctime. Snapshot it afterwards
-	// so a later link, ownership or attribute change cancels the write.
-	if err == nil {
-		f.staged, err = os.Lstat(path)
 	}
 	return err
 }
-
-var linkBackup = os.Link
 
 func stageData(path string, data []byte) (string, error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".marmot-fix-*")
@@ -353,6 +343,9 @@ func checkSource(path string, expected []byte, staged os.FileInfo) (os.FileMode,
 	}
 	if !st.Mode().IsRegular() || st.Size() != int64(len(expected)) {
 		return 0, &FixError{path, "stale"}
+	}
+	if reason := linkReason(st); reason != "" {
+		return 0, fmt.Errorf("%s: %s Check the file before editing it.", path, reason)
 	}
 	if st.Mode().Perm()&0222 == 0 {
 		return 0, os.ErrPermission

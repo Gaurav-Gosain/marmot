@@ -123,6 +123,9 @@ func (s *FixScope) reason(e Edit) string {
 	if err != nil || !st.Mode().IsRegular() {
 		return "The file is unavailable."
 	}
+	if reason := linkReason(st); reason != "" {
+		return reason
+	}
 	if st.Mode().Perm()&0222 == 0 {
 		return "The file has no write permission bits."
 	}

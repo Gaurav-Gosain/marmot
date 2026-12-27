@@ -5,6 +5,7 @@ package diag
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -16,11 +17,18 @@ func TestFixHardLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	ds := Finish([]Diagnostic{fixDiagnostic(fixEdit(a, 5, 10, "x"))}, NewSources(), Options{})
-	if done, err := ApplyFixes(ds, nil, false); err != nil || len(done) != 1 {
-		t.Fatalf("%v, %v", done, err)
+	const reason = "The file has several hard links."
+	if done, err := ApplyFixes(ds, nil, false); err == nil || !strings.Contains(err.Error(), reason) || len(done) != 0 {
+		t.Errorf("unexpected result %v, %v", done, err)
 	}
-	const want = "package p\nvar x = 1\n"
-	checkFixFiles(t, dir, map[string]string{"a.go": want, "b.go": want})
+	scope := &FixScope{modules: map[string]bool{physicalDir(dir): true}}
+	if !scope.Skip(&ds[0]) || !strings.Contains(strings.Join(ds[0].Notes, " "), reason) {
+		t.Errorf("missing skip reason %v", ds[0].Notes)
+	}
+	if err := WriteFiles([]FileChange{{Path: a, Before: []byte(fixInput), After: []byte("changed")}}); err == nil || !strings.Contains(err.Error(), reason) {
+		t.Errorf("writer accepted a linked file: %v", err)
+	}
+	checkFixFiles(t, dir, map[string]string{"a.go": fixInput, "b.go": fixInput})
 }
 
 func TestFixLateHardLink(t *testing.T) {

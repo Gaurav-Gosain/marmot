@@ -7,7 +7,14 @@ import (
 	"syscall"
 )
 
-// A rename must not split a set of hard links or change ownership.
+func linkReason(st os.FileInfo) string {
+	if st.Sys().(*syscall.Stat_t).Nlink > 1 {
+		return "The file has several hard links."
+	}
+	return ""
+}
+
+// A rename must not change ownership.
 func keepInode(path, temp string) (bool, error) {
 	old, err := os.Lstat(path)
 	if err != nil {
@@ -18,7 +25,7 @@ func keepInode(path, temp string) (bool, error) {
 		return false, err
 	}
 	a, b := old.Sys().(*syscall.Stat_t), next.Sys().(*syscall.Stat_t)
-	if a.Nlink > 1 || a.Uid != b.Uid || a.Gid != b.Gid || !copyAttributes(path, temp) {
+	if a.Uid != b.Uid || a.Gid != b.Gid || !copyAttributes(path, temp) {
 		return true, nil
 	}
 	// Leave in-place backups private. Only expose staged files to the

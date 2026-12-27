@@ -61,25 +61,25 @@ func TestFixLinkChanged(t *testing.T) {
 	if err := os.Symlink(a, link); err != nil {
 		t.Fatal(err)
 	}
-	old := linkBackup
-	defer func() { linkBackup = old }()
-	linkBackup = func(path, backup string) error {
-		if err := os.Remove(link); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(b, link); err != nil {
-			t.Fatal(err)
-		}
-		return old(path, backup)
+	f := &fileFix{source: NewSources().file(link), aliases: map[string]bool{link: true}, data: []byte("edit")}
+	defer f.cleanup()
+	if err := f.stage(true); err != nil {
+		t.Fatal(err)
 	}
-	ds := Finish([]Diagnostic{fixDiagnostic(fixEdit(link, 5, 10, "name"), fixEdit(b, 5, 10, "other"))}, NewSources(), Options{})
-	rejectFix(t, ds, link, "stale")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(b, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := installFixes([]*fileFix{f}); err == nil {
+		t.Fatal("accepted a new symlink target")
+	}
+	f.cleanup()
 	checkFixFiles(t, dir, map[string]string{"a.go": fixInput, "b.go": fixInput, "link.go": fixInput})
 }
 
 func TestFixBackupCopy(t *testing.T) {
-	old := linkBackup
-	defer func() { linkBackup = old }()
 	for _, rollback := range []bool{false, true} {
 		dir := t.TempDir()
 		a, b := filepath.Join(dir, "a.go"), filepath.Join(dir, "b.go")
@@ -88,7 +88,6 @@ func TestFixBackupCopy(t *testing.T) {
 		if err := os.Chmod(a, 0o750); err != nil {
 			t.Fatal(err)
 		}
-		linkBackup = func(path, backup string) error { return os.ErrPermission }
 		src := NewSources()
 		var batch []*fileFix
 		for _, path := range []string{a, b} {

@@ -1,7 +1,6 @@
 package diag
 
 import (
-	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -24,13 +23,15 @@ func TestFixAttributes(t *testing.T) {
 	}
 }
 
-func TestFixRestoreHardLink(t *testing.T) {
+func TestFixRestoreInPlace(t *testing.T) {
 	dir := t.TempDir()
-	a, b := filepath.Join(dir, "a.go"), filepath.Join(dir, "b.go")
+	a := filepath.Join(dir, "a.go")
 	writeFixInput(t, a, fixInput)
-	if err := os.Link(a, b); err != nil {
+	f := &fileFix{source: NewSources().file(a), data: []byte("edited")}
+	if err := f.stage(true); err != nil {
 		t.Fatal(err)
 	}
+	f.inPlace = true
 	original := overwrite
 	defer func() { overwrite = original }()
 	overwrite = func(path string, data []byte) error {
@@ -40,9 +41,9 @@ func TestFixRestoreHardLink(t *testing.T) {
 		}
 		return syscall.ENOSPC
 	}
-	ds := Finish([]Diagnostic{fixDiagnostic(fixEdit(a, 5, 10, "name"))}, NewSources(), Options{})
-	if done, err := ApplyFixes(ds, nil, false); err == nil || len(done) != 0 {
-		t.Fatalf("%v, %v", done, err)
+	if err := installFixes([]*fileFix{f}); err == nil {
+		t.Fatal("expected a write error")
 	}
-	checkFixFiles(t, dir, map[string]string{"a.go": fixInput, "b.go": fixInput})
+	f.cleanup()
+	checkFixFiles(t, dir, map[string]string{"a.go": fixInput})
 }
