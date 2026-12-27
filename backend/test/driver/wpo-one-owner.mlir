@@ -15,7 +15,7 @@
 // Fragments and both kinds of stack maps veto the election. A warm cache
 // must not return the earlier object that only declared shared.
 // RUN: env -u MARMOT_ONE_OWNER %backend -O2 -target=linux/amd64 -wpo -batch %t.jobs -cache-dir %t.cache -pcln-frags -time 2>&1 | %FileCheck %s --check-prefix=FRAGS
-// RUN: test -s %t.b.o.pcln
+// RUN: %FileCheck %s --check-prefix=ROW < %t.b.o.pcln
 // RUN: %llvm-nm %t.b.o | %FileCheck %s --check-prefix=DEF
 // RUN: env MARMOT_ONE_OWNER=0 %backend -O2 -target=linux/amd64 -wpo -batch %t.jobs -cache-dir %t.cache -pcln-frags -time 2>&1 | %FileCheck %s --check-prefix=HIT --implicit-check-not="one owner is off"
 // RUN: env MARMOT_ONE_OWNER=1 MARMOT_STACKMAPS=1 %backend -O2 -target=linux/amd64 -wpo -batch %t.jobs -cache-dir %t.cache -time 2>&1 | %FileCheck %s --check-prefix=MAPS
@@ -57,6 +57,8 @@
 // RUN: env MARMOT_ONE_OWNER=1 %backend -O2 -wpo -split-large=1 -batch %t.jobs -cache-dir %t.cache -time 2>&1 | %FileCheck %s --check-prefix=HIT
 // ONCE: {{^1$}}
 // FRAGS: batch: one owner is off because the build requests PC table fragments.
+// ROW: F {{[0-9]+}} shared{{$}}
+// ROW-NEXT: R 0 8 {{[0-9]+}}
 // MAPS: batch: one owner is off because stack maps are on.
 // DEF: {{[WT]}} {{_?}}shared
 // DECL: U {{_?}}shared
