@@ -199,6 +199,7 @@ func main() {
 	t.Setenv("MARMOT_OUTPUT", "plain")
 	t.Setenv("TMPDIR", t.TempDir())
 	exe := filepath.Join(root, "prog")
+	pattern := "."
 	buildRun := func(code, want string, fault bool) string {
 		t.Helper()
 		if old, err := os.ReadFile(filepath.Join(src, "main.go")); err != nil || string(old) != code {
@@ -206,7 +207,7 @@ func main() {
 		}
 		var log bytes.Buffer
 		cfg := Config{Root: root, Dir: src, Output: exe, OptLevel: "2", Emit: "exe", GC: "precise", Dialect: "llvm",
-			Patterns: []string{"."}, Stderr: &log, Verbose: true, Work: true}
+			Patterns: []string{pattern}, Stderr: &log, Verbose: true, Work: true}
 		if _, err := Build(cfg); err != nil {
 			t.Fatalf("%v\n%s", err, log.String())
 		}
@@ -281,6 +282,16 @@ func inc(i int) int { return i+1 }
 func apply(f func(int) int) int { return f(6) }
 func main() { println(apply(inc)) }
 `, "7", false)
+
+	// The same source split above as a package. A named file has no
+	// package key, so the worker needs both bodies in the same module.
+	pattern = "main.go"
+	if log := buildRun(code, "7", false); strings.Contains(log, "instance part:") {
+		t.Fatalf("attempted an unpaired split for a named file\n%s", log)
+	}
+	if log := buildRun(code, "7", false); !strings.Contains(log, "compiled 0 of ") {
+		t.Fatalf("the named file missed the optimized object\n%s", log)
+	}
 }
 
 func TestInstancePartLimits(t *testing.T) {

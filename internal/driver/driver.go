@@ -616,7 +616,9 @@ func (b *build) run1() (string, error) {
 				switch {
 				case i == len(pkgs):
 					mods[i], errs[i] = cg.GenerateMain(mainSSA)
-				case splitInstances && pkgs[i] == mainSSA && cost[i] <= b.partInstrs()*3/2:
+				// A named file has no package key. Without one spillParts
+				// cannot pair its optimized importer with the instance text.
+				case splitInstances && pkgs[i] == mainSSA && cacheable(i) && cost[i] <= b.partInstrs()*3/2:
 					var reason string
 					parts, reason, errs[i] = cg.GenerateInstanceParts(mainSSA)
 					b.logf("instance part: %s", reason)
