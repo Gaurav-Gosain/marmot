@@ -24,7 +24,7 @@ type FixScope struct {
 
 func NewFixScope(dir string) (*FixScope, error) {
 	cmd := exec.Command("go", "env", "-json", "GOMOD", "GOWORK", "GOMODCACHE", "GOROOT")
-	cmd.Dir = dir
+	cmd.Dir = physicalDir(dir)
 	data, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("cannot find the modules for marmot fix: %w", err)
@@ -82,6 +82,11 @@ func (s *FixScope) outside(path string) string {
 			return ""
 		}
 		if _, err := os.Stat(filepath.Join(dir, "go.mod")); !os.IsNotExist(err) || dir == filepath.Dir(dir) {
+			// The nearest module may be reached through a directory link.
+			// Never walk past a nested module to find a matching ancestor.
+			if err == nil && s.modules[physicalDir(dir)] {
+				return ""
+			}
 			break
 		}
 	}

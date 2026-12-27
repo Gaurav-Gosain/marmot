@@ -28,3 +28,27 @@ func TestFixScopeProtectedRoots(t *testing.T) {
 		}
 	}
 }
+
+func TestFixLinkedModule(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	dir := t.TempDir()
+	root, alias := filepath.Join(dir, "m"), filepath.Join(dir, "alias")
+	if err := os.Mkdir(root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeFixInput(t, filepath.Join(root, "go.mod"), "module example.org/m\n")
+	writeFixInput(t, filepath.Join(root, "a.go"), fixInput)
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, cwd := range []string{root, alias} {
+		s, err := NewFixScope(cwd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := fixDiagnostic(fixEdit(filepath.Join(alias, "a.go"), 5, 10, "name"))
+		if s.Skip(&d) {
+			t.Errorf("skipped linked module in %s: %v", cwd, d.Notes)
+		}
+	}
+}
