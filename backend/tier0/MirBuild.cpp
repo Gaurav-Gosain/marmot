@@ -1372,7 +1372,7 @@ void Builder::op(Operation &o) {
           emit(in);
           return;
         }
-        if (auto z = s.getValue().template getDefiningOp<LL::ZeroOp>(); z && !flags && sizeOf(t) > 16) {
+        if (auto z = s.getValue().template getDefiningOp<LL::ZeroOp>(); z && sizeOf(t) > 16) {
           Inst in{Op::Zero};
           auto [db, doff] = addr(p);
           in.a = db;
@@ -1995,7 +1995,7 @@ void Builder::foldAddresses() {
   }();
   if (!on) return;
   auto plain = [](const Inst &in) {
-    return !in.dead && (in.op == Op::Load || in.op == Op::Store) && !(in.flags & (Atomic | Volatile)) && in.c == None;
+    return !in.dead && (in.op == Op::Load || in.op == Op::Store) && !(in.flags & Atomic) && in.c == None;
   };
   struct Split {
     VId base = None, ix = None;

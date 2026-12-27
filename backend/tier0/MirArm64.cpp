@@ -866,7 +866,8 @@ void Emitter::ret(const Inst &in) {
 // base value): one ldp / stp.
 bool Emitter::emitPair(const Inst &x, const Inst &y) {
   if (x.op != y.op || (x.op != Op::Load && x.op != Op::Store)) return false;
-  if (x.aux != 8 || y.aux != 8 || (x.flags | y.flags) || x.a != y.a || y.imm != x.imm + 8) return false;
+  // A pair still makes both accesses, in order, so it may hold volatile ones.
+  if (x.aux != 8 || y.aux != 8 || ((x.flags | y.flags) & Atomic) || x.a != y.a || y.imm != x.imm + 8) return false;
   if (x.c != None || y.c != None) return false;  // indexed
   if (x.imm % 8 || x.imm < -512 || x.imm > 496) return false;
   if (x.op == Op::Load) {
