@@ -34,7 +34,7 @@ const instancePrefix = "instances-"
 // instancePart limits the experiment to the normal development pipeline.
 // The switch participates in writeNoFlags, including for package cache hits.
 func (b *build) instancePart() bool {
-	return os.Getenv("MARMOT_INSTANCE_PART") == "1" && b.goarch == "amd64" &&
+	return os.Getenv("MARMOT_INSTANCE_PART") != "0" && b.goarch == "amd64" &&
 		b.cfg.Emit == "exe" && b.cfg.GPU == "" && b.incr && b.tier0() && b.partInstrs() > 0
 }
 

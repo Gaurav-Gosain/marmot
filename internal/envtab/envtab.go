@@ -88,7 +88,7 @@ var Table = []Var{
 	{Name: "MARMOT_GOLIST", Kind: Config, Default: "off (go list)", Area: "loader", Note: "=gobuild lists packages with go/build instead of go list"},
 	{Name: "MARMOT_FASTSTART", Kind: Switch, Default: "on", Area: "loader", Due: "2026-12-31", Note: "memoizes go env results; =0 turns it off"},
 	{Name: "MARMOT_CLANG_FREE", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-31", Note: "=1 links, assembles and asks clang's driver through marmot-backend (MARMOT_LINK_TOOLS build) instead of the clang program"},
-	{Name: "MARMOT_INSTANCE_PART", Kind: Switch, Default: "off", Area: "driver", Due: "2027-01-31", Note: "Set to 1 to cache imported generic functions separately in x86-64 development executables."},
+	{Name: "MARMOT_INSTANCE_PART", Kind: Switch, Default: "on", Area: "driver", Due: "2027-01-31", Note: "Set to 0 to keep imported generic functions in the main module for x86-64 development executables."},
 	{Name: "MARMOT_HOME_INSTANCES", Kind: Switch, Default: "off", Area: "driver", Due: "2027-01-31", Note: "-release: each large shared function once, in an instances module; flip needs a release size and build time perfcmp"},
 	{Name: "MARMOT_LINK_VIA_CLANG", Kind: Config, Default: "off", Area: "driver", Note: "links through clang instead of the cached ld command"},
 	{Name: "MARMOT_LOC_COLS", Kind: Config, Default: "off", Area: "driver", Note: "=1 keeps location columns in optimized builds"},

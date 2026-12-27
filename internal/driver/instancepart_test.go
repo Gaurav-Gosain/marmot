@@ -187,7 +187,10 @@ func main() {
 	println(r.key)
 }
 `
-	t.Setenv("MARMOT_INSTANCE_PART", "1")
+	t.Setenv("MARMOT_INSTANCE_PART", "")
+	if err := os.Unsetenv("MARMOT_INSTANCE_PART"); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("MARMOT_TIER0", "1")
 	t.Setenv("MARMOT_TIER1", "sync")
 	t.Setenv("MARMOT_INCREMENTAL", "1")
@@ -283,14 +286,19 @@ func main() { println(apply(inc)) }
 func TestInstancePartLimits(t *testing.T) {
 	t.Setenv("MARMOT_TIER0", "1")
 	t.Setenv("MARMOT_PART_INSTRS", "40000")
-	t.Setenv("MARMOT_INSTANCE_PART", "1")
+	t.Setenv("MARMOT_INSTANCE_PART", "")
+	if err := os.Unsetenv("MARMOT_INSTANCE_PART"); err != nil {
+		t.Fatal(err)
+	}
 	b := build{goarch: "amd64", incr: true, cfg: Config{Emit: "exe", Dialect: "llvm"}}
 	if !b.instancePart() {
-		t.Fatal("the switch did not enable the instance part")
+		t.Fatal("the default did not enable the instance part")
 	}
 	for _, change := range []func(*build){
 		func(b *build) { b.goarch = "arm64" },
 		func(b *build) { b.cfg.Emit = "obj" },
+		func(b *build) { b.cfg.GPU = "cuda" },
+		func(b *build) { b.cfg.Dialect = "go" },
 		func(b *build) { b.cfg.Release = true },
 		func(b *build) { b.cfg.OptSet = true },
 		func(b *build) { b.cfg.Race = true },
@@ -302,10 +310,14 @@ func TestInstancePartLimits(t *testing.T) {
 			t.Fatal("enabled a split outside x86-64 development executables")
 		}
 	}
-	for _, value := range []string{"", "0", "1extra"} {
+	for _, value := range []string{"", "0", "1", "1extra"} {
 		t.Setenv("MARMOT_INSTANCE_PART", value)
-		if b.instancePart() {
-			t.Fatalf("enabled the instance part with %q", value)
+		if b.instancePart() != (value != "0") {
+			t.Fatalf("unexpected instance part setting with %q", value)
 		}
+	}
+	t.Setenv("MARMOT_TIER0", "0")
+	if b.instancePart() {
+		t.Fatal("enabled the instance part outside tier 0")
 	}
 }
