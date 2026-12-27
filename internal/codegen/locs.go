@@ -61,6 +61,11 @@ func (m *moduleGen) loc(pos token.Pos) string {
 		q, ok := m.locFiles[p.Filename]
 		if !ok {
 			name := m.p.locFile(p.Filename)
+			// MLIR unquotes the name before either tier writes a P record.
+			// Diagnose at the physical position, outside the directive.
+			if m.p.opts.PCFragments && strings.ContainsAny(name, "\r\n") {
+				m.errorf(&Error{Pos: tf.PositionFor(pos, false), Msg: "the source filename contains a line break. Use a filename on one line."})
+			}
 			if m.p.opts.RelativeLines && strings.HasPrefix(name, RelativeFilePrefix) {
 				name = LiteralFilePrefix + name
 			}

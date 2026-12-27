@@ -346,6 +346,10 @@ func (b *build) initKeyBase() {
 			fileSig(exeSig, exe)
 		}
 		fmt.Fprintf(exeSig, "%s %s %s %s %v tier0=%v %s/%s trimpath=%v\n", b.cfg.OptLevel, b.cfg.Emit, b.cfg.Dialect, b.cfg.GC, b.cfg.Release, b.tier0(), b.goos, b.goarch, b.cfg.TrimPath)
+		// A module from a stripped build lacks the fragment filename check.
+		if b.pclnFrags() {
+			fmt.Fprintln(exeSig, "pcln-frags")
+		}
 		if b.cfg.GPU != "" {
 			fmt.Fprintf(exeSig, "gpu=%s\n", b.cfg.GPU)
 			if b.gpuStrict() {

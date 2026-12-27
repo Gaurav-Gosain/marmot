@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"debug/dwarf"
 	"debug/elf"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -128,6 +129,36 @@ func checkUserDWARF(t *testing.T, exe, path string, line int) {
 	}
 }
 
+const probeSource = `package main
+import "runtime"
+//go:noinline
+func probe() {
+	_, file, line, _ := runtime.Caller(0)
+	println(file, line)
+}
+`
+
+func probeFileID(t *testing.T, root, path string) string {
+	t.Helper()
+	bases := make(map[string]codegen.LineBase)
+	files, err := filepath.Glob(filepath.Join(cacheDir(root), "mlir", "*.mlir"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if _, err := readLineBases(f, bases); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, base := range bases {
+		if base.File == path {
+			return id
+		}
+	}
+	t.Fatal("missing helper ID")
+	return ""
+}
+
 // A //line directive can name the exact ID of a live helper. Shifting the
 // helper must affect only its own line, even when both live in one object.
 func TestInstancePartLinePaths(t *testing.T) {
@@ -136,14 +167,6 @@ func TestInstancePartLinePaths(t *testing.T) {
 	t.Setenv("MARMOT_TIER1", "0")
 	const dir = "__marmot-rel__"
 	write(dir+"/go.mod", "module example.org/path\n\ngo 1.24\n")
-	const helper = `package main
-import "runtime"
-//go:noinline
-func probe() {
-	_, file, line, _ := runtime.Caller(0)
-	println(file, line)
-}
-`
 	const entry = `package main
 import "runtime"
 func main() { probe(); directed() }
@@ -155,33 +178,15 @@ func directed() {
 }
 `
 	path := filepath.Join(src, dir, "helper.go")
-	write(dir+"/helper.go", helper)
+	write(dir+"/helper.go", probeSource)
 	write(dir+"/main.go", fmt.Sprintf(entry, "ordinary.go"))
 	first, _ := run(dir, path+" 5\n"+filepath.Join(src, dir, "ordinary.go")+" 731")
-	bases := make(map[string]codegen.LineBase)
-	files, err := filepath.Glob(filepath.Join(cacheDir(root), "mlir", "*.mlir"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range files {
-		if _, err := readLineBases(f, bases); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var id string
-	for k, base := range bases {
-		if base.File == path {
-			id = k
-		}
-	}
-	if id == "" {
-		t.Fatal("missing helper ID")
-	}
+	id := probeFileID(t, root, path)
 	write(dir+"/main.go", fmt.Sprintf(entry, id))
 	for _, tier := range []string{"0", "sync"} {
 		t.Setenv("MARMOT_TIER1", tier)
 		for move := range 2 {
-			write(dir+"/helper.go", strings.Repeat("\n", move)+helper)
+			write(dir+"/helper.go", strings.Repeat("\n", move)+probeSource)
 			for pass := range 2 {
 				b, log := run(dir, fmt.Sprintf("%s %d\n%s 731", path, 5+move, id))
 				if pass == 1 && (!strings.Contains(log, "compiled 0 of ") || tier == "sync" && strings.Contains(log, " 0 tier 1 objects")) {
@@ -328,5 +333,68 @@ exec "$0.real" "$@"
 	cfg.Stderr = &log
 	if _, err := build1(cfg); err != nil || !strings.Contains(log.String(), ".pcln: cannot read") {
 		t.Errorf("optional fragment: %v\n%s", err, log.String())
+	}
+}
+
+// A block directive can put a second P record inside a single filename.
+// A later file would then use the wrong index, even without grouping.
+func TestInstancePartBlockLines(t *testing.T) {
+	root, src, write, run := instanceFixture(t)
+	t.Setenv("MARMOT_TIER1", "0")
+	write("go.mod", "module example.org/path\n\ngo 1.24\n")
+	write("helper.go", probeSource)
+	const entry = `package main
+import "runtime"
+func main() { probe(); directed(); zafter() }
+//go:noinline
+func directed() {
+/*line %s:731*/ _, file, line, _ := runtime.Caller(0)
+	println(file, line)
+}
+//line ordinary.go:900
+//go:noinline
+func zafter() {
+	_, file, line, _ := runtime.Caller(0)
+	println(file, line)
+}
+`
+	path := filepath.Join(src, "helper.go")
+	want := func(name string) string {
+		return path + " 5\n" + name + " 731\n" + filepath.Join(src, "ordinary.go") + " 902"
+	}
+	write("main.go", fmt.Sprintf(entry, "regular.go"))
+	first, _ := run(".", want(filepath.Join(src, "regular.go")))
+	id := probeFileID(t, root, path)
+	literal := strings.Repeat(codegen.LiteralFilePrefix, 3) + id
+	for _, part := range []string{"0", "1"} {
+		t.Setenv("MARMOT_USER_PART", part)
+		for _, tier := range []string{"0", "sync"} {
+			t.Setenv("MARMOT_TIER1", tier)
+			write("main.go", fmt.Sprintf(entry, "first\nP\t"+id))
+			if tier == "0" {
+				// A stripped build can cache these locations without fragments.
+				// Its cache must not bypass the check on the same source.
+				cfg := first.cfg
+				cfg.Strip = true
+				if _, err := build1(cfg); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := build1(first.cfg); err == nil || !strings.Contains(err.Error(), "filename contains a line break") || strings.Contains(err.Error(), "\nP\t") {
+				t.Fatalf("grouping %s, tier %s: %v", part, tier, err)
+			}
+			write("main.go", fmt.Sprintf(entry, literal))
+			for _, version := range []uint32{2, 3} {
+				t.Setenv("MARMOT_PCLN_VERSION", fmt.Sprint(version))
+				b, log := run(".", want(literal))
+				table, err := os.ReadFile(filepath.Join(b.work, "pcln.bin"))
+				if err != nil || len(table) < 12 || string(table[:8]) != "MRMTPCLN" || binary.LittleEndian.Uint32(table[8:]) != version {
+					t.Fatalf("expected PC table version %d: %v\n%s", version, err, log)
+				}
+				if tier == "sync" && version == 3 && strings.Contains(log, " 0 tier 1 objects") {
+					t.Fatalf("expected optimized objects\n%s", log)
+				}
+			}
+		}
 	}
 }

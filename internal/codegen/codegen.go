@@ -47,6 +47,7 @@ type Options struct {
 	// builds (locs.go). Tracebacks and DWARF line tables use lines; distinct
 	// columns only add location aliases and DILocations.
 	LineLocs      bool
+	PCFragments   bool // file names must fit on one line in the PC fragment
 	RelativeLines bool // resolve user helper locations at the ELF fragment link
 	// NoptrSections puts package variables without pointers in sections the
 	// collector does not scan (noptr.go).
