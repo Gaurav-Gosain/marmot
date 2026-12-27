@@ -9,6 +9,8 @@
 //
 // -modes dev,O2,release,race builds each program once per mode and compares every run with
 // the one stock Go build. Runs see no GODEBUG setting, so both sides use their defaults.
+// -modes dev-edit compares both compilers before and after adding an init function.
+// It waits for tier 1 between builds and runs one seed at a time.
 // -ext3 (on by default; off reproduces seeds of older runs) adds defers, panics and recover,
 // closures, interfaces, generics, select and Goexit (gen3.go).
 //
@@ -70,7 +72,7 @@ var (
 	flExt   = flag.Bool("ext", true, "also generate maps, strings, floats and goroutines")
 	flExt3  = flag.Bool("ext3", true, "with -ext2: also generate defers, panics and recover, closures, interfaces, generics, select and Goexit (with -interp: the shapes of gen4.go)")
 	flLang  = flag.Bool("lang", false, "also test evaluation order, captured values, generics, iterators, aliasing and numeric boundaries")
-	flMode  = flag.String("modes", "", "comma list of marmot builds to compare with stock Go: dev, O2, release, race; empty: one build with -O and -release")
+	flMode  = flag.String("modes", "", "compare dev, dev-edit, O2, release or race with stock Go. Separate modes with commas. Use dev-edit to rebuild after tier 1. The default uses -O and -release.")
 	flCause = flag.Bool("cause", true, "after a difference, rebuild with each default-on switch set to 0 (internal/envtab) and name the switches that make it pass")
 	flCov   = flag.Int("coverage", 0, "build this many programs with each default-on switch or Config entry set to 0 and print the ones that change no program")
 	flCovSw = flag.String("coverage-switches", "", "with -coverage: only these switches (a comma list; default: every default-on switch)")
@@ -574,7 +576,7 @@ func parseModes(s string) ([]mode, error) {
 	var ms []mode
 	for _, m := range strings.Split(s, ",") {
 		switch m {
-		case "dev":
+		case "dev", "dev-edit":
 			ms = append(ms, mode{m, nil})
 		case "O2":
 			ms = append(ms, mode{m, []string{"-O", "2"}})
@@ -583,7 +585,7 @@ func parseModes(s string) ([]mode, error) {
 		case "race":
 			ms = append(ms, mode{m, []string{"-race"}})
 		default:
-			return nil, fmt.Errorf("unknown mode %q (dev, O2, release, race)", m)
+			return nil, fmt.Errorf("unknown mode %q (dev, dev-edit, O2, release, race)", m)
 		}
 	}
 	return ms, nil
@@ -599,8 +601,41 @@ func (rn *runner) check(ctx context.Context, src string, ms []mode) comparison {
 	dir := filepath.Join(rn.work, fmt.Sprint("t", id))
 	os.MkdirAll(dir, 0o755)
 	defer os.RemoveAll(dir)
+	return rn.checkVersions(ctx, dir, src, ms)
+}
+
+// Keep the same directory, source path and cache for both builds. Adding
+// an init function changes observable output without shifting source lines.
+func (rn *runner) checkVersions(ctx context.Context, dir, src string, ms []mode, extra ...string) comparison {
+	first := rn.checkSource(ctx, dir, src, ms, extra...)
+	if first.differs() || first.detail != "" || ctx.Err() != nil {
+		return first
+	}
+	for _, m := range ms {
+		if m.name == "dev-edit" {
+			edited := src + "\nfunc init() { println(\"tier1 edit\") }\n"
+			second := rn.checkSource(ctx, dir, edited, []mode{m}, extra...)
+			if second.differs() {
+				second.id.edited = true
+				second.why = "after edit: " + second.why
+			}
+			if !second.differs() && (first.ir.load || first.ir.unavailable != "" || first.ir.why != "") {
+				return first
+			}
+			return second
+		}
+	}
+	return first
+}
+
+func (rn *runner) checkSource(ctx context.Context, dir, src string, ms []mode, extra ...string) comparison {
 	file := filepath.Join(dir, "p.go")
-	os.WriteFile(file, []byte(src), 0o644)
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		rn.mu.Lock()
+		rn.goFails++
+		rn.mu.Unlock()
+		return comparison{detail: err.Error()}
+	}
 	ref, bad := shContext(ctx, 2*time.Minute, rn.root, nil, "go", "build", "-o", filepath.Join(dir, "ref"), file)
 	if ctx.Err() != nil {
 		return comparison{}
@@ -627,7 +662,7 @@ func (rn *runner) check(ctx context.Context, src string, ms []mode) comparison {
 		ir = rn.runInterp(ctx, dir, file, want)
 	}
 	for _, m := range ms {
-		c := rn.checkMode(ctx, dir, file, src, m, want)
+		c := rn.checkMode(ctx, dir, file, src, m, want, extra...)
 		if c.differs() {
 			return c.inMode(m, ir)
 		}
@@ -642,8 +677,11 @@ func (m mode) String() string {
 	return cmp.Or(strings.Join(m.args, " "), "dev")
 }
 
-func (rn *runner) buildEnv() []string {
+func (rn *runner) buildEnv(m mode) []string {
 	env := []string{"MARMOT_ROOT=" + rn.mroot, "MARMOT_CACHE_MAX_MB=512"}
+	if m.name == "dev-edit" {
+		return append(append(env, "MARMOT_TIER1=sync"), stressEnv()...)
+	}
 	return append(append(env, tier1Off()...), stressEnv()...)
 }
 
@@ -654,7 +692,7 @@ func (rn *runner) checkMode(ctx context.Context, dir, file, src string, m mode, 
 		exe += "-" + m.name
 	}
 	args := append(append([]string{"build", "-o", exe}, m.args...), file)
-	env := append(rn.buildEnv(), extra...)
+	env := append(rn.buildEnv(m), extra...)
 	b, bad := shContext(ctx, 2*time.Minute, rn.root, env, rn.marmot, args...)
 	build := fmt.Sprintf("marmot %s\nenv %s\nexit %d %s\n%s%s", strings.Join(args, " "), strings.Join(env, " "), b.code, bad, b.stdout, b.stderr)
 	if bad != "" || b.code != 0 {
@@ -699,7 +737,7 @@ func (rn *runner) metadata(m mode) string {
 			fmt.Fprintf(&b, "%s=%q\n", name, value)
 		}
 	}
-	fmt.Fprintf(&b, "build overrides %q\nrun overrides %q\n", rn.buildEnv(), stressEnv())
+	fmt.Fprintf(&b, "build overrides %q\nrun overrides %q\n", rn.buildEnv(m), stressEnv())
 	return b.String()
 }
 
@@ -846,6 +884,17 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "fuzz:", err)
 		os.Exit(2)
+	}
+	for _, m := range modes {
+		if m.name == "dev-edit" {
+			// A concurrent worker can already own the spool lock. In that
+			// case even a synchronous runner returns without draining it.
+			*flJ = 1
+			if *flCov > 0 {
+				fmt.Fprintln(os.Stderr, "fuzz: -coverage does not compare rebuilt programs. Use -modes dev.")
+				os.Exit(2)
+			}
+		}
 	}
 	if *flGen != 0 {
 		fmt.Print(program(*flGen))
@@ -1367,12 +1416,18 @@ func (rn *runner) cause(src string, m mode) string {
 	if bad != "" {
 		return ""
 	}
-	if !rn.checkMode(context.Background(), dir, file, src, m, want).differs() {
+	differs := func(extra ...string) bool {
+		if m.name == "dev-edit" {
+			return rn.checkVersions(context.Background(), dir, src, []mode{m}, extra...).differs()
+		}
+		return rn.checkMode(context.Background(), dir, file, src, m, want, extra...).differs()
+	}
+	if !differs() {
 		return ""
 	}
 	var off []string
 	for _, s := range defaultOnSwitches() {
-		if !rn.checkMode(context.Background(), dir, file, src, m, want, s+"=0").differs() {
+		if !differs(s + "=0") {
 			off = append(off, s)
 		}
 	}
