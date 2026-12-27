@@ -47,6 +47,7 @@
 #include "llvm/TargetParser/Host.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
+#include "llvm/Support/SHA256.h"
 #include "llvm/Support/ThreadPool.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Support/xxhash.h"
@@ -82,6 +83,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <tuple>
 
 using namespace llvm;
 
@@ -119,6 +121,19 @@ std::string hashHex(StringRef data) {
 // (entries are hard links to the MLIR cache, so a whole cold build of a
 // large program fits: tuios is about 500 modules).
 constexpr int kTier1SpoolMax = 4096;
+
+// Part zero may inline definitions from its pinned instance part. Only
+// its optimized object depends on that part. Keep the instance job and
+// the two tier 0 keys independent.
+std::string instanceDigest(StringRef text) {
+  return toHex(SHA256::hash(arrayRefFromStringRef(text)), /*LowerCase=*/true);
+}
+
+std::string importKey(StringRef inHash, StringRef digest, StringRef fpHash) {
+  // Mark paired keys independently of .fp. A missing or substituted
+  // check file must never turn a pair into an ordinary compilation.
+  return hashHex((inHash + "|t1-import|" + digest + "|" + fpHash).str()) + "-i";
+}
 
 // The keys of the modules in a tier 1 spool, newest first.
 std::vector<std::string> tier1Spooled(StringRef dir) {
@@ -942,10 +957,12 @@ std::string importSource(StringRef bitcode, StringRef name, const StringSet<> &i
   return out;
 }
 
-// source(si) is the bitcode of module si to read (importSource).
-bool importBodies(Module &m, const std::map<unsigned, std::set<std::string>> &imp,
-                  std::vector<ModuleInfo> &mods, LLVMContext &ctx, raw_ostream &es,
-                  StringRef in, function_ref<StringRef(unsigned)> source) {
+// The release batch supplies lazy bitcode modules. The tier 1 worker
+// supplies a freshly translated instance module in the same LLVM context.
+static bool linkImports(Module &m, const std::map<unsigned, std::set<std::string>> &imp,
+                        raw_ostream &es, StringRef in,
+                        function_ref<std::unique_ptr<Module>(unsigned)> source) {
+  LLVMContext &ctx = m.getContext();
   // One linker for all sources: each new one scanned all of m's types.
   Linker linker(m);
   // Type link entries (marmot_tlinks): every module that defines a copy of
@@ -969,12 +986,9 @@ bool importBodies(Module &m, const std::map<unsigned, std::set<std::string>> &im
     }
   std::vector<std::string> wanted; // descriptors the sources list
   for (auto &[si, names] : imp) {
-    auto srcOr = getLazyBitcodeModule(MemoryBufferRef(source(si), mods[si].job.in), ctx);
-    if (!srcOr) {
-      es << in << ": " << toString(srcOr.takeError()) << "\n";
+    auto src = source(si);
+    if (!src)
       return false;
-    }
-    std::unique_ptr<Module> src = std::move(*srcOr);
     for (GlobalVariable &v : src->globals())
       if (const GlobalVariable *t = entryTarget(v)) {
         wanted.push_back(t->getName().str());
@@ -1036,6 +1050,20 @@ bool importBodies(Module &m, const std::map<unsigned, std::set<std::string>> &im
   if (!added.empty())
     appendToCompilerUsed(m, added);
   return true;
+}
+
+// source(si) is the bitcode of module si to read (importSource).
+bool importBodies(Module &m, const std::map<unsigned, std::set<std::string>> &imp,
+                  std::vector<ModuleInfo> &mods, LLVMContext &ctx, raw_ostream &es,
+                  StringRef in, function_ref<StringRef(unsigned)> source) {
+  return linkImports(m, imp, es, in, [&](unsigned si) -> std::unique_ptr<Module> {
+    auto src = getLazyBitcodeModule(MemoryBufferRef(source(si), mods[si].job.in), ctx);
+    if (!src) {
+      es << in << ": " << toString(src.takeError()) << "\n";
+      return nullptr;
+    }
+    return std::move(*src);
+  });
 }
 
 // Large modules (dev batch, -split-large N): a module above N instructions
@@ -1666,7 +1694,8 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
   const bool tier1 = cacheObjects && !opts.tier1Spool.empty();
   int spoolRoom = -1; // entries the spool takes; counted on first use
   const std::string fpHash = hashHex(fp);
-  auto spoolTier1 = [&](const std::string &in, const std::string &t1Key) {
+  auto spoolTier1 = [&](const std::string &in, const std::string &t1Key,
+                        StringRef inHash, StringRef digest) {
     {
       std::lock_guard<std::mutex> lock(mu);
       if (spoolRoom < 0) {
@@ -1683,6 +1712,27 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
     if (sys::fs::exists(mlir))
       return;
     auto text = MemoryBuffer::getFile(in);
+    if (text && !digest.empty()) {
+      // Pinning preserves basenames. Publish both texts as one job so a
+      // worker cannot consume the source before its importer. MLIR text
+      // escapes NUL. The checksum covers both inputs and the separator.
+      SmallString<256> path(sys::path::parent_path(in));
+      sys::path::append(path, "instances-" + digest + ".mlir");
+      auto extra = MemoryBuffer::getFileAsStream(path);
+      if (!extra || instanceDigest((*extra)->getBuffer()) != digest)
+        return;
+      std::string pair = (*text)->getBuffer().str();
+      pair.push_back('\0');
+      pair += (*extra)->getBuffer();
+      auto check = (fpHash + " " + inHash + " " + hashHex(pair)).str();
+      SmallString<256> unique;
+      if (!writeFile((base + ".fp").str(), check) ||
+          sys::fs::createUniqueFile(tmp + "%%%%%%", unique))
+        return;
+      if (!writeFile(unique.str().str(), pair) || sys::fs::rename(unique, mlir))
+        sys::fs::remove(unique);
+      return;
+    }
     if (!text || !writeFile((base + ".fp").str(), fpHash + " " + hashHex((*text)->getBuffer())))
       return;
     sys::fs::remove(tmp);
@@ -1693,8 +1743,15 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
   auto compileJob = [&](const WpoJob &j, raw_ostream &es, PhaseTimes &t) {
     auto t0 = std::chrono::steady_clock::now();
     std::string inHash;
-    if (!j.key.empty()) {
-      inHash = hashHex("key|" + j.key);
+    StringRef inputKey(j.key), digest;
+    auto fields = inputKey.rsplit("+instances-");
+    if (!fields.first.empty() && fields.second.size() == 64 &&
+        llvm::all_of(fields.second, isHexDigit)) {
+      inputKey = fields.first;
+      digest = fields.second;
+    }
+    if (!inputKey.empty()) {
+      inHash = hashHex(("key|" + inputKey).str());
     } else {
       auto buf = MemoryBuffer::getFile(j.in);
       if (!buf) {
@@ -1709,7 +1766,9 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
     const std::string rest = j.out + ".1.o";
     // Background tier 1 (opts.tier1Spool): the -O2 object of the same
     // input, made after the build by runTier1, replaces the tier0 ones.
-    const std::string t1Key = tier1 ? hashHex(inHash + "|t1|" + fp) : std::string();
+    std::string t1Key;
+    if (tier1)
+      t1Key = digest.empty() ? hashHex(inHash + "|t1|" + fp) : importKey(inHash, digest, fpHash);
     auto writeOut = [&](const std::string &path, StringRef obj) {
       if (!opts.prepareOnly && !writeFile(path, obj))
         es << path << ": cannot write\n";
@@ -1756,13 +1815,14 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
           writePcln(rest, pc2);
         }
         writeParts(bool(obj2));
-        if (tier1 && opts.tier1SpoolCached && !opts.prepareOnly)
-          spoolTier1(j.in, t1Key);
+        // Retry a dropped pair on an ordinary build, even on a tier 0 hit.
+        if (tier1 && (opts.tier1SpoolCached || !digest.empty()) && !opts.prepareOnly)
+          spoolTier1(j.in, t1Key, inHash, digest);
         return;
       }
     }
     if (tier1 && !opts.prepareOnly)
-      spoolTier1(j.in, t1Key);
+      spoolTier1(j.in, t1Key, inHash, digest);
     uint64_t textSize = 0;
     sys::fs::file_size(j.in, textSize);
     Admit admit(admitMu, admitCv, inFlight, textSize, textBudget);
@@ -1924,6 +1984,35 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
   return ok;
 }
 
+// Import only shared roots declared by part zero. As for release imports,
+// the linker brings along needed linkonce helpers and private constants.
+static bool importInstances(Module &main, std::unique_ptr<Module> src,
+                            raw_ostream &es, StringRef in) {
+  std::map<unsigned, std::set<std::string>> imports;
+  for (Function &f : *src) {
+    if (f.isDeclaration())
+      continue;
+    if (f.hasLocalLinkage())
+      return true; // importBodies would drop the private definition
+    Function *dest = main.getFunction(f.getName());
+    if (dest && dest->isDeclaration() && f.hasLinkOnceODRLinkage()) {
+      // The linker also copies needed linkonce definitions outside this
+      // set. Keep that linkage for a function whose address part zero
+      // takes: its local copy (e.g. a func value adapter) can inline its
+      // target here. Part zero precedes the instance object at link time.
+      auto &available = imports[0];
+      if (!dest->hasAddressTaken())
+        available.insert(f.getName().str());
+    }
+  }
+  if (imports.empty())
+    return true;
+  for (GlobalVariable &v : src->globals())
+    if (v.hasLocalLinkage() && !v.isConstant())
+      return true;
+  return linkImports(main, imports, es, in, [&](unsigned) { return std::move(src); });
+}
+
 bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostream &errs) {
   if (opts.tier1Spool.empty() || cacheDir.empty() || opts.emit != Emit::Obj)
     return true;
@@ -1960,7 +2049,7 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
     textBudget = std::strtoull(e, nullptr, 10) << 20;
   textBudget = textBudget ? textBudget / 32 : UINT64_MAX;
   std::atomic<bool> ok{true};
-  std::atomic<unsigned> stored{0}; // objects cached this round
+  std::atomic<bool> changed{false}; // cached an object or need to retry a pair
   std::mutex mu; // errs, the cache and the admission count
   std::condition_variable cv;
   // Jobs run on every core (the process runs at idle priority, so only on
@@ -1983,11 +2072,16 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
     auto fpBuf = MemoryBuffer::getFile(fpFile);
     uint64_t size = 0;
     sys::fs::file_size(in, size);
+    const bool paired = StringRef(k).ends_with("-i");
     bool have;
     {
       std::lock_guard<std::mutex> l(mu);
-      have = cache.has(k, "o");
+      have = paired ? bool(cache.get(k, "o")) : cache.has(k, "o");
     }
+    // A dropped pair also invalidates the executable stamp. Otherwise
+    // that cache can keep returning tier 0 without trying the job again.
+    if (paired && !have && size <= textBudget)
+      changed = true;
     // The .fp line: the options' hash, a space, the module text's hash
     // (spoolTier1). An entry from an older marmot has no text hash and is
     // dropped, as is one whose text changed.
@@ -2012,23 +2106,59 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
     // take an owned copy rather than mapping mutable pages. The parser
     // takes this exact buffer even if the path is replaced after the read.
     auto snapshot = MemoryBuffer::getFileAsStream(in);
-    if (!snapshot || (*snapshot)->getBufferSize() > textBudget || hashHex((*snapshot)->getBuffer()) != fpLine) {
+    StringRef importer;
+    if (paired) {
+      std::tie(importer, fpLine) = fpLine.split(' ');
+      if (importer.size() != 32) {
+        drop();
+        return;
+      }
+    }
+    if (!snapshot || (*snapshot)->getBufferSize() > textBudget ||
+        hashHex((*snapshot)->getBuffer()) != fpLine) {
       drop();
       return;
+    }
+    // Paired entries have an extra field in .fp. Recompute their key as
+    // well: even an intact older pair and its check file must not serve
+    // a different instance set. Both buffers borrow the owned snapshot.
+    std::unique_ptr<MemoryBuffer> input, extra;
+    const std::string source = in + ".instances";
+    if (paired) {
+      auto [first, second] = (*snapshot)->getBuffer().split('\0');
+      if (first.empty() || second.empty() ||
+          importKey(importer, instanceDigest(second), fpHash) != k) {
+        drop();
+        return;
+      }
+      input = MemoryBuffer::getMemBuffer(first, in);
+      extra = MemoryBuffer::getMemBuffer(second, source);
+    } else {
+      input = std::move(*snapshot);
     }
     std::string msgs;
     raw_string_ostream es(msgs);
     PhaseTimes t;
     std::string err, obj;
     auto tm = createTargetMachine(o2, err);
-    ParsedModulePtr pm = tm ? parseFile(in, opts, es, nullptr, std::move(*snapshot)) : nullptr;
+    ParsedModulePtr pm = tm ? parseFile(in, opts, es, nullptr, std::move(input)) : nullptr;
     bool good = pm && lowerModule(*pm, in, opts, *tm, t, es);
     if (good) {
       LLVMContext ctx;
       auto lm = translateLowered(*pm, in, *tm, ctx, t, es);
       pm = nullptr;
       const std::string out = (base + ".o").str();
-      good = lm && optimizeAndEmit(*lm, *tm, in, out, o2, t, es);
+      good = bool(lm);
+      if (good && extra) {
+        pm = parseFile(source, opts, es, nullptr, std::move(extra));
+        good = pm && lowerModule(*pm, source, opts, *tm, t, es);
+        if (good) {
+          auto src = translateLowered(*pm, source, *tm, ctx, t, es);
+          pm = nullptr;
+          good = src && importInstances(*lm, std::move(src), es, in);
+        }
+      }
+      good = good && optimizeAndEmit(*lm, *tm, in, out, o2, t, es);
       if (good) {
         auto buf = MemoryBuffer::getFile(out);
         good = bool(buf);
@@ -2048,7 +2178,7 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
         if (opts.pclnFragments)
           cache.put(k, "pcln", text);
         cache.put(k, "o", obj);
-        ++stored;
+        changed = true;
       } else {
         ok = false;
         errs << "marmot-backend: tier1: " << in << ": " << (tm ? msgs : err) << "\n";
@@ -2057,8 +2187,7 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
     drop();
   };
   // The driver hashes the epoch file into a build's stamp: after a round
-  // that cached objects, the next build links them (and does not return
-  // the tier0 executable of the build before).
+  // the next build links newly cached objects or retries rejected pairs.
   auto touchEpoch = [&] {
     SmallString<256> epoch(opts.tier1Spool);
     sys::path::append(epoch, "epoch");
@@ -2079,7 +2208,7 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
           compileOne(keys[i]);
       });
     pool.wait();
-    if (stored.exchange(0))
+    if (changed.exchange(false))
       touchEpoch();
   }
   return ok;

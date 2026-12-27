@@ -129,6 +129,8 @@ type Module struct {
 	FellBack bool
 	// InstancePart holds shared definitions cached by their own text.
 	InstancePart bool
+	// InstanceKey names the pinned import source of part zero, if any.
+	InstanceKey string
 }
 
 // Error is a compile error at a source position.

@@ -38,6 +38,16 @@ func (b *build) instancePart() bool {
 		b.cfg.Emit == "exe" && b.cfg.GPU == "" && b.incr && b.tier0() && b.partInstrs() > 0
 }
 
+// moduleJobKey passes the digest to the tier 1 spooler on both job paths.
+// The backend strips this suffix before computing the tier 0 key.
+func (b *build) moduleJobKey(i int, key string, m *codegen.Module) string {
+	k := b.textKey(i, key)
+	if m.InstanceKey != "" {
+		k += "+" + m.InstanceKey
+	}
+	return k
+}
+
 // partInstrs is the size of a part in SSA instructions, or 0.
 func (b *build) partInstrs() int {
 	if b.wpo() || b.cfg.Dialect == "go" || (b.cfg.Emit != "exe" && b.cfg.Emit != "obj") {
@@ -108,6 +118,7 @@ func (b *build) spillParts(i int, m *codegen.Module, parts []codegen.Module, cac
 			// An empty backend key selects the hash of the MLIR. The
 			// package key would change on every edit to main.
 			b.addPart(*pm, "", n, partID{i, 1})
+			m.InstanceKey = key
 			m.Text.Prepend(partsHeader + "2 " + key + "\n")
 			return b.spill(i, m, true, keys)
 		}
@@ -265,20 +276,20 @@ func parseModuleHeader(r *bufio.Reader) (esc string, nparts int, instanceKey str
 
 // cachedParts returns the cached MLIR files of the package with key k:
 // its module, then its other parts.
-func (b *build) cachedParts(k string) (paths []string, esc string, instances, ok bool) {
+func (b *build) cachedParts(k string) (paths []string, esc string, instanceKey string, ok bool) {
 	path, ok := b.cachedModule(k)
 	if !ok {
-		return nil, "", false, false
+		return nil, "", "", false
 	}
 	// The header lines: the escape tags (escHeader), then the parts.
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, "", false, false
+		return nil, "", "", false
 	}
 	esc, nparts, key, ok := parseModuleHeader(bufio.NewReader(f))
 	_ = f.Close()
 	if !ok {
-		return nil, "", false, false
+		return nil, "", "", false
 	}
 	paths = []string{path}
 	for c := 1; c < nparts; c++ {
@@ -289,7 +300,7 @@ func (b *build) cachedParts(k string) (paths []string, esc string, instances, ok
 			p, ok = b.cachedModule(partKey(k, c))
 		}
 		if !ok {
-			return nil, "", false, false
+			return nil, "", "", false
 		}
 		paths = append(paths, p)
 	}
@@ -302,7 +313,7 @@ func (b *build) cachedParts(k string) (paths []string, esc string, instances, ok
 			rootdir.PinHook(p)
 		}
 	}
-	return paths, esc, key != "", true
+	return paths, esc, key, true
 }
 
 // A stale part accompanied by its own valid check file must still match

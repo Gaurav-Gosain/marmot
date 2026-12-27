@@ -675,7 +675,7 @@ func (b *build) run1() (string, error) {
 	b.tagKeys = b.moduleTagKeys(lp, pkgs)
 	for i := range pkgs {
 		if cacheable(i) {
-			paths, esc, instances, ok := b.cachedParts(pkgKeys[i])
+			paths, esc, instanceKey, ok := b.cachedParts(pkgKeys[i])
 			if ok && !b.tagsMatch(i, esc) {
 				// Built against other escape tags of its imports: stale. A
 				// package loaded without its body is then loaded from
@@ -685,13 +685,13 @@ func (b *build) run1() (string, error) {
 				ok = false
 			}
 			if ok {
-				mods[i] = codegen.Module{Name: pkgs[i].Pkg.Path(), Path: paths[0]}
+				mods[i] = codegen.Module{Name: pkgs[i].Pkg.Path(), Path: paths[0], InstanceKey: instanceKey}
 				if b.stream != nil {
-					b.stream.send(i, paths[0], b.textKey(i, pkgKeys[i]), pkgs[i].Pkg.Path())
+					b.stream.send(i, paths[0], b.moduleJobKey(i, pkgKeys[i], &mods[i]), pkgs[i].Pkg.Path())
 				}
 				for c, path := range paths[1:] {
 					key := b.textKey(i, partKey(pkgKeys[i], c+1))
-					if instances {
+					if instanceKey != "" {
 						key = "" // the backend hashes the pinned text, as on a miss
 					}
 					b.addPart(codegen.Module{Name: pkgs[i].Pkg.Path(), Path: path}, key, n, partID{i, c + 1})
@@ -722,7 +722,7 @@ func (b *build) run1() (string, error) {
 	b.modKeys = make([]string, len(mods))
 	for i := range pkgs {
 		if cacheable(i) && !mods[i].FellBack && mods[i].Path != "" {
-			b.modKeys[i] = b.textKey(i, pkgKeys[i])
+			b.modKeys[i] = b.moduleJobKey(i, pkgKeys[i], &mods[i])
 		}
 	}
 	mods = append(mods, b.parts...)
@@ -831,7 +831,7 @@ func (b *build) spill(i int, m *codegen.Module, cacheable bool, keys []string) e
 		if p := b.saveModule(keys[i], b.escSum(i), m.Text.Segments()); p != "" {
 			m.Spilled(p)
 			if b.stream != nil {
-				b.stream.send(i, p, b.textKey(i, keys[i]), m.Name)
+				b.stream.send(i, p, b.moduleJobKey(i, keys[i], m), m.Name)
 			}
 			return nil
 		}

@@ -26,12 +26,15 @@ func TestInstancePartCache(t *testing.T) {
 		if err := b.spillParts(0, &main, parts, true, new(atomic.Bool), []string{pkg}, 1); err != nil {
 			t.Fatal(err)
 		}
-		paths, _, instances, ok := b.cachedParts(pkg)
-		if !ok || !instances || len(paths) != 2 || b.partKeys[0] != "" || parts[0].Text != nil {
+		paths, _, key, ok := b.cachedParts(pkg)
+		if !ok || key == "" || key != main.InstanceKey || len(paths) != 2 || b.partKeys[0] != "" || parts[0].Text != nil {
 			t.Fatalf("incorrect instance part for %s: %v %v", pkg, paths, b.partKeys)
 		}
 		if len(b.partIDs) != 1 || b.partIDs[0] != (partID{0, 1}) {
 			t.Fatalf("unexpected link order for the instance part: %v", b.partIDs)
+		}
+		if got := b.moduleJobKey(0, pkg, &main); got != b.textKey(0, pkg)+"+"+key {
+			t.Fatalf("missing import key: %q", got)
 		}
 		return paths[1]
 	}
