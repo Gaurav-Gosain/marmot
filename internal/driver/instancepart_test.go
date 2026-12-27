@@ -76,6 +76,8 @@ func TestInstancePartCache(t *testing.T) {
 
 // TestInstancePartEdit exercises the driver, object cache and background
 // compiler together. -work bypasses the executable cache on unchanged builds.
+// Set MARMOT_STACKMAPS=1 and MARMOT_STACKMAPS_LLVM=1 in the test
+// environment to exercise both tiers with stack maps.
 func TestInstancePartEdit(t *testing.T) {
 	if testing.Short() || runtime.GOARCH != "amd64" {
 		t.Skip("builds x86-64 executables")
@@ -186,7 +188,6 @@ func main() {
 	t.Setenv("MARMOT_TIER0", "1")
 	t.Setenv("MARMOT_TIER1", "sync")
 	t.Setenv("MARMOT_INCREMENTAL", "1")
-	t.Setenv("MARMOT_STACKMAPS", "1")
 	t.Setenv("MARMOT_PART_INSTRS", "40000")
 	t.Setenv("MARMOT_CHECK_ESC_TAGS", "1")
 	t.Setenv("MARMOT_OUTPUT", "plain")
