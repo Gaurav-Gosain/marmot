@@ -1679,7 +1679,7 @@ void Emitter::emit(uint32_t i) {
       // may separate the decrement from its fused zero test.
       static const bool decFlags = [] {
         const char *e = getenv("MARMOT_TIER0_DECFLAGS");
-        return e && *e == '1';
+        return !(e && *e == '0');
       }();
       auto decrement = [&] {
         using P = LL::ICmpPredicate;

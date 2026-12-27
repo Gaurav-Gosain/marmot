@@ -201,7 +201,8 @@ The block must jump directly to the header and pass the result back as that para
 The allocator keeps the parameter's register through its full interval, including any loop exit.
 It rejects the tie if a call can clobber the result before the jump.
 
-Six more x86-64 optimizations are off by default. Set each switch to `1` to enable it.
+The next six optimizations are on by default on x86-64. Set a switch to `0` to disable the optimization.
+These switches have no effect on arm64.
 
 | Switch | Effect |
 | --- | --- |
@@ -216,6 +217,8 @@ The first three switches require a single use of the load. They exclude atomic a
 A folded instruction keeps the source line of the load. The allocator sees the base and index before it assigns registers.
 A comparison in memory can move to the branch only when the branch immediately follows it.
 A memory add requires the same address and width for the load and store.
+The load, add and store must have the same known source file and line.
+The instruction can fault on either the read or the write.
 It can cross an unconditional jump to a block with one predecessor and no parameter moves.
 
 Frame transfers require at least eight contiguous 64-bit words without pointers or padding.

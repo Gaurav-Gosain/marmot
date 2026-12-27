@@ -951,7 +951,7 @@ bool Builder::decideByDominators() {
   // Close the group under incoming edges before accepting its lower bound.
   static const bool loopBounds = [] {
     const char *e = getenv("MARMOT_TIER0_LOOPBOUNDS");
-    return e && *e == '1';
+    return !(e && *e == '0');
   }();
   auto loopCheck = [&](const Inst &c, uint32_t block) {
     if (!loopBounds || !x64 || c.w != 64 || P(c.aux) != P::uge) return false;
@@ -2063,7 +2063,7 @@ void Builder::foldAddresses() {
 void Builder::noteTransfer(const Pieces &ps, Type t) {
   static const bool on = [] {
     const char *e = getenv("MARMOT_TIER0_FRAMECOPY");
-    return e && *e == '1';
+    return !(e && *e == '0');
   }();
   if (!on || sizeOf(t) != 8 * ps.size()) return;
   transfers.push_back({f.vals[ps.front()].def, unsigned(ps.size())});
@@ -2146,15 +2146,15 @@ void Builder::foldTransfers() {
 void Builder::foldMemory() {
   static const bool loads = [] {
     const char *e = getenv("MARMOT_TIER0_FOLDLOAD");
-    return e && *e == '1';
+    return !(e && *e == '0');
   }();
   static const bool bytes = [] {
     const char *e = getenv("MARMOT_TIER0_CMPBYTE");
-    return e && *e == '1';
+    return !(e && *e == '0');
   }();
   static const bool updates = [] {
     const char *e = getenv("MARMOT_TIER0_MEMADD");
-    return e && *e == '1';
+    return !(e && *e == '0');
   }();
   if (!loads && !bytes && !updates) return;
 
