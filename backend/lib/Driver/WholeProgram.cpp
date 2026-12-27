@@ -1696,6 +1696,11 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
   const std::string fpHash = hashHex(fp);
   auto spoolTier1 = [&](const std::string &in, const std::string &t1Key,
                         StringRef inHash, StringRef digest) {
+    // The worker cannot admit a pair over the budget, or optimize a
+    // pair that failed with these exact inputs and compiler options.
+    // Recheck the budget on every build: a larger limit can admit it.
+    if (!digest.empty() && cache.has(t1Key, "t1failed"))
+      return;
     {
       std::lock_guard<std::mutex> lock(mu);
       if (spoolRoom < 0) {
@@ -1718,6 +1723,10 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
       // escapes NUL. The checksum covers both inputs and the separator.
       SmallString<256> path(sys::path::parent_path(in));
       sys::path::append(path, "instances-" + digest + ".mlir");
+      uint64_t size;
+      if (sys::fs::file_size(path, size) || size >= textBudget ||
+          (*text)->getBufferSize() >= textBudget - size)
+        return; // include the separator
       auto extra = MemoryBuffer::getFileAsStream(path);
       if (!extra || instanceDigest((*extra)->getBuffer()) != digest)
         return;
@@ -2076,18 +2085,25 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
     bool have;
     {
       std::lock_guard<std::mutex> l(mu);
-      have = paired ? bool(cache.get(k, "o")) : cache.has(k, "o");
+      have = paired ? cache.has(k, "t1failed") || bool(cache.get(k, "o")) : cache.has(k, "o");
     }
     // A dropped pair also invalidates the executable stamp. Otherwise
     // that cache can keep returning tier 0 without trying the job again.
-    if (paired && !have && size <= textBudget)
-      changed = true;
+    auto damaged = [&] {
+      if (paired)
+        changed = true;
+      drop();
+    };
     // The .fp line: the options' hash, a space, the module text's hash
     // (spoolTier1). An entry from an older marmot has no text hash and is
     // dropped, as is one whose text changed.
     StringRef fpLine = fpBuf ? (*fpBuf)->getBuffer() : StringRef();
-    if (!fpLine.consume_front(fpHash) || !fpLine.consume_front(" ") || size > textBudget || have) {
+    if (size > textBudget || have) {
       drop();
+      return;
+    }
+    if (!fpLine.consume_front(fpHash) || !fpLine.consume_front(" ")) {
+      damaged();
       return;
     }
     {
@@ -2110,13 +2126,16 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
     if (paired) {
       std::tie(importer, fpLine) = fpLine.split(' ');
       if (importer.size() != 32) {
-        drop();
+        damaged();
         return;
       }
     }
-    if (!snapshot || (*snapshot)->getBufferSize() > textBudget ||
-        hashHex((*snapshot)->getBuffer()) != fpLine) {
+    if (snapshot && (*snapshot)->getBufferSize() > textBudget) {
       drop();
+      return;
+    }
+    if (!snapshot || hashHex((*snapshot)->getBuffer()) != fpLine) {
+      damaged();
       return;
     }
     // Paired entries have an extra field in .fp. Recompute their key as
@@ -2128,7 +2147,7 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
       auto [first, second] = (*snapshot)->getBuffer().split('\0');
       if (first.empty() || second.empty() ||
           importKey(importer, instanceDigest(second), fpHash) != k) {
-        drop();
+        damaged();
         return;
       }
       input = MemoryBuffer::getMemBuffer(first, in);
@@ -2180,6 +2199,11 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
         cache.put(k, "o", obj);
         changed = true;
       } else {
+        // A verified pair that fails compilation is different from a
+        // damaged spool entry. Keep tier 0 until the key changes or the
+        // normal object cache evicts this small negative entry.
+        if (paired)
+          cache.put(k, "t1failed", "1");
         ok = false;
         errs << "marmot-backend: tier1: " << in << ": " << (tm ? msgs : err) << "\n";
       }
