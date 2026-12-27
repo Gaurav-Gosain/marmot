@@ -191,6 +191,7 @@ func main() {
 	if err := os.Unsetenv("MARMOT_INSTANCE_PART"); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("MARMOT_USER_PART", "0")
 	t.Setenv("MARMOT_TIER0", "1")
 	t.Setenv("MARMOT_TIER1", "sync")
 	t.Setenv("MARMOT_INCREMENTAL", "1")
@@ -292,6 +293,61 @@ func main() { println(apply(inc)) }
 	if log := buildRun(code, "7", false); !strings.Contains(log, "compiled 0 of ") {
 		t.Fatalf("the named file missed the optimized object\n%s", log)
 	}
+
+	// Main and its imported library both own a stable part. An edit to
+	// either entry point should reuse both. Moving a captured pointer
+	// through a callback also exercises the stack maps of the second part.
+	t.Setenv("MARMOT_NO_STREAM", "")
+	t.Setenv("MARMOT_USER_PART", "1")
+	pattern = "."
+	const entry = `package main
+import "example.com/edit/lib"
+func check(x int) int { return x*2 }
+func main() { println(check(lib.Run(3))) }
+`
+	const lib = `package lib
+var bias = 1
+func Run(x int) int {
+	p := &x
+	return apply(func() int { return odd(*p) }) + bias
+}
+func odd(x int) int {
+	if x == 0 { return 0 }
+	return even(x-1)+1
+}
+`
+	const helper = `package lib
+import "runtime"
+//go:noinline
+func apply(f func() int) int { runtime.GC(); return f() }
+func even(x int) int {
+	if x == 0 { return 0 }
+	return odd(x-1)+1
+}
+`
+	write("lib/run.go", lib)
+	write("lib/helper.go", helper)
+	before := len(parts())
+	check := func(code, want string, extra int) {
+		t.Helper()
+		log := buildRun(code, want, false)
+		if got := len(parts()) - before; got != extra {
+			t.Fatalf("got %d new stable parts, want %d\n%s", got, extra, log)
+		}
+	}
+	check(entry, "8", 2)
+	edited := strings.Replace(entry, "Run(3)", "Run(4)", 1)
+	check(edited, "10", 2)
+	write("lib/run.go", strings.Replace(lib, "+ bias", "+ bias + 1", 1))
+	check(edited, "12", 2)
+	write("lib/helper.go", strings.Replace(helper, "+1", "+3", 1))
+	check(edited, "20", 3)
+	check(edited, "20", 3)
+	write("lib/run.go", strings.NewReplacer("p := &x", "p := struct{ pad [3]int; val *int }{val: &x}", "odd(*p)", "odd(*p.val)").Replace(lib))
+	check(edited, "18", 4)
+	check(edited, "18", 4)
+	buildRun(code, "7", false)
+	buildRun(strings.Replace(code, "println(r.key)", "g.Fault([]int{1})", 1), "", true)
 }
 
 func TestInstancePartLimits(t *testing.T) {

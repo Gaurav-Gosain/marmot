@@ -1999,8 +1999,8 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
   return ok;
 }
 
-// Import only shared roots declared by part zero. As for release imports,
-// the linker brings along needed linkonce helpers and private constants.
+// The stable module may also own strong user functions. Keep their bodies
+// for transitive calls. LinkOnlyNeeded selects the ones part zero needs.
 static bool importInstances(Module &main, std::unique_ptr<Module> src,
                             raw_ostream &es, StringRef in) {
   std::map<unsigned, std::set<std::string>> imports;
@@ -2010,6 +2010,8 @@ static bool importInstances(Module &main, std::unique_ptr<Module> src,
     if (f.hasLocalLinkage())
       return true; // importBodies would drop the private definition
     Function *dest = main.getFunction(f.getName());
+    if (f.hasExternalLinkage() && (!dest || dest->isDeclaration()))
+      imports[0].insert(f.getName().str());
     if (dest && dest->isDeclaration() && f.hasLinkOnceODRLinkage()) {
       // The linker also copies needed linkonce definitions outside this
       // set. Keep that linkage for a function whose address part zero

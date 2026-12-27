@@ -546,10 +546,16 @@ func (b *build) run1() (string, error) {
 	}
 	files := map[*types.Package][]*ast.File{}
 	var ssaPkgs []*ssa.Package
+	splitInstances := b.instancePart() && root.Name == "main"
+	splitUsers := splitInstances && os.Getenv("MARMOT_USER_PART") == "1"
+	users := make(map[*ssa.Package]bool)
 	for _, p := range lp.All {
 		files[p.Types] = p.Syntax
 		if sp := lp.SSAPkgs[p.Types]; sp != nil {
 			ssaPkgs = append(ssaPkgs, sp)
+			if splitUsers && mainModule(p) {
+				users[sp] = true
+			}
 		}
 	}
 	filePkgs := map[string]string{}
@@ -632,7 +638,6 @@ func (b *build) run1() (string, error) {
 	if seed != 0 {
 		rand.New(rand.NewPCG(seed, 0)).Shuffle(n, func(a, b int) { order[a], order[b] = order[b], order[a] })
 	}
-	splitInstances := b.instancePart() && root.Name == "main"
 	gen := func(need func(i int) bool) error {
 		errs := make([]error, n)
 		var wg sync.WaitGroup
@@ -656,10 +661,15 @@ func (b *build) run1() (string, error) {
 					mods[i], errs[i] = cg.GenerateMain(mainSSA)
 				// A named file has no package key. Without one spillParts
 				// cannot pair its optimized importer with the instance text.
-				case splitInstances && pkgs[i] == mainSSA && cacheable(i) && cost[i] <= b.partInstrs()*3/2:
+				case splitInstances && (pkgs[i] == mainSSA || users[pkgs[i]]) && cacheable(i) && cost[i] <= b.partInstrs()*3/2:
 					var reason string
-					parts, reason, errs[i] = cg.GenerateInstanceParts(mainSSA)
-					b.logf("instance part: %s", reason)
+					pkg := pkgs[i]
+					parts, reason, errs[i] = cg.GenerateInstanceParts(pkg, users[pkg])
+					if users[pkg] {
+						b.logf("user part: %s: %s", pkg.Pkg.Path(), reason)
+					} else {
+						b.logf("instance part: %s", reason)
+					}
 					if errs[i] == nil {
 						mods[i], parts = parts[0], parts[1:]
 					}

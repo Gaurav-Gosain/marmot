@@ -28,6 +28,7 @@ func TestFallbackSpill(t *testing.T) {
 		{"ordinary-split", "", 1},
 		{"single", "fb.B", 0},
 		{"instances", "fb.B", 0},
+		{"users", "fb.helper", 0},
 		{"later-part", "fb.B", 1},
 		{"first-part", "fb.A", 1},
 	} {
@@ -36,7 +37,8 @@ func TestFallbackSpill(t *testing.T) {
 			fs := token.NewFileSet()
 			f, err := parser.ParseFile(fs, "fb.go", `package fb
 func A(n int) int { return n+1 }
-func B(n int) int { return n+2 }`, 0)
+func B(n int) int { return n+2 }
+func helper(n int) int { return n+3 }`, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -54,8 +56,8 @@ func B(n int) int { return n+2 }`, 0)
 			keys := []string{"fb"}
 			var failed atomic.Bool
 			var mods []codegen.Module
-			if tc.name == "instances" {
-				mods, _, err = cg.GenerateInstanceParts(pkg)
+			if tc.name == "instances" || tc.name == "users" {
+				mods, _, err = cg.GenerateInstanceParts(pkg, tc.name == "users")
 				if len(mods) != 1 {
 					t.Fatalf("the rejected split left %d modules", len(mods))
 				}

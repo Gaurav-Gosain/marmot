@@ -25,7 +25,8 @@ type helperSet struct {
 	typeSeen    map[string]bool
 	fnSeen      map[string]bool
 	unsupported bool
-	adapters    []*ssa.Function // simple function values in an instance part
+	users       map[*ssa.Function]bool // strong definitions owned by the stable module
+	adapters    []*ssa.Function        // simple function values in an instance part
 }
 
 func newHelperSet() *helperSet {
@@ -75,6 +76,13 @@ func (p *Program) generateHelpers(pkg *ssa.Package, h *helperSet, safe map[strin
 	m := p.newModule(pkg).withSafe(safe)
 	m.laterPart = true // the first part defines the package's own descriptors
 	m.static = &staticInit{}
+	if len(h.users) != 0 {
+		for _, fn := range p.byPkg[pkg] {
+			if h.users[fn] {
+				m.function(fn, false)
+			}
+		}
+	}
 	var keep []string
 	for _, t := range h.types {
 		keep = append(keep, m.typeDescSym(t))

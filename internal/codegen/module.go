@@ -110,6 +110,9 @@ func (p *Program) generate(pkg *ssa.Package, safe map[string]family, imports *he
 		}
 	}
 	for _, fn := range p.byPkg[pkg] {
+		if imports != nil && imports.users[fn] {
+			continue
+		}
 		m.function(fn, false)
 	}
 	m.emitOwnTypes(pkg, names)
@@ -121,7 +124,7 @@ func (p *Program) generate(pkg *ssa.Package, safe map[string]family, imports *he
 	if imports != nil {
 		for _, fn := range imports.adapters {
 			target := p.symbol(fn)
-			if len(imports.fns) == 0 {
+			if len(imports.fns) == 0 && len(imports.users) == 0 {
 				m.funcValueWrapper(fn, target)
 			} else {
 				params, ret := m.signature(fn)

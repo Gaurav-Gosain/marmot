@@ -6,8 +6,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// importedInstance runs only for a shared function with a body. The only
-// definitions we move across the boundary are linkonce_odr SSA functions.
+// importedInstance runs only for a shared function with a body. These
+// imported instances are linkonce_odr SSA functions.
 // Globals, descriptors and private helper data follow the usual helper
 // part rules: reference the owner's external symbol or emit a local copy.
 func (m *moduleGen) importedInstance(fn *ssa.Function, sym string) bool {
@@ -24,16 +24,20 @@ func (m *moduleGen) importedInstance(fn *ssa.Function, sym string) bool {
 }
 
 // GenerateInstanceParts tries a second module for imported instances in
-// an otherwise unsplit package. Neither module is published until both
-// have passed the checkers. Retry the original single module on a reject,
+// an otherwise unsplit package, optionally including its user helpers.
+// Publish both modules only after both pass the checkers.
+// Retry the original single module on a reject,
 // so withFallback records and disables decisions in the original context.
-func (p *Program) GenerateInstanceParts(pkg *ssa.Package) ([]Module, string, error) {
+func (p *Program) GenerateInstanceParts(pkg *ssa.Package, users bool) ([]Module, string, error) {
 	defer p.budget.release(p.budget.acquire(p.PackageInstrs(pkg)))
 	h := newHelperSet()
+	if users {
+		h.users = p.stableUsers(pkg)
+	}
 	first, err := p.generate(pkg, nil, h)
 	reason := "the checker rejected the split"
 	if err == nil && !h.unsupported {
-		if len(h.fns) == 0 {
+		if len(h.fns) == 0 && len(h.users) == 0 {
 			return []Module{first}, "no imported instances", nil
 		}
 		sort.Slice(h.fns, func(i, j int) bool { return p.symbol(h.fns[i]) < p.symbol(h.fns[j]) })
