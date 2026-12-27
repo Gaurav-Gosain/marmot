@@ -19,6 +19,7 @@
 #include "marmot/Driver/Pcln.h"
 #include "marmot/Loops/Loops.h"
 #include "marmot/Driver/RuntimeBitcode.h"
+#include "marmot/Driver/Targets.h"
 #include "marmot/Driver/Watchdog.h"
 #include "tier0/Tier0.h"
 
@@ -31,6 +32,7 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/Transforms/IPO/FunctionImport.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/ModuleUtils.h"
@@ -42,6 +44,7 @@
 #include "llvm/IR/ModuleSlotTracker.h"
 #include "llvm/IR/StructuralHash.h"
 #include "llvm/Linker/Linker.h"
+#include "llvm/Support/Compression.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/TargetParser/Host.h"
@@ -314,6 +317,46 @@ public:
     return true;
   }
 
+  // The bitcode of split groups repeats declarations and imported bodies.
+  // Compress each module separately so an edit can reuse its neighbours.
+  // Raw entries begin with a group's '0' or '1'. Bound the size accepted
+  // from a compressed header, and store larger modules raw.
+  static constexpr size_t maxPrepared = 128u << 20;
+  void putPrepared(const std::string &key, StringRef data) {
+    if (data.size() >= 1024 && data.size() <= maxPrepared && compression::zstd::isAvailable()) {
+      SmallVector<uint8_t, 0> bytes;
+      compression::zstd::compress(arrayRefFromStringRef(data), bytes,
+                                  compression::zstd::BestSpeedCompression);
+      if (bytes.size() < data.size()) {
+        std::string packed = "Z" + std::to_string(data.size()) + ":";
+        packed.append(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+        put(key, "prepared", packed);
+        return;
+      }
+    }
+    put(key, "prepared", data);
+  }
+
+  std::optional<std::string> getPrepared(const std::string &key) {
+    auto entry = get(key, "prepared");
+    if (!entry || !StringRef(*entry).starts_with("Z"))
+      return entry;
+    StringRef in = StringRef(*entry).drop_front();
+    size_t n;
+    if (!compression::zstd::isAvailable() || in.consumeInteger(10, n) ||
+        !in.consume_front(":") || !n || n > maxPrepared)
+      return std::nullopt;
+    std::string raw(n, '\0');
+    if (Error e = compression::zstd::decompress(arrayRefFromStringRef(in),
+                                                 reinterpret_cast<uint8_t *>(raw.data()), n)) {
+      consumeError(std::move(e));
+      return std::nullopt;
+    }
+    if (n != raw.size())
+      return std::nullopt;
+    return raw;
+  }
+
   // Whether an entry exists (no hit is counted, no time touched).
   bool has(const std::string &key, StringRef kind) const {
     return enabled() && sys::fs::exists(path(key, kind));
@@ -356,6 +399,7 @@ struct ModuleInfo {
   std::string keyB;                                    // translation cache key
   std::string bitcode;
   std::vector<Def> defs;
+  std::vector<std::string> homeOnly; // weak definitions that must stay in their source module
   std::vector<std::string> extraRoots; // from appending globals (llvm.used, ctors)
   // Functions whose address the module takes, with their LLVM type.
   std::vector<std::pair<std::string, std::string>> addrTaken;
@@ -539,6 +583,56 @@ void foldConstantBranches(Module &m) {
   }
 }
 
+// A copy of a private constant has a different address. Only duplicate
+// it if the address is insignificant or used solely for direct loads.
+static bool needsHomeStorage(const GlobalVariable &v) {
+  return v.hasLocalLinkage() &&
+         (!v.isConstant() || (!v.hasGlobalUnnamedAddr() &&
+                              !llvm::all_of(v.users(), [](const User *u) { return isa<LoadInst>(u); })));
+}
+
+// importSource drops local functions and mutable local data. A linkonce
+// helper copied with an import can win the link (or the owner election),
+// so even a transitive reference to one of those locals is unsafe. Walk
+// back through the definitions that linkImports can copy, stopping at
+// ordinary external definitions: their callers can still call them by name.
+static SmallPtrSet<const Value *, 32> homeDependencies(const Module &m) {
+  SmallPtrSet<const Value *, 32> blocked;
+  SmallVector<const Value *> work;
+  for (const Function &f : m)
+    if (f.hasLocalLinkage())
+      work.push_back(&f);
+  // linkImports replaces aliases with declarations. Keep both sides at
+  // home: importing a target alone can make its address compare unequal
+  // to its alias. LinkOnlyNeeded can also copy a weak target to satisfy
+  // an existing declaration while importing an unrelated function.
+  for (const GlobalAlias &a : m.aliases()) {
+    work.push_back(&a);
+    RefSet targets;
+    refsOf(a, targets); // Follow casts and other constant expressions.
+    for (const GlobalValue *target : targets)
+      if (blocked.insert(target).second)
+        work.push_back(target);
+  }
+  for (const GlobalVariable &v : m.globals())
+    if (needsHomeStorage(v))
+      work.push_back(&v);
+  while (!work.empty()) {
+    for (const User *u : work.pop_back_val()->users()) {
+      const Value *owner = u;
+      if (auto *inst = dyn_cast<Instruction>(u))
+        owner = inst->getFunction();
+      if (!blocked.insert(owner).second)
+        continue;
+      auto *gv = dyn_cast<GlobalValue>(owner);
+      if (!gv || gv->hasLocalLinkage() || gv->hasLinkOnceLinkage() || gv->hasWeakLinkage() ||
+          isa<GlobalAlias>(gv))
+        work.push_back(owner);
+    }
+  }
+  return blocked;
+}
+
 // hashMs (MARMOT_MEMLOG): the time of the body hashes is added to it.
 // noHash: no H lines (-release with MARMOT_WPO_NOHASH=1: only the dev import
 // key reads the body hashes).
@@ -546,6 +640,7 @@ std::string summarize(Module &m, StringRef pkg, double *hashMs = nullptr, bool n
   std::string out;
   raw_string_ostream os(out);
   ModuleSlotTracker mst(&m, /*ShouldInitializeAllMetadata=*/false);
+  auto blocked = homeDependencies(m);
   if (!pkg.empty())
     os << "P\t" << pkg << "\n";
   auto add = [&](GlobalValue &gv) {
@@ -563,14 +658,15 @@ std::string summarize(Module &m, StringRef pkg, double *hashMs = nullptr, bool n
       refsLocal |= r->hasLocalLinkage();
     bool importable = false;
     if (auto *f = dyn_cast<Function>(&gv))
-      importable = !gv.hasLocalLinkage() && !refsLocal && f->hasExternalLinkage() &&
+      importable = !refsLocal && !blocked.contains(f) && f->hasExternalLinkage() &&
                    !f->hasFnAttribute(Attribute::NoInline) &&
                    !f->hasFnAttribute(Attribute::OptimizeNone) &&
                    !f->getFunctionType()->isVarArg() &&
                    f->getInstructionCount() <= kImportLimit;
+    bool copyable = gv.hasLinkOnceLinkage() || gv.hasWeakLinkage();
+    bool homeOnly = copyable && blocked.contains(&gv);
     os << "D\t" << (isa<Function>(gv) ? 'f' : 'v') << (gv.hasLocalLinkage() ? 'l' : 'g')
-       << (importable ? 'i' : '-')
-       << (gv.hasLinkOnceLinkage() || gv.hasWeakLinkage() ? 'o' : '-') << "\t"
+       << (importable ? 'i' : homeOnly ? 'x' : '-') << (copyable ? 'o' : '-') << "\t"
        << qualifyRaw(gv) << "\n";
     if (importable && !noHash) {
       auto h0 = std::chrono::steady_clock::now();
@@ -629,6 +725,8 @@ void loadSummary(StringRef text, unsigned idx, ModuleInfo &info) {
       d.importable = flags[2] == 'i';
       d.copyable = flags.size() > 3 && flags[3] == 'o';
       d.qname = localize(name, idx);
+      if (flags[2] == 'x')
+        info.homeOnly.push_back(d.qname);
       info.defs.push_back(std::move(d));
     } else if (tag == "P") {
       info.pkg = rest.str();
@@ -780,6 +878,31 @@ static std::string nativeKey() {
   return key;
 }
 
+// The default follows the output target, including cross builds.
+bool oneOwnerOn(const CompileOptions &opts, raw_ostream *log = nullptr) {
+  // GPU lowering clones the kernel's callees from this module before
+  // host optimization. Even a noinline helper needs its device body here.
+  if (!opts.gpuArch.empty())
+    return false;
+  const char *v = std::getenv("MARMOT_ONE_OWNER");
+  const bool requested = v && *v ? !strcmp(v, "1") : targetTriple(opts.triple).isOSLinux();
+  if (!requested)
+    return false;
+  // Keep the original definitions when a table depends on object-local
+  // records. Use the same decision for the object key and the election.
+  auto enabled = [](const char *name) {
+    const char *value = std::getenv(name);
+    return value && *value == '1';
+  };
+  if (opts.pclnFragments || enabled("MARMOT_STACKMAPS") || enabled("MARMOT_STACKMAPS_LLVM")) {
+    if (log)
+      *log << "batch: one owner is off because "
+           << (opts.pclnFragments ? "the build requests PC table fragments" : "stack maps are on") << ".\n";
+    return false;
+  }
+  return true;
+}
+
 // Everything besides the module's own text that changes what a cache entry
 // holds.
 std::string fingerprint(const CompileOptions &opts) {
@@ -814,6 +937,7 @@ std::string fingerprint(const CompileOptions &opts) {
         continue;
       os << "|" << e << "=" << v;
     }
+  os << "|oneowner=" << oneOwnerOn(opts);
   // On by default since the perfcmp gate; objects cached before had it off.
   os << "|parkclear=" << marmotParkClearLinked();
   // Split reach is on by default too: objects cached before had it off.
@@ -929,6 +1053,10 @@ std::string importSource(StringRef bitcode, StringRef name, const StringSet<> &i
     return "";
   }
   Module &src = **mOr;
+  // Reducing the bitcode can leave an alias pointing to a declaration.
+  // Use the original module and replace aliases before stripping bodies.
+  if (!src.alias_empty())
+    return "";
   for (Function &f : src)
     if (!f.isDeclaration() && !importable.contains(f.getName()) && !f.hasLinkOnceLinkage() &&
         !f.hasWeakLinkage()) {
@@ -995,6 +1123,18 @@ static bool linkImports(Module &m, const std::map<unsigned, std::set<std::string
     auto src = source(si);
     if (!src)
       return false;
+    if (!src->alias_empty()) {
+      // Aliases have no declaration form. Materialize all users before
+      // replacing the alias, including uses in as yet unread bodies.
+      if (Error e = src->materializeAll()) {
+        es << in << ": " << toString(std::move(e)) << "\n";
+        return false;
+      }
+      for (GlobalAlias &a : make_early_inc_range(src->aliases())) {
+        convertToDeclaration(a);
+        a.eraseFromParent();
+      }
+    }
     for (GlobalVariable &v : src->globals())
       if (const GlobalVariable *t = entryTarget(v)) {
         wanted.push_back(t->getName().str());
@@ -1068,6 +1208,13 @@ bool importBodies(Module &m, const std::map<unsigned, std::set<std::string>> &im
       es << in << ": " << toString(src.takeError()) << "\n";
       return nullptr;
     }
+    // LinkOnlyNeeded can satisfy an existing declaration while importing
+    // an unrelated function. Make linkImports drop these definitions like
+    // other external symbols outside the import list, even on the fallback
+    // path that reads the original bitcode.
+    for (const std::string &name : mods[si].homeOnly)
+      if (auto *gv = (*src)->getNamedValue(name))
+        gv->setLinkage(GlobalValue::ExternalLinkage);
     return std::move(*src);
   });
 }
@@ -1111,6 +1258,100 @@ bool splitNameHashOn() {
   return on;
 }
 
+// The optimizer can discard a linkonce definition. Elect the first group
+// before optimization and make its definition non-discardable, even if only
+// a later group will call it. Import and split both introduce new copies.
+struct OwnerDef {
+  std::string name, contract;
+  bool needsBody = false;
+  enum Role { Unchanged, Owner, Import } role = Unchanged;
+};
+
+std::vector<OwnerDef> ownerDefs(const Module &m) {
+  std::vector<OwnerDef> defs;
+  for (const Function &f : m) {
+    if (f.isDeclarationForLinker() || f.hasLocalLinkage())
+      continue;
+    OwnerDef &d = defs.emplace_back();
+    d.name = f.getName().str();
+    // An empty contract vetoes the name in every group. Never separate
+    // a function from its alias, block addresses or comdat companions.
+    if (!(f.hasLinkOnceODRLinkage() || f.hasWeakODRLinkage()) || !m.alias_empty() ||
+        f.hasComdat() || f.hasSection() || f.hasPersonalityFn() ||
+        llvm::any_of(f, [](const BasicBlock &bb) { return bb.hasAddressTaken(); }))
+      continue;
+    // A direct-only function may disappear from every caller. Forcing
+    // those definitions to survive changes the inliner's cost decisions.
+    d.needsBody = f.hasAddressTaken() || f.hasFnAttribute(Attribute::NoInline);
+    raw_string_ostream os(d.contract);
+    os << f.getCallingConv() << '/' << f.getAddressSpace() << '/' << f.getVisibility()
+       << '/' << f.getDLLStorageClass() << '/' << f.isDSOLocal() << '/';
+    f.getFunctionType()->print(os);
+    f.getAttributes().print(os);
+  }
+  return defs;
+}
+
+struct OwnerPlan {
+  struct Choice {
+    const OwnerDef *first = nullptr;
+    bool repeated = false, excluded = false, needsBody = false;
+  };
+  StringMap<Choice> names;
+
+  // Called in link order. Record the decisions before scheduling by size.
+  void add(const std::vector<OwnerDef> &defs) {
+    for (const OwnerDef &d : defs) {
+      Choice &c = names[d.name];
+      c.needsBody |= d.needsBody;
+      if (!c.first)
+        c.first = &d;
+      else if (d.contract.empty() || d.contract != c.first->contract)
+        c.excluded = true;
+      else
+        c.repeated = true;
+    }
+  }
+
+  // Only local decisions affect the object. A third copy in another group
+  // does not invalidate either the winner or an existing importer.
+  std::string assign(StringRef base, std::vector<OwnerDef> &defs) const {
+    std::string k = base.str();
+    raw_string_ostream os(k);
+    for (OwnerDef &d : defs) {
+      const Choice &c = names.find(d.name)->second;
+      if (c.repeated && !c.excluded && c.needsBody) {
+        d.role = &d == c.first ? OwnerDef::Owner : OwnerDef::Import;
+        os << (d.role == OwnerDef::Owner ? 'W' : 'I') << d.name.size() << ':' << d.name;
+      }
+    }
+    return hashHex(k);
+  }
+
+  static void apply(Module &m, const std::vector<OwnerDef> &defs) {
+    for (const OwnerDef &d : defs) {
+      if (d.role == OwnerDef::Unchanged)
+        continue;
+      Function &f = *m.getFunction(d.name);
+      if (d.role == OwnerDef::Owner) {
+        f.setLinkage(GlobalValue::WeakODRLinkage);
+        continue;
+      }
+      // Wrappers referenced only from constant tables (notably reflectcall)
+      // have no direct call to inline. Keep the declaration's own attributes.
+      // Size alone cannot rule out inlining.
+      bool tableOnly = llvm::all_of(f.users(), [](const User *u) {
+        return isa<Constant>(u) && !isa<ConstantExpr>(u);
+      });
+      if (f.hasFnAttribute(Attribute::NoInline) ||
+          (tableOnly && !f.hasFnAttribute(Attribute::AlwaysInline)))
+        f.deleteBody();
+      else
+        f.setLinkage(GlobalValue::AvailableExternallyLinkage);
+    }
+  }
+};
+
 // byCalls (-split-adapt): functions are grouped by call graph instead of by
 // name hash (clusterByCalls), so a caller and the callees the inliner would
 // take stay in one group.
@@ -1120,7 +1361,8 @@ bool splitNameHashOn() {
 // copied in from other groups as available_externally.
 std::vector<std::string> splitModule(Module &m, unsigned k, StringRef fallback, bool byCalls = false,
                                      StringRef pkg = "",
-                                     std::vector<unsigned long long> *groupCopies = nullptr) {
+                                     std::vector<unsigned long long> *groupCopies = nullptr,
+                                     std::vector<std::vector<OwnerDef>> *owners = nullptr) {
   // Stable suffix: the smallest strong external definition of the module
   // (a symbol only this module defines).
   std::string anchor;
@@ -1585,6 +1827,8 @@ std::vector<std::string> splitModule(Module &m, unsigned k, StringRef fallback, 
         if (!t || t->isDeclaration())
           v.setMetadata(LLVMContext::MD_associated, nullptr);
       }
+    if (owners)
+      owners->push_back(ownerDefs(*part));
     part->setModuleIdentifier("");
     part->setSourceFileName("");
     raw_string_ostream os(out[g]);
@@ -2024,8 +2268,11 @@ static bool importInstances(Module &main, std::unique_ptr<Module> src,
   }
   if (imports.empty())
     return true;
+  // Paired imports have no summary to exclude alias-dependent helpers.
+  if (!src->alias_empty())
+    return true;
   for (GlobalVariable &v : src->globals())
-    if (v.hasLocalLinkage() && !v.isConstant())
+    if (needsHomeStorage(v))
       return true;
   return linkImports(main, imports, es, in, [&](unsigned) { return std::move(src); });
 }
@@ -2931,8 +3178,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
   // Dev mode: every module on its own, plus available_externally copies of
   // small functions from other modules of the same Go package (the frontend
   // splits a package into one module per source file). The object's cache key
-  // includes the bodies of what it imports, so an edit elsewhere in the
-  // package recompiles a module only if a body it inlines changed.
+  // includes requested bodies and sources of incidental weak definitions.
   if (!wpo) {
     std::vector<std::map<unsigned, std::set<std::string>>> imports(mods.size());
     std::vector<std::string> importKey(mods.size());
@@ -2975,6 +3221,12 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
         }
         for (auto &[n, h] : taken)
           importKey[i] += n + "=" + h + "\n";
+        // LinkOnlyNeeded can also resolve a declaration in the caller
+        // with a weak or linkonce definition. Its body and dependencies
+        // (including a change to home-only) have no requested body hash.
+        for (const auto &[si, names] : imports[i])
+          if (llvm::any_of(mods[si].defs, [](const Def &d) { return d.copyable; }))
+            importKey[i] += "source:" + mods[si].keyB + "\n";
       }
     }
     // Groups of split modules still to compile: (job, group, bitcode, key).
@@ -3531,6 +3783,8 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     return unsigned(std::clamp<uint64_t>(est, std::min(2000u, opts.splitInstrs), opts.splitInstrs));
   };
 
+  const bool oneOwner = opts.emit == Emit::Obj && opts.optLevel != '0' &&
+                        oneOwnerOn(opts, opts.timePhases ? &errs : nullptr);
   // Phase 3, largest live code first.
   std::stable_sort(order.begin(), order.end(), [&](unsigned a, unsigned b) {
     return mods[a].bitcode.size() > mods[b].bitcode.size();
@@ -3546,8 +3800,92 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     std::string bitcode, key;
     bool rtLinked = false; // the runtime bitcode is linked in already (-split-adapt)
     unsigned long long grpCopies = 0; // MARMOT_MEMLOG: instructions copied from other groups
+    std::vector<OwnerDef> defs;
+    uint64_t offset = 0, stored = 0;
+    uint64_t size() const { return stored ? stored : bitcode.size(); }
+
+    Expected<std::unique_ptr<Module>> read(int fd, StringRef name, LLVMContext &ctx) const {
+      if (!stored)
+        return parseBitcodeFile(MemoryBufferRef(bitcode, name), ctx);
+      auto slice = MemoryBuffer::getOpenFileSlice(fd, name, stored, offset);
+      if (!slice)
+        return errorCodeToError(slice.getError());
+      return parseBitcodeFile((*slice)->getMemBufferRef(), ctx);
+    }
+
+    // Cache the inputs to the election, never its outcome. A nearby edit
+    // can change the owner without changing this module's imports or split.
+    // All fields are length-prefixed, including bitcode and LLVM names.
+    void save(raw_ostream &os) const {
+      auto field = [&](StringRef s) { os << s.size() << ':' << s; };
+      os << (rtLinked ? '1' : '0');
+      field(key);
+      field(bitcode);
+      os << defs.size() << ':';
+      for (const OwnerDef &d : defs) {
+        os << (d.needsBody ? '1' : '0');
+        field(d.name);
+        field(d.contract);
+      }
+    }
+    bool load(StringRef &in) {
+      auto count = [&](size_t &n) {
+        return !in.consumeInteger(10, n) && in.consume_front(":") && n <= in.size();
+      };
+      auto field = [&](std::string &s) {
+        size_t n;
+        if (!count(n))
+          return false;
+        s = in.take_front(n).str();
+        in = in.drop_front(n);
+        return true;
+      };
+      rtLinked = in.consume_front("1");
+      size_t n;
+      if ((!rtLinked && !in.consume_front("0")) || !field(key) || !field(bitcode) || !count(n))
+        return false;
+      for (size_t i = 0; i < n; ++i) {
+        OwnerDef &d = defs.emplace_back();
+        d.needsBody = in.consume_front("1");
+        if ((!d.needsBody && !in.consume_front("0")) || !field(d.name) || !field(d.contract))
+          return false;
+      }
+      return true;
+    }
   };
   std::vector<Group> groups;
+  // Only the names and contracts need to wait in memory for the election.
+  // One unlinked scratch file holds the bitcode, including in uncached
+  // builds. Keep it independent of cache eviction. Writes run under mu,
+  // then workers read disjoint slices only on object misses.
+  int pendingFD = -1;
+  std::unique_ptr<raw_fd_ostream> pending;
+  if (oneOwner && !jobs.empty()) {
+    SmallString<256> model(cacheDir.empty() ? sys::path::parent_path(jobs.front().out)
+                                            : StringRef(cacheDir));
+    sys::path::append(model, "wpo-%%%%%%");
+    SmallString<256> path;
+    if (!sys::fs::createUniqueFile(model, pendingFD, path, sys::fs::OF_None, 0600)) {
+      pending = std::make_unique<raw_fd_ostream>(pendingFD, true, true);
+      sys::fs::remove(path);
+    }
+  }
+  bool canStore = bool(pending);
+  auto enqueue = [&](Group &g) {
+    if (canStore) {
+      g.offset = pending->tell();
+      *pending << g.bitcode;
+      if (!pending->has_error()) {
+        g.stored = g.bitcode.size();
+        std::string().swap(g.bitcode);
+      } else {
+        // Keep this and subsequent groups in memory on a short write.
+        pending->clear_error();
+        canStore = false;
+      }
+    }
+    groups.push_back(std::move(g));
+  };
   auto partPath = [&](unsigned i, unsigned g) {
     return g == 0 ? jobs[i].out : jobs[i].out + "." + std::to_string(g) + ".o";
   };
@@ -3567,6 +3905,8 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     // The key: this module's bitcode, which of its definitions are live, what
     // it internalizes, and the bitcode of every module it imports from.
     std::string key;
+    // With one owner, even cached groups participate in the election.
+    // Object lookup waits until we know which names this group owns.
     if (cacheObjects) {
       // Whole-program data enters only as far as this module reads it
       // (objKeyFacts): one hash of the whole program here made every module
@@ -3593,7 +3933,32 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
         k += "\n";
       }
       key = hashHex(k);
-      if (auto obj = cache.get(key, "o")) {
+      if (oneOwner) {
+        if (auto saved = cache.getPrepared(key)) {
+          StringRef in = *saved;
+          std::vector<Group> ready;
+          while (!in.empty()) {
+            Group g{i, unsigned(ready.size()), {}, {}, false, 0, {}};
+            if (!g.load(in)) {
+              ready.clear();
+              break;
+            }
+            ready.push_back(std::move(g));
+          }
+          if (!ready.empty()) {
+            std::lock_guard<std::mutex> lock(mu);
+            if (ready.size() > 1) {
+              ++stats.splitModules;
+              stats.groups += ready.size();
+            }
+            for (Group &g : ready)
+              enqueue(g);
+            internalized += internal[i].size();
+            t.link += msSince(t0);
+            return;
+          }
+        }
+      } else if (auto obj = cache.get(key, "o")) {
         if (!writeFile(info.job.out, *obj))
           es << info.job.out << ": cannot write\n";
         fragment(info.job.out, *obj, key);
@@ -3602,7 +3967,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
         return;
       }
       // A split module whose groups are all cached.
-      if (auto list = opts.splitInstrs ? cache.get(key, "parts") : std::nullopt) {
+      if (auto list = !oneOwner && opts.splitInstrs ? cache.get(key, "parts") : std::nullopt) {
         SmallVector<StringRef, 16> keys;
         StringRef(*list).split(keys, '\n', -1, false);
         std::vector<std::string> objs;
@@ -3814,23 +4179,58 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
         unsigned half = std::max(1u, limit / 2);
         unsigned k = std::min({16u, nfuncs, (n + half - 1) / half});
         std::vector<unsigned long long> grp;
-        auto bcs = splitModule(*m, k, info.keyB, adaptBytes != 0, info.pkg, memLog ? &grp : nullptr);
+        std::vector<std::vector<OwnerDef>> defs;
+        auto bcs = splitModule(*m, k, info.keyB, adaptBytes != 0, info.pkg,
+                               memLog ? &grp : nullptr, oneOwner ? &defs : nullptr);
         std::string list;
-        std::lock_guard<std::mutex> lock(mu);
+        raw_string_ostream os(list);
+        std::vector<Group> ready;
         for (unsigned g = 0; g < k; ++g) {
           std::string gk = hashHex(fp + "|wpo-group|" + bcs[g]);
-          list += gk + "\n";
-          groups.push_back({i, g, std::move(bcs[g]), gk, rtLinked, g < grp.size() ? grp[g] : 0});
+          ready.push_back({i, g, std::move(bcs[g]), gk, rtLinked, g < grp.size() ? grp[g] : 0, {}});
+          if (oneOwner) {
+            ready.back().defs = std::move(defs[g]);
+            if (cacheObjects)
+              ready.back().save(os);
+          } else {
+            os << gk << "\n";
+          }
         }
+        if (cacheObjects && !key.empty()) {
+          if (oneOwner)
+            cache.putPrepared(key, list);
+          else
+            cache.put(key, "parts", list);
+        }
+        std::lock_guard<std::mutex> lock(mu);
+        for (Group &g : ready)
+          enqueue(g);
         ++stats.splitModules;
         stats.groups += k;
-        if (cacheObjects && !key.empty())
-          cache.put(key, "parts", list);
         t.detail.split += msSince(tSplit);
         t.link += msSince(t0);
         return;
       }
       t.detail.split += msSince(tSplit);
+    }
+    if (oneOwner) {
+      // An unsplit module also competes with copies in split groups.
+      Group g{i, 0, {}, {}, false, 0, ownerDefs(*m)};
+      {
+        raw_string_ostream os(g.bitcode);
+        WriteBitcodeToFile(*m, os);
+      }
+      g.key = hashHex(fp + "|wpo-single|" + g.bitcode);
+      if (cacheObjects) {
+        std::string data;
+        raw_string_ostream saved(data);
+        g.save(saved);
+        cache.putPrepared(key, data);
+      }
+      std::lock_guard<std::mutex> lock(mu);
+      enqueue(g);
+      t.link += msSince(t0);
+      return;
     }
     t.link += msSince(t0);
     if (!optimizeAndEmit(*m, *tm, info.job.in, info.job.out, opts, t, es))
@@ -3844,10 +4244,20 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
   });
   // D: the groups, largest first, on all threads.
   if (!groups.empty()) {
+    if (oneOwner) {
+      OwnerPlan plan;
+      llvm::sort(groups, [](const Group &a, const Group &b) {
+        return std::tie(a.job, a.index) < std::tie(b.job, b.index);
+      });
+      for (const Group &g : groups)
+        plan.add(g.defs);
+      for (Group &g : groups)
+        g.key = plan.assign(g.key, g.defs);
+    }
     CompileOptions noRt = opts; // for groups with the runtime linked in
     noRt.rtBitcode = nullptr;
     llvm::stable_sort(groups, [](const Group &a, const Group &b) {
-      return a.bitcode.size() > b.bitcode.size();
+      return a.size() > b.size();
     });
     std::vector<unsigned> nparts(jobs.size(), 0);
     for (const Group &g : groups)
@@ -3858,7 +4268,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
         // A group weighs its bitcode (with the declarations and imported
         // bodies it carries): on tuios a group of 12 MB of bitcode used
         // about 330 MB compiling, 27 times, close to the 30 of text.
-        uint64_t gn = gp->bitcode.size();
+        uint64_t gn = gp->size();
         admitWait(gn);
         std::string name = jobs[gp->job].in + "#" + std::to_string(gp->index);
         watchdogBegin(name);
@@ -3880,16 +4290,20 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
           auto tm = createTargetMachine(opts, err);
           LLVMContext ctx;
           auto tLoad = std::chrono::steady_clock::now();
-          auto mOr = parseBitcodeFile(MemoryBufferRef(gp->bitcode, name), ctx);
+          auto mOr = gp->read(pendingFD, name, ctx);
           t.detail.load += msSince(tLoad);
           if (!tm || !mOr) {
             es << name << ": " << (tm ? toString(mOr.takeError()) : err) << "\n";
-          } else if (optimizeAndEmit(**mOr, *tm, name, out, gp->rtLinked ? noRt : opts, t, es)) {
-            ++stats.compiled;
-            if (auto obj = MemoryBuffer::getFile(out, false, false)) {
-              if (cacheObjects)
-                cache.put(gp->key, "o", (*obj)->getBuffer());
-              fragment(out, (*obj)->getBuffer(), gp->key);
+          } else {
+            if (oneOwner)
+              OwnerPlan::apply(**mOr, gp->defs);
+            if (optimizeAndEmit(**mOr, *tm, name, out, gp->rtLinked ? noRt : opts, t, es)) {
+              ++stats.compiled;
+              if (auto obj = MemoryBuffer::getFile(out, false, false)) {
+                if (cacheObjects)
+                  cache.put(gp->key, "o", (*obj)->getBuffer());
+                fragment(out, (*obj)->getBuffer(), gp->key);
+              }
             }
           }
         }
@@ -3901,7 +4315,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
             *memLog << format("memlog group %u.%u text %.1f mem %llu admitted %.1f bitcode %.1f start %.0f wall %.0f"
                               " cpu %.0f opt %.0f codegen %.0f heap %llu held %llu load %.0f own %llu imp %llu grp %llu rt %llu\n",
                               gp->job, gp->index, gn / 1e6, (unsigned long long)(processMemory() >> 20),
-                              admitted / 1e6, gp->bitcode.size() / 1e6, gStart, msSince(logStart) - gStart,
+                              admitted / 1e6, gn / 1e6, gStart, msSince(logStart) - gStart,
                               threadCpuMs() - gCpu0, t.opt, t.codegen, (unsigned long long)(inUse >> 20),
                               (unsigned long long)(held >> 20), t.detail.load, t.detail.own,
                               t.detail.imp - std::min(t.detail.imp, gp->grpCopies), gp->grpCopies,
@@ -3913,7 +4327,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
       });
     pool.wait();
     for (unsigned i = 0; i < jobs.size(); ++i)
-      if (nparts[i]) {
+      if (nparts[i] && (!oneOwner || nparts[i] > 1)) {
         std::string msgs;
         raw_string_ostream es(msgs);
         writeParts(i, nparts[i], es);
