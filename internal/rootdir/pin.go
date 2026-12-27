@@ -23,11 +23,12 @@ const pinsDir = ".pins" // under the cache: one directory per running build
 
 // Pins is the pin directory of one build.
 type Pins struct {
-	root string
-	once sync.Once
-	dir  string
-	err  error
-	mu   sync.Mutex
+	root     string
+	once     sync.Once
+	dir      string
+	err      error
+	mu       sync.Mutex
+	sequence int
 	// Counts by kind, for -v: link, copy, miss; New: entries this build
 	// wrote and pinned (Keep).
 	Links, Copies, Misses, New int
@@ -57,21 +58,15 @@ func (ps *Pins) Pin(p string) (string, bool) {
 		ps.count(&ps.Misses)
 		return "", false
 	}
-	dst := filepath.Join(dir, filepath.Base(p))
 	if f, err := os.OpenFile(filepath.Join(CacheDir(ps.root), ".trim.lock"), os.O_RDWR|os.O_CREATE, 0o666); err == nil {
 		defer func() { _ = f.Close() }() // the lock file holds nothing
 		if lockShared(f) {
 			defer unlockFile(f)
 		}
 	}
-	_ = os.Remove(dst) // a pin of an earlier lookup in this build
 	Touch(p)
-	if os.Link(p, dst) == nil {
-		ps.count(&ps.Links)
-	} else if copyFile(p, dst) == nil {
-		ps.count(&ps.Copies)
-	} else {
-		ps.count(&ps.Misses)
+	dst, ok := ps.hold(p, dir, false)
+	if !ok {
 		return "", false
 	}
 	if PinHook != nil {
@@ -89,14 +84,45 @@ func (ps *Pins) Keep(p string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	dst := filepath.Join(dir, filepath.Base(p))
-	_ = os.Remove(dst) // a pin of an earlier lookup in this build
-	if os.Link(p, dst) != nil && copyFile(p, dst) != nil {
+	dst, ok := ps.hold(p, dir, true)
+	if !ok {
 		return "", false
 	}
-	ps.count(&ps.New)
 	if PinHook != nil {
 		PinHook(p)
+	}
+	return dst, true
+}
+
+// The backend may still be reading an earlier pin of the same entry.
+// Reserve the basename for the first pin (the paired importer opens it
+// by name). Give later lookups their own paths, even when the entry was
+// replaced, and never rename a fallback copy over an existing pin.
+func (ps *Pins) hold(p, dir string, fresh bool) (string, bool) {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	dst := filepath.Join(dir, filepath.Base(p))
+	linked := os.Link(p, dst) == nil
+	if !linked {
+		if _, err := os.Lstat(dst); !os.IsNotExist(err) {
+			ps.sequence++
+			dst = filepath.Join(dir, fmt.Sprintf(".%d-%s", ps.sequence, filepath.Base(p)))
+			linked = os.Link(p, dst) == nil
+		}
+	}
+	if !linked && copyFile(p, dst) != nil {
+		if !fresh {
+			ps.Misses++
+		}
+		return "", false
+	}
+	switch {
+	case fresh:
+		ps.New++
+	case linked:
+		ps.Links++
+	default:
+		ps.Copies++
 	}
 	return dst, true
 }

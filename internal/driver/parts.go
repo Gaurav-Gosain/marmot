@@ -332,8 +332,17 @@ func (b *build) cachedParts(k string) (paths []string, esc string, instanceKey s
 
 // A stale part accompanied by its own valid check file must still match
 // the content key recorded in the package header.
-func (b *build) cachedInstance(key string) (string, bool) {
+func (b *build) cachedInstance(key string) (verified string, valid bool) {
 	path, ok := b.cachedModule(key)
+	// A rejected lookup owns a private pin that no reader has seen.
+	// Leave the canonical basename free for a repaired entry.
+	if path != "" && b.pins != nil && cacheChaos != "nopin" {
+		defer func() {
+			if !valid {
+				_ = os.Remove(path)
+			}
+		}()
+	}
 	if !ok {
 		return "", false
 	}
