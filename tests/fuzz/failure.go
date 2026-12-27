@@ -270,7 +270,11 @@ func reduce(src string, modes []mode, first comparison, check func(context.Conte
 	ctx, cancel := context.WithTimeout(context.Background(), *flTime)
 	// The label probe is a candidate too. Charge it to the same
 	// budget and run the type check before starting either compiler.
-	labeled := labelPrints(src, first.id.category)
+	labeled, ambiguous := labelPrints(src, first.id.category)
+	// One print is unambiguous unless its loop key identifies the observation.
+	if first.id.marked() || !ambiguous {
+		labeled = ""
+	}
 	target := first
 	original := src
 	src, note := shrink(ctx, src, labeled, *flLimit, func(s string) bool {
@@ -285,16 +289,14 @@ func reduce(src string, modes []mode, first comparison, check func(context.Conte
 		return target.sameFailure(project(check(ctx, s, failed)))
 	})
 	cancel()
-	// The deadline may have interrupted the probe.
-	if src == original {
-		target = first
-	}
-	if labeled != original {
-		if target.id != first.id {
-			log += "The reducer added labels to the failing output stream.\n"
-		} else {
-			log += "The reducer could not confirm a label for this failure. It uses the original output.\n"
+	if labeled != "" {
+		// This also covers a probe skipped by the type check or deadline,
+		// and a replay whose source already contains unrelated markers.
+		if src == original {
+			log += "The reducer could not identify the failing print. It kept the original program.\n"
+			return original, comparison{shrinkLog: log}, note + " (ambiguous print site, kept the original program)"
 		}
+		log += "The reducer added labels to the failing output stream.\n"
 	}
 	replay := check(context.Background(), src, modes)
 	replay.shrinkLog = log

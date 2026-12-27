@@ -37,7 +37,7 @@ func observation(line string) (string, string) {
 // Require the original identity even after labeling, including the
 // differing field. An unrelated mismatch on the same stream is not enough.
 func labeledMatch(first, probe comparison) bool {
-	if probe.id.wantLabel == "" && probe.id.gotLabel == "" {
+	if !probe.id.marked() {
 		return false
 	}
 	for _, pair := range [][2]outcome{{first.want, probe.want}, {first.got, probe.got}} {
@@ -50,16 +50,24 @@ func labeledMatch(first, probe comparison) bool {
 	return first.sameFailure(probe)
 }
 
-// Add markers only to unlabeled prints on the differing stream. Insert
-// text without reformatting: some generated calls observe their line.
-func labelPrints(src, stream string) string {
-	if stream != "stdout" && stream != "stderr" || marker.MatchString(src) {
-		return src
+// Each nonempty side of the differing line must identify its print.
+// One side can be absent when a compiler dropped a line.
+func (id failureID) marked() bool {
+	return (id.wantLabel != "" || id.gotLabel != "") &&
+		(id.want == "" || id.wantLabel != "") && (id.got == "" || id.gotLabel != "")
+}
+
+// Count all print sites on the differing stream, even when the return
+// values prevent instrumentation. A leading string can occur at many sites.
+// Insert text without reformatting: some generated calls observe their line.
+func labelPrints(src, stream string) (string, bool) {
+	if stream != "stdout" && stream != "stderr" {
+		return src, false
 	}
 	set := token.NewFileSet()
 	file, err := parser.ParseFile(set, "p.go", src, parser.SkipObjectResolution)
 	if err != nil {
-		return src
+		return src, false
 	}
 	type insertion struct {
 		at, skip int
@@ -69,18 +77,23 @@ func labelPrints(src, stream string) string {
 	insert := func(pos token.Pos, text string) {
 		add = append(add, insertion{set.File(pos).Offset(pos), 0, text})
 	}
+	sites, keyed := 0, false
+	alreadyMarked := marker.MatchString(src)
+	discarded := make(map[*ast.CallExpr]bool)
 	for n := range ast.Preorder(file) {
-		// A marker changes the byte count returned by fmt.Print*.
-		var call *ast.CallExpr
+		// Parents appear before their calls. A marker changes the byte
+		// count returned by fmt.Print*, so only edit discarded calls.
 		switch stmt := n.(type) {
 		case *ast.ExprStmt:
-			call, _ = ast.Unparen(stmt.X).(*ast.CallExpr)
+			call, _ := ast.Unparen(stmt.X).(*ast.CallExpr)
+			discarded[call] = true
 		case *ast.DeferStmt:
-			call = stmt.Call
+			discarded[stmt.Call] = true
 		case *ast.GoStmt:
-			call = stmt.Call
+			discarded[stmt.Call] = true
 		}
-		if call == nil {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
 			continue
 		}
 		var name string
@@ -104,6 +117,10 @@ func labelPrints(src, stream string) string {
 		default:
 			continue
 		}
+		sites++
+		if alreadyMarked || !discarded[call] || call.Ellipsis.IsValid() {
+			continue
+		}
 		label := fmt.Sprintf("__fuzz%d", call.Pos())
 		if len(call.Args) == 2 {
 			// The generated map loop emits println(k, m[k]).
@@ -112,19 +129,17 @@ func labelPrints(src, stream string) string {
 			if ok && subscript {
 				if id, ok := index.Index.(*ast.Ident); ok && id.Name == key.Name {
 					label += "key"
+					keyed = true
 				}
 			}
 		}
 		label += "__"
-		if len(call.Args) > 0 {
-			if lit, ok := call.Args[0].(*ast.BasicLit); ok && lit.Kind == token.STRING {
-				if name == "printf" {
+		if name == "printf" {
+			if len(call.Args) > 0 {
+				if lit, ok := call.Args[0].(*ast.BasicLit); ok && lit.Kind == token.STRING {
 					insert(lit.Pos()+1, label+" ")
 				}
-				continue // a leading string is already a label
 			}
-		}
-		if name == "printf" {
 			continue
 		}
 		if stream == "stdout" && len(call.Args) == 1 {
@@ -156,5 +171,5 @@ func labelPrints(src, stream string) string {
 		last = a.at + a.skip
 	}
 	b.WriteString(src[last:])
-	return b.String()
+	return b.String(), sites > 1 || keyed
 }

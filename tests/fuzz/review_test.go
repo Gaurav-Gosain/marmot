@@ -166,8 +166,9 @@ func TestLabelFallback(t *testing.T) {
 		}
 		return first
 	})
-	if got == pairSource || strings.Contains(got, "__fuzz") || note != "" || !strings.Contains(string(failLog(1, "", first, replay)), "original output") {
-		t.Errorf("expected a logged fallback: %q, %q", got, note)
+	if got != pairSource || replay.reproduced || !strings.Contains(note, "ambiguous") ||
+		!strings.Contains(string(failLog(1, "", first, replay)), "kept the original program") {
+		t.Errorf("expected the original after an ambiguous probe: %q, %q", got, note)
 	}
 }
 
@@ -178,8 +179,8 @@ func main() {
 	n, _ := fmt.Println(0)
 	fmt.Println(10+2/n)
 }`
-	copy := labelPrints(src, "stdout")
-	if !strings.Contains(copy, "n, _ := fmt.Println(0)") || !marker.MatchString(copy) {
+	copy, ambiguous := labelPrints(src, "stdout")
+	if !ambiguous || !strings.Contains(copy, "n, _ := fmt.Println(0)") || !marker.MatchString(copy) {
 		t.Errorf("unexpected labels: %s", copy)
 	}
 	first := stdoutDiff("10\n20\n", "11\n20\n")
@@ -221,5 +222,56 @@ func TestRaceSurroundings(t *testing.T) {
 	report := one + "Previous write at 0x1:\n  main.b()\n" + end
 	if runtimeExit("before\n" + report + "after\n").sameFailure(runtimeExit("before\n" + report + "changed\n")) {
 		t.Error("lost ordinary output on exit")
+	}
+}
+
+// Deferred output follows the ordinary print even though its call appears
+// first in the source. Both observations have the same normalized text.
+func TestRepeatedPrintSites(t *testing.T) {
+	const src = `package main
+func main() {
+	defer println("gen", 21, 4)
+	println("gen", 11, 2)
+}
+`
+	modes, _ := parseModes("dev,release")
+	call := regexp.MustCompile(`println\((?:"(__fuzz[0-9]+__)", )?"gen", (11|21), (2|4)\)`)
+	check := func(_ context.Context, s string, _ []mode) comparison {
+		var want, got string
+		for _, match := range call.FindAllStringSubmatch(s, -1) {
+			prefix := "gen "
+			if match[1] != "" {
+				prefix = match[1] + " " + prefix
+			}
+			want = prefix + match[2] + " " + match[3] + "\n" + want
+			got = prefix + "12 " + match[3] + "\n" + got
+		}
+		return stderrDiff(want, got).inMode(modes[1], interpResult{})
+	}
+	first := check(t.Context(), src, modes)
+	got, replay, note := reduce(src, modes, first, check)
+	if !replay.reproduced || !strings.Contains(got, `"gen", 11, 2`) || strings.Contains(got, "defer") || !replay.id.marked() {
+		t.Fatalf("reduced the wrong print: %q\n%s", note, got)
+	}
+}
+
+func TestAmbiguousUsedPrints(t *testing.T) {
+	const src = `package main
+import "fmt"
+func main() {
+	_, _ = fmt.Println("gen", 11)
+	_, _ = fmt.Println("gen", 21)
+}
+`
+	modes, _ := parseModes("dev")
+	first := stdoutDiff("gen 11", "gen 12").inMode(modes[0], interpResult{})
+	got, replay, note := reduce(src, modes, first, func(_ context.Context, s string, _ []mode) comparison {
+		if s != src {
+			t.Fatalf("tried to reduce an unidentified print: %s", s)
+		}
+		return first
+	})
+	if got != src || replay.reproduced || !strings.Contains(note, "ambiguous") {
+		t.Fatalf("expected a warning and the original, got %q, %s", note, got)
 	}
 }

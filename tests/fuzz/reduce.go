@@ -135,8 +135,9 @@ func shrink(ctx context.Context, src, labeled string, limit int, check func(stri
 		best = next
 		return true
 	}
-	if labeled != "" && labeled != src {
-		try(labeled)
+	// Never try unmarked deletions after a required probe fails.
+	if labeled != "" && !try(labeled) {
+		return src, ""
 	}
 	shrinkLines(best.src, try, stopped)
 	for !stopped() && best.step(func(s string) bool { return stopped() || try(s) }) {

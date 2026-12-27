@@ -29,8 +29,9 @@ func main(){
 	cfg := gotypes.Config{Importer: importer.ForCompiler(set, "source", nil)}
 	for _, src := range []string{mixed, program(4251)} {
 		for _, stream := range []string{"stdout", "stderr"} {
-			copy := labelPrints(src, stream)
-			if strings.Count(copy, "\n") != strings.Count(src, "\n") || strings.Contains(src, "__fuzz") || labelPrints(copy, stream) != copy {
+			copy, ambiguous := labelPrints(src, stream)
+			again, _ := labelPrints(copy, stream)
+			if strings.Count(copy, "\n") != strings.Count(src, "\n") || strings.Contains(src, "__fuzz") || again != copy {
 				t.Fatalf("changed lines or repeated markers for %s", stream)
 			}
 			seen := map[string]bool{}
@@ -41,7 +42,7 @@ func main(){
 				}
 				seen[label] = true
 			}
-			if src == mixed && len(seen) != map[string]int{"stdout": 4, "stderr": 3}[stream] {
+			if src == mixed && (!ambiguous || len(seen) != map[string]int{"stdout": 4, "stderr": 3}[stream]) {
 				t.Fatalf("missing %s labels:\n%s", stream, copy)
 			}
 			file, err := parser.ParseFile(set, "p.go", copy, parser.SkipObjectResolution)
