@@ -27,8 +27,15 @@ import (
 // package's tags depend on its imports' tags, so they are done in
 // dependency order: computed for the packages loaded from source, read from
 // the cache for the others (none when absent: their callees then escape).
-// The cache key is the package's export key and its imports' tag hashes. The
+// The cache key is the package's export key and its imports' hashes. The
 // hashes go into the module keys of importers (packageKeys).
+//
+// A hash covers the tags of the package and of everything it depends on. An
+// importer compiles bodies of packages it does not import: an instance of
+// g.F calls what g calls. g has no tag for a generic function, so with the
+// direct imports' tags alone the importer kept code that puts a value on
+// the stack after the function it reaches through g began to keep the
+// pointer.
 func (b *build) escapeTags(lp *loader.Program, cg *codegen.Program, pkgs []*ssa.Package) {
 	if !b.incr || !codegen.EscTagsOn() {
 		return
@@ -42,6 +49,7 @@ func (b *build) escapeTags(lp *loader.Program, cg *codegen.Program, pkgs []*ssa.
 		index[sp.Pkg.Path()] = i
 	}
 	tags := make([]codegen.EscTags, len(pkgs))
+	sums := make([]string, len(pkgs)) // per package: its tags and those of all it depends on
 	done := make([]chan struct{}, len(pkgs))
 	for i := range done {
 		done[i] = make(chan struct{})
@@ -61,7 +69,9 @@ func (b *build) escapeTags(lp *loader.Program, cg *codegen.Program, pkgs []*ssa.
 			}
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			tags[i] = b.packageTags(lp, cg, pkgs[i], byPath, depTagsSig(imports, index, tags))
+			deps := depTagsSig(imports, index, sums)
+			tags[i] = b.packageTags(lp, cg, pkgs[i], byPath, deps)
+			sums[i] = tags[i].Hash() + "-" + deps
 			cg.AddImportTags(pkgs[i], tags[i])
 		})
 	}
@@ -70,7 +80,7 @@ func (b *build) escapeTags(lp *loader.Program, cg *codegen.Program, pkgs []*ssa.
 	b.escHash = make(map[string]string, len(pkgs))
 	for i, sp := range pkgs {
 		byPkg[sp] = tags[i]
-		b.escHash[sp.Pkg.Path()] = tags[i].Hash()
+		b.escHash[sp.Pkg.Path()] = sums[i]
 	}
 	cg.SetImportTags(byPkg)
 }
@@ -95,13 +105,14 @@ func importPaths(sp *ssa.Package, byPath map[string]*packages.Package) []string 
 	return out
 }
 
-// depTagsSig is the part of a package's tag cache key that comes from the
-// tags of its imports (tags[index[path]], done).
-func depTagsSig(imports []string, index map[string]int, tags []codegen.EscTags) string {
+// depTagsSig is the part of a package's tag cache key that comes from its
+// imports: their hashes (sums[index[path]], done), which cover the packages
+// below them too.
+func depTagsSig(imports []string, index map[string]int, sums []string) string {
 	slices.Sort(imports)
 	h := sha256.New()
 	for _, path := range imports {
-		fmt.Fprintf(h, "%s=%s\n", path, tags[index[path]].Hash())
+		fmt.Fprintf(h, "%s=%s\n", path, sums[index[path]])
 	}
 	return hex.EncodeToString(h.Sum(nil))[:24]
 }
@@ -117,7 +128,10 @@ func (b *build) packageTags(lp *loader.Program, cg *codegen.Program, sp *ssa.Pac
 		}
 		return nil
 	}
-	key := ip.Key + "-" + deps
+	// ip.Key covers the package's own files and its imports' API. ModBase
+	// adds the generic bodies of its dependencies: the instances the package
+	// compiles from them decide its tags too.
+	key := ip.Key + "-" + ip.ModBase + "-" + deps
 	file := b.escTagsPath(key)
 	if !ip.FromSource {
 		// A missing or damaged entry (rootdir.ReadEntry checks it) is a
