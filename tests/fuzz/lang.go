@@ -7,6 +7,10 @@ func (g *gen) langCalls() {
 	g.emit(`println("lang-shapes", langShapes(int64(%s)))`, g.anyVar())
 	g.emit(`println("lang-promoted", langPromoted(int64(%s)))`, g.anyVar())
 	g.emit(`println("lang-loop", langLoop(int64(%s)))`, g.anyVar())
+	g.emit(`println("lang-order", langOrder(int64(%s)))`, g.anyVar())
+	g.emit(`println("lang-compare", langCompare(int64(%s)))`, g.anyVar())
+	g.emit(`println("lang-overlap", langOverlap(int64(%s)))`, g.anyVar())
+	g.emit(`println("lang-select", langSelect(int64(%s)))`, g.anyVar())
 	for exit, label := range []string{"continue", "break", "return", "goto", "inner", "exhaust"} {
 		g.emit(`println("lang-range-%s", langRange(int64(%s), %d))`, label, g.anyVar(), exit)
 	}

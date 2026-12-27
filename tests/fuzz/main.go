@@ -410,6 +410,10 @@ func program(seed int64) string {
 		g.langAlias()
 		g.langPromoted()
 		g.langLoopCells()
+		g.langOrder()
+		g.langCompare()
+		g.langOverlap()
+		g.langSelect()
 	}
 	g.emit("func main() {")
 	g.ind = 1
