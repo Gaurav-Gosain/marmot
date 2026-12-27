@@ -27,6 +27,8 @@ namespace marmot {
 namespace tier0 {
 namespace mir {
 
+extern const bool scaledOn;  // x86-64 scaled addresses and constant multiplication
+
 using VId = uint32_t;
 constexpr VId None = ~0u;
 

@@ -167,6 +167,15 @@ public:
   void adc(unsigned d, unsigned s) { rr(true, {0x11}, s, d); }
   void sbb(unsigned d, unsigned s) { rr(true, {0x19}, s, d); }
   void imul(unsigned d, unsigned s, bool w = true) { rr(w, {0x0F, 0xAF}, d, s); }
+  void imulImm(unsigned d, unsigned s, int32_t k, bool w) {
+    if (k >= -128 && k <= 127) {
+      rr(w, {0x6B}, d, s);
+      u8(uint8_t(k));
+    } else {
+      rr(w, {0x69}, d, s);
+      u32(uint32_t(k));
+    }
+  }
   void neg(unsigned d) { rr(true, {0xF7}, 3, d); }
   void not_(unsigned d) { rr(true, {0xF7}, 2, d); }
   void mulRdx(unsigned s) { rr(true, {0xF7}, 4, s); }  // rdx:rax = rax * s (unsigned)

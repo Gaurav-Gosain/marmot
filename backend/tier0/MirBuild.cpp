@@ -26,6 +26,12 @@
 namespace marmot {
 namespace tier0 {
 namespace mir {
+
+const bool scaledOn = [] {
+  const char *e = getenv("MARMOT_TIER0_SCALED");
+  return e && *e == '1' && !e[1];
+}();
+
 namespace {
 
 using Pieces = llvm::SmallVector<VId, 4>;
@@ -1625,6 +1631,12 @@ void Builder::gep(LL::GEPOp g) {
     unsigned w = intWidth(iv.getType());
     VId i = sextTo(val(iv), w, 64);  // GEP indices are signed
     if (scale == 0) continue;
+    // A three-word element: share 3*i in the block and let each access
+    // consume the remaining shift as its SIB scale.
+    if (x64 && scaledOn && scale == 24) {
+      i = bin(Op::Mul, 64, i, konst(3));
+      scale = 8;
+    }
     VId off = llvm::isPowerOf2_64(scale) ? bin(Op::Shl, 64, i, konst(llvm::Log2_64(scale)))
                                           : bin(Op::Mul, 64, i, konst(scale));
     acc = bin(Op::Add, 64, acc, off, true);
@@ -2087,7 +2099,14 @@ void Builder::foldAddresses() {
   const size_t nv = f.vals.size();
   std::vector<uint32_t> addrUses(nv, 0);
   std::vector<char> ok(nv, 1);
-  for (const Inst &in : f.insts) {
+  for (Inst &in : f.insts) {
+    // A decided bounds check leaves a dead comparison. Remove that use
+    // now so it cannot make a neighbor index appear shared.
+    if (x64 && scaledOn && in.op == Op::ICmp && !in.dead && !f.vals[in.dst].uses) {
+      in.dead = true;
+      --f.vals[in.a].uses;
+      --f.vals[in.b].uses;
+    }
     if (!plain(in)) continue;
     addrUses[in.a]++;
     if (in.op == Op::Store && in.b == in.a) ok[in.a] = 0;  // also stored as a value
@@ -2100,7 +2119,14 @@ void Builder::foldAddresses() {
     // a struct element) stays one value: folding it would keep the base and
     // the index live in its place, one more register over all of them, for
     // no fewer instructions.
-    else if (x64 && addrUses[p] > 2) ok[p] = 0;
+    else if (x64 && addrUses[p] > 2) {
+      const Split &s = splits[p];
+      const Inst *m = defOf(s.ix);
+      uint64_t k;
+      if (!scaledOn || addrUses[p] != 3 || s.sh != 3 || !m || m->op != Op::Mul ||
+          !isConst(m->b, k) || k != 3)
+        ok[p] = 0;
+    }
   }
   if (!x64) {
     for (const Inst &in : f.insts)
@@ -2114,7 +2140,25 @@ void Builder::foldAddresses() {
     in.c = s.ix;
     in.imm2 = s.sh;
     f.vals[s.base].uses++;
-    f.vals[s.ix].uses++;
+    // Only move a constant out of a full-width index. Narrow arithmetic
+    // wraps before extension. Bound both addends before doing signed math.
+    // Keep shared increments so a loop can update its index in place.
+    if (x64 && scaledOn && f.vals[s.ix].uses == 1 && in.imm >= INT32_MIN && in.imm <= INT32_MAX) {
+      const Inst *x = defOf(s.ix);
+      uint64_t k;
+      if (x && x->w == 64 && (x->op == Op::Add || x->op == Op::Sub) && isConst(x->b, k) &&
+          int64_t(k) >= INT32_MIN && int64_t(k) <= INT32_MAX) {
+        int64_t delta = int64_t(k) * (1LL << s.sh);
+        int64_t off = in.imm + (x->op == Op::Sub ? -delta : delta);
+        const Inst *base = defOf(in.a);
+        // The final frame offset is positive and not yet known.
+        if (off >= INT32_MIN && off <= INT32_MAX && (off <= in.imm || !base || base->op != Op::Frame)) {
+          in.c = x->a;
+          in.imm = off;
+        }
+      }
+    }
+    f.vals[in.c].uses++;
   }
 }
 

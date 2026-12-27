@@ -686,7 +686,15 @@ void Emitter::binop(const Inst &in) {
   case Op::Add: case Op::Sub: case Op::And: case Op::Or: case Op::Xor: case Op::Mul: {
     const bool w = !(alu32On && in.w == 32);
     unsigned x = gp(in.a, S0);
-    if (ck && int64_t(k) == int64_t(int32_t(k)) && in.op != Op::Mul) {
+    if (scaledOn && in.op == Op::Mul && ck && (!w || int64_t(k) == int64_t(int32_t(k)))) {
+      if (in.w == 64 && k == 3) {
+        a.index(x, 1);
+        a.lea(d, x, 0);
+        a.noIndex();
+      } else {
+        a.imulImm(d, x, int32_t(k), w);
+      }
+    } else if (ck && int64_t(k) == int64_t(int32_t(k)) && in.op != Op::Mul) {
       if (d != x) a.mov(d, x);
       unsigned kind = in.op == Op::Add ? 0 : in.op == Op::Or ? 1 : in.op == Op::And ? 4 : in.op == Op::Sub ? 5 : 6;
       a.aluImm(kind, d, int32_t(k), w);

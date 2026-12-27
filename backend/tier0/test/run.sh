@@ -73,6 +73,23 @@ t_memory() {
   done
   echo "$t: ok"
 }
+t_scaled() {
+  for mode in 0 1; do
+    MARMOT_TIER0_MIR=1 MARMOT_TIER0_ALLOCCHECK=1 MARMOT_TIER0_MOVECHECK=1 MARMOT_TIER0_SCALED=$mode \
+      "$T0" "$src/scaled.mlir" scaled.o >scaled.log
+    grep -q ' 0 fallbacks' scaled.log
+    "$L/clang" -O1 "$src/scaled_main.c" scaled.o -o scaled
+    ./scaled
+    "$L/llvm-objdump" -d --no-show-raw-insn scaled.o >scaled$mode.s
+  done
+  if [ "$(uname -m)" = x86_64 ]; then
+    grep -Eq 'leaq.*,[[:space:]]*2[)]' scaled1.s
+    grep -Eq 'imulq[[:space:]]+[$]' scaled1.s
+    [ "$(grep -Ec 'movq[[:space:]]+-(0x)?8[(].*,[[:space:]]*8[)]' scaled1.s)" = 1 ]
+    ! grep -Eq 'movq[[:space:]]+-(0x)?8[(].*,[[:space:]]*8[)]' scaled0.s
+  fi
+  echo "scaled: ok"
+}
 t_loopbounds() {
   for mode in 0 1; do
     TIER0_MIR_STATS=1 TIER0_MIR_DUMP=1 MARMOT_TIER0_MIR=1 MARMOT_TIER0_LOOPBOUNDS=$mode \
@@ -371,6 +388,7 @@ run memadd t_memory memadd MEMADD 'memadd[.]' 2
 run framecopy t_memory framecopy FRAMECOPY 'frameword[.]' 12
 run intcmp t_memory intcmp INTCMP 'iminmax[.]' 3
 run fields t_memory fields FIELDS 'copy[.]64' 4
+run scaled t_scaled
 run loopbounds t_loopbounds
 run decflags t_decflags
 run foldlines t_foldlines
