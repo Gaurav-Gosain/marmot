@@ -353,8 +353,8 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
         const Inst &d = f.insts[f.vals[v].def];
         VId x = d.a;
         bool two = d.op == Op::Add || d.op == Op::Sub || d.op == Op::And || d.op == Op::Or || d.op == Op::Xor ||
-                   d.op == Op::Mul || d.op == Op::Shl || d.op == Op::LShr || d.op == Op::AShr;
-        bool canTie = two && d.dst == v && x != None && x < nv && x != d.b && a.loc[x].k == Loc::Reg &&
+                   d.op == Op::Mul || d.op == Op::MulMem || d.op == Op::Shl || d.op == Op::LShr || d.op == Op::AShr;
+        bool canTie = two && d.dst == v && x != None && x < nv && x != d.b && x != d.c && a.loc[x].k == Loc::Reg &&
                       f.vals[x].cls == Cls::Int && !(cross && !(calleeMask >> a.loc[x].reg & 1));
         // The sole use of v is the edge. Its whole interval fits inside
         // x's reservation, which can extend beyond the latch (e.g. to a
@@ -411,13 +411,14 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
       if (t.tieFirst && (!fp || tieFp) && f.vals[v].def != ~0u) {
         const Inst &d = f.insts[f.vals[v].def];
         bool two = d.op == Op::Add || d.op == Op::Sub || d.op == Op::And || d.op == Op::Or || d.op == Op::Xor ||
-                   d.op == Op::Mul || d.op == Op::Shl || d.op == Op::LShr || d.op == Op::AShr;
+                   d.op == Op::Mul || d.op == Op::MulMem || d.op == Op::Shl || d.op == Op::LShr || d.op == Op::AShr;
         VId x = d.a;
         // Scalar SSE overwrites its left input. Keep operand order even
         // for add and mul, so NaN propagation stays the same. When both
         // inputs are x, the emitter would need a temporary for the right.
         if (fp)
-          two = x != d.b && (d.op == Op::FAdd || d.op == Op::FSub || d.op == Op::FMul || d.op == Op::FDiv);
+          two = x != d.b && (d.op == Op::FAdd || d.op == Op::FSub || d.op == Op::FMul || d.op == Op::FDiv ||
+                             d.op == Op::FAddMem || d.op == Op::FMulMem);
         if (two && d.dst == v && x != None && x < nv && a.loc[x].k == Loc::Reg && end[x] == start[v] &&
             f.vals[x].cls == f.vals[v].cls && !(cross && !(calleeMask >> a.loc[x].reg & 1))) {
           auto it = std::find(active.begin(), active.end(), x);

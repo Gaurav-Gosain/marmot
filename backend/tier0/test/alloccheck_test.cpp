@@ -126,6 +126,23 @@ void arithmetic() {
   e.fault("staleRemat", 1, sum, "Invalid rematerialization", [&](Alloc &a) { a.loc[sum].k = Loc::Remat; });
 }
 
+void memoryArithmetic() {
+  for (Op op : {Op::MulMem, Op::FAddMem, Op::FMulMem}) {
+    Example e;
+    e.regs.gpr.caller = {6, 7, 8, 9};
+    e.regs.fpr.caller = {0, 1};
+    e.regs.tieFirst = true;
+    Cls cls = op == Op::MulMem ? Cls::Int : Cls::F64;
+    VId x = e.param(cls), base = e.param(), index = e.param();
+    VId v = e.result(e.emit(op, x, base, index), cls);
+    e.ret({v});
+    e.run();
+    e.fault("address", 0, index, "Location also required", [&](Alloc &a) { a.loc[index] = a.loc[base]; });
+    if (op == Op::MulMem)
+      e.fault("indexTie", 0, index, "Invalid input", [&](Alloc &a) { a.loc[v] = a.loc[index]; });
+  }
+}
+
 void floatTies() {
   for (Cls cls : {Cls::F32, Cls::F64}) {
     for (Op op : {Op::FAdd, Op::FSub, Op::FMul, Op::FDiv}) {
@@ -282,6 +299,7 @@ int main() {
   setenv("MARMOT_TIER0_TIEFP", "1", 1);
   subtraction();
   arithmetic();
+  memoryArithmetic();
   floatTies();
   calls();
   loop();

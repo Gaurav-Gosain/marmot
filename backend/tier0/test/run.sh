@@ -28,8 +28,22 @@ t_basic() {
   ./$t > /dev/null
   echo "$t: ok"
 }
+t_memory() {
+  t=$1
+  for mode in 0 1; do
+    env MARMOT_TIER0_MIR=1 MARMOT_TIER0_ALLOCCHECK=1 "MARMOT_TIER0_$2=$mode" TIER0_MIR_STATS=1 TIER0_MIR_DUMP=1 \
+      "$T0" "$src/$t.mlir" "$t.o" > "$t.log" 2> "$t.dump"
+    grep -q ' 0 fallbacks' "$t.log"
+    "$L/clang" -O1 "$src/${t}_main.c" "$t.o" -o "$t"
+    "./$t"
+    if [ "$(uname -m)" = x86_64 ]; then
+      [ "$(grep -Ec "$3" "$t.dump" || true)" = "$((mode * $4))" ]
+    fi
+  done
+  echo "$t: ok"
+}
 t_access() {
-  TIER0_MIR_DUMP=1 MARMOT_TIER0_MIR=1 "$T0" "$src/access.mlir" access.o > /dev/null 2>access.dump
+  TIER0_MIR_STATS=1 TIER0_MIR_DUMP=1 MARMOT_TIER0_MIR=1 "$T0" "$src/access.mlir" access.o > /dev/null 2>access.dump
   for op in load store; do
     [ "$(grep -c "$op[.]64 .* atomic$" access.dump)" = 1 ]
     [ "$(grep -c "$op[.]64 .* atomic volatile$" access.dump)" = 1 ]
@@ -295,6 +309,7 @@ t_abi() {
 }
 
 for t in intrinsics wide ext card cse; do run $t t_basic $t; done
+run foldload t_memory foldload FOLDLOAD '(mul|fadd|fmul)mem[.]' 3
 run access t_access
 run cmp32 t_cmp32
 run sat t_sat

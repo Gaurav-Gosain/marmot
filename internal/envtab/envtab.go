@@ -170,6 +170,7 @@ var Table = []Var{
 	{Name: "MARMOT_TIER0_DOMCHECKS", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "dominated nil checks go straight to the non-nil side"},
 	{Name: "MARMOT_TIER0_INLINE", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "leaf inlining"},
 	{Name: "MARMOT_TIER0_LEAFREGS", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "r10 as a fifth caller-saved register (x86-64)"},
+	{Name: "MARMOT_TIER0_FOLDLOAD", Kind: Switch, Default: "off", Area: "tier0", Due: "2027-01-31", Note: "=1 folds loads into integer and floating-point arithmetic on x86-64"},
 	{Name: "MARMOT_TIER0_MIR", Kind: Switch, Default: "on", Area: "tier0", Hold: "the old emitters are the fallback for functions that MIR does not cover", Note: "functions go through MIR; =0 older emitters"},
 	{Name: "MARMOT_TIER0_PIECES64", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "aggregates up to 64 pieces in MIR; =0 32"},
 	{Name: "MARMOT_TIER0_RANGELOOP", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "range-loop counters decide bounds checks"},

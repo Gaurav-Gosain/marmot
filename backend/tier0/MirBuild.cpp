@@ -426,6 +426,7 @@ private:
   bool decideByDominators();
   void removeDead();
   void dce();
+  void foldMemory();
   void foldAddresses();
 };
 
@@ -470,6 +471,7 @@ void Builder::run() {
   decideNilChecks();
   foldAddresses();
   dce();
+  if (x64) foldMemory();
 }
 
 // A nil check of a pointer that a check on the only path into its block
@@ -1113,7 +1115,8 @@ void Builder::op(Operation &o) {
     in.a = val(o.getOperand(0));
     in.b = val(o.getOperand(1));
     Cls c = r.getType().isF64() ? Cls::F64 : Cls::F32;
-    set(r, emit(in, c, c == Cls::F64 ? 64 : 32));
+    in.w = c == Cls::F64 ? 64 : 32;
+    set(r, emit(in, c, in.w));
   };
   auto fcls = [](Type t) { return t.isF64() ? Cls::F64 : Cls::F32; };
   auto fw = [](Type t) { return t.isF64() ? 64u : 32u; };
@@ -1965,6 +1968,44 @@ void Builder::foldAddresses() {
   }
 }
 
+// Fold after address selection and DCE. Only rematerialized constants
+// may separate the access from its user. In particular, never move a
+// possible nil fault past another access, a call or a guard.
+void Builder::foldMemory() {
+  static const bool loads = [] {
+    const char *e = getenv("MARMOT_TIER0_FOLDLOAD");
+    return e && *e == '1';
+  }();
+  if (!loads) return;
+  for (const BB &b : f.blocks) {
+    if (b.dead) continue;
+    Inst *prev = nullptr;
+    for (uint32_t i = b.begin; i < b.end; ++i) {
+      Inst &in = f.insts[i];
+      if (in.dead || in.op == Op::Const) continue;
+      Inst *l = prev;
+      prev = &in;
+      if (!l || l->op != Op::Load || l->flags || f.vals[l->dst].uses != 1 ||
+          l->w != in.w || l->aux * 8 != in.w)
+        continue;
+      if (in.b != l->dst || (in.w != 32 && in.w != 64)) continue;
+      switch (in.op) {
+      case Op::Mul: in.op = Op::MulMem; break;
+      case Op::FAdd: in.op = Op::FAddMem; break;
+      case Op::FMul: in.op = Op::FMulMem; break;
+      default: continue;
+      }
+      in.b = l->a;
+      in.c = l->c;
+      in.imm = l->imm;
+      in.imm2 = l->imm2;
+      in.src = l->src;
+      l->dead = true;
+      --f.vals[l->dst].uses;
+    }
+  }
+}
+
 void Builder::dce() {
   for (size_t i = f.insts.size(); i-- > 0;) {
     Inst &in = f.insts[i];
@@ -1988,7 +2029,7 @@ static const char *opName(Op o) {
       "shl", "lshr", "ashr", "umulh", "icmp", "select", "sext", "trunc", "fadd", "fsub", "fmul", "fdiv", "fmin",
       "fmax", "fminnum", "fmaxnum", "fneg", "fsqrt", "fma", "fmuladd", "fcmp", "sitofp", "uitofp", "fptosi", "fptoui",
       "fptosi.sat", "fptoui.sat", "fpext", "fptrunc", "bits", "ctlz", "cttz", "ctpop", "bswap", "bitrev", "fshl",
-      "fshr", "frameaddr", "load", "store", "zero", "copy8", "memcall", "call", "atomicrmw", "cmpxchg", "fence",
+      "fshr", "frameaddr", "load", "store", "mulmem", "faddmem", "fmulmem", "zero", "copy8", "memcall", "call", "atomicrmw", "cmpxchg", "fence",
       "pause", "br", "condbr", "switch", "ret", "unreachable"};
   static_assert(sizeof(names) / sizeof(names[0]) == size_t(Op::Unreachable) + 1, "op names");
   return names[size_t(o)];

@@ -1463,6 +1463,28 @@ void Emitter::emit(uint32_t i) {
     finG(in.dst, d);
     return;
   }
+  case Op::MulMem: case Op::FAddMem: case Op::FMulMem: {
+    auto [base, off] = addrOf(in.b, in.imm, S1);
+    unsigned ix = in.c == None ? 0 : gp(in.c, S2);
+    if (in.op == Op::MulMem) {
+      unsigned x = gp(in.a, S0), d = dstG(in.dst, S0);
+      if (x != d) a.mov(d, x);
+      if (in.c != None) a.index(ix, unsigned(in.imm2));
+      a.rm(in.w == 64, {0x0F, 0xAF}, d, base, d32(off));
+      a.noIndex();
+      finG(in.dst, d);
+    } else {
+      unsigned x = fr(in.a, F0);
+      unsigned d = al.loc[in.dst].k == Loc::Reg ? al.loc[in.dst].reg : F0;
+      if (x != d) a.movaps(d, x);
+      if (in.c != None) a.index(ix, unsigned(in.imm2));
+      a.u8(in.w == 64 ? 0xF2 : 0xF3);
+      a.rm(false, {0x0F, uint8_t(in.op == Op::FAddMem ? 0x58 : 0x59)}, d, base, d32(off));
+      a.noIndex();
+      finF(in.dst, d);
+    }
+    return;
+  }
   case Op::Load: {
     unsigned size = in.aux;
     if (in.dst == None || al.loc[in.dst].k == Loc::None) return;  // nobody reads it
