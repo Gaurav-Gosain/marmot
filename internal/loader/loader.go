@@ -647,11 +647,11 @@ func loadFull(pcfg *packages.Config, patterns []string, record func(string, []by
 	if swap := goasmSwapFiles(); len(swap) > 0 || record != nil {
 		// The assembly importer's file swap (goasmswap.go) goes to the parser.
 		pcfg.ParseFile = func(fset *token.FileSet, name string, src []byte) (*ast.File, error) {
+			if record != nil {
+				record(name, src) // the file on disk, not its replacement
+			}
 			if data, ok := swap[name]; ok {
 				src = data
-			}
-			if record != nil {
-				record(name, src)
 			}
 			return parser.ParseFile(fset, name, src, parser.AllErrors|parser.ParseComments|parser.SkipObjectResolution)
 		}

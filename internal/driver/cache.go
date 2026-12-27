@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -45,11 +46,28 @@ const workPrefix = "marmot-"
 // Join and Dir clean their results. Keep the work directory in the
 // same form when identifying private module paths, even for TMPDIR=dir/.
 func newWorkDir() (string, error) {
-	dir, err := os.MkdirTemp("", workPrefix)
+	tmp, err := tempParent()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Clean(dir), nil
+	dir, err := os.MkdirTemp(tmp, workPrefix)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(dir), nil // TMPDIR=. gives ./marmot-N
+}
+
+// tempParent is os.TempDir in the form that Clean gives. Clean drops
+// "link/.." as text, but the system goes to the parent of the link's
+// target: resolve the links first when the path has a "..". A path that
+// does not resolve is an error, or its Clean form would name another
+// directory.
+func tempParent() (string, error) {
+	tmp := os.TempDir()
+	if slices.Contains(strings.Split(filepath.ToSlash(tmp), "/"), "..") {
+		return filepath.EvalSymlinks(tmp)
+	}
+	return filepath.Clean(tmp), nil
 }
 
 // markWorkDir writes the pid file (whole or not at all, as the sweep reads
@@ -66,7 +84,10 @@ func markWorkDir(dir string, keep bool) error {
 
 // sweepWorkDirs removes work dirs of dead marmot processes.
 func sweepWorkDirs(logf func(string, ...any)) {
-	tmp := os.TempDir()
+	tmp, err := tempParent()
+	if err != nil {
+		return
+	}
 	stamp := filepath.Join(tmp, ".marmot-sweep")
 	if info, err := os.Stat(stamp); err == nil && time.Since(info.ModTime()) < trimInterval {
 		return

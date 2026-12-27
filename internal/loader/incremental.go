@@ -482,7 +482,15 @@ func (st *incrState) parseFiles(p *packages.Package) ([]*ast.File, error) {
 						return
 					}
 				}
-				record(name, src.([]byte))
+				in := src.([]byte)
+				if _, ok := goasmSwapFiles()[name]; ok {
+					// The assembly importer's text for this file is not
+					// what the file has: record the file.
+					if disk, err := os.ReadFile(name); err == nil {
+						in = disk
+					}
+				}
+				record(name, in)
 			}
 			files[i], errs[i] = parser.ParseFile(st.fset, name, src, parser.AllErrors|parser.ParseComments|parser.SkipObjectResolution)
 		})

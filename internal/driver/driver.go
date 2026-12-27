@@ -495,6 +495,11 @@ func (b *build) run1() (string, error) {
 		b.logf("host packages: the program imports one; loading again with them")
 		b.hostImported = true
 		lcfg.HostPackages = true
+		// The first load listed the importers without the host packages:
+		// their source keys miss that dependency.
+		b.keyMu.Lock()
+		clear(b.keyMemo)
+		b.keyMu.Unlock()
 		lp, err = loader.Load(lcfg)
 	}
 	if err != nil {

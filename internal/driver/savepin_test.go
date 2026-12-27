@@ -87,6 +87,55 @@ func TestSaveModulePin(t *testing.T) {
 	}
 }
 
+// TestWorkDirLink: the parent of TMPDIR=link/.. is the parent of the
+// link's target. The work directory must have the path of the directory
+// that was made, or its removal goes elsewhere.
+func TestWorkDirLink(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real")
+	if err := os.MkdirAll(filepath.Join(real, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(filepath.Join(real, "sub"), link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", link+"/..")
+	work, err := newWorkDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if work != filepath.Clean(work) {
+		t.Errorf("work directory %q is not clean", work)
+	}
+	if err := markWorkDir(work, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := filepath.Glob(filepath.Join(real, workPrefix+"*", ".pid")); len(got) != 1 {
+		t.Errorf("no work directory in %s: %v", real, got)
+	}
+	if err := os.RemoveAll(work); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := filepath.Glob(filepath.Join(real, workPrefix+"*")); len(got) != 0 {
+		t.Errorf("the work directory stayed: %v", got)
+	}
+	// The system does not find missing/.. either.
+	t.Setenv("TMPDIR", filepath.Join(dir, "real")+"/missing/..")
+	if work, err := newWorkDir(); err == nil {
+		t.Errorf("made %s for a TMPDIR that does not exist", work)
+	}
+	t.Chdir(real)
+	t.Setenv("TMPDIR", ".")
+	if work, err = newWorkDir(); err != nil || work != filepath.Clean(work) {
+		t.Errorf("TMPDIR=.: %q, %v", work, err)
+	}
+	b := &build{cfg: Config{Root: dir}, work: work, tagKeys: []string{""}}
+	if k := b.moduleJobKey(0, "key", &codegen.Module{Path: filepath.Join(work, "m000.mlir")}); k != "" {
+		t.Errorf("TMPDIR=.: a private module has the backend key %q", k)
+	}
+}
+
 // Concurrent saves may lose a race and spill privately. A successful
 // save must still name its own bytes after every other rename and trim.
 func TestSaveModuleWriters(t *testing.T) {
