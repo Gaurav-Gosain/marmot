@@ -1,11 +1,13 @@
 package loader
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"os"
 	"os/exec"
@@ -56,23 +58,43 @@ type listCache struct {
 }
 
 // headHash hashes what go list reads from a Go file: build constraints,
-// the package clause and the imports.
+// the package clause, the imports and the //go:embed lines, which stand at
+// the variables, below the imports.
 func headHash(path string) string {
 	if !strings.HasSuffix(path, ".go") {
 		return statSig(path)
 	}
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly|parser.ParseComments)
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return "error"
+	}
+	f, err := parser.ParseFile(fset, path, src, parser.ImportsOnly|parser.ParseComments)
 	if err != nil {
 		return "error"
 	}
 	h := sha256.New()
+	if bytes.Contains(src, []byte("//go:embed")) {
+		// The scanner tells a directive from the same text in a block
+		// comment or a raw string, which an edit can turn into one.
+		var s scanner.Scanner
+		s.Init(token.NewFileSet().AddFile(path, -1, len(src)), src, func(token.Position, string) {}, scanner.ScanComments)
+		for {
+			_, tok, lit := s.Scan()
+			if tok == token.EOF {
+				break
+			}
+			if tok == token.COMMENT && strings.HasPrefix(lit, "//go:embed") {
+				fmt.Fprintln(h, lit)
+			}
+		}
+	}
 	for _, cg := range f.Comments {
 		if cg.Pos() > f.Package {
 			break
 		}
 		for _, c := range cg.List {
-			if strings.HasPrefix(c.Text, "//go:build") || strings.HasPrefix(c.Text, "// +build") || strings.HasPrefix(c.Text, "//go:embed") {
+			if strings.HasPrefix(c.Text, "//go:build") || strings.HasPrefix(c.Text, "// +build") {
 				fmt.Fprintln(h, c.Text)
 			}
 		}
@@ -130,7 +152,7 @@ func listSig(pcfg *packages.Config, patterns []string) string {
 	// v6: the go command and the GOROOT VERSION file are in the key.
 	// v7: watch every directory that can acquire an embed match.
 	// v8: include entry types in embed directory signatures.
-	fmt.Fprintf(h, "v8\n%s\n%q\n%v\n", pcfg.Dir, patterns, pcfg.Tests)
+	fmt.Fprintf(h, "v9\n%s\n%q\n%v\n", pcfg.Dir, patterns, pcfg.Tests)
 	// The go command that lists: a new toolchain at the same path lists
 	// with other rules (and another std). GOROOT's path is in the env below.
 	fmt.Fprintf(h, "go %s\n", goCommandSig())
