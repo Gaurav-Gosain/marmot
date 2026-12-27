@@ -946,6 +946,88 @@ bool Builder::decideByDominators() {
     default: return -1;
     }
   };
+  // Bound short index expressions using constant loop limits. A parameter
+  // group can exchange values, e.g. the lengths of two alternating slices.
+  // Close the group under incoming edges before accepting its lower bound.
+  static const bool loopBounds = [] {
+    const char *e = getenv("MARMOT_TIER0_LOOPBOUNDS");
+    return e && *e == '1';
+  }();
+  auto loopCheck = [&](const Inst &c, uint32_t block) {
+    if (!loopBounds || !x64 || c.w != 64 || P(c.aux) != P::uge) return false;
+    unsigned budget = 48;
+    struct Range { uint64_t lo, hi; };
+    auto bounds = [&](auto &&self, VId v, Range &r) -> bool {
+      if (!budget || f.vals[v].cls != Cls::Int || f.vals[v].width != 64) return false;
+      --budget;
+      uint64_t k;
+      if (isConst(v, k)) {
+        r = {k, k};
+        return k <= INT64_MAX;
+      }
+      if (const Inst *d = defOf(v)) {
+        if (d->w != 64 || (d->op != Op::Add && d->op != Op::Sub && d->op != Op::Mul)) return false;
+        Range a, b;
+        if (!self(self, d->a, a) || !self(self, d->b, b)) return false;
+        if (d->op == Op::Sub) {
+          if (a.lo < b.hi) return false;
+          r = {a.lo - b.hi, a.hi - b.lo};
+        } else if (d->op == Op::Add) {
+          if (a.hi > INT64_MAX - b.hi) return false;
+          r = {a.lo + b.lo, a.hi + b.hi};
+        } else {
+          if (b.hi && a.hi > INT64_MAX / b.hi) return false;
+          r = {a.lo * b.lo, a.hi * b.hi};
+        }
+        return true;
+      }
+      if (paramBlock.empty()) {
+        paramBlock.assign(f.vals.size(), ~0u);
+        for (uint32_t b = 0; b < nb; ++b)
+          for (VId p : f.blocks[b].params) paramBlock[p] = b;
+      }
+      uint32_t h = paramBlock[v];
+      if (h == 0 || h == ~0u || f.blocks[h].params.size() > 64) return false;
+      const BB &header = f.blocks[h];
+      llvm::SmallVector<VId, 4> group{v};
+      r = {UINT64_MAX, INT64_MAX};
+      for (size_t j = 0; j < group.size(); ++j) {
+        VId p = group[j];
+        auto idx = std::find(header.params.begin(), header.params.end(), p) - header.params.begin();
+        for (uint32_t pr : header.preds) {
+          if (!budget) return false;
+          --budget;
+          const Inst &t = f.insts[f.blocks[pr].end - 1];
+          if (t.op != Op::Br) return false;
+          const Edge &e = f.edges[t.extra];
+          if (e.block != h || e.argBegin + idx >= e.argEnd) return false;
+          VId a = f.edgeArgs[e.argBegin + idx];
+          if (isConst(a, k)) {
+            if (k > INT64_MAX) return false;
+            r.lo = std::min(r.lo, k);
+          } else if (paramBlock[a] == h) {
+            if (!llvm::is_contained(group, a)) group.push_back(a);
+          } else {
+            const Inst *d = defOf(a);
+            if (!d || d->op != Op::Add || d->w != 64 || d->a != p || !isConst(d->b, k) ||
+                k != 1 || !guardedBelow(p, blockOfInst(f.vals[a].def))) return false;
+          }
+        }
+      }
+      if (r.lo == UINT64_MAX) return false;
+      // Restrict the upper bound only where the counter test dominates.
+      uint32_t i = order[block];
+      for (unsigned n = 0; i && n < 32; ++n, i = idom[i]) {
+        Key fact;
+        if (edgeKey(rpo[i], fact) && fact.w == 64 && P(fact.pred) == P::slt &&
+            !fact.ka && fact.a == v && fact.kb && fact.b && fact.b <= INT64_MAX)
+          r.hi = std::min(r.hi, fact.b - 1);
+      }
+      return r.lo <= r.hi;
+    };
+    Range limit, index;
+    return bounds(bounds, c.b, limit) && limit.lo && bounds(bounds, c.a, index) && index.hi < limit.lo;
+  };
   // Dominator tree children, then a preorder walk with an undo log.
   std::vector<std::vector<uint32_t>> kids(rpo.size());
   for (uint32_t i = 1; i < rpo.size(); i++)
@@ -964,6 +1046,7 @@ bool Builder::decideByDominators() {
     if (facts.count(key(p, *c, false)) || facts.count(key(p, *c, true))) decided = 1;
     else if (facts.count(key(inv(p), *c, false)) || facts.count(key(inv(p), *c, true))) decided = 0;
     else decided = byRange(p, *c);
+    if (decided < 0 && loopCheck(*c, b)) decided = 0;
     if (decided < 0) return;
     if (reportPath) reportRows.push_back({b, decided});
     Inst &t = f.insts[f.blocks[b].end - 1];

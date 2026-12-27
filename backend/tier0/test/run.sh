@@ -42,6 +42,19 @@ t_memory() {
   done
   echo "$t: ok"
 }
+t_loopbounds() {
+  for mode in 0 1; do
+    TIER0_MIR_STATS=1 TIER0_MIR_DUMP=1 MARMOT_TIER0_MIR=1 MARMOT_TIER0_LOOPBOUNDS=$mode \
+      "$T0" "$src/loopbounds.mlir" bounds.o >bounds.log 2>bounds.dump
+    grep -q ' 0 fallbacks' bounds.log
+    "$L/clang" -O1 "$src/loopbounds_main.c" bounds.o -o bounds
+    ./bounds
+    if [ "$(uname -m)" = x86_64 ]; then
+      [ "$(grep -c 'condbr[.]' bounds.dump)" = "$((3 - mode))" ]
+    fi
+  done
+  echo "loopbounds: ok"
+}
 t_decflags() {
   for mode in 0 1; do
     MARMOT_TIER0_MIR=1 MARMOT_TIER0_DECFLAGS=$mode "$T0" "$src/decflags.mlir" dec$mode.o > /dev/null
@@ -325,6 +338,7 @@ run foldload t_memory foldload FOLDLOAD '(mul|fadd|fmul)mem[.]' 3
 run cmpbyte t_memory cmpbyte CMPBYTE 'cmpbyte[.]' 2
 run memadd t_memory memadd MEMADD 'memadd[.]' 2
 run framecopy t_memory framecopy FRAMECOPY 'frameword[.]' 12
+run loopbounds t_loopbounds
 run decflags t_decflags
 run access t_access
 run cmp32 t_cmp32

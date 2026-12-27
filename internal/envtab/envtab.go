@@ -175,6 +175,7 @@ var Table = []Var{
 	{Name: "MARMOT_TIER0_MEMADD", Kind: Switch, Default: "off", Area: "tier0", Due: "2027-01-31", Note: "=1 adds an integer directly to memory on x86-64"},
 	{Name: "MARMOT_TIER0_FRAMECOPY", Kind: Switch, Default: "off", Area: "tier0", Due: "2027-01-31", Note: "=1 keeps large pointer-free transfers in memory on x86-64"},
 	{Name: "MARMOT_TIER0_DECFLAGS", Kind: Switch, Default: "off", Area: "tier0", Due: "2027-01-31", Note: "=1 uses the zero flag from a decrement on x86-64"},
+	{Name: "MARMOT_TIER0_LOOPBOUNDS", Kind: Switch, Default: "off", Area: "tier0", Due: "2027-01-31", Note: "=1 removes bounds checks for bounded loop indices on x86-64"},
 	{Name: "MARMOT_TIER0_MIR", Kind: Switch, Default: "on", Area: "tier0", Hold: "the old emitters are the fallback for functions that MIR does not cover", Note: "functions go through MIR; =0 older emitters"},
 	{Name: "MARMOT_TIER0_PIECES64", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "aggregates up to 64 pieces in MIR; =0 32"},
 	{Name: "MARMOT_TIER0_RANGELOOP", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "range-loop counters decide bounds checks"},

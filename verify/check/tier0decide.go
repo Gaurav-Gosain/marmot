@@ -30,6 +30,7 @@ import (
 	"bufio"
 	"fmt"
 	"math"
+	"math/bits"
 	"os"
 	"strconv"
 	"strings"
@@ -41,6 +42,8 @@ const (
 	t0Param
 	t0Const
 	t0Add
+	t0Sub
+	t0Mul
 	t0And
 	t0URem
 	t0LShr
@@ -320,7 +323,7 @@ func (f *t0Func) inst(s string) error {
 	f.val(dst)
 	f.blk[dst], f.w[dst], f.imm[dst], f.aux[dst] = b, uint8(w), imm, uint8(aux)
 	f.a[dst], f.b[dst] = opnd(0), opnd(1)
-	f.op[dst] = map[string]uint8{"const": t0Const, "add": t0Add, "and": t0And, "urem": t0URem, "lshr": t0LShr, "icmp": t0ICmp}[name]
+	f.op[dst] = map[string]uint8{"const": t0Const, "add": t0Add, "sub": t0Sub, "mul": t0Mul, "and": t0And, "urem": t0URem, "lshr": t0LShr, "icmp": t0ICmp}[name]
 	return nil
 }
 
@@ -733,6 +736,93 @@ func (c *t0Check) byRange(p uint8, cv int32) int {
 	return -1
 }
 
+// loopBounds proves index < length. Follow the parameter dependencies
+// to all initial constants. A guarded unit increment cannot lower the
+// minimum. Use dominating tests for the upper bounds at this particular
+// comparison, and reject any intermediate result outside [0, MaxInt64].
+func (c *t0Check) loopBounds(block, cv int32) bool {
+	f := c.f
+	if f.w[cv] != 64 || f.aux[cv] != pUGE {
+		return false
+	}
+	facts := c.domFacts(block)
+	type interval struct{ lo, hi uint64 }
+	budget := 128
+	var bounds func(int32) (interval, bool)
+	bounds = func(v int32) (interval, bool) {
+		budget--
+		if budget < 0 || v < 0 || f.width[v] != 64 || f.w[v] != 64 {
+			return interval{}, false
+		}
+		switch f.op[v] {
+		case t0Const:
+			k := uint64(f.imm[v])
+			return interval{k, k}, f.imm[v] >= 0
+		case t0Param:
+			r := interval{math.MaxUint64, math.MaxInt64}
+			seen := map[int32]bool{}
+			var visit func(int32) bool
+			visit = func(p int32) bool {
+				if seen[p] {
+					return true
+				}
+				seen[p] = true
+				return c.incoming(p, func(a, _ int32) bool {
+					budget--
+					if budget < 0 {
+						return false
+					}
+					if k, ok := c.isConst(a); ok {
+						r.lo = min(r.lo, k)
+						return k <= math.MaxInt64
+					}
+					if f.op[a] == t0Param && f.blk[a] == f.blk[v] {
+						return visit(a)
+					}
+					step, ok := c.isConst(f.b[a])
+					return f.op[a] == t0Add && f.w[a] == 64 && f.a[a] == p &&
+						ok && step == 1 && c.guardedBelow(p, f.blk[a])
+				})
+			}
+			if !visit(v) {
+				return interval{}, false
+			}
+			for _, k := range facts {
+				if k.w == 64 && k.pred == pSLT && !k.ka && k.a == uint64(v) &&
+					k.kb && k.b > 0 && k.b <= math.MaxInt64 {
+					r.hi = min(r.hi, k.b-1)
+				}
+			}
+			return r, r.lo <= r.hi
+		case t0Add, t0Sub, t0Mul:
+			x, ok := bounds(f.a[v])
+			if !ok {
+				return interval{}, false
+			}
+			y, ok := bounds(f.b[v])
+			if !ok {
+				return interval{}, false
+			}
+			switch f.op[v] {
+			case t0Sub:
+				return interval{x.lo - y.hi, x.hi - y.lo}, x.lo >= y.hi
+			case t0Add:
+				return interval{x.lo + y.lo, x.hi + y.hi}, x.hi+y.hi <= math.MaxInt64
+			default:
+				top, hi := bits.Mul64(x.hi, y.hi)
+				return interval{x.lo * y.lo, hi}, top == 0 && hi <= math.MaxInt64
+			}
+		}
+		return interval{}, false
+	}
+	limit, ok := bounds(f.b[cv])
+	if !ok {
+		return false
+	}
+	index, ok := bounds(f.a[cv])
+	return ok && index.hi < limit.lo
+}
+
 // decide justifies the branch of block b: 1 true, 0 false, -1 no rule decides it.
 func (c *t0Check) decide(b int32) (int, string) {
 	f := c.f
@@ -794,6 +884,9 @@ func (c *t0Check) decide(b int32) (int, string) {
 	}
 	if r := c.byRange(p, cv); r >= 0 {
 		return r, "value range"
+	}
+	if c.loopBounds(b, cv) {
+		return 0, "bounded index"
 	}
 	return -1, "no fact or range decides it"
 }

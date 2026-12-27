@@ -263,3 +263,44 @@ func TestTier0ParseErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestLoopBounds(t *testing.T) {
+	const report = `func @offset
+^0():
+  %0 = const.64 imm=1
+  %1 = const.64 imm=4
+  %2 = const.64 imm=12
+  br.64 ^1(%0, %2, %2)
+^1(%3, %4, %5):
+  %6 = icmp.64 aux=2 %3 %1
+  condbr.64 %6 ^2() ^4()
+^2():
+  %7 = mul.64 %3 %1
+  %8 = sub.64 %7 %0
+  %9 = icmp.64 aux=9 %8 %4
+  condbr.64 %9 ^4() ^3()
+^3():
+  %10 = add.64 %3 %0
+  br.64 ^1(%10, %5, %4)
+^4():
+  ret.64
+decide ^2 false
+end
+`
+	for _, tc := range []struct {
+		name, from, to string
+		ok             bool
+	}{
+		{"permutation", "", "", true},
+		{"short second slice", "%0, %2, %2", "%0, %2, %1", false},
+		{"underflow", "sub.64 %7 %0", "sub.64 %7 %2", false},
+		{"overflow", "imm=4", "imm=4294967296", false},
+		{"last element", "imm=12", "imm=11", false},
+		{"unguarded", "condbr.64 %6 ^2() ^4()", "br.64 ^2()", false},
+	} {
+		n, bad := runT0(t, strings.Replace(report, tc.from, tc.to, 1))
+		if n != 1 || (len(bad) == 0) != tc.ok {
+			t.Errorf("%s got %d decisions and %v", tc.name, n, bad)
+		}
+	}
+}
