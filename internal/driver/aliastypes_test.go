@@ -1,8 +1,12 @@
 package driver
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
 func TestAliasTypes(t *testing.T) {
@@ -32,5 +36,29 @@ func TestAliasTypes(t *testing.T) {
 	}
 	if aliasTypes("module {\n}\n") != "module {\n}\n" {
 		t.Errorf("text without repeated types changed")
+	}
+}
+
+func TestModuleWriterReuse(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "module.mlir")
+	for _, body := range []string{strings.Repeat("x", 1<<20), "short", ""} {
+		check, err := writeModuleFileChecked(path, []byte("head"), [][]byte{[]byte(body)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != "head"+body {
+			t.Fatalf("wrong module content for %d bytes", len(body))
+		}
+		want, err := rootdir.FileCheck(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if check != want {
+			t.Fatalf("module check %q, want %q", check, want)
+		}
 	}
 }

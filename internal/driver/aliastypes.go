@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"sync"
 
 	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
@@ -223,6 +224,12 @@ func writeModuleFile(path string, head []byte, segs [][]byte) error {
 	return err
 }
 
+// Keep the large writes without allocating a megabyte for every module.
+// Reset drops both the file and the checker before another worker gets it.
+var moduleWriters = sync.Pool{New: func() any {
+	return bufio.NewWriterSize(nil, 1<<20)
+}}
+
 // writeModuleFileChecked is writeModuleFile that also returns the check of
 // the file (rootdir.FileCheck), for a cache entry's check file.
 func writeModuleFileChecked(path string, head []byte, segs [][]byte) (string, error) {
@@ -231,7 +238,8 @@ func writeModuleFileChecked(path string, head []byte, segs [][]byte) (string, er
 		return "", err
 	}
 	ck := rootdir.NewChecker()
-	bw := bufio.NewWriterSize(io.MultiWriter(f, ck), 1<<20)
+	bw := moduleWriters.Get().(*bufio.Writer)
+	bw.Reset(io.MultiWriter(f, ck))
 	_, err = bw.Write(head)
 	if err == nil {
 		err = writeAliasSegs(bw, segs)
@@ -239,6 +247,8 @@ func writeModuleFileChecked(path string, head []byte, segs [][]byte) (string, er
 	if err == nil {
 		err = bw.Flush()
 	}
+	bw.Reset(nil)
+	moduleWriters.Put(bw)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
