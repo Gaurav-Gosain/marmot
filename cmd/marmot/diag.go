@@ -188,7 +188,10 @@ func cmdFix(args []string) int {
 		}
 	}
 	toolArgs = append(toolArgs, fs.Args()...)
-	if *codesFlag == "" && (*ff.only != "" || *ff.diff || *ff.test || *ff.upgrade != "") {
+	if *ff.only != "" || *ff.diff || *ff.test || *ff.upgrade != "" {
+		if *codesFlag != "" {
+			return rep.Usage("The -code flag conflicts with -diff, -test, -only and -upgrade. Run build fixes and check fixes separately.")
+		}
 		return runCheckToolWithReporter("fix", toolArgs, rep)
 	}
 	codes := map[string]bool{}
