@@ -400,9 +400,7 @@ func makeScope(dir string, opts Options, st *store) (*scope, error) {
 	return sc, nil
 }
 
-// workspaceModules returns the modules of the go.work that covers dir, or
-// the one module of dir.
-// workspaceModulesCached is workspaceModules from the store while the
+// workspaceModulesCached returns the stored workspace while the
 // go.work and go.mod files it read (and those that could appear above dir)
 // keep their size and time: it runs the go command once per module.
 func workspaceModulesCached(st *store, dir string) ([]module, string, error) {
@@ -454,11 +452,6 @@ func workspaceModulesCached(st *store, dir string) ([]module, string, error) {
 	return mods, goroot, nil
 }
 
-func workspaceModules(dir string) ([]module, error) {
-	mods, _, err := workspace(dir)
-	return mods, err
-}
-
 // workspace returns the modules of the workspace around dir and the
 // GOROOT of the toolchain the go command selects there.
 func workspace(dir string) ([]module, string, error) {
@@ -472,16 +465,9 @@ func workspace(dir string) ([]module, string, error) {
 	}
 	var dirs []string
 	if env.GOWORK != "" && env.GOWORK != "off" {
-		w, err := goCmd(dir, nil, "work", "edit", "-json", env.GOWORK)
+		dirs, err = diag.WorkspaceDirs(env.GOWORK)
 		if err != nil {
 			return nil, "", err
-		}
-		var wf struct{ Use []struct{ DiskPath string } }
-		if err := json.Unmarshal([]byte(w), &wf); err != nil {
-			return nil, "", err
-		}
-		for _, u := range wf.Use {
-			dirs = append(dirs, filepath.Join(filepath.Dir(env.GOWORK), u.DiskPath))
 		}
 	} else if env.GOMOD != "" && env.GOMOD != os.DevNull {
 		dirs = append(dirs, filepath.Dir(env.GOMOD))

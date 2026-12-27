@@ -6,10 +6,12 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"golang.org/x/mod/modfile"
@@ -35,25 +37,57 @@ func NewFixScope(dir string) (*FixScope, error) {
 	}
 	scope := &FixScope{modules: map[string]bool{}, cache: physicalDir(env.GOMODCACHE), root: physicalDir(env.GOROOT)}
 	if env.GOWORK != "" && env.GOWORK != "off" {
-		text, err := os.ReadFile(env.GOWORK)
+		dirs, err := WorkspaceDirs(env.GOWORK)
 		if err != nil {
 			return nil, err
 		}
-		work, err := modfile.ParseWork(env.GOWORK, text, nil)
-		if err != nil {
-			return nil, err
-		}
-		for _, use := range work.Use {
-			d := use.Path
-			if !filepath.IsAbs(d) {
-				d = filepath.Join(filepath.Dir(env.GOWORK), d)
-			}
-			scope.modules[physicalDir(d)] = true
+		for _, d := range dirs {
+			scope.modules[d] = true
 		}
 	} else if env.GOMOD != "" && env.GOMOD != os.DevNull {
 		scope.modules[physicalDir(filepath.Dir(env.GOMOD))] = true
 	}
 	return scope, nil
+}
+
+// WorkspaceDirs resolves each use directive relative to its workspace.
+func WorkspaceDirs(path string) ([]string, error) {
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	work, err := modfile.ParseWork(path, text, nil)
+	if err != nil {
+		return nil, err
+	}
+	var dirs []string
+	for _, use := range work.Use {
+		d := use.Path
+		if !filepath.IsAbs(d) {
+			d = filepath.Join(filepath.Dir(path), d)
+		}
+		dirs = append(dirs, physicalDir(d))
+	}
+	return dirs, nil
+}
+
+// ModuleFiles checks all go.mod files and captures the inputs to an upgrade.
+// The caller supplies After and installs the whole batch with WriteFiles.
+func (s *FixScope) ModuleFiles() ([]FileChange, error) {
+	src := NewSources()
+	var files []FileChange
+	for _, dir := range slices.Sorted(maps.Keys(s.modules)) {
+		path := filepath.Join(dir, "go.mod")
+		f := src.file(path)
+		if f == nil {
+			return nil, fmt.Errorf("Cannot read %s. Check the module path and permissions.", path)
+		}
+		if reason := s.reason(Edit{File: path, source: f}); reason != "" {
+			return nil, fmt.Errorf("Cannot upgrade %s. %s Check the module before you try again.", path, reason)
+		}
+		files = append(files, FileChange{Path: path, Target: f.target, Before: f.data})
+	}
+	return files, nil
 }
 
 func physicalDir(dir string) string {

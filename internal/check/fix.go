@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"fmt"
+	"go/version"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Gaurav-Gosain/marmot/internal/diag"
+	"golang.org/x/mod/modfile"
 )
 
 // FixOptions configure marmot fix for analyzer findings.
@@ -81,18 +83,45 @@ func Fix(fo FixOptions) (*FixResult, error) {
 	}
 	if fo.Upgrade != "" && !fo.Diff {
 		v := strings.TrimPrefix(fo.Upgrade, "go")
-		mods, err := workspaceModules(dir)
+		if !modfile.GoVersionRE.MatchString(v) {
+			return nil, fmt.Errorf("Invalid Go version %q. Use a version such as go1.26.", fo.Upgrade)
+		}
+		files, err := scope.ModuleFiles()
 		if err != nil {
 			return nil, err
 		}
-		for _, m := range mods {
-			if _, err := goCmd(m.Dir, []string{"GOWORK=off"}, "mod", "edit", "-go="+v); err != nil {
+		if len(files) == 0 {
+			return nil, fmt.Errorf("No module found. Run marmot fix in a Go module.")
+		}
+		var changes []diag.FileChange
+		for _, file := range files {
+			mod, err := modfile.Parse(file.Path, file.Before, nil)
+			if err != nil {
 				return nil, err
 			}
-			res.Notes = append(res.Notes, fmt.Sprintf("%s: go %s", diag.RelPath(dir, filepath.Join(m.Dir, "go.mod")), v))
+			if mod.Module == nil {
+				return nil, fmt.Errorf("Missing module directive in %s. Add the module path before upgrading.", file.Path)
+			}
+			if mod.Go != nil && version.Compare("go"+mod.Go.Version, "go"+v) >= 0 {
+				continue
+			}
+			if err := mod.AddGoStmt(v); err != nil {
+				return nil, err
+			}
+			file.After, err = mod.Format()
+			if err != nil {
+				return nil, err
+			}
+			changes = append(changes, file)
+		}
+		if err := diag.WriteFiles(changes); err != nil {
+			return nil, err
+		}
+		for _, file := range changes {
+			res.Notes = append(res.Notes, fmt.Sprintf("%s: go %s", diag.RelPath(dir, file.Path), v))
 		}
 	}
-	// The tree must type check before anything is changed, so that a
+	// The tree must type check before source edits, so that a
 	// failure afterwards is the fixes' doing.
 	before, err := typeErrors(fo.Options)
 	if err != nil {
