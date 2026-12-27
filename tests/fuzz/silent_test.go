@@ -259,10 +259,15 @@ func TestDevEdit(t *testing.T) {
 	}
 	const fake = `#!/bin/sh
 set -eu
+test "$4" = . && test -s go.mod && test "$GOWORK" = off || exit 2
 stage=before
-if grep -q 'tier1 edit' "$4"; then stage=init; fi
-if grep -q 'tier1 instance' "$4"; then stage=instance; fi
-echo "${0##*/} $stage $MARMOT_TIER1 $4" >> calls
+if grep -q 'tier1 edit' p.go; then stage=init; fi
+if grep -q 'tier1 instance' p.go; then
+	stage=instance
+	if test -f "../seen-${0##*/}"; then stage=unchanged; fi
+	touch "../seen-${0##*/}"
+fi
+echo "${0##*/} $stage $MARMOT_TIER1" >> ../calls
 printf '#!/bin/sh\n' > "$3"
 if [ "${0##*/}" = go ] && [ "$stage" = "$STALE" ]; then echo 'echo changed' >> "$3"; fi
 chmod +x "$3"
@@ -274,23 +279,22 @@ chmod +x "$3"
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("MARMOT_TIER1", "0")
-	for _, stage := range []string{"init", "instance"} {
+	for stage, name := range map[string]string{"init": "init edit", "instance": "instance edit", "unchanged": "unchanged rebuild"} {
 		t.Run(stage, func(t *testing.T) {
 			t.Setenv("STALE", stage)
 			root := t.TempDir()
 			rn := runner{root: root, work: root, mroot: root, marmot: filepath.Join(dir, "marmot")}
 			c := rn.check(context.Background(), "package main\nfunc main() {}\n", modes)
-			if !c.differs() || c.id.edit != stage || c.id.mode != "dev-edit" {
+			if !c.differs() || c.id.edit != name || c.id.mode != "dev-edit" {
 				t.Fatalf("missed the stale binary: %+v", c)
 			}
-			calls, err := os.ReadFile(filepath.Join(root, "calls"))
+			calls, err := os.ReadFile(filepath.Join(root, "t1", "calls"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			path := " " + filepath.Join(root, "t1", "p.go") + "\n"
 			var want string
-			for _, version := range []string{"before", "init", "instance"} {
-				want += "go " + version + " 0" + path + "marmot " + version + " sync" + path
+			for _, version := range []string{"before", "init", "instance", "unchanged"} {
+				want += "go " + version + " 0\nmarmot " + version + " sync\n"
 				if version == stage {
 					break
 				}

@@ -11,6 +11,7 @@
 // the one stock Go build. Runs see no GODEBUG setting, so both sides use their defaults.
 // -modes dev-edit compares both compilers on the original program and after each edit.
 // The first edit adds an init function. The second adds a new library instance.
+// It rebuilds the last version unchanged to check the optimized importer.
 // It waits for tier 1 between builds and runs one seed at a time.
 // -ext3 (on by default; off reproduces seeds of older runs) adds defers, panics and recover,
 // closures, interfaces, generics, select and Goexit (gen3.go).
@@ -75,7 +76,7 @@ var (
 	flExt   = flag.Bool("ext", true, "also generate maps, strings, floats and goroutines")
 	flExt3  = flag.Bool("ext3", true, "with -ext2: also generate defers, panics and recover, closures, interfaces, generics, select and Goexit (with -interp: the shapes of gen4.go)")
 	flLang  = flag.Bool("lang", false, "also test evaluation order, captured values, generics, library callbacks, iterators, aliasing and numeric boundaries")
-	flMode  = flag.String("modes", "", "compare dev, dev-edit, O2, release or race with stock Go. Separate modes with commas. Use dev-edit to rebuild after tier 1. The default uses -O and -release.")
+	flMode  = flag.String("modes", "", "compare dev, dev-edit, O2, release or race with stock Go. Separate modes with commas. Use dev-edit to test edits and an unchanged rebuild in a temporary module. The default uses -O and -release.")
 	flCause = flag.Bool("cause", true, "after a difference, rebuild with each default-on switch set to 0 (internal/envtab) and name the switches that make it pass")
 	flCov   = flag.Int("coverage", 0, "build this many programs with each default-on switch or Config entry set to 0 and print the ones that change no program")
 	flCovSw = flag.String("coverage-switches", "", "with -coverage: only these switches (a comma list; default: every default-on switch)")
@@ -654,48 +655,76 @@ func init() {
 `
 }
 
-// Keep the same directory, source path and cache across all three builds.
+func devEditIndex(ms []mode) int {
+	return slices.IndexFunc(ms, func(m mode) bool { return m.name == "dev-edit" })
+}
+
+// Use a package argument for dev-edit. Named files have no package key,
+// so they cannot exercise the tier 1 import of a paired instance part.
+// Keep binaries out of the source directory used by the build cache.
 func (rn *runner) checkVersions(ctx context.Context, dir, src string, ms []mode, extra ...string) comparison {
+	i := devEditIndex(ms)
+	if i < 0 {
+		return rn.checkSource(ctx, dir, src, ms, extra...)
+	}
+	pkg := filepath.Join(dir, "src")
+	if err := os.MkdirAll(pkg, 0o755); err != nil {
+		return rn.sourceError(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "go.mod"), []byte("module example.org/fuzz\n\ngo 1.27\n"), 0o644); err != nil {
+		return rn.sourceError(err)
+	}
 	first := rn.checkSource(ctx, dir, src, ms, extra...)
 	if first.differs() || first.detail != "" || ctx.Err() != nil {
 		return first
 	}
-	for _, m := range ms {
-		if m.name != "dev-edit" {
-			continue
+	edited := src + "\nfunc init() { println(\"tier1 edit\") }\n"
+	final := instanceEdit(edited)
+	for _, step := range []struct{ name, src string }{
+		{"init edit", edited},
+		{"instance edit", final},
+		{"unchanged rebuild", final},
+	} {
+		next := rn.checkSource(ctx, dir, step.src, ms[i:i+1], extra...)
+		if next.differs() {
+			next.id.edit = step.name
+			next.why = "after " + step.name + ": " + next.why
+			return next
 		}
-		edited := src + "\nfunc init() { println(\"tier1 edit\") }\n"
-		for _, edit := range []struct{ name, src string }{
-			{"init", edited},
-			{"instance", instanceEdit(edited)},
-		} {
-			next := rn.checkSource(ctx, dir, edit.src, []mode{m}, extra...)
-			if next.differs() {
-				next.id.edit = edit.name
-				next.why = "after " + edit.name + " edit: " + next.why
-				return next
-			}
-			if next.detail != "" || ctx.Err() != nil {
-				return next
-			}
-			if !first.ir.load && first.ir.unavailable == "" && first.ir.why == "" {
-				first = next
-			}
+		if next.detail != "" || ctx.Err() != nil {
+			return next
 		}
-		break
+		if !first.ir.load && first.ir.unavailable == "" && first.ir.why == "" {
+			first = next
+		}
 	}
 	return first
 }
 
+func (rn *runner) sourceError(err error) comparison {
+	rn.mu.Lock()
+	rn.goFails++
+	rn.mu.Unlock()
+	return comparison{detail: err.Error()}
+}
+
 func (rn *runner) checkSource(ctx context.Context, dir, src string, ms []mode, extra ...string) comparison {
 	file := filepath.Join(dir, "p.go")
-	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
-		rn.mu.Lock()
-		rn.goFails++
-		rn.mu.Unlock()
-		return comparison{detail: err.Error()}
+	root, arg := rn.root, file
+	var env []string
+	if devEditIndex(ms) >= 0 {
+		root, arg = filepath.Join(dir, "src"), "."
+		file = filepath.Join(root, "p.go")
+		env = []string{"GOWORK=off"}
 	}
-	ref, bad := shContext(ctx, 2*time.Minute, rn.root, nil, "go", "build", "-o", filepath.Join(dir, "ref"), file)
+	// Rewriting identical bytes could change the timestamp and mask an
+	// executable cache hit on the unchanged rebuild.
+	if old, err := os.ReadFile(file); err != nil || string(old) != src {
+		if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+			return rn.sourceError(err)
+		}
+	}
+	ref, bad := shContext(ctx, 2*time.Minute, root, env, "go", "build", "-o", filepath.Join(dir, "ref"), arg)
 	if ctx.Err() != nil {
 		return comparison{}
 	}
@@ -739,7 +768,7 @@ func (m mode) String() string {
 func (rn *runner) buildEnv(m mode) []string {
 	env := []string{"MARMOT_ROOT=" + rn.mroot, "MARMOT_CACHE_MAX_MB=512"}
 	if m.name == "dev-edit" {
-		return append(append(env, "MARMOT_TIER1=sync"), stressEnv()...)
+		return append(append(env, "MARMOT_TIER1=sync", "GOWORK=off"), stressEnv()...)
 	}
 	return append(append(env, tier1Off()...), stressEnv()...)
 }
@@ -750,9 +779,13 @@ func (rn *runner) checkMode(ctx context.Context, dir, file, src string, m mode, 
 	if m.name != "" {
 		exe += "-" + m.name
 	}
-	args := append(append([]string{"build", "-o", exe}, m.args...), file)
+	root, arg := rn.root, file
+	if m.name == "dev-edit" {
+		root, arg = filepath.Dir(file), "."
+	}
+	args := append(append([]string{"build", "-o", exe}, m.args...), arg)
 	env := append(rn.buildEnv(m), extra...)
-	b, bad := shContext(ctx, 2*time.Minute, rn.root, env, rn.marmot, args...)
+	b, bad := shContext(ctx, 2*time.Minute, root, env, rn.marmot, args...)
 	build := fmt.Sprintf("marmot %s\nenv %s\nexit %d %s\n%s%s", strings.Join(args, " "), strings.Join(env, " "), b.code, bad, b.stdout, b.stderr)
 	if bad != "" || b.code != 0 {
 		c := buildFailure(b, bad)
@@ -967,7 +1000,11 @@ func main() {
 	os.MkdirAll(work, 0o755)
 	mroot := root
 	if *flRoot != "" {
-		mroot = *flRoot
+		mroot, err = filepath.Abs(*flRoot)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "fuzz:", err)
+			os.Exit(2)
+		}
 	}
 	marmot := filepath.Join(mroot, "build", "bin", "marmot")
 	if _, err := os.Stat(marmot); err != nil {
