@@ -27,10 +27,11 @@ namespace marmot {
 namespace tier0 {
 namespace mir {
 
-const bool scaledOn = [] {
-  const char *e = getenv("MARMOT_TIER0_SCALED");
-  return e && *e == '1' && !e[1];
-}();
+static bool enabledByDefault(const char *value) {
+  return !value || std::strcmp(value, "0") != 0;
+}
+
+const bool scaledOn = enabledByDefault(getenv("MARMOT_TIER0_SCALED"));
 
 namespace {
 
@@ -1549,10 +1550,7 @@ void Builder::op(Operation &o) {
         emit(in);
       })
       .Case<LL::CondBrOp>([&](auto c) {
-        static const bool intCmp = [] {
-          const char *e = getenv("MARMOT_TIER0_INTCMP");
-          return e && *e == '1' && !e[1];
-        }();
+        static const bool intCmp = enabledByDefault(getenv("MARMOT_TIER0_INTCMP"));
         VId cond = val(c.getCondition());
         uint64_t k;
         if (isConst(cond, k)) {  // a branch decided at compile time
@@ -2345,10 +2343,7 @@ void Builder::foldMemory() {
 // after DCE, a call argument, an edge argument, etc. all fail that count.
 // Keep the original accesses as evidence for the allocation checker.
 void Builder::forwardFields() {
-  static const bool on = [] {
-    const char *e = getenv("MARMOT_TIER0_FIELDS");
-    return e && *e == '1';
-  }();
+  static const bool on = enabledByDefault(getenv("MARMOT_TIER0_FIELDS"));
   if (!on || f.hasSetjmp) return;
   constexpr unsigned limit = 8;
   struct Local {

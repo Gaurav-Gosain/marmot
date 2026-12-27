@@ -11,7 +11,11 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-var optIntCmp = os.Getenv("MARMOT_TIER0_INTCMP") == "1"
+var optIntCmp, optStringEq = comparisonSwitches()
+
+func comparisonSwitches() (bool, bool) {
+	return os.Getenv("MARMOT_TIER0_INTCMP") != "0", os.Getenv("MARMOT_TIER0_STRINGEQ") != "0"
+}
 
 // binop emits X op Y. v is the instruction, or nil.
 func (f *funcGen) binop(op token.Token, X, Y ssa.Value, t types.Type, v *ssa.BinOp) string {
@@ -253,8 +257,6 @@ func (f *funcGen) equal(x, y string, t types.Type, guard func()) string {
 	}
 	return res
 }
-
-var optStringEq = os.Getenv("MARMOT_TIER0_STRINGEQ") == "1"
 
 func (f *funcGen) stringEqual(x, y string) string {
 	lx := f.extractRaw(x, tString, 1)

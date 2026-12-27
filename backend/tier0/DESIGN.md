@@ -201,16 +201,19 @@ The block must jump directly to the header and pass the result back as that para
 The allocator keeps the parameter's register through its full interval, including any loop exit.
 It rejects the tie if a call can clobber the result before the jump.
 
-Set `MARMOT_TIER0_INTCMP=1` on x86-64 to fold integer self-comparisons in the Go front end.
+The next four optimizations are on by default on x86-64. They have no effect on arm64.
+Only the exact value `0` disables an optimization.
+
+`MARMOT_TIER0_INTCMP` folds integer self-comparisons in the Go front end.
 The front end knows the Go type and preserves the instruction that produced the value.
 This also applies to release builds. MIR drops unreachable branches and uses conditional moves for integer minimum and maximum.
 Both values must already exist. The extra block must contain only a jump.
 
-Set `MARMOT_TIER0_STRINGEQ=1` in x86-64 development builds to call `runtime.memequal` after the string lengths match.
+`MARMOT_TIER0_STRINGEQ` calls `runtime.memequal` in development builds after the string lengths match.
 Ordering comparisons and release builds keep `runtime.cmpstring`.
 The release pass recognizes that call when it removes temporary string copies.
 
-Set `MARMOT_TIER0_FIELDS=1` on x86-64 to forward integer words in small frame objects.
+`MARMOT_TIER0_FIELDS` forwards integer words in small frame objects.
 Each object must contain only 64-bit integers. All uses must access known words directly.
 Reads after the first straight-line region keep their stores.
 The pass removes writes only when stores cover every word and precede each read of that word.
@@ -218,7 +221,7 @@ For repeated reads through a block parameter, it keeps the first load and requir
 Calls, barriers, volatile or atomic accesses and unknown addresses stop forwarding.
 The allocation checker traces each copy to its source and checks each omitted zero for a complete overwrite.
 
-Set `MARMOT_TIER0_SCALED=1` on x86-64 to use scaled addresses for elements of three words.
+`MARMOT_TIER0_SCALED` uses scaled addresses for elements of three words.
 One LEA computes three times the index. Each access scales this result by eight.
 A constant in a 64-bit index can move into the displacement if it fits.
 Integer multiplication uses an immediate operand when the constant fits the instruction.

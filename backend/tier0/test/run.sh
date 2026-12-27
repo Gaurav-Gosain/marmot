@@ -59,6 +59,26 @@ t_foldlines() {
   ' lines.pcln lines.s
   echo "foldlines: ok"
 }
+# Keep the output name fixed because it contributes to local symbols.
+# The shape and execution tests below also exercise each explicit 0.
+t_defaults() {
+  for pair in intcmp:INTCMP fields:FIELDS scaled:SCALED; do
+    file=$src/${pair%:*}.mlir
+    key=MARMOT_TIER0_${pair#*:}
+    unset "$key"
+    MARMOT_TIER0_MIR=1 "$T0" "$file" mode.o > /dev/null
+    cp mode.o default.o
+    for value in 1 0extra 0; do
+      env MARMOT_TIER0_MIR=1 "$key=$value" "$T0" "$file" mode.o > /dev/null
+      if [ "$value" = 0 ] && [ "$(uname -m)" = x86_64 ]; then
+        if cmp -s mode.o default.o; then echo "$key=0 did not change the object."; exit 1; fi
+      else
+        cmp default.o mode.o
+      fi
+    done
+  done
+  echo "defaults: ok"
+}
 t_memory() {
   t=$1
   for mode in 0 1; do
@@ -386,6 +406,7 @@ run foldload t_memory foldload FOLDLOAD '(mul|fadd|fmul)mem[.]' 5
 run cmpbyte t_memory cmpbyte CMPBYTE 'cmpbyte[.]' 2
 run memadd t_memory memadd MEMADD 'memadd[.]' 2
 run framecopy t_memory framecopy FRAMECOPY 'frameword[.]' 12
+run defaults t_defaults
 run intcmp t_memory intcmp INTCMP 'iminmax[.]' 3
 run fields t_memory fields FIELDS 'copy[.]64' 4
 run scaled t_scaled

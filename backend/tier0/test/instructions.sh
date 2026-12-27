@@ -4,7 +4,7 @@
 set -euo pipefail
 source build/fast/env
 export MARMOT_MAX_JOBS=1
-unset MARMOT_TIER0_{FOLDLOAD,CMPBYTE,MEMADD,FRAMECOPY,DECFLAGS,LOOPBOUNDS,INTCMP,FIELDS,SCALED}
+unset MARMOT_TIER0_{FOLDLOAD,CMPBYTE,MEMADD,FRAMECOPY,DECFLAGS,LOOPBOUNDS,INTCMP,STRINGEQ,FIELDS,SCALED}
 cmake --build build/runner --target tier0-run tier0-alloc-test -j1
 build/runner/tier0-alloc-test >build/fast/faults.log
 tail -1 build/fast/faults.log
@@ -12,7 +12,6 @@ printf '#!/bin/bash\nexec "%s" -x64 "$@"\n' "$runner" >build/fast/run-x64
 chmod +x build/fast/run-x64
 (
   export MARMOT_TIER0_MOVECHECK=1 MARMOT_TIER0_ALLOCCHECK=1 MARMOT_STACKMAPS=1
-  export MARMOT_TIER0_INTCMP=1 MARMOT_TIER0_FIELDS=1 MARMOT_TIER0_SCALED=1
   sh backend/tier0/test/run.sh build/fast/run-x64 "$LLVM_BIN" "$(seq -s ' ' 1 20)"
   python3 -u build/alloc-proof.py >build/fast/coverage.log
   grep '^SUMMARY' build/fast/coverage.log
@@ -25,11 +24,11 @@ opts = 'FOLDLOAD CMPBYTE MEMADD FRAMECOPY DECFLAGS LOOPBOUNDS'.split()
 first = 'TIEBACK CMP32 TIEFP EDGEFALL'.split()
 # Retained inputs start after Go code generation. Measure the front-end
 # integer and string changes separately with freshly built applications.
-third = 'INTCMP FIELDS SCALED'.split()
-modes = {'base': dict.fromkeys(first + opts, 0),
-         'round1': dict.fromkeys(opts, 0),
-         'round2': {},
-         'round3': dict.fromkeys(third, 1)}
+third = 'INTCMP STRINGEQ FIELDS SCALED'.split()
+modes = {'base': dict.fromkeys(first + opts + third, 0),
+         'round1': dict.fromkeys(opts + third, 0),
+         'round2': dict.fromkeys(third, 0),
+         'round3': {}}
 def compile_main(tag, src):
     env = {**os.environ, **check, **{'MARMOT_TIER0_' + k: str(v) for k, v in modes[tag].items()}}
     env['TIER0_MIR_WHY'] = '1'
