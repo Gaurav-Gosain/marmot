@@ -104,7 +104,7 @@ func (b *build) spillPart(i, c int, pm *codegen.Module, cacheable bool, failed *
 	}
 	if cacheable && !failed.Load() {
 		if p := b.saveModule(partKey(keys[i], c), "", pm.Text.Segments()); p != "" {
-			pm.Path, pm.Text = p, nil
+			pm.Spilled(p)
 			return nil
 		}
 		failed.Store(true)
@@ -113,7 +113,7 @@ func (b *build) spillPart(i, c int, pm *codegen.Module, cacheable bool, failed *
 	if err := writeModuleFile(p, nil, pm.Text.Segments()); err != nil {
 		return err
 	}
-	pm.Path, pm.Text = p, nil
+	pm.Spilled(p)
 	return nil
 }
 

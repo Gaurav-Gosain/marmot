@@ -3,6 +3,7 @@ package codegen
 import (
 	"bytes"
 	"strings"
+	"sync"
 )
 
 // textBuf is an append-only text buffer made of fixed-size chunks: unlike
@@ -15,6 +16,25 @@ type textBuf struct {
 }
 
 const textChunk = 64 << 10
+
+// Reuse fixed-size chunks only after the driver has written the entire
+// module. The pool can shed unused chunks during garbage collection.
+var textChunks = sync.Pool{New: func() any { return new([textChunk]byte) }}
+
+func newTextChunk() []byte {
+	return textChunks.Get().(*[textChunk]byte)[:0]
+}
+
+// Spilled replaces the generated text with its file. The caller must own
+// the module and be done with all views returned by Text.Segments.
+func (m *Module) Spilled(path string) {
+	for _, b := range m.Text.Segments() {
+		if cap(b) == textChunk {
+			textChunks.Put((*[textChunk]byte)(b[:textChunk]))
+		}
+	}
+	m.Path, m.Text = path, nil
+}
 
 func (t *textBuf) WriteString(s string) (int, error) {
 	appendText(t, s)
@@ -29,7 +49,7 @@ func (t *textBuf) Write(p []byte) (int, error) {
 func (t *textBuf) WriteByte(c byte) error {
 	k := len(t.chunks) - 1
 	if k < 0 || len(t.chunks[k]) == cap(t.chunks[k]) {
-		t.chunks = append(t.chunks, make([]byte, 0, textChunk))
+		t.chunks = append(t.chunks, newTextChunk())
 		k++
 	}
 	t.chunks[k] = append(t.chunks[k], c)
@@ -42,7 +62,7 @@ func appendText[S string | []byte](t *textBuf, s S) {
 	for len(s) > 0 {
 		k := len(t.chunks) - 1
 		if k < 0 || len(t.chunks[k]) == cap(t.chunks[k]) {
-			t.chunks = append(t.chunks, make([]byte, 0, textChunk))
+			t.chunks = append(t.chunks, newTextChunk())
 			k++
 		}
 		c := t.chunks[k]

@@ -817,7 +817,7 @@ func (b *build) spill(i int, m *codegen.Module, cacheable bool, keys []string) e
 	}
 	if cacheable && !m.FellBack {
 		if p := b.saveModule(keys[i], b.escSum(i), m.Text.Segments()); p != "" {
-			m.Path, m.Text = p, nil
+			m.Spilled(p)
 			if b.stream != nil {
 				b.stream.send(i, p, b.textKey(i, keys[i]), m.Name)
 			}
@@ -828,7 +828,7 @@ func (b *build) spill(i int, m *codegen.Module, cacheable bool, keys []string) e
 	if err := writeModuleFile(p, b.moduleHead(m), m.Text.Segments()); err != nil {
 		return err
 	}
-	m.Path, m.Text = p, nil
+	m.Spilled(p)
 	if b.stream != nil {
 		b.stream.send(i, p, "", m.Name)
 	}
