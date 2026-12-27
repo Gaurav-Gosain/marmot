@@ -158,3 +158,28 @@ func TestLangObservationOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestLangLibrary(t *testing.T) {
+	saveGeneratorFlags(t)
+	*flLang, *flExt2, *flIntp = true, true, false
+	imp := importer.ForCompiler(token.NewFileSet(), "source", nil)
+	var all strings.Builder
+	// The two cycles cover every operation with every layout.
+	for seed := int64(1); seed <= 45; seed++ {
+		*flExt3 = seed%2 == 0
+		src := program(seed)
+		if !strings.Contains(src, `println("lang-library", langLibrary(`) || parseProgram(src, imp) == nil {
+			t.Fatalf("seed %d lacks a valid library call:\n%s", seed, src)
+		}
+		all.WriteString(src)
+	}
+	for _, call := range []string{"slices.SortFunc", "slices.SortStableFunc", "slices.BinarySearchFunc",
+		"slices.IndexFunc", "slices.Collect", "slices.Sorted", "slices.Chunk", "slices.Insert", "slices.Delete",
+		"slices.Compact", "slices.Reverse", "maps.Keys", "maps.Values", "maps.Collect", "maps.Clone",
+		"maps.DeleteFunc", "cmp.Compare", "cmp.Or", "iter.Pull", "sync.OnceValue", "atomic.Pointer",
+		"runtime.GC", "runtime.Callers"} {
+		if !strings.Contains(all.String(), call) {
+			t.Errorf("missing %s", call)
+		}
+	}
+}

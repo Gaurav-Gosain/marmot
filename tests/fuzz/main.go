@@ -71,7 +71,7 @@ var (
 	flGen   = flag.Int64("print", 0, "print the program for this seed and exit")
 	flExt   = flag.Bool("ext", true, "also generate maps, strings, floats and goroutines")
 	flExt3  = flag.Bool("ext3", true, "with -ext2: also generate defers, panics and recover, closures, interfaces, generics, select and Goexit (with -interp: the shapes of gen4.go)")
-	flLang  = flag.Bool("lang", false, "also test evaluation order, captured values, generics, iterators, aliasing and numeric boundaries")
+	flLang  = flag.Bool("lang", false, "also test evaluation order, captured values, generics, library callbacks, iterators, aliasing and numeric boundaries")
 	flMode  = flag.String("modes", "", "compare dev, dev-edit, O2, release or race with stock Go. Separate modes with commas. Use dev-edit to rebuild after tier 1. The default uses -O and -release.")
 	flCause = flag.Bool("cause", true, "after a difference, rebuild with each default-on switch set to 0 (internal/envtab) and name the switches that make it pass")
 	flCov   = flag.Int("coverage", 0, "build this many programs with each default-on switch or Config entry set to 0 and print the ones that change no program")
@@ -327,6 +327,7 @@ func (g *gen) block(n int) {
 
 func program(seed int64) string {
 	g := &gen{r: rand.New(rand.NewSource(seed))}
+	lib := langLibraries[uint64(seed)%uint64(len(langLibraries))]
 	if *flExt2 {
 		g.genDecls()
 		g.emit("package main")
@@ -335,8 +336,18 @@ func program(seed int64) string {
 		imports := []string{"cmp", "encoding/json", "fmt", "slices", "sort", "strings"}
 		if *flExt3 {
 			imports = append(imports, ext3Imports...)
-			slices.Sort(imports)
 		}
+		if *flLang {
+			imports = append(imports, "runtime")
+			if lib.pkg != "" {
+				imports = append(imports, lib.pkg)
+			}
+			if lib.pkg == "sync/atomic" {
+				imports = append(imports, "sync")
+			}
+		}
+		slices.Sort(imports)
+		imports = slices.Compact(imports)
 		for _, im := range imports {
 			g.emit("\t%q", im)
 		}
@@ -418,6 +429,9 @@ func program(seed int64) string {
 		g.langSelect()
 		g.langDivision()
 		g.langNaN()
+		if *flExt2 {
+			g.langLibrary(seed, lib.body)
+		}
 	}
 	g.emit("func main() {")
 	g.ind = 1
@@ -449,6 +463,9 @@ func program(seed int64) string {
 	}
 	if *flLang {
 		g.langCalls()
+		if *flExt2 {
+			g.emit(`println("lang-library", langLibrary(int64(%s)))`, g.anyVar())
+		}
 	}
 	for _, v := range g.vars {
 		g.emit("println(%s)", v.name)
