@@ -210,6 +210,14 @@ Set `MARMOT_TIER0_STRINGEQ=1` in x86-64 development builds to call `runtime.meme
 Ordering comparisons and release builds keep `runtime.cmpstring`.
 The release pass recognizes that call when it removes temporary string copies.
 
+Set `MARMOT_TIER0_FIELDS=1` on x86-64 to forward integer words in small frame objects.
+Each object must contain only 64-bit integers. All uses must access known words directly.
+Reads after the first straight-line region keep their stores.
+The pass removes writes only when stores cover every word and precede each read of that word.
+For repeated reads through a block parameter, it keeps the first load and requires the same offset and width.
+Calls, barriers, volatile or atomic accesses and unknown addresses stop forwarding.
+The allocation checker traces each copy to its source and checks each omitted zero for a complete overwrite.
+
 The next six optimizations are on by default on x86-64. Set a switch to `0` to disable the optimization.
 These switches have no effect on arm64.
 

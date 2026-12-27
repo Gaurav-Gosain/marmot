@@ -203,8 +203,69 @@ class Checker {
     }
   }
 
+  bool frameStore(const Inst &x) const {
+    if (x.op != Op::Store || x.flags || x.c != None || x.aux != 8 || x.imm < 0 || x.imm % 8 ||
+        f.vals[x.b].ptr || f.vals[x.b].width != 64 || f.vals[x.b].cls != Cls::Int) return false;
+    uint32_t d = f.vals[x.a].def;
+    return d != None && f.insts[d].op == Op::Frame && f.insts[d].aux < f.objs.size() &&
+           uint64_t(x.imm) + 8 <= f.objs[f.insts[d].aux].size;
+  }
+
+  // Replay from the read back to the nearest writer. The optimizer scans
+  // forward with a table. This check uses the retained addresses instead.
+  bool validForward(const BB &b, const Inst &in) const {
+    if (!abi.x64 || f.hasSetjmp || in.flags || in.c != None || in.extra >= f.vals.size() ||
+        in.a == None || f.vals[in.a].ptr || f.vals[in.dst].ptr ||
+        f.vals[in.a].cls != Cls::Int || f.vals[in.dst].cls != Cls::Int ||
+        f.vals[in.a].width != in.w || f.vals[in.dst].width != in.w)
+      return false;
+    for (uint32_t i = pc; i > b.begin;) {
+      const Inst &x = f.insts[--i];
+      if (x.dead && x.op == Op::Zero && x.extra && x.a == in.extra) return false;
+      if ((!x.dead || x.extra) && frameStore(x)) {
+        if (f.vals[in.extra].def == None) return false;
+        if (x.a != in.extra || x.imm != in.imm) continue;
+        return x.b == in.a && x.aux == in.aux && in.w == 64;
+      }
+      if (x.dead || (isPure(x.op) && x.op != Op::FMA)) continue;
+      return x.op == Op::Load && x.dst == in.a && x.a == in.extra && f.vals[x.a].def == None &&
+             !x.flags && x.c == None && x.imm == in.imm && x.aux == in.aux && x.w == in.w;
+    }
+    return false;
+  }
+
+  void checkWrite(const BB &b, const Inst &in) const {
+    uint32_t i = f.vals[in.a].def;
+    if (!abi.x64 || f.hasSetjmp || in.flags || in.c != None || i == None || f.insts[i].op != Op::Frame ||
+        f.insts[i].aux >= f.objs.size())
+      fail(in.a, "Invalid frame write");
+    uint64_t size = f.objs[f.insts[i].aux].size;
+    if (in.op == Op::Store) {
+      if (f.vals[in.a].uses || !frameStore(in)) fail(in.a, "Invalid frame store");
+      return;
+    }
+    if (in.imm || size != in.aux2 || size > 128 || size % 8) fail(in.a, "Invalid frame zero");
+    for (unsigned off = 0; off < size; off += 8) {
+      bool found = false;
+      for (uint32_t j = pc + 1; j < b.end; ++j) {
+        const Inst &x = f.insts[j];
+        if ((!x.dead || x.extra) && frameStore(x)) {
+          if (x.a != in.a || x.imm != off) continue;
+          found = true;
+          break;
+        }
+        if (!x.dead && (!isPure(x.op) || x.op == Op::FMA)) break;
+      }
+      if (!found) fail(in.a, "Incomplete frame overwrite");
+    }
+  }
+
   void instruction(const BB &b, const Inst &in) {
-    if (in.dead) return;
+    if (in.dead) {
+      if (in.extra && (in.op == Op::Zero || in.op == Op::Store)) checkWrite(b, in);
+      return;
+    }
+    if (in.op == Op::Copy && !validForward(b, in)) fail(in.dst, "Invalid forwarded load");
     if (a.fused[pc]) {
       const Inst &term = f.insts[b.end - 1];
       bool byte = abi.x64 && in.op == Op::CmpByte && pc == b.end - 2;

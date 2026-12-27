@@ -433,6 +433,7 @@ private:
   void noteTransfer(const Pieces &ps, Type t);
   void foldTransfers();
   void foldMemory();
+  void forwardFields();
   void foldAddresses();
 };
 
@@ -479,7 +480,10 @@ void Builder::run() {
   foldAddresses();
   dce();
   if (!transfers.empty()) foldTransfers();
-  if (x64) foldMemory();
+  if (x64) {
+    foldMemory();
+    forwardFields();
+  }
 }
 
 static LL::ICmpPredicate inversePredicate(LL::ICmpPredicate p) {
@@ -1423,6 +1427,7 @@ void Builder::op(Operation &o) {
         }
         if (auto z = s.getValue().template getDefiningOp<LL::ZeroOp>(); z && sizeOf(t) > 16) {
           Inst in{Op::Zero};
+          in.flags = flags;
           auto [db, doff] = addr(p);
           in.a = db;
           in.imm = doff;
@@ -2287,6 +2292,110 @@ void Builder::foldMemory() {
       in.src = l->src;
       l->dead = true;
       --f.vals[l->dst].uses;
+    }
+  }
+}
+
+// Promote a small frame object only when we can account for every use.
+// With reads after the first region, keep the stores they need. A derived address still live
+// after DCE, a call argument, an edge argument, etc. all fail that count.
+// Keep the original accesses as evidence for the allocation checker.
+void Builder::forwardFields() {
+  static const bool on = [] {
+    const char *e = getenv("MARMOT_TIER0_FIELDS");
+    return e && *e == '1';
+  }();
+  if (!on || f.hasSetjmp) return;
+  constexpr unsigned limit = 8;
+  struct Local {
+    VId base = None;
+    uint32_t first, last, count = 0, later = 0;
+    unsigned words, written = 0;
+    VId value[16];
+  };
+  Local locals[limit];
+  auto copy = [&](Inst &in, VId value) {
+    in.op = Op::Copy;
+    in.extra = in.a;
+    --f.vals[in.a].uses;
+    in.a = value;
+    use(value);
+  };
+  auto integer = [&](VId v) { return !f.vals[v].ptr && f.vals[v].cls == Cls::Int; };
+  unsigned start = 0;
+  Inst *last = nullptr;
+  for (unsigned i = 0; i < f.insts.size(); ++i) {
+    Inst &in = f.insts[i];
+    if (in.dead) continue;
+    if (isPure(in.op) && in.op != Op::FMA) {
+      if (in.op != Op::Frame || in.aux >= limit || !in.src) continue;
+      auto a = dyn_cast<LL::AllocaOp>(in.src);
+      uint64_t size = f.objs[in.aux].size;
+      if (!a || !size || size > 128 || size % 8) continue;
+      Type t = a.getElemType();
+      if (auto st = dyn_cast<LL::LLVMStructType>(t)) {
+        if (!llvm::all_of(st.getBody(), [](Type field) { return field.isInteger(64); })) continue;
+      } else if (auto ar = dyn_cast<LL::LLVMArrayType>(t)) {
+        if (!ar.getElementType().isInteger(64)) continue;
+      } else if (!t.isInteger(64)) {
+        continue;
+      }
+      locals[in.aux].base = in.dst;
+      locals[in.aux].words = size / 8;
+      continue;
+    }
+    Inst *prev = last;
+    last = nullptr;
+    if ((in.op == Op::Load || in.op == Op::Store || in.op == Op::Zero) && !in.flags && in.c == None) {
+      const Inst *d = defOf(in.a);
+      if (d && d->op == Op::Frame && d->aux < limit && locals[d->aux].base == in.a) {
+        Local &l = locals[d->aux];
+        if (!l.count) l.first = i;
+        if (in.imm >= 0 && in.imm % 8 == 0 && uint64_t(in.imm) < 8 * l.words) {
+          if (l.first < start) {
+            if (in.op == Op::Load && in.aux == 8 && in.w == 64 && integer(in.dst)) ++l.later;
+            start = i + 1;
+            continue;
+          }
+          unsigned k = unsigned(in.imm) / 8;
+          bool zero = in.op == Op::Zero && !l.count && !k && in.aux2 == 8 * l.words;
+          bool store = in.op == Op::Store && in.aux == 8 && integer(in.b) && f.vals[in.b].width == 64;
+          bool load = in.op == Op::Load && in.aux == 8 && in.w == 64 && integer(in.dst) && (l.written & (1u << k));
+          if (zero || store || load) {
+            if (store) l.written |= 1u << k;
+            l.last = i;
+            ++l.count;
+            continue;
+          }
+        }
+      } else if (!d && in.op == Op::Load && integer(in.dst) && f.vals[in.dst].uses) {
+        // Same incoming address and width, no intervening memory operation.
+        // The first load still executes at its own source location.
+        if (prev && prev->a == in.a && prev->imm == in.imm && prev->aux == in.aux && prev->w == in.w)
+          copy(in, prev->dst);
+        else
+          last = &in;
+      }
+    }
+    start = i + 1;
+  }
+  for (Local &l : locals) {
+    if (!l.count || l.count + l.later != f.vals[l.base].uses || l.written != (1u << l.words) - 1) continue;
+    for (unsigned i = l.first; i <= l.last; ++i) {
+      Inst &in = f.insts[i];
+      if (in.dead || in.a != l.base) continue;
+      if (in.op == Op::Load) {
+        copy(in, l.value[in.imm / 8]);
+      } else {
+        if (in.op == Op::Store) {
+          l.value[in.imm / 8] = in.b;
+          if (l.later) continue;
+          --f.vals[in.b].uses;
+        }
+        --f.vals[in.a].uses;
+        in.dead = true;
+        in.extra = 1;  // elided frame write
+      }
     }
   }
 }

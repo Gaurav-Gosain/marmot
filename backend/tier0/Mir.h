@@ -47,7 +47,7 @@ enum class Op : uint8_t {
   Const,     // imm (canonical bits)
   Addr,      // address of symbol sym + imm
   Frame,     // address of frame object aux + imm
-  Copy,      // a (only transiently; the builder forwards copies)
+  Copy,      // forwarded load of a; extra: original base, imm and aux: offset and size
   Add, Sub, Mul, UDiv, SDiv, URem, SRem, And, Or, Xor,
   Shl, LShr, AShr,  // shift amount mod 64, on the 64-bit value; then normalized
   UMulH,     // high 64 bits of the unsigned 128-bit product

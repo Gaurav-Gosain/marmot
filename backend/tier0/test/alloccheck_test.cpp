@@ -328,6 +328,21 @@ void backUpdate(bool lateRead) {
   }
 }
 
+// A second read can only reuse the value from the same offset.
+void forwardedRead() {
+  Example e;
+  VId p = e.param();
+  VId x = e.result(e.emit(Op::Load, p));
+  e.f.insts.back().aux = 8;
+  VId y = e.result(e.emit(Op::Copy, x));
+  e.f.insts.back().aux = 8;
+  e.f.insts.back().extra = p;
+  e.ret({y});
+  e.run();
+  e.f.insts[1].imm = 8;
+  e.fault("wrongField", 1, y, "Invalid forwarded load", [](Alloc &) {});
+}
+
 } // namespace
 
 int main() {
@@ -339,6 +354,7 @@ int main() {
   byteBranch();
   memoryAdd();
   frameArgument();
+  forwardedRead();
   memoryArithmetic();
   floatTies();
   calls();
