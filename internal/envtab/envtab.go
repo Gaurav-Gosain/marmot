@@ -143,7 +143,7 @@ var Table = []Var{
 	{Name: "MARMOT_LOOPS_GPU", Kind: Config, Default: "off", Area: "backend", Note: "opt plugin only: GPU loop option"},
 	{Name: "MARMOT_LOOPS_NOPAR", Kind: Config, Default: "off", Area: "backend", Note: "opt plugin only: turns off parallel loops"},
 	{Name: "MARMOT_LOOPS_VERSION", Kind: Switch, Default: "off", Area: "backend", Due: "2027-01-31", Note: "=1 rule V loop versioning without -par; flip needs rule V gates without -par (conform and a loop perfcmp)"},
-	{Name: "MARMOT_ESCAPE_GRAPH", Kind: Switch, Default: "off", Area: "backend", Due: "2027-01-31", Note: "Reuse parameter dependencies across escape rounds. Set check to compare summaries with the original analysis."},
+	{Name: "MARMOT_ESCAPE_GRAPH", Kind: Switch, Default: "on", Area: "backend", Due: "2027-01-31", Note: "Reuse parameter dependencies across escape rounds. Set 0 to disable the graph. Set check to compare summaries with the original analysis."},
 	{Name: "MARMOT_REPARSE_BC", Kind: Switch, Default: "off", Area: "backend", Due: "2027-01-31", Note: "reparses read bytecode of the first parse; =check compares; flip needs release identity over the world modules with =check"},
 	{Name: "MARMOT_REPARSE_NOVERIFY", Kind: Switch, Default: "off", Area: "backend", Due: "2027-01-31", Note: "reparses skip verify; flip needs release identity over the world modules and the reparse checks in a gate"},
 	{Name: "MARMOT_PARKCLEAR", Kind: Switch, Default: "on", Area: "backend", Due: "2026-12-31", Note: "ParkClear pass; =0 off"},

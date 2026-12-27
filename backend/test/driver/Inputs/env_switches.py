@@ -62,7 +62,9 @@ compiled({})
 if compiled({}) != 0:
     bad.append("a warm cache misses with no switch set")
 for name in sorted(k for k, c in classes.items() if c == "KEY"):
-    if compiled({name: "1"}) != 1:
+    # The default graph and =1 share objects. Test the off switch.
+    value = "0" if name == "MARMOT_ESCAPE_GRAPH" else "1"
+    if compiled({name: value}) != 1:
         bad.append("setting %s does not change the object key" % name)
 for b in bad:
     print("env-switches: " + b)

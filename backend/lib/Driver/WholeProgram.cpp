@@ -787,12 +787,13 @@ std::string fingerprint(const CompileOptions &opts) {
   };
   for (const char *e : envKey)
     if (const char *v = std::getenv(e)) {
-      // The reparse switches are off at 0, as when unset: the same objects,
-      // so the same key (as MARMOT_KEEP_SYMBOLS=0).
+      // Default and explicit graph builds share objects. Both the old
+      // analysis (=0) and the cross-check need separate keys.
+      if (!strcmp(e, "MARMOT_ESCAPE_GRAPH") && (!*v || !strcmp(v, "1")))
+        continue;
       if ((!*v || !strcmp(v, "0")) && (!strcmp(e, "MARMOT_REPARSE_NOVERIFY") ||
                                         !strcmp(e, "MARMOT_REPARSE_NOFAST") ||
-                                        !strcmp(e, "MARMOT_REPARSE_BC") ||
-                                        !strcmp(e, "MARMOT_ESCAPE_GRAPH")))
+                                        !strcmp(e, "MARMOT_REPARSE_BC")))
         continue;
       os << "|" << e << "=" << v;
     }
@@ -2471,8 +2472,9 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
         opts, threads, cacheDir, total, stats, errs);
   }
 
-  const bool useGraph = opts.escape && opts.optLevel != '0' && on("MARMOT_ESCAPE_GRAPH");
-  const bool checkGraph = useGraph && !strcmp(getenv("MARMOT_ESCAPE_GRAPH"), "check");
+  const char *graphMode = getenv("MARMOT_ESCAPE_GRAPH");
+  const bool useGraph = opts.escape && opts.optLevel != '0' && (!graphMode || strcmp(graphMode, "0"));
+  const bool checkGraph = useGraph && graphMode && !strcmp(graphMode, "check");
   struct GraphState {
     std::optional<go::EscapeGraph> graph;
     std::string input;
@@ -2573,7 +2575,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
           std::string summary = escapeSummaries(moduleOp(i));
           if (checkGraph && found[i] != summary) {
             es << jobs[i].in << ": escape summaries differ in round " << round + 1
-               << ". Unset MARMOT_ESCAPE_GRAPH and retry.\n";
+               << ". Set MARMOT_ESCAPE_GRAPH=0 and retry.\n";
             return;
           }
           found[i] = std::move(summary);
