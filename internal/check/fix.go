@@ -81,8 +81,9 @@ func Fix(fo FixOptions) (*FixResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	var changes []diag.FileChange
+	v := strings.TrimPrefix(fo.Upgrade, "go")
 	if fo.Upgrade != "" && !fo.Diff {
-		v := strings.TrimPrefix(fo.Upgrade, "go")
 		if !modfile.GoVersionRE.MatchString(v) {
 			return nil, fmt.Errorf("Invalid Go version %q. Use a version such as go1.26.", fo.Upgrade)
 		}
@@ -93,7 +94,6 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		if len(files) == 0 {
 			return nil, fmt.Errorf("No module found. Run marmot fix in a Go module.")
 		}
-		var changes []diag.FileChange
 		for _, file := range files {
 			mod, err := modfile.Parse(file.Path, file.Before, nil)
 			if err != nil {
@@ -114,21 +114,21 @@ func Fix(fo FixOptions) (*FixResult, error) {
 			}
 			changes = append(changes, file)
 		}
-		if err := diag.WriteFiles(changes); err != nil {
-			return nil, err
-		}
-		for _, file := range changes {
-			res.Notes = append(res.Notes, fmt.Sprintf("%s: go %s", diag.RelPath(dir, file.Path), v))
-		}
 	}
-	// The tree must type check before source edits, so that a
-	// failure afterwards is the fixes' doing.
-	before, err := typeErrors(fo.Options)
-	if err != nil {
-		return nil, err
+	// Establish the baseline before source edits. An upgrade must pass
+	// the same check before discarding any of the original go.mod files.
+	var baseline error
+	if _, err := diag.WriteVerified(changes, func() bool {
+		baseline = checkTypes(fo.Options)
+		return baseline == nil
+	}); err != nil {
+		return res, err
 	}
-	if len(before) > 0 {
-		return nil, fmt.Errorf("the packages do not type check (%s); fix the errors first (marmot build shows them)", before[0])
+	if baseline != nil {
+		return nil, baseline
+	}
+	for _, file := range changes {
+		res.Notes = append(res.Notes, fmt.Sprintf("%s: go %s", diag.RelPath(dir, file.Path), v))
 	}
 	for round := 0; round < fo.Rounds; round++ {
 		// A file written after the round's analysis began is someone
@@ -162,18 +162,15 @@ func Fix(fo FixOptions) (*FixResult, error) {
 			res.Diff = diffFiles(files, dir)
 			break
 		}
-		if err := res.writeFiles(files, true); err != nil {
+		ok, err := writeAndVerify(fo, files)
+		if err != nil {
 			return res, err
 		}
-		if ok, _ := verify(fo, files); ok {
+		if ok {
 			res.Applied = append(res.Applied, appliedOf(chosen, files)...)
 			continue
 		}
-		// Undo the round, then keep the fixes of one directory at a time
-		// when they verify.
-		if err := res.writeFiles(files, false); err != nil {
-			return res, err
-		}
+		// The batch was restored. Retry one directory at a time.
 		original := map[string]*fileState{}
 		for _, file := range files {
 			original[file.path] = file
@@ -197,16 +194,14 @@ func Fix(fo FixOptions) (*FixResult, error) {
 			if len(fs) == 0 {
 				continue
 			}
-			if err := res.writeFiles(fs, true); err != nil {
+			ok, err := writeAndVerify(fo, fs)
+			if err != nil {
 				return res, err
 			}
-			if ok, _ := verify(fo, fs); ok {
+			if ok {
 				res.Applied = append(res.Applied, appliedOf(byDir[d], fs)...)
 				progress = true
 				continue
-			}
-			if err := res.writeFiles(fs, false); err != nil {
-				return res, err
 			}
 			res.RolledBack = append(res.RolledBack, appliedOf(byDir[d], fs)...)
 		}
@@ -451,31 +446,20 @@ func (res *FixResult) skipChanged(cs []candidate, start time.Time) []candidate {
 	return out
 }
 
-// writeFiles writes the fixed contents (forward) or restores the old ones,
-// each only if the file still holds the other version: a file someone
-// edited in between is left as they left it.
-func (res *FixResult) writeFiles(fs []*fileState, forward bool) error {
+func writeAndVerify(fo FixOptions, fs []*fileState) (bool, error) {
 	var changes []diag.FileChange
 	for _, f := range fs {
-		before, after := f.old, f.new
-		if !forward {
-			before, after = after, before
-		}
-		changes = append(changes, diag.FileChange{Path: f.path, Target: f.target, Before: before, After: after})
+		changes = append(changes, diag.FileChange{Path: f.path, Target: f.target, Before: f.old, After: f.new})
 	}
-	return diag.WriteFiles(changes)
+	return diag.WriteVerified(changes, func() bool { return verify(fo, fs) })
 }
 
 // verify type checks the tree after a change (only the changed packages
 // and their importers miss the cache) and, with Test, runs the tests of the
 // changed directories.
-func verify(fo FixOptions, fs []*fileState) (bool, string) {
-	errs, err := typeErrors(fo.Options)
-	if err != nil {
-		return false, err.Error()
-	}
-	if len(errs) > 0 {
-		return false, errs[0]
+func verify(fo FixOptions, fs []*fileState) bool {
+	if checkTypes(fo.Options) != nil {
+		return false
 	}
 	if fo.Test {
 		dirs := map[string]bool{}
@@ -490,30 +474,31 @@ func verify(fo FixOptions, fs []*fileState) (bool, string) {
 		args := append([]string{"test", "-count=1"}, pkgs...)
 		cmd := exec.Command("go", args...)
 		cmd.Dir = fo.Dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return false, firstLine(string(out))
+		if err := cmd.Run(); err != nil {
+			return false
 		}
 	}
-	return true, ""
+	return true
 }
 
-// typeErrors type checks the packages (with tests) and returns their
-// type and load errors.
-func typeErrors(o Options) ([]string, error) {
+// checkTypes rejects a failed load as well as a type error.
+func checkTypes(o Options) error {
 	o.Only = []string{"vet"}
 	r, err := Run(o)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var out []string
 	for _, c := range r.Checks {
+		if c.loadErr != nil {
+			return c.loadErr
+		}
 		for _, d := range c.Findings {
 			if d.Severity == diag.Error {
-				out = append(out, fmt.Sprintf("%s:%d: %s", diag.RelPath(r.Dir, d.Span.File), d.Span.Line, d.Message))
+				return fmt.Errorf("%s:%d: %s. Fix the type errors before running marmot fix.", diag.RelPath(r.Dir, d.Span.File), d.Span.Line, d.Message)
 			}
 		}
 	}
-	return out, nil
+	return nil
 }
 
 func appliedOf(cs []candidate, files []*fileState) []Applied {

@@ -167,3 +167,44 @@ func TestFixFailedRestore(t *testing.T) {
 		})
 	}
 }
+
+func TestFixVerifiedBatch(t *testing.T) {
+	for _, action := range []string{"accept", "reject", "concurrent"} {
+		t.Run(action, func(t *testing.T) {
+			dir := t.TempDir()
+			var files []FileChange
+			for _, name := range []string{"a.go", "z.go"} {
+				path := filepath.Join(dir, name)
+				writeFixInput(t, path, fixInput)
+				files = append(files, FileChange{Path: path, Before: []byte(fixInput), After: []byte("edited")})
+			}
+			ok, err := WriteVerified(files, func() bool {
+				for _, file := range files {
+					if data, _ := os.ReadFile(file.Path); string(data) != "edited" {
+						t.Errorf("not installed: %s", file.Path)
+					}
+				}
+				if action == "concurrent" {
+					writeFixInput(t, files[1].Path, "concurrent")
+				}
+				return action == "accept"
+			})
+			if ok != (action == "accept") || (err != nil) != (action == "concurrent") {
+				t.Fatalf("accepted=%v, error %v", ok, err)
+			}
+			want := map[string]string{"a.go": fixInput, "z.go": fixInput}
+			if ok {
+				want["a.go"], want["z.go"] = "edited", "edited"
+			}
+			if action == "concurrent" {
+				backups, _ := filepath.Glob(filepath.Join(dir, ".marmot-fix-*"))
+				if len(backups) != 1 || !strings.Contains(err.Error(), backups[0]) || !strings.Contains(err.Error(), files[1].Path) {
+					t.Fatalf("missing restore path: %v, backups %v", err, backups)
+				}
+				want["z.go"] = "concurrent"
+				want[filepath.Base(backups[0])] = fixInput
+			}
+			checkFixFiles(t, dir, want)
+		})
+	}
+}

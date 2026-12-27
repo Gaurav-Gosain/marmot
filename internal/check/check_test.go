@@ -410,7 +410,7 @@ func TestFixLeavesConcurrentEdits(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "a.go")
 	os.WriteFile(p, []byte("someone else's edit"), 0o644)
 	res := &FixResult{}
-	err := res.writeFiles([]*fileState{{path: p, old: []byte("read by fix"), new: []byte("fixed")}}, true)
+	_, err := writeAndVerify(FixOptions{}, []*fileState{{path: p, old: []byte("read by fix"), new: []byte("fixed")}})
 	if data, _ := os.ReadFile(p); string(data) != "someone else's edit" || err == nil {
 		t.Errorf("a file changed after it was read was overwritten or no error was reported: %q %v", data, err)
 	}

@@ -119,6 +119,7 @@ func runAnalysis(sc *scope, opts Options, st *store, lc *lintConfig, lcErr error
 	g, _, err := cachedGoList(st, sc, tags, nil, true)
 	if err != nil {
 		for n := range fams {
+			results[n].loadErr = err
 			results[n].Status = Failed
 			results[n].Notes = append(results[n].Notes, err.Error())
 		}
@@ -178,6 +179,7 @@ func runAnalysis(sc *scope, opts Options, st *store, lc *lintConfig, lcErr error
 		}
 		if errs[i] != nil {
 			r := results[errCheck]
+			r.loadErr = errs[i]
 			r.Status = Failed
 			r.Notes = append(r.Notes, fmt.Sprintf("%s: %v", p.ImportPath, firstLine(errs[i].Error())))
 			continue

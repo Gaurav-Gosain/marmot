@@ -101,6 +101,7 @@ const (
 
 // CheckResult is the outcome of one check.
 type CheckResult struct {
+	loadErr  error             // A failed load cannot verify a fix.
 	Name     string            `json:"check"`
 	Status   string            `json:"status"`
 	Count    int               `json:"findings"`

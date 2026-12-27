@@ -22,8 +22,9 @@ func TestAnalyzerWriter(t *testing.T) {
 		{path: a, old: []byte("original"), new: []byte("edited")},
 		{path: b, old: []byte("stale"), new: []byte("edited")},
 	}
-	res := &FixResult{}
-	res.writeFiles(files, true)
+	if _, err := writeAndVerify(FixOptions{}, files); err == nil {
+		t.Fatal("accepted a stale file")
+	}
 	for _, path := range []string{a, b} {
 		if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
 			t.Errorf("partial batch at %s: %q, %v", path, data, err)

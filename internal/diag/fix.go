@@ -136,7 +136,7 @@ func ApplyFixes(ds []Diagnostic, codes map[string]bool, maybe bool) ([]Applied, 
 		applied = append(applied, Applied{File: d.Span.File, Code: d.Code, Title: fx.Title, Line: d.Span.Line})
 	}
 
-	if err := writeBatch(batch); err != nil {
+	if _, err := writeBatch(batch, nil); err != nil {
 		return nil, err
 	}
 	return applied, nil
@@ -149,19 +149,25 @@ type FileChange struct {
 	Before, After []byte
 }
 
-// WriteFiles installs a whole batch, including verification rollbacks,
-// with the same checks and staging used by ApplyFixes.
+// WriteFiles installs a batch with the same checks and staging used by ApplyFixes.
 func WriteFiles(changes []FileChange) error {
+	_, err := WriteVerified(changes, nil)
+	return err
+}
+
+// WriteVerified keeps all originals until verify accepts the installed batch.
+// A false result with no error means that every original was restored.
+func WriteVerified(changes []FileChange, verify func() bool) (bool, error) {
 	files := map[string]*fileFix{}
 	var batch []*fileFix
 	for _, c := range changes {
 		target, err := sourceTarget(c.Path)
 		if err != nil || c.Target != "" && c.Target != target {
-			return &FixError{c.Path, "stale"}
+			return false, &FixError{c.Path, "stale"}
 		}
 		if f := files[target]; f != nil {
 			if !bytes.Equal(f.source.data, c.Before) || !bytes.Equal(f.data, c.After) {
-				return &FixError{c.Path, "overlap"}
+				return false, &FixError{c.Path, "overlap"}
 			}
 			f.aliases[c.Path] = true
 			continue
@@ -170,38 +176,55 @@ func WriteFiles(changes []FileChange) error {
 		files[target] = f
 		batch = append(batch, f)
 	}
-	return writeBatch(batch)
+	return writeBatch(batch, verify)
 }
 
-func writeBatch(batch []*fileFix) error {
+func writeBatch(batch []*fileFix, verify func() bool) (accepted bool, err error) {
 	sort.Slice(batch, func(i, j int) bool { return batch[i].source.target < batch[j].source.target })
 	for i, f := range batch {
 		defer f.cleanup()
-		if err := f.stage(i < len(batch)-1); err != nil {
-			return err
+		if err := f.stage(verify != nil || i < len(batch)-1); err != nil {
+			return false, err
 		}
 	}
-	return installFixes(batch)
+	if err := installFixes(batch); err != nil {
+		return false, err
+	}
+	if verify == nil {
+		return true, nil
+	}
+	// Restore before cleanup even if verification panics.
+	defer func() {
+		if !accepted {
+			err = errors.Join(err, restoreFixes(batch))
+		}
+	}()
+	return verify(), nil
 }
 
 func installFixes(batch []*fileFix) error {
 	for i, f := range batch {
 		if err := f.replace(f.temp, f.source.data); err != nil {
-			// A later rename can still fail. Restore earlier files only
-			// if no one has changed the versions we installed.
-			for _, p := range batch[:i] {
-				if undo := p.replace(p.backup, p.data); undo != nil {
-					err = errors.Join(err, p.restoreError(undo))
-				} else {
-					p.backup = ""
-				}
-			}
-			return err
+			return errors.Join(err, restoreFixes(batch[:i]))
 		}
 		f.temp = ""
 		f.staged = nil // Rollback checks the installed bytes instead.
 	}
 	return nil
+}
+
+// Restore every unchanged file even if a concurrent save prevents another
+// restore. Each failure leaves its own original in the named backup.
+func restoreFixes(batch []*fileFix) error {
+	var err error
+	for _, f := range batch {
+		if undo := f.replace(f.backup, f.data); undo != nil {
+			err = errors.Join(err, f.restoreError(undo))
+		} else {
+			f.backup = ""
+		}
+	}
+	return err
 }
 
 // Display positions can be clamped. An edit must be on the specified
@@ -356,7 +379,7 @@ func checkSource(path string, expected []byte, staged os.FileInfo) (os.FileMode,
 		return 0, fmt.Errorf("%s: %s Check the file before editing it.", path, reason)
 	}
 	if st.Mode().Perm()&0222 == 0 {
-		return 0, os.ErrPermission
+		return 0, &os.PathError{Op: "write", Path: path, Err: os.ErrPermission}
 	}
 	file, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
