@@ -201,6 +201,32 @@ The block must jump directly to the header and pass the result back as that para
 The allocator keeps the parameter's register through its full interval, including any loop exit.
 It rejects the tie if a call can clobber the result before the jump.
 
+Six more x86-64 optimizations are off by default. Set each switch to `1` to enable it.
+
+| Switch | Effect |
+| --- | --- |
+| `MARMOT_TIER0_FOLDLOAD` | Use a memory operand for integer multiplication and floating-point addition or multiplication. |
+| `MARMOT_TIER0_CMPBYTE` | Compare a byte in memory for equality or inequality. |
+| `MARMOT_TIER0_MEMADD` | Add a 32-bit or 64-bit integer directly to memory. |
+| `MARMOT_TIER0_FRAMECOPY` | Copy large values from the frame and read argument words during parallel moves. |
+| `MARMOT_TIER0_DECFLAGS` | Reuse the zero flag when a branch tests a decrement. |
+| `MARMOT_TIER0_LOOPBOUNDS` | Use constant loop limits to prove bounds checks. This requires `MARMOT_TIER0_DOMCHECKS`. |
+
+The first three switches require a single use of the load. They exclude atomic and volatile accesses.
+A folded instruction keeps the source line of the load. The allocator sees the base and index before it assigns registers.
+A comparison in memory can move to the branch only when the branch immediately follows it.
+A memory add requires the same address and width for the load and store.
+It can cross an unconditional jump to a block with one predecessor and no parameter moves.
+
+Frame transfers require at least eight contiguous 64-bit words without pointers or padding.
+The source must fit in one frame object. A call must immediately follow the argument loads.
+A bulk copy preserves overlap and can cross one unconditional jump after the compiler removes a guard.
+Functions that can return twice keep the original transfers.
+
+The loop check uses the smallest incoming length, including lengths that exchange places on a back edge.
+Each counter must start at a nonnegative constant. A signed comparison must prevent each unit increment from wrapping.
+The compiler keeps the check if an intermediate value can become negative or exceed the signed 64-bit limit.
+
 `MARMOT_TIER0_DOMCHECKS` (on by default, =0 off) decides a conditional branch on a compare that a
 dominating branch already decided: a block with one predecessor knows the compare of the edge
 into it, every block knows what its dominators knew, and a compare with the same predicate and

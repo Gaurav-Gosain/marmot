@@ -28,6 +28,31 @@ t_basic() {
   ./$t > /dev/null
   echo "$t: ok"
 }
+t_foldlines() {
+  [ "$(uname -m)" = x86_64 ] || return 0
+  MARMOT_TIER0_MIR=1 MARMOT_TIER0_FOLDLOAD=1 MARMOT_TIER0_CMPBYTE=1 MARMOT_TIER0_MEMADD=1 \
+    "$T0" "$src/foldlines.mlir" lines.o rest.mlir lines.pcln >lines.log
+  grep -q ' 0 fallbacks' lines.log
+  "$L/llvm-objdump" -d --no-show-raw-insn lines.o >lines.s
+  # Look up the row that covers each faulting instruction, relative to its function.
+  awk '
+    NR == FNR {
+      if ($1 == "F") f = $3
+      if ($1 == "R") { off[f, ++n[f]] = $2; line[f, n[f]] = $3 }
+      next
+    }
+    /^[[:xdigit:]]+ <.*>:$/ { base = strtonum("0x" $1); f = $2; gsub(/[<>:]/, "", f) }
+    $2 ~ /^(imulq|cmpb|addq)$/ && /[(]/ {
+      pc = strtonum("0x" substr($1, 1, length($1)-1)) - base
+      for (i = n[f]; i && off[f, i] > pc; --i) {}
+      if (f == "mul" && $2 == "imulq" && line[f,i] == 11) mul++
+      if (f == "eq" && $2 == "cmpb" && line[f,i] == 21) eq++
+      if (f == "inc" && $2 == "addq" && line[f,i] == 31) inc++
+    }
+    END { exit !(mul == 1 && eq == 1 && inc == 1) }
+  ' lines.pcln lines.s
+  echo "foldlines: ok"
+}
 t_memory() {
   t=$1
   for mode in 0 1; do
@@ -340,6 +365,7 @@ run memadd t_memory memadd MEMADD 'memadd[.]' 2
 run framecopy t_memory framecopy FRAMECOPY 'frameword[.]' 12
 run loopbounds t_loopbounds
 run decflags t_decflags
+run foldlines t_foldlines
 run access t_access
 run cmp32 t_cmp32
 run sat t_sat
