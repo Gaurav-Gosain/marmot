@@ -340,6 +340,9 @@ exec "$0.real" "$@"
 // A later file would then use the wrong index, even without grouping.
 func TestInstancePartBlockLines(t *testing.T) {
 	root, src, write, run := instanceFixture(t)
+	// Check the version 3 header itself. Stack maps extend it to 4 or 6.
+	t.Setenv("MARMOT_STACKMAPS", "0")
+	t.Setenv("MARMOT_STACKMAPS_LLVM", "0")
 	t.Setenv("MARMOT_TIER1", "0")
 	write("go.mod", "module example.org/path\n\ngo 1.24\n")
 	write("helper.go", probeSource)
