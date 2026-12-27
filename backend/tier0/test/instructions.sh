@@ -42,8 +42,16 @@ print('Program                  Base       Round 1       Round 2     Saved')
 ratios = []
 for name in programs:
     os.chdir(base/name)
+    # The text export expands go.init but drops source locations. Keep the
+    # original LLVM dialect functions so MEMADD sees the real Go lines.
+    globals_re = r'(?ms)^  llvm\.mlir\.global .*?(?=^  llvm\.|^\})'
+    expanded = ''.join(re.findall(globals_re, P('user.mlir').read_text()))
+    front = re.sub(globals_re, '', P('front.mlir').read_text())
+    P('located.mlir').write_text(front.replace('module {\n', 'module {\n' + expanded, 1))
     for tag in modes:
-        compile_main(tag, 'user.mlir')
+        compile_main(tag, 'located.mlir')
+        if name == 'histogram' and tag == 'round2':
+            assert re.search(r'addq\s+\$0x1, [^\n(]*\(', P('round2.s').read_text()), 'histogram did not fold'
         link(tag)
     rows = {tag: [] for tag in modes}
     tags = list(modes)

@@ -2191,6 +2191,12 @@ void Builder::foldMemory() {
         if (!s || s->flags || s->b != in.dst || s->aux != l->aux ||
             s->a != l->a || s->c != l->c || s->imm != l->imm || s->imm2 != l->imm2)
           continue;
+        // One PC must describe both a failed read and a failed write.
+        if (!l->src || !in.src || !s->src) continue;
+        auto line = lineOf(l->src->getLoc());
+        if (!line || line->first.empty() || line != lineOf(in.src->getLoc()) ||
+            line != lineOf(s->src->getLoc()))
+          continue;
         VId delta = in.a == l->dst ? in.b : in.a;
         if (f.vals[delta].ptr) continue;
         --f.vals[in.dst].uses;

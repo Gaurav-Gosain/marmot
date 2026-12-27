@@ -34,22 +34,28 @@ t_foldlines() {
     "$T0" "$src/foldlines.mlir" lines.o rest.mlir lines.pcln >lines.log
   grep -q ' 0 fallbacks' lines.log
   "$L/llvm-objdump" -d --no-show-raw-insn lines.o >lines.s
+  if [ "$(uname -s)" = Linux ]; then
+    "$L/clang" -O1 "$src/foldlines_main.c" lines.o -o faults
+    ./faults nil >nil.pc
+    ./faults readonly >readonly.pc
+  fi
   # Look up the row that covers each faulting instruction, relative to its function.
-  awk '
+  awk -v rd="$(cat nil.pc 2>/dev/null)" -v wr="$(cat readonly.pc 2>/dev/null)" '
     NR == FNR {
       if ($1 == "F") f = $3
       if ($1 == "R") { off[f, ++n[f]] = $2; line[f, n[f]] = $3 }
       next
     }
     /^[[:xdigit:]]+ <.*>:$/ { base = strtonum("0x" $1); f = $2; gsub(/[<>:]/, "", f) }
-    $2 ~ /^(imulq|cmpb|addq)$/ && /[(]/ {
+    $2 ~ /^(imulq|cmpb|movq)$/ && /[(]/ {
       pc = strtonum("0x" substr($1, 1, length($1)-1)) - base
       for (i = n[f]; i && off[f, i] > pc; --i) {}
       if (f == "mul" && $2 == "imulq" && line[f,i] == 11) mul++
       if (f == "eq" && $2 == "cmpb" && line[f,i] == 21) eq++
-      if (f == "inc" && $2 == "addq" && line[f,i] == 31) inc++
+      if (f == "inc" && /[(]%rdi[)],/ && line[f,i] == 31 && (rd == "" || pc == rd)) load++
+      if (f == "inc" && /[(]%rdi[)]$/ && line[f,i] == 33 && (wr == "" || pc == wr)) store++
     }
-    END { exit !(mul == 1 && eq == 1 && inc == 1) }
+    END { exit !(mul == 1 && eq == 1 && load == 1 && store == 1) }
   ' lines.pcln lines.s
   echo "foldlines: ok"
 }
