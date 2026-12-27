@@ -3,6 +3,7 @@ package diag
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -117,5 +118,52 @@ func TestFixBackupCopy(t *testing.T) {
 		if st, err := os.Stat(a); err != nil || st.Mode().Perm() != 0o750 {
 			t.Errorf("mode changed: %v, %v", st, err)
 		}
+	}
+}
+
+func TestFixFailedRestore(t *testing.T) {
+	for _, mode := range []string{"rename", "in place", "partial write"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			stage := func(name string) *fileFix {
+				path := filepath.Join(dir, name)
+				writeFixInput(t, path, fixInput)
+				f := &fileFix{source: NewSources().file(path), data: []byte("edited")}
+				if err := f.stage(true); err != nil {
+					t.Fatal(err)
+				}
+				return f
+			}
+			a, b := stage("a.go"), stage("b.go")
+			a.inPlace = mode != "rename"
+			b.inPlace = true
+			backup := a.backup
+			write := overwrite
+			defer func() { overwrite = write }()
+			overwrite = func(path string, data []byte) error {
+				if path == b.source.target && string(data) == "edited" {
+					if mode == "rename" {
+						// A concurrent save prevents a rename during rollback.
+						writeFixInput(t, a.source.target, "concurrent")
+					}
+					return os.ErrPermission
+				}
+				if path == a.source.target && (mode == "partial write" || string(data) == fixInput) {
+					if err := write(path, data[:2]); err != nil {
+						t.Fatal(err)
+					}
+					return os.ErrPermission
+				}
+				return write(path, data)
+			}
+			err := installFixes([]*fileFix{a, b})
+			a.cleanup()
+			b.cleanup()
+			if err == nil || !strings.Contains(err.Error(), backup) {
+				t.Errorf("missing backup path %q in %v", backup, err)
+			}
+			want := map[string]string{"rename": "concurrent", "in place": "edited", "partial write": fixInput[:2]}
+			checkFixFiles(t, dir, map[string]string{"a.go": want[mode], "b.go": fixInput, filepath.Base(backup): fixInput})
+		})
 	}
 }

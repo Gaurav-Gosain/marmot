@@ -191,7 +191,7 @@ func installFixes(batch []*fileFix) error {
 			// if no one has changed the versions we installed.
 			for _, p := range batch[:i] {
 				if undo := p.replace(p.backup, p.data); undo != nil {
-					err = errors.Join(err, fmt.Errorf("cannot restore %s: %w", p.source.path, undo))
+					err = errors.Join(err, p.restoreError(undo))
 				} else {
 					p.backup = ""
 				}
@@ -285,6 +285,13 @@ func stageData(path string, data []byte) (string, error) {
 	return tmp.Name(), nil
 }
 
+// Cleanup must not remove the original after a failed restore.
+func (f *fileFix) restoreError(err error) error {
+	backup := f.backup
+	f.backup = ""
+	return fmt.Errorf("cannot restore %s: %w. Recover the original from %s.", f.source.path, err, backup)
+}
+
 func (f *fileFix) replace(from string, expected []byte) error {
 	path := f.source.target
 	var data []byte
@@ -314,9 +321,10 @@ func (f *fileFix) replace(from string, expected []byte) error {
 	if f.inPlace {
 		if err := overwrite(path, data); err != nil {
 			if undo := overwrite(path, expected); undo != nil {
-				backup := f.backup
-				f.backup = "" // Keep the full copy for manual recovery.
-				return errors.Join(err, fmt.Errorf("cannot restore %s from %s: %w", path, backup, undo))
+				if from == f.temp {
+					undo = f.restoreError(undo)
+				}
+				return errors.Join(err, undo)
 			}
 			return err
 		}
