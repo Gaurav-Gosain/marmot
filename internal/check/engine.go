@@ -861,6 +861,11 @@ func span(fset *token.FileSet, pos, end token.Pos, adjusted bool) diag.Span {
 	}
 	a := fset.PositionFor(pos, adjusted)
 	s := diag.Span{File: a.Filename, Line: a.Line, Col: a.Column, EndLine: a.Line, EndCol: a.Column}
+	if !adjusted && end.IsValid() && (end < pos || fset.File(end) != fset.File(pos)) {
+		// Never turn a bad replacement into an insertion.
+		s.EndCol = 0
+		return s
+	}
 	if end.IsValid() && end >= pos {
 		b := fset.PositionFor(end, adjusted)
 		if b.Filename == a.Filename {

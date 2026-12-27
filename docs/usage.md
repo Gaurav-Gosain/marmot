@@ -638,11 +638,11 @@ Go memory passed to C may not hold Go pointers unless they are pinned with `runt
 A failed check prints gc's message and, under it, which C call and argument it was, the type
 and offset of the Go pointer, and the fix.
 
-Errors in C code (the preamble or the package's `.c` files) are shown like Go errors, with
-clang's position and its fix when it has one (code M0030, `marmot fix` applies it). Type errors
-name C types as written (`C.int`, `C.add`), and a Go value passed where C wants another type
-gets the conversion: `C.int(x)` (applied by `marmot fix`), or `C.CString` and `C.free` for a
-string.
+For C errors in the preamble or in a package's `.c` files, marmot reports the position from clang.
+It includes a suggested fix when clang supplies one (M0030).
+Type errors use the C names that appear in the source, such as `C.int` and `C.add`.
+Suggestions include conversions such as `C.int(x)` or a pair of calls to `C.CString` and `C.free`.
+See [Fixes](#fixes) for the conditions for automatic edits.
 
 Programs without `import "C"` are built exactly as before, and the standard library is always
 built without cgo (`net` and `os/user` behave as with `CGO_ENABLED=0`).
@@ -1100,35 +1100,53 @@ to `marmot` (`make check-tool`).
 
 ### Fixes
 
-`marmot fix` applies the machine applicable fixes of build errors, then those of `fmt` and
-`modernize`. After each round it type checks the changed packages and undoes the fixes of any
-package that no longer builds; `-test` also requires their tests to pass. `-diff` prints the
-patches and changes nothing:
+`marmot fix` first applies automatic fixes for build errors.
+When the build succeeds, it applies fixes from the `fmt` and `modernize` checks.
+Each phase stops when no further edits apply or after 20 rounds.
+
+**Build fixes.** The command rebuilds after each round and reports any remaining errors.
+It keeps the edits even if the next build fails.
+If two suggestions overlap, it tries the first one and checks the file again in the next round.
+It skips a fix if the build did not record the source bytes.
+A line directive in any input can redirect a diagnostic to another file.
+The command skips fixes from text diagnostics in both the original and the referenced directories.
+
+**Check fixes.** The command checks types before editing source files and after each round.
+With `-test`, it also runs the tests of the changed packages.
+If verification fails, the command restores the originals and retries one directory at a time.
+An upgrade checks all module files before writing any of them.
+The command restores the module files if the initial type check fails.
+
+To preview one round of check fixes, run this command.
 
     marmot fix -diff -only modernize
 
-For build errors, `marmot fix` applies the first fix when two fixes overlap.
-It checks the file again in the next round.
-Each phase stops when the files stop changing or after 20 rounds of edits.
-The command reports any remaining build errors.
-A changed file, an invalid byte range or overlapping edits within one fix stop the round.
-For a symbolic link, the command replaces the target and keeps the link.
-It usually renames a temporary file in the same folder as the target.
-The command skips files with several hard links.
-If a rename cannot preserve metadata, the command saves a backup and writes in place.
-
-The command edits only files in the main module or workspace modules.
-It skips generated files, files without write permission bits and files in GOROOT, vendor directories or the module cache.
-The diagnostic explains why the command skipped a fix.
+The command has no preview for build fixes.
+Use `-code` separately from `-diff`, `-test`, `-only` and `-upgrade`.
 
 | Flag | Effect |
 | --- | --- |
-| `-code M0004,M0005` | Only the fixes of these build error codes. |
-| `-all` | Also fixes that may be incorrect, such as typo corrections and vet or lint suggestions. |
-| `-only fmt,modernize` | Only these check fixes. |
-| `-diff` | Print the fixes as patches; change nothing. |
-| `-test` | Keep a fix only if its package's tests still pass. |
-| `-upgrade go1.N` | Raise the module's go version first. |
+| `-code M0004,M0005` | Apply only fixes for these build errors. |
+| `-all` | Include suggestions that can be incorrect, such as typo corrections. Review the changes. |
+| `-only fmt,modernize` | Run only the specified checks and apply their fixes. |
+| `-diff` | Print patches for check fixes. Leave source and module files unchanged. |
+| `-test` | Apply only check fixes that pass the package tests. |
+| `-upgrade go1.N` | Raise older Go versions in the main modules before applying check fixes. |
+
+**File safety.** The command edits only files in the main module or workspace modules.
+It skips generated files, files without write permission bits and files in GOROOT, vendor directories or the module cache.
+It skips files with several hard links and files whose link count it cannot check.
+For a symbolic link, it checks both paths and edits the target.
+If a module file fails these checks, the upgrade stops before any module changes.
+
+The command checks the source digest and compares the bytes again before writing.
+An invalid range or overlapping edits within a fix stop the batch.
+Avoid saving files while the command runs. A concurrent save after the final comparison can still be lost.
+
+The command usually renames a temporary file in the same directory.
+When a rename cannot preserve metadata, it saves a backup and writes in place.
+It keeps backups during verification. If restoration fails, the error names the original file and the backup.
+Compare the two files before you recover the original text from the backup.
 
 ## Verify
 
@@ -1300,7 +1318,7 @@ Each line is one object with `"schema": 1` and a `kind`. A command writes zero o
 | `span` | Primary location. Lines and columns are 1-based, columns count bytes, `endCol` is exclusive. Absent location: `file` is empty. |
 | `labels` | Secondary spans, each `{span, text}`. |
 | `notes`, `help` | Lists of strings. |
-| `fixes` | Suggested fixes, each `{title, applicability, edits}`; an edit is `{file, span, newText}` and replaces the span (an empty span inserts). `applicability` is `machine-applicable` (safe to apply unseen), `maybe-incorrect` (likely, check it) or `has-placeholders` (never apply as is). Applying every edit of one fix resolves the diagnostic. |
+| `fixes` | Suggested fixes, each `{title, applicability, edits}`; an edit is `{file, span, newText}` and replaces the span (an empty span inserts). `applicability` is `machine-applicable` (safe to apply unseen), `maybe-incorrect` (likely, check it) or `has-placeholders` (never apply as is). Treat the edits of a fix as a group. |
 | `related` | Other locations, each `{span, message}`, for example the declaration of a called function. |
 | `context` | What you would open the file for: `function` (enclosing signature), `lines` (source around the span, `{line, text}`), `types` (one line definitions of the types the message names). |
 | `bundle` | Internal compiler errors only: a directory with the inputs for a bug report. |
@@ -1315,7 +1333,7 @@ Other commands use the same envelope (`schema`, `kind`) with their own kinds:
 | Command | Kinds |
 | --- | --- |
 | `marmot test -json` | `test` per test, `diagnostic` per failure, `result` |
-| `marmot fix -json` | `fix` per applied fix, then `diagnostic` and `result` |
+| `marmot fix -json` | `fix` for applied edits, `rolledBack` for restored check fixes, `diff` for patches, `diagnostic` and `result` |
 | `marmot fmt -json` | `format` per changed file (`file`, `written`), `result` |
 | `marmot generate -json` | `generate` per directive (`command`, `cached`, `outputs`), `result` |
 | `marmot watch -json` | `watch` events (`build`, `done`) around each round's own output |
@@ -1327,13 +1345,13 @@ Other commands use the same envelope (`schema`, `kind`) with their own kinds:
 `result` fields: `command`, `ok`, `errors`, `warnings`, `output` (the file written, on success),
 `durationMs`, `exitCode`.
 
-If `marmot fix` rejects an edit for a build error, the result includes `fixError`.
+If `marmot fix` rejects a stale, invalid or overlapping edit, the result includes `fixError`.
 Its `file` field names the affected file.
 Its `reason` field is `stale`, `overlap` or `invalid`.
 
-In json mode all errors are listed (no cap), duplicates removed, in a stable order. `marmot fix
---json` writes one `{"kind":"fix","file","code","title","line"}` line per applied fix, then the
-remaining diagnostics and the result. `marmot explain --json CODE` writes `{code, title, text,
+In JSON mode, marmot lists all distinct errors in a stable order.
+The `file` and `line` fields of a `fix` record refer to the edited source, even with line directives.
+`marmot explain --json CODE` writes `{code, title, text,
 wrong, right, fix}` to stdout: the description, code with the mistake, the same code fixed, and
 the usual fix.
 

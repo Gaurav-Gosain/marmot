@@ -89,9 +89,12 @@ diagnostics:
 				}
 				name, err := filepath.Abs(e.File)
 				in, recorded := b.files[name]
-				if b.directives[filepath.Dir(name)] || b.directives[filepath.Dir(e.source.target)] ||
-					!recorded && len(directiveDirs(name, e.source.data)) != 0 {
+				if len(directiveDirs(name, e.source.data)) != 0 {
 					SkipFix(d, "The file uses line directives.")
+					continue diagnostics
+				}
+				if b.directives[filepath.Dir(name)] || b.directives[filepath.Dir(e.source.target)] {
+					SkipFix(d, "Another source file uses line directives.")
 					continue diagnostics
 				}
 				switch {

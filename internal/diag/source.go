@@ -68,13 +68,8 @@ func (s *Sources) file(path string) *srcFile {
 		s.files[path] = nil
 		return nil
 	}
-	f := &srcFile{path: path, target: target, data: data, digest: sha256.Sum256(data), fset: token.NewFileSet()}
-	f.lines = append(f.lines, 0)
-	for i, c := range data {
-		if c == '\n' {
-			f.lines = append(f.lines, i+1)
-		}
-	}
+	f := sourceBytes(path, data)
+	f.target, f.fset = target, token.NewFileSet()
 	if strings.HasSuffix(path, ".go") {
 		f.ast, _ = parser.ParseFile(f.fset, path, data, parser.ParseComments|parser.SkipObjectResolution)
 		if f.ast != nil {
@@ -82,6 +77,17 @@ func (s *Sources) file(path string) *srcFile {
 		}
 	}
 	s.files[path] = f
+	return f
+}
+
+func sourceBytes(path string, data []byte) *srcFile {
+	f := &srcFile{path: path, data: data, digest: sha256.Sum256(data)}
+	f.lines = append(f.lines, 0)
+	for i, c := range data {
+		if c == '\n' {
+			f.lines = append(f.lines, i+1)
+		}
+	}
 	return f
 }
 

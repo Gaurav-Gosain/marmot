@@ -90,8 +90,9 @@ func ApplyFixes(ds []Diagnostic, codes map[string]bool, maybe bool) ([]Applied, 
 		conflict := false
 		changed := false
 		for _, e := range fx.Edits {
-			if e.source == nil || e.source.path != e.File || e.Digest != e.source.digest {
-				return nil, &FixError{e.File, "stale"}
+			r, err := e.source.replacement(e)
+			if err != nil {
+				return nil, err
 			}
 			f := files[e.source.target]
 			if f == nil {
@@ -100,16 +101,7 @@ func ApplyFixes(ds []Diagnostic, codes map[string]bool, maybe bool) ([]Applied, 
 			} else if !bytes.Equal(f.source.data, e.source.data) {
 				return nil, &FixError{e.File, "stale"}
 			}
-			a := f.source.editOffset(e.Span.Line, e.Span.Col)
-			b := a
-			if e.Span.EndLine != 0 || e.Span.EndCol != 0 {
-				b = f.source.editOffset(e.Span.EndLine, e.Span.EndCol)
-			}
-			if a < 0 || b < a || e.Span.File != "" && e.Span.File != e.File {
-				return nil, &FixError{e.File, "invalid"}
-			}
-			changed = changed || string(f.source.data[a:b]) != e.NewText
-			r := replacement{a, b, e.NewText}
+			changed = changed || string(f.source.data[r.start:r.end]) != e.NewText
 			for _, prev := range group {
 				if prev.file == f && r.overlaps(prev.edit) {
 					return nil, &FixError{e.File, "overlap"}
@@ -133,7 +125,8 @@ func ApplyFixes(ds []Diagnostic, codes map[string]bool, maybe bool) ([]Applied, 
 			f.aliases[p.name] = true
 			f.edits = append(f.edits, p.edit)
 		}
-		applied = append(applied, Applied{File: d.Span.File, Code: d.Code, Title: fx.Title, Line: d.Span.Line})
+		first := fx.Edits[0]
+		applied = append(applied, Applied{File: first.File, Code: d.Code, Title: fx.Title, Line: first.Span.Line})
 	}
 
 	if _, err := writeBatch(batch, nil); err != nil {
@@ -247,19 +240,64 @@ func (f *srcFile) editOffset(line, col int) int {
 	return off
 }
 
+func (f *srcFile) replacement(e Edit) (replacement, error) {
+	if f == nil || f.path != e.File || e.Digest != f.digest {
+		return replacement{}, &FixError{e.File, "stale"}
+	}
+	a := f.editOffset(e.Span.Line, e.Span.Col)
+	b := a
+	if e.Span.EndLine != 0 || e.Span.EndCol != 0 {
+		b = f.editOffset(e.Span.EndLine, e.Span.EndCol)
+	}
+	if a < 0 || b < a || e.Span.File != "" && e.Span.File != e.File {
+		return replacement{}, &FixError{e.File, "invalid"}
+	}
+	return replacement{a, b, e.NewText}, nil
+}
+
+// EditedSource applies analyzer edits in memory with the same input,
+// position and overlap checks as the build fixer.
+func EditedSource(path string, data []byte, edits []Edit) ([]byte, error) {
+	f := sourceBytes(path, data)
+	rs := make([]replacement, 0, len(edits))
+	for _, e := range edits {
+		r, err := f.replacement(e)
+		if err != nil {
+			return nil, err
+		}
+		// Some analyzers emit an empty insertion at a deletion boundary.
+		if r.start == r.end && r.text == "" {
+			continue
+		}
+		rs = append(rs, r)
+	}
+	return f.edited(rs)
+}
+
+func (f *srcFile) edited(edits []replacement) ([]byte, error) {
+	sort.Slice(edits, func(i, j int) bool { return edits[i].start < edits[j].start })
+	var buf bytes.Buffer
+	last := 0
+	for i, e := range edits {
+		if i > 0 && edits[i-1].overlaps(e) {
+			return nil, &FixError{f.path, "overlap"}
+		}
+		buf.Write(f.data[last:e.start])
+		buf.WriteString(e.text)
+		last = e.end
+	}
+	buf.Write(f.data[last:])
+	return buf.Bytes(), nil
+}
+
 func (f *fileFix) stage(backup bool) error {
 	path := f.source.target
 	if len(f.edits) > 0 {
-		sort.Slice(f.edits, func(i, j int) bool { return f.edits[i].start < f.edits[j].start })
-		var buf bytes.Buffer
-		last := 0
-		for _, e := range f.edits {
-			buf.Write(f.source.data[last:e.start])
-			buf.WriteString(e.text)
-			last = e.end
+		data, err := f.source.edited(f.edits)
+		if err != nil {
+			return err
 		}
-		buf.Write(f.source.data[last:])
-		f.data = buf.Bytes()
+		f.data = data
 	}
 
 	mode, err := checkSource(path, f.source.data, nil)

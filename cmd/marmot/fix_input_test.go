@@ -94,7 +94,11 @@ func TestFixLineDirectives(t *testing.T) {
 				return err
 			})
 			data, _ := os.ReadFile(path)
-			if err != nil || len(done) != 0 || len(last) != 1 || !strings.Contains(strings.Join(last[0].Notes, " "), "The file uses line directives.") || string(data) != target {
+			reason := "Another source file uses line directives."
+			if input == path {
+				reason = "The file uses line directives."
+			}
+			if err != nil || len(done) != 0 || len(last) != 1 || !strings.Contains(strings.Join(last[0].Notes, " "), reason) || string(data) != target {
 				t.Fatalf("applied %v, diagnostics %v, error %v, source %q", done, last, err, data)
 			}
 		})

@@ -3,12 +3,13 @@ package check
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
 	"fmt"
 	"go/version"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -178,7 +179,7 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		byDir := map[string][]candidate{}
 		var dirs []string
 		for _, c := range chosen {
-			d := filepath.Dir(c.d.Span.File)
+			d := filepath.Dir(c.edits[0].File)
 			if byDir[d] == nil {
 				dirs = append(dirs, d)
 			}
@@ -229,33 +230,16 @@ func (res *FixResult) candidates(r *Result, all bool, scope *diag.FixScope) []ca
 			if fx.Applicability != diag.MachineApplicable && (!all || fx.Applicability != diag.MaybeIncorrect) {
 				continue
 			}
-			var es []diag.Edit
-			seen := map[string]bool{}
-			for _, e := range fx.Edits {
-				empty := e.NewText == "" && e.Span.EndLine == e.Span.Line && e.Span.EndCol == e.Span.Col
-				k := fmt.Sprint(e.File, e.Span, e.NewText)
-				if empty || seen[k] {
-					continue // no-op edits some analyzers emit
-				}
-				seen[k] = true
-				es = append(es, e)
-			}
 			if scope.Skip(&d) {
 				res.Skipped = append(res.Skipped, d)
 				continue
 			}
-			if len(es) > 0 {
-				out = append(out, candidate{d, es})
+			if len(fx.Edits) > 0 {
+				out = append(out, candidate{d, fx.Edits})
 			}
 		}
 	}
 	return out
-}
-
-// fileEdit is an edit in byte offsets.
-type fileEdit struct {
-	a, b int
-	text string
 }
 
 type fileState struct {
@@ -267,7 +251,7 @@ type fileState struct {
 // (in position order) and returns how many it skipped.
 func selectFixes(cs []candidate) ([]candidate, int) {
 	sort.SliceStable(cs, func(i, j int) bool {
-		a, b := cs[i].d.Span, cs[j].d.Span
+		a, b := cs[i].edits[0].Span, cs[j].edits[0].Span
 		if a.File != b.File {
 			return a.File < b.File
 		}
@@ -317,7 +301,6 @@ func selectFixes(cs []candidate) ([]candidate, int) {
 	return out, skipped
 }
 
-// applyEdits computes the new contents of every file the fixes touch.
 // reformat runs gofmt over a fixed Go file that was formatted before:
 // suggested fixes (a tagged switch, a rewritten condition) are not always
 // formatted text.
@@ -331,93 +314,46 @@ func reformat(old, fixed []byte) []byte {
 	return fixed
 }
 
+// Retry from the original snapshot, never from an intervening save.
 func applyEdits(cs []candidate, start time.Time, original map[string]*fileState) ([]*fileState, error) {
-	byFile := map[string][]fileEdit{}
-	var order []string
-	data := map[string][]byte{}
-	digests := map[string][32]byte{}
-	targets := map[string]string{}
+	byFile := map[string][]diag.Edit{}
 	for _, c := range cs {
 		for _, e := range c.edits {
-			src, ok := data[e.File]
-			if !ok {
-				if prior := original[e.File]; prior != nil {
-					src, targets[e.File] = prior.old, prior.target
-				} else {
-					target, err := filepath.EvalSymlinks(e.File)
-					if err != nil {
-						return nil, err
-					}
-					target, err = filepath.Abs(target)
-					if err != nil {
-						return nil, err
-					}
-					src, err = os.ReadFile(target)
-					if err != nil {
-						return nil, err
-					}
-					if diag.ChangedAfter(e.File, start) {
-						return nil, &diag.FixError{File: e.File, Reason: "stale"}
-					}
-					targets[e.File] = target
-				}
-				data[e.File] = src
-				digests[e.File] = sha256.Sum256(src)
-				order = append(order, e.File)
-			}
-			// The writer rechecks these exact bytes before installation.
-			if e.Digest != digests[e.File] {
-				return nil, &diag.FixError{File: e.File, Reason: "stale"}
-			}
-			a, b := offset(src, e.Span.Line, e.Span.Col), offset(src, e.Span.EndLine, e.Span.EndCol)
-			if a < 0 || b < a {
-				return nil, fmt.Errorf("%s: edit outside the file at %d:%d", e.File, e.Span.Line, e.Span.Col)
-			}
-			byFile[e.File] = append(byFile[e.File], fileEdit{a, b, e.NewText})
+			byFile[e.File] = append(byFile[e.File], e)
 		}
 	}
-	sort.Strings(order)
 	var out []*fileState
-	for _, f := range order {
-		es := byFile[f]
-		sort.SliceStable(es, func(i, j int) bool { return es[i].a < es[j].a })
-		var b bytes.Buffer
-		src := data[f]
-		last := 0
-		for _, e := range es {
-			if e.a < last {
-				continue
+	for _, path := range slices.Sorted(maps.Keys(byFile)) {
+		f := fileState{path: path}
+		if prior := original[path]; prior != nil {
+			f.old, f.target = prior.old, prior.target
+		} else {
+			target, err := filepath.EvalSymlinks(path)
+			if err != nil {
+				return nil, err
 			}
-			b.Write(src[last:e.a])
-			b.WriteString(e.text)
-			last = e.b
+			f.target, err = filepath.Abs(target)
+			if err != nil {
+				return nil, err
+			}
+			f.old, err = os.ReadFile(f.target)
+			if err != nil {
+				return nil, err
+			}
+			if diag.ChangedAfter(path, start) {
+				return nil, &diag.FixError{File: path, Reason: "stale"}
+			}
 		}
-		b.Write(src[last:])
-		if fixed := reformat(src, b.Bytes()); !bytes.Equal(src, fixed) {
-			out = append(out, &fileState{path: f, target: targets[f], old: src, new: fixed})
+		fixed, err := diag.EditedSource(path, f.old, byFile[path])
+		if err != nil {
+			return nil, err
+		}
+		f.new = reformat(f.old, fixed)
+		if !bytes.Equal(f.old, f.new) {
+			out = append(out, &f)
 		}
 	}
 	return out, nil
-}
-
-// offset converts a 1-based line and byte column to a byte offset, or -1.
-func offset(src []byte, line, col int) int {
-	if line < 1 {
-		return -1
-	}
-	off := 0
-	for l := 1; l < line; l++ {
-		i := bytes.IndexByte(src[off:], '\n')
-		if i < 0 {
-			return -1
-		}
-		off += i + 1
-	}
-	off += col - 1
-	if off > len(src) {
-		return -1
-	}
-	return off
 }
 
 // skipChanged drops the fixes of files modified since start, with a note.
@@ -508,14 +444,18 @@ func appliedOf(cs []candidate, files []*fileState) []Applied {
 	}
 	var out []Applied
 	for _, c := range cs {
-		changed := false
+		seen := map[string]bool{}
 		for _, e := range c.edits {
-			changed = changed || written[e.File]
+			if !written[e.File] || seen[e.File] {
+				continue
+			}
+			seen[e.File] = true
+			line := e.Span.Line
+			if c.d.Check == "fmt" {
+				line = c.d.Span.Line
+			} // The first changed line of a whole-file edit.
+			out = append(out, Applied{File: e.File, Line: line, Check: c.d.Check, Analyzer: c.d.Analyzer, Title: c.d.Fixes[0].Title})
 		}
-		if !changed {
-			continue
-		}
-		out = append(out, Applied{File: c.d.Span.File, Line: c.d.Span.Line, Check: c.d.Check, Analyzer: c.d.Analyzer, Title: c.d.Fixes[0].Title})
 	}
 	return out
 }
