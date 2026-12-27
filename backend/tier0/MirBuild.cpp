@@ -332,7 +332,13 @@ private:
     return {p, 0};
   }
 
-  VId load(VId p, int64_t off, Type t, bool atomic) {
+  template <typename Access>
+  static uint8_t accessFlags(Access op) {
+    return (op.getOrdering() == LL::AtomicOrdering::not_atomic ? 0 : Atomic) |
+           (op.getVolatile_() ? Volatile : 0);
+  }
+
+  VId load(VId p, int64_t off, Type t, uint8_t flags) {
     Cls c;
     unsigned w;
     bool ptr;
@@ -340,8 +346,8 @@ private:
     Inst in{Op::Load};
     in.w = uint8_t(w);
     in.aux = uint16_t(sizeOf(t));
-    in.flags = atomic ? Atomic : 0;
-    if (!atomic) {
+    in.flags = flags;
+    if (!(flags & Atomic)) {
       auto [b, o] = addr(p);
       in.a = b;
       in.imm = o + off;
@@ -351,11 +357,11 @@ private:
     }
     return emit(in, c, w, ptr);
   }
-  void store(VId p, int64_t off, VId v, uint64_t size, bool atomic) {
+  void store(VId p, int64_t off, VId v, uint64_t size, uint8_t flags) {
     Inst in{Op::Store};
     in.aux = uint16_t(size);
-    in.flags = atomic ? Atomic : 0;
-    if (!atomic) {
+    in.flags = flags;
+    if (!(flags & Atomic)) {
       auto [b, o] = addr(p);
       in.a = b;
       in.imm = o + off;
@@ -1238,30 +1244,30 @@ void Builder::op(Operation &o) {
       })
       .Case<LL::LoadOp>([&](auto l) {
         Type t = l.getType();
-        bool atomic = l.getOrdering() != LL::AtomicOrdering::not_atomic;
+        uint8_t flags = accessFlags(l);
         if (!isAggOrWide(t)) {
-          set(l.getResult(), load(val(l.getAddr()), 0, t, atomic));
+          set(l.getResult(), load(val(l.getAddr()), 0, t, flags));
           return;
         }
-        if (atomic) unsupported("atomic aggregate load");
+        if (flags & Atomic) unsupported("atomic aggregate load");
         if (fuseLoadStore(l)) {
           skip.insert(l);
           return;
         }
         VId p = val(l.getAddr());
         Pieces ps;
-        for (auto &[off, pt] : piecesOf(t)) ps.push_back(load(p, int64_t(off), pt, false));
+        for (auto &[off, pt] : piecesOf(t)) ps.push_back(load(p, int64_t(off), pt, flags));
         setPieces(l.getResult(), ps);
       })
       .Case<LL::StoreOp>([&](auto s) {
         Type t = s.getValue().getType();
-        bool atomic = s.getOrdering() != LL::AtomicOrdering::not_atomic;
+        uint8_t flags = accessFlags(s);
         VId p = val(s.getAddr());
         if (!isAggOrWide(t)) {
-          store(p, 0, val(s.getValue()), sizeOf(t), atomic);
+          store(p, 0, val(s.getValue()), sizeOf(t), flags);
           return;
         }
-        if (atomic) unsupported("atomic aggregate store");
+        if (flags & Atomic) unsupported("atomic aggregate store");
         if (auto l = s.getValue().template getDefiningOp<LL::LoadOp>(); l && skip.count(l)) {
           Inst in{Op::Copy8};
           auto [db, doff] = addr(p);
@@ -1274,7 +1280,7 @@ void Builder::op(Operation &o) {
           emit(in);
           return;
         }
-        if (auto z = s.getValue().template getDefiningOp<LL::ZeroOp>(); z && sizeOf(t) > 16) {
+        if (auto z = s.getValue().template getDefiningOp<LL::ZeroOp>(); z && !flags && sizeOf(t) > 16) {
           Inst in{Op::Zero};
           auto [db, doff] = addr(p);
           in.a = db;
@@ -1285,7 +1291,7 @@ void Builder::op(Operation &o) {
         }
         const Pieces &vs = pieces(s.getValue());
         auto pt = piecesOf(t);
-        for (size_t i = 0; i < vs.size(); i++) store(p, int64_t(pt[i].first), vs[i], sizeOf(pt[i].second), false);
+        for (size_t i = 0; i < vs.size(); i++) store(p, int64_t(pt[i].first), vs[i], sizeOf(pt[i].second), flags);
       })
       .Case<LL::AllocaOp>([&](auto a) {
         auto c = a.getArraySize().template getDefiningOp<LL::ConstantOp>();
@@ -1645,7 +1651,7 @@ void Builder::call(LL::CallOp c) {
     fr.aux = uint16_t(r.sretObj);
     VId base = emit(fr, Cls::Int, 64, true);
     Pieces ps;
-    for (auto &[off, t] : piecesOf(res.getType())) ps.push_back(load(base, int64_t(off), t, false));
+    for (auto &[off, t] : piecesOf(res.getType())) ps.push_back(load(base, int64_t(off), t, 0));
     if (isAggregate(res.getType()))
       setPieces(res, ps);
     else
@@ -1870,7 +1876,8 @@ void Builder::wide(Operation &o) {
         if (l.getOrdering() != LL::AtomicOrdering::not_atomic) unsupported("atomic i128 load");
         VId p = val(l.getAddr());
         Type i64 = IntegerType::get(ctx, 64);
-        out(load(p, 0, i64, false), load(p, 8, i64, false));
+        VId lo = load(p, 0, i64, accessFlags(l));
+        out(lo, load(p, 8, i64, accessFlags(l)));
       })
       .Default([&](Operation *x) { unsupported("i128 " + x->getName().getStringRef().str()); });
 }
@@ -2012,6 +2019,8 @@ std::string print(const Func &f) {
       if (in.aux) os << " aux=" << in.aux;
       for (VId x : {in.a, in.b, in.c})
         if (x != None) os << " " << v(x);
+      if (in.flags & Atomic) os << " atomic";
+      if (in.flags & Volatile) os << " volatile";
       if (in.imm) os << " imm=" << in.imm;
       if (in.op == Op::Addr) os << " @" << f.syms[in.sym];
       if (in.op == Op::Br) {

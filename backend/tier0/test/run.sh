@@ -28,6 +28,15 @@ t_basic() {
   ./$t > /dev/null
   echo "$t: ok"
 }
+t_access() {
+  TIER0_MIR_DUMP=1 MARMOT_TIER0_MIR=1 "$T0" "$src/access.mlir" access.o > /dev/null 2>access.dump
+  for op in load store; do
+    [ "$(grep -c "$op[.]64 .* atomic$" access.dump)" = 1 ]
+    [ "$(grep -c "$op[.]64 .* atomic volatile$" access.dump)" = 1 ]
+    [ "$(grep -c "$op[.]64 .* volatile" access.dump)" = 4 ]
+  done
+  echo "access: ok"
+}
 t_cmp32() {
   for i in 0 1; do
     MARMOT_TIER0_MIR=1 MARMOT_TIER0_CMP32=$i "$T0" "$src/cmp32.mlir" cmp32.o > /dev/null
@@ -286,6 +295,7 @@ t_abi() {
 }
 
 for t in intrinsics wide ext card cse; do run $t t_basic $t; done
+run access t_access
 run cmp32 t_cmp32
 run sat t_sat
 run inline t_inline
