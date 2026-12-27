@@ -153,7 +153,11 @@ func (g *gen) shapeDecls() []string {
 	g.emit("\t}")
 	g.emit("\ts := amBuf[:k]")
 	g.emit("\ts = append(s, make([]int, n)...)")
-	g.emit("\tt := len(s)*1000 + cap(s)")
+	if *flLang {
+		g.emit("\tt := len(s)")
+	} else {
+		g.emit("\tt := len(s)*1000 + cap(s)")
+	}
 	g.emit("\tfor _, x := range s {")
 	g.emit("\t\tt = t*3 + x")
 	g.emit("\t}")
@@ -303,9 +307,19 @@ func (g *gen) shapeDecls() []string {
 	ak := g.r.Intn(8)
 	dn := g.r.Intn(100)
 	a, b := g.r.Intn(1<<20), g.r.Intn(1<<20)
-	return []string{
-		fmt.Sprintf("println(\"sd\", elideDefers(%d), elideDefers(%d))", a, b),
-		fmt.Sprintf("println(\"sd\", sdTry(make([]int, %d), %d), sdTry(make([]int, %d), %d), sdCount)", k, g.r.Intn(k), k, k+g.r.Intn(3)),
+	good, bad := g.r.Intn(k), k+g.r.Intn(3)
+	reads := []string{fmt.Sprintf(`println("sd", elideDefers(%d), elideDefers(%d))`, a, b)}
+	if *flLang {
+		// Both calls change sdCount. Read it in a later statement.
+		reads = append(reads,
+			fmt.Sprintf("sdOK := sdTry(make([]int, %d), %d)", k, good),
+			fmt.Sprintf("sdBad := sdTry(make([]int, %d), %d)", k, bad),
+			`println("sd", sdOK, sdBad, sdCount)`,
+		)
+	} else {
+		reads = append(reads, fmt.Sprintf(`println("sd", sdTry(make([]int, %d), %d), sdTry(make([]int, %d), %d), sdCount)`, k, good, k, bad))
+	}
+	return append(reads,
 		fmt.Sprintf("println(\"am\", amGrow(%d, %d), amGrow(%d, %d))", ak, g.r.Intn(16-ak), ak, 16-ak+g.r.Intn(4)),
 		"for i := range brA {", fmt.Sprintf("\tbrA[i] = i*%d + %d", 1+g.r.Intn(9), g.r.Intn(50)), "}",
 		fmt.Sprintf("println(\"br\", brPlain(), brWrite(%d, %d), brPlain())", g.r.Intn(40), g.r.Intn(40)),
@@ -315,5 +329,5 @@ func (g *gen) shapeDecls() []string {
 		fmt.Sprintf("println(\"sc\", scString([]byte(%q)), scBytes(%q, %d), scMake(%d))", fmt.Sprintf("q%dxyz", g.r.Intn(1000)), fmt.Sprintf("Hello, %d", g.r.Intn(1000)), g.r.Intn(20), 1+g.r.Intn(4)),
 		fmt.Sprintf("println(\"pc\", pcSum(pcMix(pcMix(pcS{}, %d), %d)))", g.r.Intn(100), g.r.Intn(100)),
 		fmt.Sprintf("println(\"ct\", ctUse(%d, %d), ctUse(%d, %d), ctLoop(%d), ctChain(%d), ctTwo(%d), ctTwo(%d))", g.r.Intn(200)-20, g.r.Intn(200), g.r.Intn(200), g.r.Intn(200), 2+g.r.Intn(6), 2+g.r.Intn(6), g.r.Intn(50), 51+g.r.Intn(50)),
-	}
+	)
 }

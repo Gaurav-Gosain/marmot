@@ -106,3 +106,43 @@ func TestLangReduce(t *testing.T) {
 		}
 	}
 }
+
+func TestLangObservationOrder(t *testing.T) {
+	saveGeneratorFlags(t)
+	*flLang = true
+	// Check both template sets, including the interpreter's builtin prints.
+	for _, interp := range []bool{false, true} {
+		*flExt2, *flIntp = !interp, interp
+		seen := map[string]bool{}
+		for seed := int64(1); seed <= 128; seed++ {
+			src := program(seed)
+			for _, bad := range []string{"cap(s)", "len(s[:hi]), s[lo]", "str[lo:], str[hi]", "p.w, p.area()", "100/d, 100%d", "1<<n, -8>>n"} {
+				if strings.Contains(src, bad) {
+					t.Fatalf("seed %d still emits %q", seed, bad)
+				}
+			}
+			if !strings.Contains(src, `println("sd", sdOK, sdBad, sdCount)`) {
+				t.Fatalf("seed %d must finish both calls before reading sdCount", seed)
+			}
+			for line := range strings.SplitSeq(src, "\n") {
+				for call, tie := range map[string]string{"sort.Slice(ps": "ps[i].b < ps[j].b", "slices.SortFunc(ps": "cmp.Compare(x.b, y.b)"} {
+					if strings.Contains(line, call) {
+						seen[call] = true
+						if !strings.Contains(line, tie) {
+							t.Fatalf("seed %d lacks a tie-breaker in %s", seed, line)
+						}
+					}
+				}
+			}
+			if strings.Contains(src, "first := str[lo:]") {
+				seen["string"] = true
+			}
+			if seen["string"] && (interp || len(seen) == 3) {
+				break
+			}
+		}
+		if !seen["string"] || !interp && len(seen) != 3 {
+			t.Errorf("incomplete template coverage with -interp=%t: %v", interp, seen)
+		}
+	}
+}

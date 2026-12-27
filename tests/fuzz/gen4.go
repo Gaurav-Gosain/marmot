@@ -196,7 +196,7 @@ var extiTmpls = []string{
 	println(tryi(func() { println(string(s[lo:hi])) }))
 	println(tryi(func() { println(len(s[lo:hi:8])) }))
 	str := "abcdefgh"
-	println(tryi(func() { println(str[lo:], str[hi]) }))
+	println(tryi(func() { $string }))
 }`,
 	`{
 	var mm map[int]int
@@ -205,14 +205,14 @@ var extiTmpls = []string{
 	}
 	println(tryi(func() { mm[1] = 2; println("len", len(mm)) }))
 	d := $F % 3
-	println(tryi(func() { println("div", 100/d, 100%d) }))
+	println(tryi(func() { $div }))
 }`,
 	`{
 	var p *rect
 	if $E%2 == 0 {
 		p = &rect{2, 3}
 	}
-	println(tryi(func() { println("ptr", p.w, p.area()) }))
+	println(tryi(func() { $ptr }))
 	var q *sq
 	println(tryi(func() { println("val", q.area()) }))
 }`,
@@ -310,7 +310,7 @@ func (g *gen) extiStmt() {
 		g.extiGeneric()
 		return
 	}
-	g.tmpl(extiTmpls[g.r.Intn(len(extiTmpls))])
+	g.tmpl(extiTmpls[g.r.Intn(len(extiTmpls))], "println")
 }
 
 // extiGeneric instantiates the generic helpers at one integer type.

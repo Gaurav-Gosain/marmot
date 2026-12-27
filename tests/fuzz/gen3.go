@@ -84,9 +84,9 @@ var ext3Tmpls = []string{
 	lo, hi := $E%10, $F%10
 	fmt.Println(try(func() { fmt.Println(string(s[lo:hi])) }))
 	fmt.Println(try(func() { fmt.Println(len(s[lo:hi:8])) }))
-	fmt.Println(try(func() { fmt.Println(len(s[:hi]), s[lo]) }))
+	fmt.Println(try(func() { $slice }))
 	str := "abcdefgh"
-	fmt.Println(try(func() { fmt.Println(str[lo:], str[hi]) }))
+	fmt.Println(try(func() { $string }))
 }`,
 	`{
 	var mm map[int]int
@@ -95,14 +95,14 @@ var ext3Tmpls = []string{
 	}
 	fmt.Println(try(func() { mm[1] = 2; fmt.Println("len", len(mm)) }))
 	d := $F % 3
-	fmt.Println(try(func() { fmt.Println("div", 100/d, 100%d) }))
+	fmt.Println(try(func() { $div }))
 }`,
 	`{
 	var p *rect
 	if $E%2 == 0 {
 		p = &rect{2, 3}
 	}
-	fmt.Println(try(func() { fmt.Println("ptr", p.w, p.area()) }))
+	fmt.Println(try(func() { $ptr }))
 	var q *sq
 	fmt.Println(try(func() { fmt.Println("val", q.area()) }))
 }`,
@@ -147,7 +147,7 @@ var ext3Tmpls = []string{
 	n := $E%4 - 2
 	fmt.Println(try(func() { fmt.Println("make", len(make([]int, n))) }))
 	fmt.Println(try(func() { fmt.Println("cap", cap(make([]int, 0, n+1))) }))
-	fmt.Println(try(func() { fmt.Println("shift", 1<<n, -8>>n) }))
+	fmt.Println(try(func() { $shift }))
 	fmt.Println(try(func() { var arr [5]int; arr[$F%7] = 1; fmt.Println(arr) }))
 }`,
 	`fmt.Println("defers", deferOrder($E&7))
@@ -354,13 +354,27 @@ $L:
 }
 
 // tmpl emits template t line by line at the current indentation.
-func (g *gen) tmpl(t string) {
+func (g *gen) tmpl(t, printName string) {
+	// Each operand can panic. Evaluate the first in a separate statement
+	// so recovery always observes the same operation in language mode.
+	pair := func(prefix, a, b string) string {
+		var before string
+		if *flLang {
+			before, a = "first := "+a+"; ", "first"
+		}
+		return before + printName + "(" + prefix + a + ", " + b + ")"
+	}
 	e := func() string {
 		v := g.vars[g.r.Intn(len(g.vars))]
 		return "int(" + g.expr(v, 1) + ")"
 	}
 	r := strings.NewReplacer("$E", e(), "$F", e(), "$K", fmt.Sprint(1+g.r.Intn(4)),
-		"$D", fmt.Sprint(g.r.Intn(3)), "$L", fmt.Sprintf("l%d", len(g.lines)))
+		"$D", fmt.Sprint(g.r.Intn(3)), "$L", fmt.Sprintf("l%d", len(g.lines)),
+		"$slice", pair("", "len(s[:hi])", "s[lo]"),
+		"$string", pair("", "str[lo:]", "str[hi]"),
+		"$div", pair(`"div", `, "100/d", "100%d"),
+		"$ptr", pair(`"ptr", `, "p.w", "p.area()"),
+		"$shift", pair(`"shift", `, "1<<n", "-8>>n"))
 	for _, l := range strings.Split(t, "\n") {
 		g.emit("%s", r.Replace(l))
 	}
@@ -371,7 +385,7 @@ func (g *gen) ext3Stmt() {
 		g.ext3Generic()
 		return
 	}
-	g.tmpl(ext3Tmpls[g.r.Intn(len(ext3Tmpls))])
+	g.tmpl(ext3Tmpls[g.r.Intn(len(ext3Tmpls))], "fmt.Println")
 }
 
 // ext3Generic instantiates the generic helpers at one integer type.

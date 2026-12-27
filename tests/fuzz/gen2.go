@@ -300,11 +300,19 @@ func (g *gen) ext2Stmt() {
 		g.emit("\t}")
 		switch g.r.Intn(3) {
 		case 0:
-			g.emit("\tsort.Slice(ps, func(i, j int) bool { return ps[i].a < ps[j].a })")
+			if *flLang {
+				g.emit("\tsort.Slice(ps, func(i, j int) bool { return ps[i].a < ps[j].a || ps[i].a == ps[j].a && ps[i].b < ps[j].b })")
+			} else {
+				g.emit("\tsort.Slice(ps, func(i, j int) bool { return ps[i].a < ps[j].a })")
+			}
 		case 1:
 			g.emit("\tsort.SliceStable(ps, func(i, j int) bool { return ps[i].a > ps[j].a })")
 		default:
-			g.emit("\tslices.SortFunc(ps, func(x, y pt) int { return cmp.Compare(x.a%%%d, y.a%%%d) })", m, m)
+			if *flLang {
+				g.emit("\tslices.SortFunc(ps, func(x, y pt) int { return cmp.Or(cmp.Compare(x.a%%%d, y.a%%%d), cmp.Compare(x.b, y.b)) })", m, m)
+			} else {
+				g.emit("\tslices.SortFunc(ps, func(x, y pt) int { return cmp.Compare(x.a%%%d, y.a%%%d) })", m, m)
+			}
 		}
 		g.emit("\tvar sb strings.Builder")
 		g.emit("\tfor _, p := range ps {")
