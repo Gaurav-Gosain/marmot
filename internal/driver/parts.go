@@ -41,6 +41,11 @@ func (b *build) instancePart() bool {
 // moduleJobKey passes the digest to the tier 1 spooler on both job paths.
 // The backend strips this suffix before computing the tier 0 key.
 func (b *build) moduleJobKey(i int, key string, m *codegen.Module) string {
+	// As on the streaming path, hash the actual text of a private
+	// spill. It may have no corresponding cache entry or paired pin.
+	if filepath.Dir(m.Path) == b.work {
+		return ""
+	}
 	k := b.textKey(i, key)
 	if m.InstanceKey != "" {
 		k += "+" + m.InstanceKey

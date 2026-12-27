@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Gaurav-Gosain/marmot/internal/cgo"
 	"github.com/Gaurav-Gosain/marmot/internal/codegen"
 	"github.com/Gaurav-Gosain/marmot/internal/loader"
 	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
@@ -261,6 +262,11 @@ func build1(cfg Config) (*build, error) {
 		fmt.Fprintln(cfg.Stderr, "marmot: MARMOT_PASSCHECK checks only the packages this build compiles. Add -nocache to check every package.")
 	}
 	out, err := b.run1()
+	if errors.Is(err, loader.ErrInputsChanged) {
+		b.logf("%v. Loading again", err)
+		b = &build{cfg: cfg}
+		out, err = b.run1()
+	}
 	if errors.Is(err, errIncrementalMiss) {
 		// The program flags changed, or a cached module was removed.
 		b.logf("%v; building again", err)
@@ -306,7 +312,7 @@ func (b *build) run1() (string, error) {
 	if cfg.Output != "" && cfg.Emit == "exe" && !cfg.Test && buildInfoOn() {
 		b.startVCSKey() // git status runs during the setup and checks below and the input listing
 	}
-	work, err := os.MkdirTemp("", "marmot-")
+	work, err := newWorkDir()
 	if err != nil {
 		return "", err
 	}
@@ -458,6 +464,30 @@ func (b *build) run1() (string, error) {
 	if b.incr = b.incremental(); b.incr {
 		b.incrementalConfig(&lcfg)
 	}
+	var parsed *parsedFiles
+	if !b.incr && stamp != "" {
+		// go/packages returns syntax and file names together. Save the
+		// first read, before any embed rewrites or a later edit.
+		parsed = new(parsedFiles)
+		lcfg.RecordInput = func(path string, src []byte) {
+			parsed.record(path, src)
+			if cfg.RecordInput != nil {
+				cfg.RecordInput(path, src)
+			}
+		}
+	}
+	if b.incr || stamp != "" {
+		// Freeze the executable inputs and source keys together, before
+		// the incremental loader parses files and adds embed helpers.
+		lcfg.Listed = func(all []*packages.Package, cg map[string]*cgo.Package) {
+			if stamp != "" {
+				b.recordUpInputs(all, cg)
+			}
+			for _, p := range all {
+				b.srcKey(p)
+			}
+		}
+	}
 	lp, err := loader.Load(lcfg)
 	// A program that imports a host package (web/fetch, vec) loads again with the host
 	// packages, on every target; a build that imports none loads once, as before.
@@ -469,6 +499,12 @@ func (b *build) run1() (string, error) {
 	}
 	if err != nil {
 		return "", b.withMgoErrors(err)
+	}
+	if b.up != nil && b.up.err == nil {
+		// Source keys for the module cache may precede the reads too.
+		if why := b.up.m.filesChanged(parsed); why != "" {
+			return "", fmt.Errorf("%w: %s", loader.ErrInputsChanged, why)
+		}
 	}
 	b.logf("loaded %d packages", len(lp.All))
 	for _, p := range lp.All {
@@ -489,9 +525,6 @@ func (b *build) run1() (string, error) {
 	}
 	if root.Name != "main" && cfg.Emit == "exe" {
 		return "", fmt.Errorf("%s is not a main package", root.PkgPath)
-	}
-	if stamp != "" {
-		b.recordUpInputs(lp) // before the C compiles and code generation read more files
 	}
 	if err := b.prepareCgo(lp.Cgo); err != nil {
 		return "", err

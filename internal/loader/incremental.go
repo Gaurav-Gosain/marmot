@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -297,7 +298,7 @@ func sortedImports(p *packages.Package) []string {
 // changed less than racyWindow ago, in addition: an edit in the same clock
 // tick as this read keeps the size and the time, and the package's cached
 // facts and code of the old text would be used.
-func filesSig(files []string, overlay map[string][]byte) string {
+func filesSig(files []string, overlay map[string][]byte, now time.Time) string {
 	h := sha256.New()
 	sorted := append([]string(nil), files...)
 	sort.Strings(sorted)
@@ -313,7 +314,7 @@ func filesSig(files []string, overlay map[string][]byte) string {
 			continue
 		}
 		fmt.Fprintf(h, "%s %d %d\n", f, st.Size(), st.ModTime().UnixNano())
-		if time.Since(st.ModTime()) < racyWindow {
+		if now.Sub(st.ModTime()) < racyWindow {
 			if src, err := os.ReadFile(f); err == nil {
 				s := sha256.Sum256(src)
 				fmt.Fprintf(h, "contents %x\n", s[:16])
@@ -711,7 +712,7 @@ func loadIncremental(cfg Config, pcfg *packages.Config, patterns []string, confS
 		return nil, nil, nil, nil, nil, fmt.Errorf("%s", strings.Join(listErrs, "\n"))
 	}
 	if cfg.Listed != nil {
-		cfg.Listed(all)
+		cfg.Listed(all, cgoPkgs)
 	}
 	force := map[string]bool{}
 	// The go list file lists: a source load adds //go:embed helpers, whose
@@ -755,7 +756,7 @@ func loadIncremental(cfg Config, pcfg *packages.Config, patterns []string, confS
 				st.srcKeys[p], st.apiKeys[p], st.genKeys[p] = "unsafe", "unsafe", "unsafe"
 				continue
 			}
-			own := filesSig(ownFiles(p), st.cfg.Overlay)
+			own := filesSig(ownFiles(p), st.cfg.Overlay, time.Now())
 			k := st.keyOf(p, own)
 			st.srcKeyOf(p, own)
 			m, ok := st.readMeta(k)
@@ -913,6 +914,10 @@ func (st *incrState) setResult(p *packages.Package, m *pkgMeta, r *IncrementalPa
 	st.mu.Unlock()
 }
 
+// ErrInputsChanged asks the driver to reload before publishing a cache
+// entry for a different version of the source.
+var ErrInputsChanged = errors.New("source changed during loading")
+
 func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 	if p.PkgPath == "unsafe" {
 		st.mu.Lock()
@@ -926,7 +931,8 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 		st.setResult(p, &pkgMeta{}, &IncrementalPackage{Key: "unsafe", FromSource: true, ModBase: "unsafe"})
 		return nil
 	}
-	own := filesSig(ownFiles(p), st.cfg.Overlay)
+	inputs, now := ownFiles(p), time.Now()
+	own := filesSig(inputs, st.cfg.Overlay, now)
 	st.mu.Lock()
 	k := st.keyOf(p, own)
 	st.srcKeyOf(p, own)
@@ -990,6 +996,12 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 				return err
 			}
 		}
+	}
+	// A source read can race the earlier key calculation. Check before
+	// publishing export data or accepting the module key. Use the same
+	// clock for both checks so aging out of racyWindow is not an edit.
+	if filesSig(inputs, st.cfg.Overlay, now) != own {
+		return fmt.Errorf("%w: %s", ErrInputsChanged, p.PkgPath)
 	}
 	st.mu.Lock()
 	st.byID[p.ID] = tpkg

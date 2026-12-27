@@ -158,13 +158,6 @@ func (b *build) incrementalConfig(cfg *loader.Config) {
 	cfg.Incremental = true
 	b.progFlags = b.lastProgFlags()
 	cfg.CacheDir = b.typesCache()
-	// Keys come from the go list graph, before the loader adds files
-	// (embed helpers) to packages loaded from source.
-	cfg.Listed = func(all []*packages.Package) {
-		for _, p := range all {
-			b.srcKey(p)
-		}
-	}
 	// Runtime's export data keeps its unexported names (rtexport), which
 	// code generation looks up, so it loads from export data like the rest.
 	cfg.NeedSource = func(p *packages.Package, base string) bool {

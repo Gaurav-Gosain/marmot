@@ -82,9 +82,10 @@ type Config struct {
 	NeedSource func(p *packages.Package, key string) bool
 	// CacheDir holds the export data cache (default build/cache/types).
 	CacheDir string
-	// Listed, if set, is called in incremental loads with every package
-	// after go list, before any is loaded.
-	Listed func(all []*packages.Package)
+	// Listed receives all packages as soon as the file lists are known.
+	// Incremental loads call it before reading sources. A full load
+	// gets the lists and syntax together from go/packages.
+	Listed func(all []*packages.Package, cgoPkgs map[string]*cgo.Package)
 	// BeforeSSA runs after type checking on every package, dependencies
 	// first; it may replace Syntax, Types and TypesInfo.
 	BeforeSSA func(all []*packages.Package) error
@@ -259,6 +260,8 @@ func Load(cfg Config) (*Program, error) {
 				return nil, err
 			}
 			pkgs, cgoPkgs = roots, cg
+		} else if cfg.Listed != nil {
+			cfg.Listed(all, nil)
 		}
 	}
 	if cfg.Log != nil {

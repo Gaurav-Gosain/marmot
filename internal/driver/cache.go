@@ -42,6 +42,16 @@ func CacheSize(root string) (int64, int) { return rootdir.CacheSize(root) }
 
 const workPrefix = "marmot-"
 
+// Join and Dir clean their results. Keep the work directory in the
+// same form when identifying private module paths, even for TMPDIR=dir/.
+func newWorkDir() (string, error) {
+	dir, err := os.MkdirTemp("", workPrefix)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(dir), nil
+}
+
 // markWorkDir writes the pid file (whole or not at all, as the sweep reads
 // it) and, for -work, the keep file that protects the dir from the sweep.
 func markWorkDir(dir string, keep bool) error {

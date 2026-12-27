@@ -449,6 +449,10 @@ func (b *build) saveModule(k, esc string, segs [][]byte) string {
 	// Without its check file the entry reads as a miss: a failed write
 	// costs a compile, not a wrong build.
 	_ = rootdir.WriteCheck(p, ck)
+	return b.pinSavedModule(p, ck)
+}
+
+func (b *build) pinSavedModule(p, ck string) string {
 	if b.pins == nil || cacheChaos == "nopin" {
 		return p
 	}
@@ -457,7 +461,12 @@ func (b *build) saveModule(k, esc string, segs [][]byte) string {
 	// build tried again and its backend could not open modules it had
 	// just written).
 	if q, ok := b.pins.Keep(p); ok {
-		return q
+		// A writer with different import escape tags can replace both p
+		// and p.ck before Keep. Only our own check identifies our bytes.
+		if rootdir.MatchesCheckValue(q, ck) {
+			return q
+		}
+		_ = os.Remove(q) // free the basename for a later paired lookup
 	}
 	return ""
 }

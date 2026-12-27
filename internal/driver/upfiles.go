@@ -11,11 +11,13 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Gaurav-Gosain/marmot/internal/cgo"
 	"github.com/Gaurav-Gosain/marmot/internal/loader"
 	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
+	"golang.org/x/tools/go/packages"
 )
 
 // The up-to-date manifest, build/cache/exe-STAMP.files: the source files of
@@ -71,18 +73,18 @@ type upManifest struct {
 	PkgConfig []upPkgConfig `json:",omitempty"`
 }
 
-const upVersion = 3
+const upVersion = 4
 
-// upInputs is what recordUpInputs saw right after the load.
+// upInputs is what recordUpInputs saw when the loader listed the files.
 type upInputs struct {
 	m   upManifest
 	err error // the build cannot be recorded
 }
 
-// recordUpInputs records the source files of lp. It runs right after the
-// load, so a file that changes later in the build differs at saveStamp,
-// and the build saves no manifest.
-func (b *build) recordUpInputs(lp *loader.Program) {
+// Take the manifest from the loader's file lists. Waiting until after SSA
+// could pair an edit made during the load with an old executable.
+// writeUpManifest rechecks these inputs before publishing the manifest.
+func (b *build) recordUpInputs(all []*packages.Package, cg map[string]*cgo.Package) {
 	b.up = &upInputs{}
 	cache := filepath.Join(b.cfg.Root, "build", "cache") + string(filepath.Separator)
 	files := map[string]bool{}
@@ -115,7 +117,7 @@ func (b *build) recordUpInputs(lp *loader.Program) {
 			}
 		}
 	}
-	for _, p := range lp.All {
+	for _, p := range all {
 		if len(p.GoFiles) == 0 && len(p.CompiledGoFiles) == 0 && p.PkgPath != "unsafe" {
 			b.up.err = fmt.Errorf("package %s has no file list", p.PkgPath)
 			return
@@ -129,13 +131,13 @@ func (b *build) recordUpInputs(lp *loader.Program) {
 			}
 		}
 	}
-	paths := make([]string, 0, len(lp.Cgo))
-	for path := range lp.Cgo {
+	paths := make([]string, 0, len(cg))
+	for path := range cg {
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
 	for _, path := range paths {
-		c := lp.Cgo[path]
+		c := cg[path]
 		addDir(c.Dir)
 		for _, d := range moduleIncludeDirs(c) {
 			addDir(d)
@@ -288,6 +290,28 @@ func (m *upManifest) changed() string {
 			return d.Path + " has a new, removed or changed entry"
 		}
 	}
+	if why := m.filesChanged(nil); why != "" {
+		return why
+	}
+	for _, pc := range m.PkgConfig {
+		if out, err := pkgConfigOut(pc.Args); err != nil || out != pc.Out {
+			return fmt.Sprintf("pkg-config %s gives other flags", strings.Join(pc.Args, " "))
+		}
+	}
+	return ""
+}
+
+// The full loader reads syntax before it can list the files. Compare
+// the parser's bytes once, without making every later executable hit
+// reread all of the standard library.
+type parsedFiles struct{ first sync.Map }
+
+func (p *parsedFiles) record(name string, src []byte) {
+	sum := sha256.Sum256(src)
+	p.first.LoadOrStore(name, hex.EncodeToString(sum[:16]))
+}
+
+func (m *upManifest) filesChanged(parsed *parsedFiles) string {
 	for _, f := range m.Files {
 		fi, err := os.Stat(f.Path)
 		if err != nil {
@@ -296,15 +320,15 @@ func (m *upManifest) changed() string {
 		if fi.Size() != f.Size || fi.ModTime().UnixNano() != f.Mtime {
 			return f.Path + " changed"
 		}
+		if parsed != nil {
+			if hash, ok := parsed.first.Load(f.Path); ok {
+				f.Hash = hash.(string)
+			}
+		}
 		if f.Hash != "" {
 			if h, err := upHash(f.Path); err != nil || h != f.Hash {
 				return f.Path + " changed"
 			}
-		}
-	}
-	for _, pc := range m.PkgConfig {
-		if out, err := pkgConfigOut(pc.Args); err != nil || out != pc.Out {
-			return fmt.Sprintf("pkg-config %s gives other flags", strings.Join(pc.Args, " "))
 		}
 	}
 	return ""
