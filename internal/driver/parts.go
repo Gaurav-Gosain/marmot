@@ -81,8 +81,8 @@ type partID struct{ pkg, part int }
 
 var instancesPart = partID{math.MaxInt, 0}
 
-// addPart appends a module after the first modules and returns its index
-// among the parts; key is its text key for the backend ("" if none).
+// addPart appends a module after the first modules. An instance digest
+// identifies the part for linking only. The backend hashes its text.
 func (b *build) addPart(m codegen.Module, key string, n int, id partID) {
 	b.partMu.Lock()
 	if strings.HasPrefix(key, instancePrefix) {
@@ -129,7 +129,7 @@ func (b *build) spillParts(i int, m *codegen.Module, parts []codegen.Module, cac
 		}
 	}
 	cacheable = cacheable && !m.FellBack
-	if cacheable && len(parts) == 1 && parts[0].InstancePart {
+	if len(parts) == 1 && parts[0].InstancePart {
 		// Name this part by its complete text. The first part commits to
 		// those bytes, even if a different build replaces its cache entry.
 		// Hash before Spilled returns the chunks to the pool.
@@ -140,20 +140,28 @@ func (b *build) spillParts(i int, m *codegen.Module, parts []codegen.Module, cac
 			return err
 		}
 		key := instancePrefix + hex.EncodeToString(h.Sum(nil))
-		path, ok := b.cachedInstance(key)
-		if !ok {
-			path = b.saveModule(key, "", pm.Text.Segments())
+		var path string
+		if cacheable {
+			var ok bool
+			path, ok = b.cachedInstance(key)
+			if !ok {
+				path = b.saveModule(key, "", pm.Text.Segments())
+			}
 		}
 		if path != "" {
 			pm.Spilled(path)
-			// An empty backend key selects the hash of the MLIR. The
-			// package key would change on every edit to main.
-			b.addPart(*pm, key, n, partID{i, 1})
 			m.InstanceKey = key
 			m.Text.Prepend(partsHeader + "2 " + key + "\n")
-			return b.spill(i, m, true, keys)
+		} else {
+			// The private file still defines the same hidden globals. Share
+			// its link slot, but never advertise a pair to the tier 1 worker.
+			if err := b.spillPart(i, 1, pm, false, failed, keys, n); err != nil {
+				return err
+			}
+			m.Text.Prepend(partsHeader + "2\n")
 		}
-		cacheable = false
+		b.addPart(*pm, key, n, partID{i, 1})
+		return b.spill(i, m, path != "", keys)
 	}
 	m.Text.Prepend(partsHeader + strconv.Itoa(len(parts)+1) + "\n")
 	// Register the parts in part order, as before parts were written early: the

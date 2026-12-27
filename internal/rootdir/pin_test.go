@@ -1,8 +1,10 @@
 package rootdir
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -56,5 +58,48 @@ func TestPin(t *testing.T) {
 	}
 	if _, err := os.Stat(dead); err == nil {
 		t.Error("the trim left the pin dir of a process that is gone")
+	}
+}
+
+// An open descriptor under procfs can be copied, but cannot be linked
+// into the cache. Both Pin and Keep must preserve earlier copies.
+func TestPinCopy(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires procfs")
+	}
+	dir := t.TempDir()
+	f, err := os.CreateTemp(dir, "source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	p := fmt.Sprintf("/proc/self/fd/%d", f.Fd())
+	if _, err := os.Stat(p); err != nil {
+		t.Skip("no procfs")
+	}
+	ps := NewPins(dir)
+	defer ps.End()
+	var paths [3]string
+	for i := range paths {
+		if _, err := f.WriteAt([]byte{byte('a' + i)}, 0); err != nil {
+			t.Fatal(err)
+		}
+		var ok bool
+		if i == 1 {
+			paths[i], ok = ps.Keep(p)
+		} else {
+			paths[i], ok = ps.Pin(p)
+		}
+		if !ok {
+			t.Fatalf("pin %d failed", i)
+		}
+	}
+	if ps.Copies != 2 || ps.New != 1 {
+		t.Fatal(ps.Summary())
+	}
+	for i, p := range paths {
+		if data, err := os.ReadFile(p); err != nil || string(data) != string(rune('a'+i)) {
+			t.Fatalf("copy %d: %q %v", i, data, err)
+		}
 	}
 }
