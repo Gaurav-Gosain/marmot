@@ -406,6 +406,10 @@ func program(seed int64) string {
 		g.langArrays()
 		g.langString()
 		g.langNumbers()
+		g.langUnwind()
+		g.langAlias()
+		g.langPromoted()
+		g.langLoopCells()
 	}
 	g.emit("func main() {")
 	g.ind = 1

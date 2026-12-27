@@ -3,6 +3,10 @@ package main
 // Keep each observation independent so the reducer can drop whole experiments.
 // Inputs come from the random statements in main.
 func (g *gen) langCalls() {
+	g.emit(`println("lang-unwind", langRecovered(int64(%s)))`, g.anyVar())
+	g.emit(`println("lang-shapes", langShapes(int64(%s)))`, g.anyVar())
+	g.emit(`println("lang-promoted", langPromoted(int64(%s)))`, g.anyVar())
+	g.emit(`println("lang-loop", langLoop(int64(%s)))`, g.anyVar())
 	for exit, label := range []string{"continue", "break", "return", "goto", "inner", "exhaust"} {
 		g.emit(`println("lang-range-%s", langRange(int64(%s), %d))`, label, g.anyVar(), exit)
 	}
