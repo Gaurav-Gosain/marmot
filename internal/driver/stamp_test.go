@@ -1,11 +1,48 @@
 package driver
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/packages"
 )
+
+func TestCopyExe(t *testing.T) {
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "build"), filepath.Join(dir, "out")
+	want := bytes.Repeat([]byte("executable\x00"), 10000)
+	if err := os.WriteFile(src, want, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyExe(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(dst); err != nil {
+		t.Fatal(err)
+	} else if runtime.GOOS != "windows" && st.Mode()&0o100 == 0 {
+		t.Error("the copy is not executable")
+	}
+	// The cache and output must be independent. A failed replacement
+	// must leave the last complete output in place.
+	if err := os.Truncate(src, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyExe(filepath.Join(dir, "missing"), dst); err == nil {
+		t.Fatal("copy of missing file succeeded")
+	}
+	if got, err := os.ReadFile(dst); err != nil {
+		t.Fatal(err)
+	} else if !bytes.Equal(got, want) {
+		t.Error("the executable changed")
+	}
+}
 
 // A new MARMOT_* switch changes the cache keys without being listed anywhere;
 // paths and limits do not.

@@ -242,11 +242,23 @@ func copyExe(src, dst string) error {
 	}
 	_ = os.Remove(tmp) // a leftover of a killed build; clonefile needs a new name
 	if cloneFile(src, tmp) != nil {
-		data, err := os.ReadFile(src)
+		// Let the kernel copy between files when possible. In particular,
+		// an executable cache hit need not allocate the executable on the heap.
+		in, err := os.Open(src)
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(tmp, data, 0o755); err != nil {
+		defer func() { _ = in.Close() }() // read only
+		out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(out, in)
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			_ = os.Remove(tmp)
 			return err
 		}
 	}
