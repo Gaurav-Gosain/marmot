@@ -52,7 +52,7 @@ bool canTie(Op op, Cls cls, bool x64) {
   case Op::Add: case Op::Sub: case Op::And: case Op::Or: case Op::Xor:
   case Op::Mul: case Op::Shl: case Op::LShr: case Op::AShr:
     return cls == Cls::Int;
-  case Op::MulMem: return x64 && cls == Cls::Int;
+  case Op::IMinMax: case Op::MulMem: return x64 && cls == Cls::Int;
   case Op::FAddMem: case Op::FMulMem:
   case Op::FAdd: case Op::FSub: case Op::FMul: case Op::FDiv:
     return x64 && cls != Cls::Int;

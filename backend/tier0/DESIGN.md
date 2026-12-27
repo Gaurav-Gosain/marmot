@@ -201,6 +201,11 @@ The block must jump directly to the header and pass the result back as that para
 The allocator keeps the parameter's register through its full interval, including any loop exit.
 It rejects the tie if a call can clobber the result before the jump.
 
+Set `MARMOT_TIER0_INTCMP=1` on x86-64 to fold integer self-comparisons in the Go front end.
+The front end knows the Go type and preserves the instruction that produced the value.
+This also applies to release builds. MIR drops unreachable branches and uses conditional moves for integer minimum and maximum.
+Both values must already exist. The extra block must contain only a jump.
+
 The next six optimizations are on by default on x86-64. Set a switch to `0` to disable the optimization.
 These switches have no effect on arm64.
 

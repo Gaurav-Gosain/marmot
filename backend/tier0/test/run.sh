@@ -369,6 +369,7 @@ run foldload t_memory foldload FOLDLOAD '(mul|fadd|fmul)mem[.]' 5
 run cmpbyte t_memory cmpbyte CMPBYTE 'cmpbyte[.]' 2
 run memadd t_memory memadd MEMADD 'memadd[.]' 2
 run framecopy t_memory framecopy FRAMECOPY 'frameword[.]' 12
+run intcmp t_memory intcmp INTCMP 'iminmax[.]' 3
 run loopbounds t_loopbounds
 run decflags t_decflags
 run foldlines t_foldlines

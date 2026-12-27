@@ -423,6 +423,8 @@ private:
   void intrinsic(LL::CallIntrinsicOp c);
   void wide(Operation &o);
   bool fuseLoadStore(LL::LoadOp l);
+  bool trimBranches = false;
+  bool minMax(LL::CondBrOp c);
   void decideNilChecks();
   bool decideByDominators();
   void removeDead();
@@ -472,11 +474,86 @@ void Builder::run() {
     }
     f.blocks[bidx[&b]].end = uint32_t(f.insts.size());
   }
+  if (trimBranches) removeDead();
   decideNilChecks();
   foldAddresses();
   dce();
   if (!transfers.empty()) foldTransfers();
   if (x64) foldMemory();
+}
+
+static LL::ICmpPredicate inversePredicate(LL::ICmpPredicate p) {
+  using P = LL::ICmpPredicate;
+  switch (p) {
+  case P::eq: return P::ne;
+  case P::ne: return P::eq;
+  case P::slt: return P::sge;
+  case P::sge: return P::slt;
+  case P::sle: return P::sgt;
+  case P::sgt: return P::sle;
+  case P::ult: return P::uge;
+  case P::uge: return P::ult;
+  case P::ule: return P::ugt;
+  case P::ugt: return P::ule;
+  }
+  return p;
+}
+
+static LL::ICmpPredicate swappedPredicate(LL::ICmpPredicate p) {
+  using P = LL::ICmpPredicate;
+  switch (p) {
+  case P::slt: return P::sgt;
+  case P::sgt: return P::slt;
+  case P::sle: return P::sge;
+  case P::sge: return P::sle;
+  case P::ult: return P::ugt;
+  case P::ugt: return P::ult;
+  case P::ule: return P::uge;
+  case P::uge: return P::ule;
+  default: return p;
+  }
+}
+
+// The true edge contains only a jump to the false destination. Both
+// arms forward the same arguments except for the two values compared.
+// Keep the direct edge (also for loop backedges), replacing just that
+// argument. No instruction or memory access moves across the branch.
+bool Builder::minMax(LL::CondBrOp c) {
+  Block *side = c.getTrueDest();
+  if (side->getNumArguments() || !side->hasOneUse() || !llvm::hasSingleElement(*side)) return false;
+  auto br = dyn_cast<LL::BrOp>(side->front());
+  if (!br || br.getDest() != c.getFalseDest()) return false;
+  auto cmp = c.getCondition().getDefiningOp<LL::ICmpOp>();
+  if (!cmp) return false;
+  Type ty = cmp.getLhs().getType();
+  if (!ty.isInteger(32) && !ty.isInteger(64)) return false;
+  auto left = br.getDestOperands(), right = c.getFalseDestOperands();
+  unsigned pos = None, word = 0;
+  for (unsigned i = 0; i < right.size(); i++) {
+    if (left[i] != right[i]) {
+      if (pos != None || left[i] != cmp.getLhs() || right[i] != cmp.getRhs()) return false;
+      pos = word;
+    }
+    word += isAggOrWide(right[i].getType()) ? pieces(right[i]).size() : 1;
+  }
+  if (pos == None) return false;
+  Inst mm{Op::IMinMax};
+  mm.w = intWidth(ty);
+  // Put the retained value first so a loop can update it in place.
+  // Swapping the arms also negates the condition: x > y ? x : y becomes y >= x ? y : x.
+  mm.aux = uint16_t(inversePredicate(swappedPredicate(cmp.getPredicate())));
+  mm.a = val(cmp.getRhs());
+  mm.b = val(cmp.getLhs());
+  VId result = emit(mm, Cls::Int, mm.w);
+  Inst jump{Op::Br};
+  edge(c.getFalseDest(), right, jump.extra);
+  VId &arg = f.edgeArgs[f.edges[jump.extra].argBegin + pos];
+  f.vals[arg].uses--;
+  use(result);
+  arg = result;
+  emit(jump);
+  trimBranches = true;
+  return true;
 }
 
 // A nil check of a pointer that a check on the only path into its block
@@ -640,34 +717,6 @@ bool Builder::decideByDominators() {
   struct KeyHash {
     size_t operator()(const Key &k) const { return llvm::hash_combine(k.pred, k.w, k.ka, k.kb, k.a, k.b); }
   };
-  auto inv = [](P p) {
-    switch (p) {
-    case P::eq: return P::ne;
-    case P::ne: return P::eq;
-    case P::slt: return P::sge;
-    case P::sge: return P::slt;
-    case P::sle: return P::sgt;
-    case P::sgt: return P::sle;
-    case P::ult: return P::uge;
-    case P::uge: return P::ult;
-    case P::ule: return P::ugt;
-    case P::ugt: return P::ule;
-    }
-    return p;
-  };
-  auto swp = [](P p) {
-    switch (p) {
-    case P::slt: return P::sgt;
-    case P::sgt: return P::slt;
-    case P::sle: return P::sge;
-    case P::sge: return P::sle;
-    case P::ult: return P::ugt;
-    case P::ugt: return P::ult;
-    case P::ule: return P::uge;
-    case P::uge: return P::ule;
-    default: return p;
-    }
-  };
   auto opnd = [&](VId v, uint8_t &k, uint64_t &x) {
     uint64_t c;
     if (isConst(v, c)) {
@@ -680,7 +729,7 @@ bool Builder::decideByDominators() {
   };
   auto key = [&](P p, const Inst &c, bool swapped) {
     Key k;
-    k.pred = uint8_t(swapped ? swp(p) : p);
+    k.pred = uint8_t(swapped ? swappedPredicate(p) : p);
     k.w = c.w;
     opnd(swapped ? c.b : c.a, k.ka, k.a);
     opnd(swapped ? c.a : c.b, k.kb, k.b);
@@ -717,7 +766,7 @@ bool Builder::decideByDominators() {
     uint32_t tb = f.edges[t.extra].block, fb = f.edges[t.aux2].block;
     if (tb == fb) return false;
     P p = P(c->aux);
-    if (b == fb) p = inv(p);
+    if (b == fb) p = inversePredicate(p);
     else if (b != tb) return false;
     out = key(p, *c, false);
     return true;
@@ -933,7 +982,7 @@ bool Builder::decideByDominators() {
     } else if (isConst(c.a, k) && !isConst(c.b, k)) {
       isConst(c.a, k);
       x = c.b;
-      p = swp(p);  // k p' x  ->  x p k
+      p = swappedPredicate(p);  // k p' x  ->  x p k
     } else {
       return -1;
     }
@@ -1044,7 +1093,7 @@ bool Builder::decideByDominators() {
     P p = P(c->aux);
     int decided = -1;
     if (facts.count(key(p, *c, false)) || facts.count(key(p, *c, true))) decided = 1;
-    else if (facts.count(key(inv(p), *c, false)) || facts.count(key(inv(p), *c, true))) decided = 0;
+    else if (facts.count(key(inversePredicate(p), *c, false)) || facts.count(key(inversePredicate(p), *c, true))) decided = 0;
     else decided = byRange(p, *c);
     if (decided < 0 && loopCheck(*c, b)) decided = 0;
     if (decided < 0) return;
@@ -1489,9 +1538,14 @@ void Builder::op(Operation &o) {
         emit(in);
       })
       .Case<LL::CondBrOp>([&](auto c) {
+        static const bool intCmp = [] {
+          const char *e = getenv("MARMOT_TIER0_INTCMP");
+          return e && *e == '1' && !e[1];
+        }();
         VId cond = val(c.getCondition());
         uint64_t k;
         if (isConst(cond, k)) {  // a branch decided at compile time
+          if (x64 && intCmp) trimBranches = true;
           Inst in{Op::Br};
           if (k & 1)
             edge(c.getTrueDest(), c.getTrueDestOperands(), in.extra);
@@ -1500,6 +1554,7 @@ void Builder::op(Operation &o) {
           emit(in);
           return;
         }
+        if (x64 && intCmp && minMax(c)) return;
         Inst in{Op::CondBr};
         in.a = cond;
         uint32_t te, fe;
@@ -2256,7 +2311,7 @@ void build(ModuleGen &mg, LL::LLVMFuncOp fn, Func &f, bool x64) {
 static const char *opName(Op o) {
   static const char *names[] = {
       "const", "addr", "frame", "copy", "add", "sub", "mul", "udiv", "sdiv", "urem", "srem", "and", "or", "xor",
-      "shl", "lshr", "ashr", "umulh", "icmp", "select", "sext", "trunc", "fadd", "fsub", "fmul", "fdiv", "fmin",
+      "shl", "lshr", "ashr", "umulh", "icmp", "iminmax", "select", "sext", "trunc", "fadd", "fsub", "fmul", "fdiv", "fmin",
       "fmax", "fminnum", "fmaxnum", "fneg", "fsqrt", "fma", "fmuladd", "fcmp", "sitofp", "uitofp", "fptosi", "fptoui",
       "fptosi.sat", "fptoui.sat", "fpext", "fptrunc", "bits", "ctlz", "cttz", "ctpop", "bswap", "bitrev", "fshl",
       "fshr", "frameaddr", "load", "store", "mulmem", "faddmem", "fmulmem", "cmpbyte", "memadd", "zero", "copy8", "frameword", "memcall", "call", "atomicrmw", "cmpxchg", "fence",

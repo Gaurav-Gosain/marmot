@@ -52,6 +52,7 @@ enum class Op : uint8_t {
   Shl, LShr, AShr,  // shift amount mod 64, on the 64-bit value; then normalized
   UMulH,     // high 64 bits of the unsigned 128-bit product
   ICmp,      // aux: LL::ICmpPredicate; operands of width a's width
+  IMinMax,   // x86-64: (a pred b) ? a : b, aux: LL::ICmpPredicate
   Select,    // a ? b : c
   SExt,      // a, of width aux, sign extended to the result width
   Trunc,     // a, to the result width

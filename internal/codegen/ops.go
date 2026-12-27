@@ -5,15 +5,23 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"os"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
 	"golang.org/x/tools/go/ssa"
 )
 
+var optIntCmp = os.Getenv("MARMOT_TIER0_INTCMP") == "1"
+
 // binop emits X op Y. v is the instruction, or nil.
 func (f *funcGen) binop(op token.Token, X, Y ssa.Value, t types.Type, v *ssa.BinOp) string {
 	switch op {
 	case token.EQL, token.NEQ:
+		// The SSA instruction producing X still runs, including any faults.
+		// In particular, cmp.isNaN[T] tests X != X for integer T too.
+		if optIntCmp && X == Y && isInteger(t) && f.m.p.opts.GOARCH == "amd64" {
+			return f.op("llvm.mlir.constant(%t) : i1", op == token.EQL)
+		}
 		// Comparison against a nil interface, slice, map, ...: check the
 		// first word only.
 		if c, ok := Y.(*ssa.Const); ok && c.IsNil() {

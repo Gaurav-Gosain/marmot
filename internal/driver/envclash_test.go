@@ -22,6 +22,7 @@ var sharedEnv = []string{
 	"MARMOT_GPU_REMARKS",
 	"MARMOT_GPU_RESIDENT", // residency regions: go for scalars by value (codegen) and the region pass (Gpu.cpp)
 	"MARMOT_ITABCACHE",    // per-site itab caches: codegen (llvm dialect) and GoToLLVM (go dialect)
+	"MARMOT_TIER0_INTCMP", // integer comparisons in codegen and MIR
 	"MARMOT_LOOPNF_ALIGN",
 	"MARMOT_MAX_JOBS",  // one job limit for both
 	"MARMOT_PANICSITE", // a panic call per check: codegen (llvm dialect) and GoToLLVM (go dialect)

@@ -1110,6 +1110,19 @@ void Emitter::emit(uint32_t i) {
     finG(in.dst, d);
     return;
   }
+  case Op::IMinMax: {
+    unsigned x = gp(in.a, S1), y = gp(in.b, S2), d = dstG(in.dst, S0);
+    X::CC cc = icmpCC(LL::ICmpPredicate(in.aux));
+    a.cmp(x, y, in.w == 64);
+    if (d == x) {
+      a.cmov(X::CC(unsigned(cc) ^ 1), d, y);
+    } else {
+      if (d != y) a.mov(d, y);
+      a.cmov(cc, d, x);
+    }
+    finG(in.dst, d);
+    return;
+  }
   case Op::Select: {
     unsigned c = gp(in.a, S1);
     if (isFp(in.dst)) {
