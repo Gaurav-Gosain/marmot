@@ -695,6 +695,10 @@ RT_API int32_t rt_dit_set(int32_t on) {
 #if !RT_OS_WASI  // one thread on WASI
 static void mstart(void *arg) {
   rt_m *m = arg;
+  // Of the 256 KB, the C library takes some for its own data. The addresses
+  // go in before setm, after which a signal may read them.
+  m->sched_hi = (uintptr_t)__builtin_frame_address(0);
+  m->sched_lo = m->sched_hi - (128 << 10);
   setm(m);
 #ifdef RT_TSAN
   m->g0.tsan_fiber = __tsan_get_current_fiber();
@@ -2652,6 +2656,8 @@ static void cgo_needm(rt_m *m) {
     if (!st) rt_throw("cgo callback: cannot allocate a scheduler stack");
     os_nohuge(st, G0_STACK);
     m->g0stack = (uintptr_t)st + G0_STACK;
+    m->sched_lo = (uintptr_t)st;
+    __atomic_store_n(&m->sched_hi, m->g0stack, __ATOMIC_RELEASE);  // last: sigprof may run now
     m->foreign_g = galloc(0);
 #ifdef RT_TSAN
     m->g0.tsan_fiber = __tsan_create_fiber(0);
@@ -2662,7 +2668,7 @@ static void cgo_needm(rt_m *m) {
   uintptr_t lo, hi;
   thread_stack(&lo, &hi);
   g->stack_lo = g->map_base = lo;
-  g->stack_hi = hi;
+  __atomic_store_n(&g->stack_hi, hi, __ATOMIC_RELEASE);  // last, as sched_hi
   g->system = true;
   g->id = atomic_fetch_add(&sched.goidgen, 1) + 1;
   g->sp = NULL;
@@ -3709,5 +3715,7 @@ void sched_start_main(void) {
 #if !RT_OS_WASI
   gc_idle_init();  // after main (goroutine 1); started by sysmon, which WASI does not have
 #endif
+  m->sched_lo = (uintptr_t)__builtin_frame_address(0) - (1 << 20);
+  __atomic_store_n(&m->sched_hi, (uintptr_t)__builtin_frame_address(0), __ATOMIC_RELEASE);
   schedule_loop(m);
 }

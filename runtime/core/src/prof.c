@@ -140,13 +140,16 @@ void prof_thread_start(rt_m *m) {
 }
 
 // frame_ok checks a frame pointer before it is read: aligned, above the
-// previous one, and inside the goroutine's stack when it is known.
+// previous one, and inside the stack. The register is any number in C code
+// without frame pointers, so with unknown bounds (hi 0) nothing is read.
 static bool frame_ok(uintptr_t fp, uintptr_t prev, uintptr_t lo, uintptr_t hi) {
   if (fp == 0 || fp & 7 || fp <= prev) return false;
-  if (lo && hi) return fp >= lo && fp + 16 <= hi;
-  // Unknown bounds (g0, threads not running a goroutine): accept the first
-  // frame, then steps of less than 1 MB.
-  return prev == 0 || fp - prev < (1 << 20);
+#if RT_OS_DARWIN
+  // The ABI keeps the frame pointer in all code: with unknown bounds accept
+  // the first frame, then steps of less than 1 MB.
+  if (!hi) return prev == 0 || fp - prev < (1 << 20);
+#endif
+  return fp >= lo && fp < hi && hi - fp >= 16;
 }
 
 static void sigprof(int sig, siginfo_t *info, void *ctx) {
@@ -186,6 +189,26 @@ static void sigprof(int sig, siginfo_t *info, void *ctx) {
     lo = m->curg->stack_lo;
     hi = m->curg->stack_hi;
   }
+#if RT_OS_LINUX
+  else if (m) {
+    // The scheduler, or C code of a foreign thread between callbacks, on the
+    // stack its goroutine had. The memory from sp to the top is mapped.
+    uintptr_t sp = 0;
+#if RT_ARCH_ARM64
+    sp = uc->uc_mcontext.sp;
+#elif RT_ARCH_AMD64
+    sp = (uintptr_t)uc->uc_mcontext.gregs[REG_RSP];
+#endif
+    rt_g *fg = m->foreign_g;
+    if (sp >= m->sched_lo && sp < m->sched_hi) {
+      lo = sp;
+      hi = m->sched_hi;
+    } else if (fg && sp >= fg->stack_lo && sp < fg->stack_hi) {
+      lo = sp;
+      hi = fg->stack_hi;
+    }
+  }
+#endif
   int n = 0;
   s->w[3 + n++] = pc;
   uintptr_t prev = 0;

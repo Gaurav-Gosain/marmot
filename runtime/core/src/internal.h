@@ -597,6 +597,7 @@ struct rt_m {
   uintptr_t sigstack;        // alternate signal stack
   int32_t tid;               // kernel thread id (linux), for per-thread profile timers
   void *prof_timer;          // linux: this thread's CPU profile timer (timer_t), or NULL
+  uintptr_t sched_lo, sched_hi;  // memory that is mapped on the stack of g0, for sigprof
   volatile int32_t incgo;    // C calls of cgo packages this M is in (cgo.c)
   // The frame record and the return pc of the Go code that made the last C
   // call of a cgo package (cgo.c), where a fatal report goes on when C frames
