@@ -2,7 +2,8 @@
 // programs, runs them with stock Go and with marmot, and reports any difference in stdout,
 // stderr (up to the first panic line) or exit status. A failing program is shrunk by removing
 // lines that preserve the same failure in the same mode. The original is saved as
-// fail_seedN.orig.go. A failure that does not repeat in three runs is left intact.
+// fail_seedN.orig.go. Later failures use fail_seedN_1, fail_seedN_2 and so on.
+// A failure that does not repeat in three runs is left intact.
 //
 // Run from the repo root: go run ./tests/fuzz -n 200 -seed 1
 //
@@ -692,6 +693,38 @@ func (rn *runner) metadata(m mode) string {
 	return b.String()
 }
 
+// Save the source before doing any reduction. Exclusive creation claims the
+// entire stem for this run. Skip incomplete sets left by earlier runs too.
+func saveSeed(stem, suffix, src string, companions ...string) (string, error) {
+next:
+	for i := 0; ; i++ {
+		base := stem
+		if i > 0 {
+			base = fmt.Sprintf("%s_%d", stem, i)
+		}
+		for _, ext := range companions {
+			if _, err := os.Lstat(base + ext); err == nil {
+				continue next
+			} else if !os.IsNotExist(err) {
+				return "", err
+			}
+		}
+		file, err := os.OpenFile(base+suffix, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if os.IsExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, writeErr := file.WriteString(src)
+		if err := cmp.Or(writeErr, file.Close()); err != nil {
+			os.Remove(file.Name())
+			return "", err
+		}
+		return base, nil
+	}
+}
+
 // failLogMax caps a failure log: a build that prints without end must not
 // fill the disk.
 const failLogMax = 64 << 10
@@ -878,7 +911,9 @@ func main() {
 				src = program(seed)
 			}
 			if *flKeep {
-				os.WriteFile(filepath.Join(work, fmt.Sprintf("seed%d.go", seed)), []byte(src), 0o644)
+				if _, err := saveSeed(filepath.Join(work, fmt.Sprintf("seed%d", seed)), ".go", src); err != nil {
+					fmt.Fprintf(os.Stderr, "fuzz: cannot keep seed %d. %v\n", seed, err)
+				}
 			}
 			first := rn.check(context.Background(), src, modes)
 			ir := first.ir
@@ -907,22 +942,33 @@ func main() {
 					return
 				}
 				ionly++
-				path := filepath.Join(work, fmt.Sprintf("interp_seed%d.go", seed))
-				os.WriteFile(path, []byte(src), 0o644)
-				os.WriteFile(filepath.Join(work, fmt.Sprintf("interp_seed%d.log", seed)), []byte(ir.detail), 0o644)
-				fmt.Printf("interp only, seed %d: %s\n  program: %s\n  This is not a failure. Add the limit to tests/fuzz/interp_known.txt, or report an interpreter bug.\n", seed, ir.why, path)
+				base, err := saveSeed(filepath.Join(work, fmt.Sprintf("interp_seed%d", seed)), ".go", src, ".log")
+				if err == nil {
+					err = os.WriteFile(base+".log", []byte(ir.detail), 0o644)
+				}
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "fuzz: cannot save the interpreter difference for seed %d. %v\n", seed, err)
+					return
+				}
+				fmt.Printf("interp only, seed %d: %s\n  program: %s\n  This is not a failure. Add the limit to tests/fuzz/interp_known.txt, or report an interpreter bug.\n", seed, ir.why, base+".go")
 				return
 			}
 			if !first.differs() {
 				return
 			}
-			base := filepath.Join(work, fmt.Sprintf("fail_seed%d", seed))
+			base, err := saveSeed(filepath.Join(work, fmt.Sprintf("fail_seed%d", seed)), ".orig.go", src, ".go", ".log")
+			if err != nil {
+				mu.Lock()
+				fails++
+				fmt.Fprintf(os.Stderr, "FAIL seed %d: %s\nCannot save the original program. Skipping reduction. %v\n", seed, first.why, err)
+				mu.Unlock()
+				return
+			}
 			save := func(suffix string, data []byte) {
 				if err := os.WriteFile(base+suffix, data, 0o644); err != nil {
 					fmt.Fprintf(os.Stderr, "fuzz: cannot save the failure. %v\n", err)
 				}
 			}
-			save(".orig.go", []byte(src))
 			metadata := rn.metadata(first.failed)
 			var replay comparison
 			var note, cause string

@@ -125,6 +125,10 @@ func TestInterpUnavailable(t *testing.T) {
 func TestFailureArtifacts(t *testing.T) {
 	if os.Getenv("FUZZ_FAILURE_CHILD") == "1" {
 		os.Args = []string{"fuzz", "-file", "input.go", "-seed", "8", "-modes", "release", "-cause=false", "-mem=false", "-stress"}
+		if replay := os.Getenv("REPLAY_INPUT"); replay != "" {
+			os.Args[2] = replay
+			os.Args = append(os.Args, "-shrink=false")
+		}
 		main()
 		return
 	}
@@ -132,7 +136,7 @@ func TestFailureArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, scenario := range []string{"stable", "intermittent", "replay"} {
+	for _, scenario := range []string{"stable", "intermittent", "replay", "save error"} {
 		t.Run(scenario, func(t *testing.T) {
 			dir := t.TempDir()
 			if err := os.MkdirAll(filepath.Join(dir, "build", "bin"), 0o755); err != nil {
@@ -154,6 +158,10 @@ chmod +x "$3"
 			write("build/bin/marmot", `#!/bin/sh
 if [ "$1" = version ]; then echo 'marmot test'; exit; fi
 echo build >> calls
+if [ "$SCENARIO" = "save error" ]; then
+	mv .work/fuzz .work/first
+	touch .work/fuzz
+fi
 if ! grep -q 'println(2)' "$5" ||
    { [ "$SCENARIO" = intermittent ] && [ "$(wc -l < calls)" -eq 2 ]; } ||
    { [ "$SCENARIO" = replay ] && [ -f reduced ]; }; then
@@ -172,6 +180,13 @@ exit 1
 			out, err := cmd.CombinedOutput()
 			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 || !strings.Contains(string(out), "1 programs, 1 differences") {
 				t.Fatalf("expected one difference and exit 1, got %v: %s", err, out)
+			}
+			if scenario == "save error" {
+				calls, err := os.ReadFile(filepath.Join(dir, "calls"))
+				if err != nil || string(calls) != "build\n" || !strings.Contains(string(out), "Cannot save the original") {
+					t.Fatalf("expected no reduction after a save error, got %q, %v: %s", calls, err, out)
+				}
+				return
 			}
 			line := firstLine(string(out))
 			if !strings.HasPrefix(line, "FAIL seed 8: release: compile error:") ||
@@ -205,6 +220,31 @@ exit 1
 					t.Errorf("missing %q in log:\n%s", key, log)
 				}
 			}
+			if scenario == "stable" {
+				again := exec.Command(exe, "-test.run=^TestFailureArtifacts$")
+				again.Dir = dir
+				again.Env = append(cmd.Env, "REPLAY_INPUT="+base+".go")
+				out, err := again.CombinedOutput()
+				if again.ProcessState == nil || again.ProcessState.ExitCode() != 1 || !strings.Contains(string(out), base+"_1.go (") {
+					t.Fatalf("expected a fresh path for the replay, got %v: %s", err, out)
+				}
+				if read(".orig.go") != pairSource || read(".go") != want || read(".log") != log || read("_1.orig.go") != want {
+					t.Fatal("replay changed a saved failure or saved the wrong original")
+				}
+			}
 		})
+	}
+}
+
+func TestSaveSeedSkipsPartialFailures(t *testing.T) {
+	stem := filepath.Join(t.TempDir(), "fail_seed1")
+	for _, suffix := range []string{".orig.go", "_1.go", "_2.log"} {
+		if err := os.WriteFile(stem+suffix, []byte("previous"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base, err := saveSeed(stem, ".orig.go", pairSource, ".go", ".log")
+	if err != nil || base != stem+"_3" {
+		t.Fatalf("expected a fresh failure, got %q, %v", base, err)
 	}
 }
