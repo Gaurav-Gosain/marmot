@@ -15,15 +15,16 @@ import (
 )
 
 func (b *build) relativeLines() bool {
-	return b.goos == "linux" && !b.cfg.Cover && !b.cfg.Test && b.pclnFrags()
+	return b.goos == "linux" && !b.cfg.Cover && !b.cfg.Test && b.haveBackend() && b.pclnFrags()
 }
 
 // The checked module in part zero carries the current bases even when
 // both the instance part and the optimized importer are cache hits.
-func readLineBases(path string, bases map[string]codegen.LineBase) error {
+// Report whether this package needs fragments for the pair.
+func readLineBases(path string, bases map[string]codegen.LineBase) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer f.Close()
 	r := bufio.NewReader(f)
@@ -34,28 +35,28 @@ func readLineBases(path string, bases map[string]codegen.LineBase) error {
 			break
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
 		if data, ok := strings.CutPrefix(line, codegen.LineBasesHeader); ok {
 			var local map[string]codegen.LineBase
 			if err := json.Unmarshal([]byte(data), &local); err != nil {
-				return fmt.Errorf("invalid line bases in %s: %w", path, err)
+				return false, fmt.Errorf("invalid line bases in %s: %w", path, err)
 			}
 			for id, base := range local {
 				if old, ok := bases[id]; ok && old != base {
-					return fmt.Errorf("conflicting line bases for %q", id)
+					return false, fmt.Errorf("conflicting line bases for %q", id)
 				}
 				if !strings.HasPrefix(id, codegen.RelativeFilePrefix) || base.Line < 1 ||
 					uint64(base.Line) > math.MaxUint32 || base.File == "" ||
-					strings.ContainsAny(base.File, "\r\n") || strings.Contains(base.File, codegen.RelativeFilePrefix) {
-					return fmt.Errorf("invalid line base for %q", id)
+					strings.ContainsAny(base.File, "\r\n") {
+					return false, fmt.Errorf("invalid line base for %q", id)
 				}
 				bases[id] = base
 			}
-			break
+			return len(local) > 0, nil
 		}
 	}
-	return nil
+	return false, nil
 }
 
 // resolveFragment uses each row's own file index. An inlined call can
@@ -74,7 +75,9 @@ func resolveFragment(data []byte, bases map[string]codegen.LineBase) ([]byte, er
 		case bytes.HasPrefix(line, []byte("P\t")):
 			id := string(line[2:])
 			delta := 0
-			if strings.Contains(id, codegen.RelativeFilePrefix) {
+			if name, ok := strings.CutPrefix(id, codegen.LiteralFilePrefix+codegen.RelativeFilePrefix); ok {
+				raw = []byte("P\t" + codegen.RelativeFilePrefix + name + "\n")
+			} else if strings.HasPrefix(id, codegen.RelativeFilePrefix) {
 				base, ok := bases[id]
 				if !ok {
 					return nil, fmt.Errorf("unresolved relative file ID %q. Rebuild with MARMOT_USER_PART=0", id)
@@ -112,11 +115,14 @@ func resolveFragment(data []byte, bases map[string]codegen.LineBase) ([]byte, er
 
 // Resolve before the optional PC tool runs. Its normal error path can
 // produce an executable without a table. A missing base must fail the build.
-func (b *build) resolveUserLines(objs []string, bases map[string]codegen.LineBase) error {
+func (b *build) resolveUserLines(objs []string, bases map[string]codegen.LineBase, required map[string]bool) error {
 	for _, o := range objs {
 		path := o + ".pcln"
 		data, err := os.ReadFile(path)
 		if os.IsNotExist(err) {
+			if required[o] {
+				return fmt.Errorf("missing PC fragment %s. Rebuild with MARMOT_USER_PART=0", path)
+			}
 			continue
 		}
 		if err != nil {

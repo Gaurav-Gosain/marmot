@@ -17,7 +17,7 @@ import (
 	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
-func instanceFixture(t *testing.T) (string, func(string, string), func(string, string) (*build, string)) {
+func instanceFixture(t *testing.T) (string, string, func(string, string), func(string, string) (*build, string)) {
 	t.Helper()
 	if testing.Short() || runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("builds x86-64 ELF executables")
@@ -68,7 +68,7 @@ func instanceFixture(t *testing.T) (string, func(string, string), func(string, s
 		}
 		return b, log.String()
 	}
-	return root, write, run
+	return root, src, write, run
 }
 
 func TestInstancePartShared(t *testing.T) {
@@ -86,7 +86,7 @@ func TestInstancePartShared(t *testing.T) {
 }
 
 func testInstancePartShared(t *testing.T, mixed bool) {
-	root, write, run := instanceFixture(t)
+	root, _, write, run := instanceFixture(t)
 	// The generic's private string goes through the LLVM fallback. Two
 	// copies of the same object would define the same hidden symbol twice.
 	const mod = "github.com/Gaurav-Gosain/marmot"
@@ -244,7 +244,7 @@ func TestInstancePartMixed(t *testing.T) {
 func TestInstancePartRoles(t *testing.T) {
 	for i, order := range [][]string{{"lib/cmd", "app"}, {"app", "lib/cmd"}} {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
-			root, write, run := instanceFixture(t)
+			root, _, write, run := instanceFixture(t)
 			t.Setenv("MARMOT_TIER1", "0")
 			write("lib/go.mod", "module example.org/lib\n\ngo 1.24\n")
 			write("lib/tool/tool.go", "package tool\n//go:noinline\nfunc hidden(x int) int { return x*7 }\nfunc Run() int { return hidden(6) }\n")

@@ -814,22 +814,39 @@ func (b *build) run1() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Record the objects before linkOrder changes their module indices.
+	// A tier 1 importer can contain the helper's inlined locations. A
+	// private spill has no instance key, but keeps the same part ID.
+	var bases map[string]codegen.LineBase
+	var required map[string]bool
+	if opts.RelativeLines {
+		bases = make(map[string]codegen.LineBase)
+		required = make(map[string]bool)
+		for i, pkg := range pkgs {
+			if users[pkg] {
+				has, err := readLineBases(mods[i].Path, bases)
+				if err != nil {
+					return "", err
+				}
+				if has {
+					required[objs[i]] = true
+				}
+			}
+		}
+		for _, j := range b.instanceIndex {
+			if required[objs[b.partIDs[j].pkg]] {
+				required[objs[n+j]] = true
+			}
+		}
+	}
 	if partOrder {
 		objs = b.linkOrder(objs, n)
 	}
 	if cfg.Emit == "exe" {
-		objs = expandParts(objs)
+		objs = expandParts(objs, required)
 	}
 	if opts.RelativeLines {
-		bases := make(map[string]codegen.LineBase)
-		for i, pkg := range pkgs {
-			if users[pkg] {
-				if err := readLineBases(mods[i].Path, bases); err != nil {
-					return "", err
-				}
-			}
-		}
-		if err := b.resolveUserLines(objs, bases); err != nil {
+		if err := b.resolveUserLines(objs, bases, required); err != nil {
 			return "", err
 		}
 	}
@@ -1726,8 +1743,8 @@ func linkLibraries(libs []string) []string {
 
 // expandParts replaces an object the backend split into groups by the
 // objects listed in its OUT.parts file (OUT first; "Large
-// modules").
-func expandParts(objs []string) []string {
+// modules"). Each output inherits its module's fragment requirement.
+func expandParts(objs []string, required map[string]bool) []string {
 	var out []string
 	for _, o := range objs {
 		data, err := os.ReadFile(o + ".parts")
@@ -1737,6 +1754,9 @@ func expandParts(objs []string) []string {
 		}
 		for l := range strings.SplitSeq(string(data), "\n") {
 			if l = strings.TrimSpace(l); l != "" {
+				if required[o] {
+					required[l] = true
+				}
 				out = append(out, l)
 			}
 		}

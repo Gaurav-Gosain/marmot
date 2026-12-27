@@ -11,9 +11,11 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// RelativeFilePrefix reserves a namespace in ELF PC fragments. Part zero
-// supplies the real file and the absolute line represented by line 1.
+// RelativeFilePrefix marks function IDs in ELF PC fragments. Escape a
+// literal path in this namespace once, even if it already looks escaped.
+// Part zero supplies the real file and line for each function ID.
 const RelativeFilePrefix = "/__marmot-rel__/"
+const LiteralFilePrefix = RelativeFilePrefix + "file"
 const LineBasesHeader = "// marmot line bases "
 
 type LineBase struct {

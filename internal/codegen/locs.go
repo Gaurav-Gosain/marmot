@@ -60,7 +60,11 @@ func (m *moduleGen) loc(pos token.Pos) string {
 	if p.Filename != m.locName {
 		q, ok := m.locFiles[p.Filename]
 		if !ok {
-			q = strconv.Quote(m.p.locFile(p.Filename))
+			name := m.p.locFile(p.Filename)
+			if m.p.opts.RelativeLines && strings.HasPrefix(name, RelativeFilePrefix) {
+				name = LiteralFilePrefix + name
+			}
+			q = strconv.Quote(name)
 			if m.locFiles == nil {
 				m.locFiles = map[string]string{}
 			}

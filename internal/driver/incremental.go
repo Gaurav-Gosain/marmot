@@ -134,11 +134,14 @@ func (b *build) checkProgFlags(lp *loader.Program) (keepExported, reflectCall bo
 // A main module package can also be an external dependency in a build
 // sharing the cache. The PC tool can be absent in one of those builds.
 func (b *build) userPartKey(p *packages.Package, k string) string {
-	if mainModule(p) && os.Getenv("MARMOT_USER_PART") == "1" && b.instancePart() {
-		if b.relativeLines() {
-			return k + "-user-rel"
+	if os.Getenv("MARMOT_USER_PART") == "1" && b.instancePart() {
+		if mainModule(p) {
+			k += "-user"
 		}
-		return k + "-user"
+		// A dependency can also contain a literal path that needs escaping.
+		if b.relativeLines() {
+			k += "-rel"
+		}
 	}
 	return k
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"debug/dwarf"
 	"debug/elf"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -34,10 +35,10 @@ func TestInstancePartLines(t *testing.T) {
 	if err := os.Link(cache, obj+".pcln"); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.resolveUserLines([]string{obj}, nil); err == nil || !strings.Contains(err.Error(), "unresolved relative file ID") {
+	if err := b.resolveUserLines([]string{obj}, nil, nil); err == nil || !strings.Contains(err.Error(), "unresolved relative file ID") {
 		t.Fatalf("missing file ID did not stop the build: %v", err)
 	}
-	if err := b.resolveUserLines([]string{obj}, bases); err != nil {
+	if err := b.resolveUserLines([]string{obj}, bases, nil); err != nil {
 		t.Fatal(err)
 	}
 	for path, expected := range map[string]string{cache: text, obj + ".pcln": want} {
@@ -61,11 +62,11 @@ func TestInstancePartLineHeader(t *testing.T) {
 		t.Fatal(err)
 	}
 	bases := make(map[string]codegen.LineBase)
-	if err := readLineBases(path, bases); err != nil || bases[id].Line != 3 {
+	if has, err := readLineBases(path, bases); err != nil || !has || bases[id].Line != 3 {
 		t.Fatalf("missing base: %v %v", bases, err)
 	}
 	bases[id] = codegen.LineBase{File: "b.go", Line: 3}
-	if err := readLineBases(path, bases); err == nil {
+	if _, err := readLineBases(path, bases); err == nil {
 		t.Fatal("accepted conflicting bases")
 	}
 }
@@ -114,7 +115,7 @@ func checkUserDWARF(t *testing.T, exe, path string, line int) {
 			if row.EndSequence || row.File == nil {
 				continue
 			}
-			if strings.Contains(row.File.Name, codegen.RelativeFilePrefix) {
+			if !strings.Contains(path, codegen.RelativeFilePrefix) && strings.HasPrefix(row.File.Name, codegen.RelativeFilePrefix) {
 				t.Fatalf("unresolved DWARF file %q", row.File.Name)
 			}
 			if strings.HasSuffix(row.File.Name, path) && row.Line == line {
@@ -124,5 +125,118 @@ func checkUserDWARF(t *testing.T, exe, path string, line int) {
 	}
 	if !found {
 		t.Fatalf("DWARF has no row for %s:%d", path, line)
+	}
+}
+
+// A //line directive can name the exact ID of a live helper. Shifting the
+// helper must affect only its own line, even when both live in one object.
+func TestInstancePartLinePaths(t *testing.T) {
+	root, src, write, run := instanceFixture(t)
+	t.Setenv("MARMOT_DWARF", "raw")
+	t.Setenv("MARMOT_TIER1", "0")
+	const dir = "__marmot-rel__"
+	write(dir+"/go.mod", "module example.org/path\n\ngo 1.24\n")
+	const helper = `package main
+import "runtime"
+//go:noinline
+func probe() {
+	_, file, line, _ := runtime.Caller(0)
+	println(file, line)
+}
+`
+	const entry = `package main
+import "runtime"
+func main() { probe(); directed() }
+//go:noinline
+func directed() {
+//line %s:731
+	_, file, line, _ := runtime.Caller(0)
+	println(file, line)
+}
+`
+	path := filepath.Join(src, dir, "helper.go")
+	write(dir+"/helper.go", helper)
+	write(dir+"/main.go", fmt.Sprintf(entry, "ordinary.go"))
+	first, _ := run(dir, path+" 5\n"+filepath.Join(src, dir, "ordinary.go")+" 731")
+	bases := make(map[string]codegen.LineBase)
+	files, err := filepath.Glob(filepath.Join(cacheDir(root), "mlir", "*.mlir"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if _, err := readLineBases(f, bases); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var id string
+	for k, base := range bases {
+		if base.File == path {
+			id = k
+		}
+	}
+	if id == "" {
+		t.Fatal("missing helper ID")
+	}
+	write(dir+"/main.go", fmt.Sprintf(entry, id))
+	for _, tier := range []string{"0", "sync"} {
+		t.Setenv("MARMOT_TIER1", tier)
+		for move := range 2 {
+			write(dir+"/helper.go", strings.Repeat("\n", move)+helper)
+			for pass := range 2 {
+				b, log := run(dir, fmt.Sprintf("%s %d\n%s 731", path, 5+move, id))
+				if pass == 1 && (!strings.Contains(log, "compiled 0 of ") || tier == "sync" && strings.Contains(log, " 0 tier 1 objects")) {
+					t.Fatalf("expected warm build\n%s", log)
+				}
+				checkUserDWARF(t, b.out, path, 5+move)
+				checkUserDWARF(t, b.out, id, 731)
+			}
+		}
+	}
+	// Remove the fragment after compilation. A successful link without
+	// the helper's fragment would silently give Caller an empty file.
+	t.Setenv("MARMOT_TIER1", "0")
+	t.Setenv("TMPDIR", t.TempDir())
+	backend := filepath.Join(root, "build", "bin", "marmot-backend")
+	if err := os.Rename(backend, backend+".real"); err != nil {
+		t.Fatal(err)
+	}
+	const drop = `#!/bin/sh
+set -eu
+"$0.real" "$@"
+for fragment in "$TMPDIR"/marmot-*/m*.o.pcln; do
+	if grep -q '^F.*main\.probe$' "$fragment"; then
+		rm "$fragment"
+	fi
+done
+`
+	if err := os.WriteFile(backend, []byte(drop), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := build1(first.cfg); err == nil || !strings.Contains(err.Error(), "missing PC fragment") {
+		t.Fatalf("missing live fragment: %v", err)
+	}
+}
+
+func TestInstancePartMissingFragment(t *testing.T) {
+	b := build{work: t.TempDir()}
+	main := filepath.Join(b.work, "main.o")
+	extra := main + ".1.o"
+	other := filepath.Join(b.work, "other.o")
+	if err := os.WriteFile(main+".parts", []byte(main+"\n"+extra+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(main+".pcln", []byte("P\tfile.go\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	required := map[string]bool{main: true}
+	objs := expandParts([]string{other, main}, required)
+	if err := b.resolveUserLines(objs, nil, required); err == nil || !strings.Contains(err.Error(), extra+".pcln") {
+		t.Fatalf("missing fallback fragment: %v", err)
+	}
+	if err := os.WriteFile(extra+".pcln", []byte("P\tfile.go\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.resolveUserLines(objs, nil, required); err != nil {
+		t.Fatal(err)
 	}
 }
