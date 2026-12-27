@@ -173,7 +173,19 @@ class Checker {
     if (plain) {
       const CallRec &c = f.calls[in.extra];
       if (c.indirect) read(c.callee);
-      for (VId v : c.args) read(v);
+      // A deferred argument must still name a word of the original
+      // object. Only other deferred arguments may precede the call.
+      uint32_t first = pc;
+      while (first && f.insts[first - 1].op == Op::FrameWord) --first;
+      for (VId v : c.args) {
+        uint32_t i = f.vals[v].def;
+        if (i == None || f.insts[i].op != Op::FrameWord) {
+          read(v);
+          continue;
+        }
+        if (!abi.x64 || i < first || i >= pc || a.loc[v].k != Loc::Remat)
+          fail(v, "Invalid frame argument");
+      }
     } else {
       read(in.a);
       read(in.b);
@@ -199,6 +211,15 @@ class Checker {
       if ((!byte && in.op != Op::ICmp) || term.op != Op::CondBr || term.a != in.dst ||
           f.vals[in.dst].def != pc || a.loc[in.dst].k != Loc::None)
         fail(in.dst, "Invalid fused comparison");
+      return;
+    }
+    if (in.op == Op::FrameWord) {
+      uint32_t i = f.vals[in.a].def;
+      if (i == None || f.insts[i].op != Op::Frame || f.insts[i].aux >= f.objs.size() ||
+          in.imm < 0 || uint64_t(in.imm) + 8 > f.objs[f.insts[i].aux].size ||
+          f.vals[in.dst].ptr || f.vals[in.dst].uses != 1 || in.aux != 8 || in.flags)
+        fail(in.dst, "Invalid frame word");
+      read(in.a);
       return;
     }
     if (in.op == Op::MemAdd && (!abi.x64 || in.dst != None || in.a == None || in.b == None ||

@@ -96,7 +96,8 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
   }
   // Remade at each use.
   for (const Inst &in : f.insts)
-    if (!in.dead && (in.op == Op::Const || in.op == Op::Frame)) a.loc[in.dst].k = Loc::Remat;
+    if (!in.dead && (in.op == Op::Const || in.op == Op::Frame || in.op == Op::FrameWord))
+      a.loc[in.dst].k = Loc::Remat;
 
   // Positions and intervals.
   const unsigned nb = unsigned(f.blocks.size());

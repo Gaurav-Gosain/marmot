@@ -150,6 +150,19 @@ void memoryAdd() {
   e.fault("addIndex", 0, i, "Location also required", [&](Alloc &a) { a.loc[i] = a.loc[x]; });
 }
 
+void frameArgument() {
+  Example e;
+  e.f.objs.push_back({64, 8});
+  VId base = e.result(e.emit(Op::Frame));
+  Inst &word = e.emit(Op::FrameWord, base);
+  word.aux = 8;
+  VId v = e.result(word);
+  e.call({v});
+  e.ret({});
+  e.run();
+  e.fault("frameWord", 2, v, "Invalid frame argument", [&](Alloc &a) { a.loc[v] = reg(6); });
+}
+
 void memoryArithmetic() {
   for (Op op : {Op::MulMem, Op::FAddMem, Op::FMulMem}) {
     Example e;
@@ -325,6 +338,7 @@ int main() {
   arithmetic();
   byteBranch();
   memoryAdd();
+  frameArgument();
   memoryArithmetic();
   floatTies();
   calls();

@@ -345,6 +345,13 @@ private:
       p.slot = l.slot;
       break;
     case Loc::Remat:
+      if (const Inst &word = defOf(v); word.op == Op::FrameWord) {
+        p.k = Place::Mem;
+        p.base = X::RSP;
+        p.off = int64_t(objOff[defOf(word.a).aux]) + word.imm;
+        p.size = 8;
+        break;
+      }
       p.k = Place::Remat;
       p.inst = f.vals[v].def;
       break;
@@ -1068,6 +1075,7 @@ void Emitter::emit(uint32_t i) {
   switch (in.op) {
   case Op::Const:
   case Op::Frame:
+  case Op::FrameWord:
     return;
   case Op::Addr: {
     unsigned d = dstG(in.dst, S0);

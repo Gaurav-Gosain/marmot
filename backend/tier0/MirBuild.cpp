@@ -12,6 +12,7 @@
 #include "mlir/Interfaces/SideEffectInterfaces.h"
 #include "llvm/ADT/Hashing.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
@@ -426,6 +427,9 @@ private:
   bool decideByDominators();
   void removeDead();
   void dce();
+  llvm::SmallVector<std::pair<uint32_t, unsigned>, 4> transfers;
+  void noteTransfer(const Pieces &ps, Type t);
+  void foldTransfers();
   void foldMemory();
   void foldAddresses();
 };
@@ -471,6 +475,7 @@ void Builder::run() {
   decideNilChecks();
   foldAddresses();
   dce();
+  if (!transfers.empty()) foldTransfers();
   if (x64) foldMemory();
 }
 
@@ -1260,6 +1265,7 @@ void Builder::op(Operation &o) {
         VId p = val(l.getAddr());
         Pieces ps;
         for (auto &[off, pt] : piecesOf(t)) ps.push_back(load(p, int64_t(off), pt, flags));
+        if (x64 && !flags && ps.size() >= 8) noteTransfer(ps, t);
         setPieces(l.getResult(), ps);
       })
       .Case<LL::StoreOp>([&](auto s) {
@@ -1655,6 +1661,7 @@ void Builder::call(LL::CallOp c) {
     VId base = emit(fr, Cls::Int, 64, true);
     Pieces ps;
     for (auto &[off, t] : piecesOf(res.getType())) ps.push_back(load(base, int64_t(off), t, 0));
+    if (x64 && ps.size() >= 8) noteTransfer(ps, res.getType());
     if (isAggregate(res.getType()))
       setPieces(res, ps);
     else
@@ -1968,6 +1975,87 @@ void Builder::foldAddresses() {
   }
 }
 
+// Only a full sequence of eight-byte non-pointer pieces is eligible.
+// The load loop emits all the pieces together, including hidden results.
+void Builder::noteTransfer(const Pieces &ps, Type t) {
+  static const bool on = [] {
+    const char *e = getenv("MARMOT_TIER0_FRAMECOPY");
+    return e && *e == '1';
+  }();
+  if (!on || sizeOf(t) != 8 * ps.size()) return;
+  transfers.push_back({f.vals[ps.front()].def, unsigned(ps.size())});
+}
+
+void Builder::foldTransfers() {
+  if (f.hasSetjmp) return;
+  for (auto [first, n] : transfers) {
+    const Inst &l = f.insts[first];
+    if (l.dead || l.imm < 0) continue;
+    const Inst *frame = defOf(l.a);
+    if (!frame || frame->op != Op::Frame || frame->imm ||
+        uint64_t(l.imm) + 8 * n > f.objs[frame->aux].size) continue;
+    auto word = [&](unsigned j) {
+      const Inst &x = f.insts[first + j];
+      const Val &v = f.vals[x.dst];
+      return x.op == Op::Load && !x.dead && !x.flags && x.a == l.a && x.c == None &&
+             x.imm == l.imm + 8 * j && x.aux == 8 && x.w == 64 && !v.ptr && v.uses == 1;
+    };
+    unsigned j = 0;
+    while (j < n && word(j)) ++j;
+    if (j != n) continue;
+    uint32_t at = first + n;
+    if (f.insts[at].op == Op::Call) {
+      // The frame and the outgoing area are disjoint. The parallel
+      // move resolver can read each word directly at its ABI move.
+      const auto &args = f.calls[f.insts[at].extra].args;
+      if (args.size() < n || args.size() > 256) continue;
+      auto it = std::find(args.begin(), args.end(), l.dst);
+      if (size_t(args.end() - it) < n) continue;
+      for (j = 0; j < n && it[j] == f.insts[first + j].dst; ++j) {}
+      if (j == n)
+        for (j = 0; j < n; ++j) f.insts[first + j].op = Op::FrameWord;
+      continue;
+    }
+
+    // At most one empty edge after branch simplification. Between
+    // source and destination allow only non-faulting address arithmetic.
+    bool crossed = false;
+    for (unsigned k = 0; k < 16; ++k) {
+      const Inst &x = f.insts[at];
+      if (x.dead || x.op == Op::Const || x.op == Op::Add || x.op == Op::Mul || x.op == Op::Shl) {
+        ++at;
+      } else if (x.op == Op::Br && !crossed) {
+        const Edge &e = f.edges[x.extra];
+        const BB &dest = f.blocks[e.block];
+        if (dest.begin <= at || dest.preds.size() != 1 || e.argBegin != e.argEnd) break;
+        crossed = true;
+        at = dest.begin;
+      } else break;
+    }
+    Inst &s = f.insts[at];
+    if (s.op != Op::Store || at + n > f.insts.size()) continue;
+    for (j = 0; j < n; ++j) {
+      const Inst &x = f.insts[at + j];
+      if (x.dead || x.op != Op::Store || x.flags || x.aux != 8 || x.c != None ||
+          x.a != s.a || x.imm != int64_t(uint64_t(s.imm) + 8 * j) || x.b != f.insts[first + j].dst)
+        break;
+    }
+    if (j != n) continue;
+    for (j = 0; j < n; ++j) {
+      Inst &x = f.insts[first + j];
+      x.dead = true;
+      --f.vals[x.dst].uses;
+      if (j) f.insts[at + j].dead = true;
+    }
+    f.vals[l.a].uses -= n - 1;
+    f.vals[s.a].uses -= n - 1;
+    s.op = Op::Copy8;
+    s.b = l.a;
+    s.imm2 = l.imm;
+    s.aux2 = 8 * n;
+  }
+}
+
 // Fold after address selection and DCE. Only rematerialized constants
 // may separate the access from its user. In particular, never move a
 // possible nil fault past another access, a call or a guard.
@@ -2081,7 +2169,7 @@ static const char *opName(Op o) {
       "shl", "lshr", "ashr", "umulh", "icmp", "select", "sext", "trunc", "fadd", "fsub", "fmul", "fdiv", "fmin",
       "fmax", "fminnum", "fmaxnum", "fneg", "fsqrt", "fma", "fmuladd", "fcmp", "sitofp", "uitofp", "fptosi", "fptoui",
       "fptosi.sat", "fptoui.sat", "fpext", "fptrunc", "bits", "ctlz", "cttz", "ctpop", "bswap", "bitrev", "fshl",
-      "fshr", "frameaddr", "load", "store", "mulmem", "faddmem", "fmulmem", "cmpbyte", "memadd", "zero", "copy8", "memcall", "call", "atomicrmw", "cmpxchg", "fence",
+      "fshr", "frameaddr", "load", "store", "mulmem", "faddmem", "fmulmem", "cmpbyte", "memadd", "zero", "copy8", "frameword", "memcall", "call", "atomicrmw", "cmpxchg", "fence",
       "pause", "br", "condbr", "switch", "ret", "unreachable"};
   static_assert(sizeof(names) / sizeof(names[0]) == size_t(Op::Unreachable) + 1, "op names");
   return names[size_t(o)];
