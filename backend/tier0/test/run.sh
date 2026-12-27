@@ -42,6 +42,18 @@ t_memory() {
   done
   echo "$t: ok"
 }
+t_decflags() {
+  for mode in 0 1; do
+    MARMOT_TIER0_MIR=1 MARMOT_TIER0_DECFLAGS=$mode "$T0" "$src/decflags.mlir" dec$mode.o > /dev/null
+    "$L/clang" -O1 "$src/decflags_main.c" dec$mode.o -o dec
+    ./dec
+  done
+  if [ "$(uname -m)" = x86_64 ]; then
+    tests() { "$L/llvm-objdump" -d "$1" | grep -Ec '[[:space:]]test[q ]' || true; }
+    [ "$(tests dec0.o)" -eq "$(($(tests dec1.o) + 1))" ]
+  fi
+  echo "decflags: ok"
+}
 t_access() {
   TIER0_MIR_STATS=1 TIER0_MIR_DUMP=1 MARMOT_TIER0_MIR=1 "$T0" "$src/access.mlir" access.o > /dev/null 2>access.dump
   for op in load store; do
@@ -313,6 +325,7 @@ run foldload t_memory foldload FOLDLOAD '(mul|fadd|fmul)mem[.]' 3
 run cmpbyte t_memory cmpbyte CMPBYTE 'cmpbyte[.]' 2
 run memadd t_memory memadd MEMADD 'memadd[.]' 2
 run framecopy t_memory framecopy FRAMECOPY 'frameword[.]' 12
+run decflags t_decflags
 run access t_access
 run cmp32 t_cmp32
 run sat t_sat

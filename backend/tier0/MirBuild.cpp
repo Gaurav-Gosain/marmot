@@ -1988,7 +1988,8 @@ void Builder::noteTransfer(const Pieces &ps, Type t) {
 
 void Builder::foldTransfers() {
   if (f.hasSetjmp) return;
-  for (auto [first, n] : transfers) {
+  for (const auto &transfer : transfers) {
+    uint32_t first = transfer.first, n = transfer.second;
     const Inst &l = f.insts[first];
     if (l.dead || l.imm < 0) continue;
     const Inst *frame = defOf(l.a);

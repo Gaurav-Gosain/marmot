@@ -1675,7 +1675,27 @@ void Emitter::emit(uint32_t i) {
     if (cv.def != ~0u && al.fused[cv.def]) {
       const Inst &ic = f.insts[cv.def];
       if (ic.op == Op::CmpByte && ic.src) row(ic.src->getLoc());
-      cmpFlags(ic);
+      // A spill after sub is a mov. Only constants and dead instructions
+      // may separate the decrement from its fused zero test.
+      static const bool decFlags = [] {
+        const char *e = getenv("MARMOT_TIER0_DECFLAGS");
+        return e && *e == '1';
+      }();
+      auto decrement = [&] {
+        using P = LL::ICmpPredicate;
+        if (ic.op != Op::ICmp || (P(ic.aux) != P::eq && P(ic.aux) != P::ne) ||
+            (ic.w != 64 && !(ic.w == 32 && alu32On))) return false;
+        uint64_t bits;
+        if (!konst(ic.b, bits) || bits) return false;
+        uint32_t j = f.vals[ic.a].def;
+        if (j == None || j < f.blocks[curBlock].begin || j >= cv.def) return false;
+        const Inst &d = f.insts[j];
+        if (d.op != Op::Sub || d.w != ic.w || !konst(d.b, bits) || bits != 1) return false;
+        for (++j; j < i; ++j)
+          if (j != cv.def && !f.insts[j].dead && f.insts[j].op != Op::Const) return false;
+        return true;
+      };
+      if (!decFlags || !decrement()) cmpFlags(ic);
       if (ic.op == Op::CmpByte && in.src) row(in.src->getLoc());
       cc = icmpCC(LL::ICmpPredicate(ic.aux));
     } else {
