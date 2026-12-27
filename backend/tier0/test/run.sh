@@ -359,7 +359,7 @@ t_abi() {
 }
 
 for t in intrinsics wide ext card cse; do run $t t_basic $t; done
-run foldload t_memory foldload FOLDLOAD '(mul|fadd|fmul)mem[.]' 3
+run foldload t_memory foldload FOLDLOAD '(mul|fadd|fmul)mem[.]' 5
 run cmpbyte t_memory cmpbyte CMPBYTE 'cmpbyte[.]' 2
 run memadd t_memory memadd MEMADD 'memadd[.]' 2
 run framecopy t_memory framecopy FRAMECOPY 'frameword[.]' 12
