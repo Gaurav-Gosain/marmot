@@ -3,7 +3,10 @@ package driver
 import (
 	"bufio"
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -26,6 +29,14 @@ import (
 //	MARMOT_PART_INSTRS  SSA instructions per part (default 40000; 0: no parts)
 
 const partsHeader = "// marmot parts "
+const instancePrefix = "instances-"
+
+// instancePart limits the experiment to the normal development pipeline.
+// The switch participates in writeNoFlags, including for package cache hits.
+func (b *build) instancePart() bool {
+	return os.Getenv("MARMOT_INSTANCE_PART") == "1" && b.goarch == "amd64" &&
+		b.cfg.Emit == "exe" && b.cfg.GPU == "" && b.incr && b.tier0() && b.partInstrs() > 0
+}
 
 // partInstrs is the size of a part in SSA instructions, or 0.
 func (b *build) partInstrs() int {
@@ -77,6 +88,31 @@ func (b *build) spillParts(i int, m *codegen.Module, parts []codegen.Module, cac
 		}
 	}
 	cacheable = cacheable && !m.FellBack
+	if cacheable && len(parts) == 1 && parts[0].InstancePart {
+		// Name this part by its complete text. The first part commits to
+		// those bytes, even if a different build replaces its cache entry.
+		// Hash before Spilled returns the chunks to the pool.
+		pm := &parts[0]
+		h := sha256.New()
+		// Hash the same type aliases that the module writer emits.
+		if err := writeAliasSegs(h, pm.Text.Segments()); err != nil {
+			return err
+		}
+		key := instancePrefix + hex.EncodeToString(h.Sum(nil))
+		path, ok := b.cachedInstance(key)
+		if !ok {
+			path = b.saveModule(key, "", pm.Text.Segments())
+		}
+		if path != "" {
+			pm.Spilled(path)
+			// An empty backend key selects the hash of the MLIR. The
+			// package key would change on every edit to main.
+			b.addPart(*pm, "", n, partID{i, 1})
+			m.Text.Prepend(partsHeader + "2 " + key + "\n")
+			return b.spill(i, m, true, keys)
+		}
+		cacheable = false
+	}
 	m.Text.Prepend(partsHeader + strconv.Itoa(len(parts)+1) + "\n")
 	// Register the parts in part order, as before parts were written early: the
 	// order of b.parts reaches the output (pc table, relocations), so it must
@@ -191,50 +227,69 @@ const maxModuleParts = 1 << 16
 
 // parseModuleHeader reads the header lines of a cached module: the escape
 // tags (escHeader), then the number of parts (partsHeader, 1 without the
-// line). A parts line that is not a number in [1, maxModuleParts] makes the
+// line). An instance part adds its content key to the count. A bad header makes the
 // entry a miss (ok false): read as 0 it gave the module without its other
 // parts as a hit.
-func parseModuleHeader(r *bufio.Reader) (esc string, nparts int, ok bool) {
+func parseModuleHeader(r *bufio.Reader) (esc string, nparts int, instanceKey string, ok bool) {
 	nparts = 1
 	for range 2 {
 		line, _ := r.ReadString('\n')
 		if rest, found := strings.CutPrefix(line, escHeader); found {
 			esc = strings.TrimSpace(rest)
 		} else if rest, found := strings.CutPrefix(line, partsHeader); found {
-			n, err := strconv.Atoi(strings.TrimSpace(rest))
+			if nparts != 1 || instanceKey != "" {
+				return "", 0, "", false
+			}
+			count, key, hasKey := strings.Cut(strings.TrimSpace(rest), " ")
+			if hasKey {
+				digest, found := strings.CutPrefix(key, instancePrefix)
+				if count != "2" || !found || len(digest) != 2*sha256.Size {
+					return "", 0, "", false
+				}
+				if _, err := hex.DecodeString(digest); err != nil {
+					return "", 0, "", false
+				}
+				instanceKey = key
+			}
+			n, err := strconv.Atoi(count)
 			if err != nil || n < 1 || n > maxModuleParts {
-				return "", 0, false
+				return "", 0, "", false
 			}
 			nparts = n
 		} else {
 			break
 		}
 	}
-	return esc, nparts, true
+	return esc, nparts, instanceKey, true
 }
 
 // cachedParts returns the cached MLIR files of the package with key k:
 // its module, then its other parts.
-func (b *build) cachedParts(k string) (paths []string, esc string, ok bool) {
+func (b *build) cachedParts(k string) (paths []string, esc string, instances, ok bool) {
 	path, ok := b.cachedModule(k)
 	if !ok {
-		return nil, "", false
+		return nil, "", false, false
 	}
 	// The header lines: the escape tags (escHeader), then the parts.
-	nparts := 1
-	if f, err := os.Open(path); err == nil {
-		var hok bool
-		esc, nparts, hok = parseModuleHeader(bufio.NewReader(f))
-		_ = f.Close() // read only
-		if !hok {
-			return nil, "", false
-		}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, "", false, false
+	}
+	esc, nparts, key, ok := parseModuleHeader(bufio.NewReader(f))
+	_ = f.Close()
+	if !ok {
+		return nil, "", false, false
 	}
 	paths = []string{path}
 	for c := 1; c < nparts; c++ {
-		p, ok := b.cachedModule(partKey(k, c))
+		var p string
+		if key != "" {
+			p, ok = b.cachedInstance(key)
+		} else {
+			p, ok = b.cachedModule(partKey(k, c))
+		}
 		if !ok {
-			return nil, "", false
+			return nil, "", false, false
 		}
 		paths = append(paths, p)
 	}
@@ -247,5 +302,24 @@ func (b *build) cachedParts(k string) (paths []string, esc string, ok bool) {
 			rootdir.PinHook(p)
 		}
 	}
-	return paths, esc, true
+	return paths, esc, key != "", true
+}
+
+// A stale part accompanied by its own valid check file must still match
+// the content key recorded in the package header.
+func (b *build) cachedInstance(key string) (string, bool) {
+	path, ok := b.cachedModule(key)
+	if !ok {
+		return "", false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil || key != instancePrefix+hex.EncodeToString(h.Sum(nil)) {
+		return "", false
+	}
+	return path, true
 }

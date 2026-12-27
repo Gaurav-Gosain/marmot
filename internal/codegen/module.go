@@ -27,6 +27,8 @@ type moduleGen struct {
 	// part uses: the part declares it, and the package's helper part
 	// defines it once (helperpart.go).
 	helpers *helperSet
+	// imports collects only imported generic roots in the first part.
+	imports *helperSet
 	// instances: the module of GenerateInstances (home.go), which defines
 	// the shared functions the others declare.
 	instances bool
@@ -82,7 +84,7 @@ func (p *Program) newModule(pkg *ssa.Package) *moduleGen {
 func (p *Program) Generate(pkg *ssa.Package) (Module, error) {
 	defer p.budget.release(p.budget.acquire(p.PackageInstrs(pkg)))
 	return p.withFallback(func(safe map[string]family) (Module, error) {
-		return p.generate(pkg, safe)
+		return p.generate(pkg, safe, nil)
 	})
 }
 
@@ -92,8 +94,9 @@ func (m *moduleGen) withSafe(safe map[string]family) *moduleGen {
 	return m
 }
 
-func (p *Program) generate(pkg *ssa.Package, safe map[string]family) (Module, error) {
+func (p *Program) generate(pkg *ssa.Package, safe map[string]family, imports *helperSet) (Module, error) {
 	m := p.newModule(pkg).withSafe(safe)
+	m.imports = imports
 	m.static = m.analyzeStaticInit(pkg)
 	// Globals.
 	names := make([]string, 0, len(pkg.Members))
@@ -434,6 +437,10 @@ func (m *moduleGen) funcRef(fn *ssa.Function) string {
 		return sym
 	}
 	if owner := m.p.owner[fn]; owner == nil && len(fn.Blocks) > 0 {
+		if m.imports != nil && m.importedInstance(fn, sym) {
+			m.declare(sym, fn)
+			return sym
+		}
 		if m.homed(fn) {
 			m.declare(sym, fn)
 			return sym

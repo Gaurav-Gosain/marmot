@@ -20,10 +20,11 @@ var noHelperPart = os.Getenv("MARMOT_NO_HELPER_PART") != ""
 
 // helperSet is the shared code one part uses, in the order it asked for it.
 type helperSet struct {
-	types    []types.Type
-	fns      []*ssa.Function
-	typeSeen map[string]bool
-	fnSeen   map[string]bool
+	types       []types.Type
+	fns         []*ssa.Function
+	typeSeen    map[string]bool
+	fnSeen      map[string]bool
+	unsupported bool
 }
 
 func newHelperSet() *helperSet {

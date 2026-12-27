@@ -594,6 +594,7 @@ func (b *build) run1() (string, error) {
 	if seed != 0 {
 		rand.New(rand.NewPCG(seed, 0)).Shuffle(n, func(a, b int) { order[a], order[b] = order[b], order[a] })
 	}
+	splitInstances := b.instancePart() && root.Name == "main"
 	gen := func(need func(i int) bool) error {
 		errs := make([]error, n)
 		var wg sync.WaitGroup
@@ -615,6 +616,13 @@ func (b *build) run1() (string, error) {
 				switch {
 				case i == len(pkgs):
 					mods[i], errs[i] = cg.GenerateMain(mainSSA)
+				case splitInstances && pkgs[i] == mainSSA && cost[i] <= b.partInstrs()*3/2:
+					var reason string
+					parts, reason, errs[i] = cg.GenerateInstanceParts(mainSSA)
+					b.logf("instance part: %s", reason)
+					if errs[i] == nil {
+						mods[i], parts = parts[0], parts[1:]
+					}
 				case b.partInstrs() > 0:
 					// Each part after the first is written out as soon as it is
 					// generated (spillPart), so their texts are not all held.
@@ -667,7 +675,7 @@ func (b *build) run1() (string, error) {
 	b.tagKeys = b.moduleTagKeys(lp, pkgs)
 	for i := range pkgs {
 		if cacheable(i) {
-			paths, esc, ok := b.cachedParts(pkgKeys[i])
+			paths, esc, instances, ok := b.cachedParts(pkgKeys[i])
 			if ok && !b.tagsMatch(i, esc) {
 				// Built against other escape tags of its imports: stale. A
 				// package loaded without its body is then loaded from
@@ -682,7 +690,11 @@ func (b *build) run1() (string, error) {
 					b.stream.send(i, paths[0], b.textKey(i, pkgKeys[i]), pkgs[i].Pkg.Path())
 				}
 				for c, path := range paths[1:] {
-					b.addPart(codegen.Module{Name: pkgs[i].Pkg.Path(), Path: path}, b.textKey(i, partKey(pkgKeys[i], c+1)), n, partID{i, c + 1})
+					key := b.textKey(i, partKey(pkgKeys[i], c+1))
+					if instances {
+						key = "" // the backend hashes the pinned text, as on a miss
+					}
+					b.addPart(codegen.Module{Name: pkgs[i].Pkg.Path(), Path: path}, key, n, partID{i, c + 1})
 				}
 				skipped++
 			}

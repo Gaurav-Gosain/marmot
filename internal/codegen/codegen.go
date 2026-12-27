@@ -127,6 +127,8 @@ type Module struct {
 	// FellBack is set before the driver sees the module, even in the
 	// per-part callback. Its text must never use the ordinary cache key.
 	FellBack bool
+	// InstancePart holds shared definitions cached by their own text.
+	InstancePart bool
 }
 
 // Error is a compile error at a source position.

@@ -16,11 +16,13 @@ import (
 // partsHeader). A hit has between 1 and maxModuleParts parts.
 func FuzzModuleHeader(f *testing.F) {
 	f.Add([]byte(escHeader + "abc\n" + partsHeader + "3\nmodule {}\n"))
+	f.Add([]byte(partsHeader + "2 instances-../bad\n"))
+	f.Add([]byte(partsHeader + "3 instances-1234\n"))
 	f.Add([]byte(partsHeader + "0\n"))
 	f.Add([]byte(partsHeader + "-1\n"))
 	f.Add([]byte("module {}\n"))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		_, n, ok := parseModuleHeader(bufio.NewReader(bytes.NewReader(b)))
+		_, n, _, ok := parseModuleHeader(bufio.NewReader(bytes.NewReader(b)))
 		if ok && (n < 1 || n > maxModuleParts) {
 			t.Errorf("header %q: %d parts and a hit", b, n)
 		}

@@ -27,6 +27,7 @@ func TestFallbackSpill(t *testing.T) {
 		{"ordinary", "", 0},
 		{"ordinary-split", "", 1},
 		{"single", "fb.B", 0},
+		{"instances", "fb.B", 0},
 		{"later-part", "fb.B", 1},
 		{"first-part", "fb.A", 1},
 	} {
@@ -52,9 +53,17 @@ func B(n int) int { return n+2 }`, 0)
 			b := build{cfg: Config{Root: t.TempDir(), Emit: "obj"}, work: t.TempDir()}
 			keys := []string{"fb"}
 			var failed atomic.Bool
-			mods, err := cg.GenerateParts(pkg, tc.split, func(i int, m *codegen.Module) error {
-				return b.spillPart(0, i, m, true, &failed, keys, 1)
-			})
+			var mods []codegen.Module
+			if tc.name == "instances" {
+				mods, _, err = cg.GenerateInstanceParts(pkg)
+				if len(mods) != 1 {
+					t.Fatalf("the rejected split left %d modules", len(mods))
+				}
+			} else {
+				mods, err = cg.GenerateParts(pkg, tc.split, func(i int, m *codegen.Module) error {
+					return b.spillPart(0, i, m, true, &failed, keys, 1)
+				})
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -68,7 +77,7 @@ func B(n int) int { return n+2 }`, 0)
 			if got := cg.Fallbacks(); (len(got) > 0) != fallback {
 				t.Fatalf("unexpected fallbacks: %v", got)
 			}
-			if paths, _, ok := b.cachedParts(keys[0]); ok == fallback {
+			if paths, _, _, ok := b.cachedParts(keys[0]); ok == fallback {
 				t.Errorf("cache hit %v for reject %q: %v", ok, tc.reject, paths)
 			}
 			if fallback && filepath.Dir(mods[0].Path) != b.work {
