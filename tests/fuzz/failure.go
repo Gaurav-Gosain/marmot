@@ -11,7 +11,7 @@ import (
 // A zero identity means that there was no marmot difference. This includes
 // candidates that stock Go could not build or run.
 type failureID struct {
-	edited                bool
+	edit                  string
 	mode, side, category  string
 	want, got             string
 	field                 int

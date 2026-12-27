@@ -260,10 +260,11 @@ func TestDevEdit(t *testing.T) {
 	const fake = `#!/bin/sh
 set -eu
 stage=before
-if grep -q 'tier1 edit' "$4"; then stage=after; fi
+if grep -q 'tier1 edit' "$4"; then stage=init; fi
+if grep -q 'tier1 instance' "$4"; then stage=instance; fi
 echo "${0##*/} $stage $MARMOT_TIER1 $4" >> calls
 printf '#!/bin/sh\n' > "$3"
-if [ "${0##*/}" = go ] && [ "$stage" = after ]; then echo 'echo changed' >> "$3"; fi
+if [ "${0##*/}" = go ] && [ "$stage" = "$STALE" ]; then echo 'echo changed' >> "$3"; fi
 chmod +x "$3"
 `
 	for _, name := range []string{"go", "marmot"} {
@@ -273,18 +274,30 @@ chmod +x "$3"
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("MARMOT_TIER1", "0")
-	rn := runner{root: dir, work: dir, mroot: dir, marmot: filepath.Join(dir, "marmot")}
-	c := rn.check(context.Background(), "package main\nfunc main() {}\n", modes)
-	if !c.differs() || !c.id.edited || c.id.mode != "dev-edit" {
-		t.Fatalf("missed the stale binary: %+v", c)
-	}
-	calls, err := os.ReadFile(filepath.Join(dir, "calls"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := " " + filepath.Join(dir, "t1", "p.go") + "\n"
-	want := "go before 0" + path + "marmot before sync" + path + "go after 0" + path + "marmot after sync" + path
-	if string(calls) != want {
-		t.Fatalf("got %q, want %q", calls, want)
+	for _, stage := range []string{"init", "instance"} {
+		t.Run(stage, func(t *testing.T) {
+			t.Setenv("STALE", stage)
+			root := t.TempDir()
+			rn := runner{root: root, work: root, mroot: root, marmot: filepath.Join(dir, "marmot")}
+			c := rn.check(context.Background(), "package main\nfunc main() {}\n", modes)
+			if !c.differs() || c.id.edit != stage || c.id.mode != "dev-edit" {
+				t.Fatalf("missed the stale binary: %+v", c)
+			}
+			calls, err := os.ReadFile(filepath.Join(root, "calls"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := " " + filepath.Join(root, "t1", "p.go") + "\n"
+			var want string
+			for _, version := range []string{"before", "init", "instance"} {
+				want += "go " + version + " 0" + path + "marmot " + version + " sync" + path
+				if version == stage {
+					break
+				}
+			}
+			if string(calls) != want {
+				t.Fatalf("got %q, want %q", calls, want)
+			}
+		})
 	}
 }

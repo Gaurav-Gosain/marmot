@@ -183,3 +183,17 @@ func TestLangLibrary(t *testing.T) {
 		}
 	}
 }
+
+func TestInstanceEdit(t *testing.T) {
+	imp := importer.ForCompiler(token.NewFileSet(), "source", nil)
+	for _, src := range []string{
+		"package main\nfunc main() {}",
+		"package main\nimport \"slices\"\nfunc main() { slices.Sort([]int{}) }",
+	} {
+		edited := instanceEdit(src)
+		if parseProgram(edited, imp) == nil || !strings.Contains(edited, ".Reverse(s)") ||
+			strings.Count(edited, `"slices"`) != 1 {
+			t.Fatalf("invalid instance edit:\n%s", edited)
+		}
+	}
+}

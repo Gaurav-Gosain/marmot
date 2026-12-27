@@ -9,7 +9,8 @@
 //
 // -modes dev,O2,release,race builds each program once per mode and compares every run with
 // the one stock Go build. Runs see no GODEBUG setting, so both sides use their defaults.
-// -modes dev-edit compares both compilers before and after adding an init function.
+// -modes dev-edit compares both compilers on the original program and after each edit.
+// The first edit adds an init function. The second adds a new library instance.
 // It waits for tier 1 between builds and runs one seed at a time.
 // -ext3 (on by default; off reproduces seeds of older runs) adds defers, panics and recover,
 // closures, interfaces, generics, select and Goexit (gen3.go).
@@ -41,6 +42,8 @@ import (
 	"debug/elf"
 	"flag"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -621,26 +624,65 @@ func (rn *runner) check(ctx context.Context, src string, ms []mode) comparison {
 	return rn.checkVersions(ctx, dir, src, ms)
 }
 
-// Keep the same directory, source path and cache for both builds. Adding
-// an init function changes observable output without shifting source lines.
+// instanceEdit adds a new type even to a reduced program with no imports.
+// Keep the old source lines intact so the edit need not invalidate every
+// source position. The new init prints a value read through the instance.
+func instanceEdit(src string) string {
+	set := token.NewFileSet()
+	file, err := parser.ParseFile(set, "p.go", src, parser.ImportsOnly)
+	if err != nil {
+		return src // The reference build reports malformed input.
+	}
+	pkg := "tier1slices"
+	for _, spec := range file.Imports {
+		if spec.Path.Value == `"slices"` && spec.Name == nil {
+			pkg = "slices"
+		}
+	}
+	if pkg != "slices" {
+		i := set.PositionFor(file.Name.End(), false).Offset
+		src = src[:i] + `; import tier1slices "slices"` + src[i:]
+	}
+	return src + `
+func init() {
+	type tier1Record struct { n int; p *int }
+	x := 37
+	s := []tier1Record{{1, &x}, {2, &x}}
+	` + pkg + `.Reverse(s)
+	println("tier1 instance", s[0].n + *s[1].p)
+}
+`
+}
+
+// Keep the same directory, source path and cache across all three builds.
 func (rn *runner) checkVersions(ctx context.Context, dir, src string, ms []mode, extra ...string) comparison {
 	first := rn.checkSource(ctx, dir, src, ms, extra...)
 	if first.differs() || first.detail != "" || ctx.Err() != nil {
 		return first
 	}
 	for _, m := range ms {
-		if m.name == "dev-edit" {
-			edited := src + "\nfunc init() { println(\"tier1 edit\") }\n"
-			second := rn.checkSource(ctx, dir, edited, []mode{m}, extra...)
-			if second.differs() {
-				second.id.edited = true
-				second.why = "after edit: " + second.why
-			}
-			if !second.differs() && (first.ir.load || first.ir.unavailable != "" || first.ir.why != "") {
-				return first
-			}
-			return second
+		if m.name != "dev-edit" {
+			continue
 		}
+		edited := src + "\nfunc init() { println(\"tier1 edit\") }\n"
+		for _, edit := range []struct{ name, src string }{
+			{"init", edited},
+			{"instance", instanceEdit(edited)},
+		} {
+			next := rn.checkSource(ctx, dir, edit.src, []mode{m}, extra...)
+			if next.differs() {
+				next.id.edit = edit.name
+				next.why = "after " + edit.name + " edit: " + next.why
+				return next
+			}
+			if next.detail != "" || ctx.Err() != nil {
+				return next
+			}
+			if !first.ir.load && first.ir.unavailable == "" && first.ir.why == "" {
+				first = next
+			}
+		}
+		break
 	}
 	return first
 }
