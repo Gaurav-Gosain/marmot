@@ -259,6 +259,10 @@ func syntaxHint(d *Diagnostic, f *srcFile) {
 		return
 	case strings.HasPrefix(d.Message, "missing ',' before newline in composite literal"):
 		d.Primary = "expected `,` here"
+		if f.hasComment(f.tokenPos(d.Span.Line, 1), f.tokenPos(d.Span.Line, d.Span.Col)) {
+			d.Help = append(d.Help, "Add a comma after the element and before the comment.")
+			return
+		}
 		d.Fixes = append(d.Fixes, Fix{Title: "add `,` (every element of a multi-line literal ends with one)", Applicability: MachineApplicable,
 			Edits: []Edit{{File: f.path, Span: Span{File: f.path, Line: d.Span.Line, Col: d.Span.Col, EndLine: d.Span.Line, EndCol: d.Span.Col}, NewText: ","}}})
 		return
@@ -276,7 +280,11 @@ func syntaxHint(d *Diagnostic, f *srcFile) {
 			if tr == "" {
 				continue
 			}
-			if strings.HasSuffix(tr, "}") {
+			if f.hasComment(f.tokenPos(l, 1), f.tokenPos(d.Span.Line, d.Span.Col)) {
+				d.Help = append(d.Help, "Move `else` next to the closing brace. Keep the comment.")
+				return
+			}
+			if strings.HasSuffix(tr, "}") && f.at(d.Span, "else") {
 				d.Fixes = append(d.Fixes, Fix{Title: "move `else` up to the closing brace", Applicability: MachineApplicable,
 					Edits: []Edit{{File: f.path, Span: Span{File: f.path, Line: l, Col: len(tr) + 1, EndLine: d.Span.Line, EndCol: d.Span.Col}, NewText: " "}}})
 			}
@@ -341,9 +349,10 @@ var reButHave = lazy(`^undefined: (\w+)\.(\w+) \(but have (\w+)\)$`)
 
 func (s *Sources) undefined(d *Diagnostic, f *srcFile, pos token.Pos) {
 	if m := reButHave.FindStringSubmatch(d.Message); m != nil {
-		if f.at(d.Span, m[2]) {
-			setSpanLen(d, len(m[2]))
+		if !f.at(d.Span, m[2]) {
+			return
 		}
+		setSpanLen(d, len(m[2]))
 		d.Primary = "not exported by package `" + m[1] + "`"
 		d.Fixes = append(d.Fixes, Fix{Title: "use `" + m[1] + "." + m[3] + "`", Applicability: MachineApplicable,
 			Edits: []Edit{{File: f.path, Span: d.Span, NewText: m[3]}}})
@@ -385,11 +394,15 @@ func (s *Sources) undefined(d *Diagnostic, f *srcFile, pos token.Pos) {
 	if f.ast != nil && isPkgUse(f, pos) {
 		if path, unique := s.stdPkgFor(name, selectorAfter(f, d.Span)); path != "" {
 			d.Primary = "package `" + name + "` is not imported"
-			if !unique {
-				d.Help = append(d.Help, fmt.Sprintf("add `import %q`", path))
-			}
-			if unique {
-				d.Fixes = append(d.Fixes, Fix{Title: fmt.Sprintf("add `import %q`", path), Applicability: MachineApplicable, Edits: []Edit{addImportEdit(f, path)}})
+			title := fmt.Sprintf("add `import %q`", path)
+			edit := addImportEdit(f, path)
+			// An import group can occupy one line, or the package line can
+			// end inside a block comment. Never insert into either.
+			at := f.tokenPos(edit.Span.Line, 1)
+			if !unique || at == token.NoPos || f.hasComment(at, at+1) {
+				d.Help = append(d.Help, title)
+			} else {
+				d.Fixes = append(d.Fixes, Fix{Title: title, Applicability: MachineApplicable, Edits: []Edit{edit}})
 			}
 			return
 		}
@@ -492,16 +505,19 @@ func addImportEdit(f *srcFile, path string) Edit {
 			continue
 		}
 		if gd.Lparen.IsValid() {
-			// Insert in sorted position among the specs of the group.
+			// Insert before the first later path, but only at a line boundary.
+			at := gd.Rparen
 			for _, sp := range gd.Specs {
 				is := sp.(*ast.ImportSpec)
 				if is.Path.Value > quoted && is.Name == nil {
-					p := f.fset.PositionFor(is.Pos(), false)
-					sp := Span{File: f.path, Line: p.Line, Col: 1, EndLine: p.Line, EndCol: 1}
-					return Edit{File: f.path, Span: sp, NewText: "\t" + quoted + "\n"}
+					at = is.Pos()
+					break
 				}
 			}
-			p := f.fset.PositionFor(gd.Rparen, false)
+			p := f.fset.PositionFor(at, false)
+			if line, _ := f.line(p.Line); p.Column < 1 || p.Column > len(line) || strings.TrimSpace(line[:p.Column-1]) != "" {
+				return Edit{}
+			}
 			sp := Span{File: f.path, Line: p.Line, Col: 1, EndLine: p.Line, EndCol: 1}
 			return Edit{File: f.path, Span: sp, NewText: "\t" + quoted + "\n"}
 		}
@@ -919,10 +935,26 @@ func (s *Sources) unusedVar(d *Diagnostic, f *srcFile, pos token.Pos) {
 		return
 	}
 	path := pathNodes(f.ast, pos)
+	// An unread variable may still be assigned. Removing its declaration
+	// could redirect a later write to an outer variable with the same name.
+	for _, scope := range slices.Backward(path) {
+		switch scope.(type) {
+		case *ast.BlockStmt, *ast.RangeStmt, *ast.ForStmt, *ast.IfStmt, *ast.SwitchStmt, *ast.CaseClause, *ast.CommClause:
+			for node := range ast.Preorder(scope) {
+				if id, ok := node.(*ast.Ident); ok && id.Pos() > pos && id.Name == name {
+					d.Help = append(d.Help, "Check later occurrences of `"+name+"` before removing its declaration.")
+					return
+				}
+			}
+		default:
+			continue
+		}
+		break
+	}
 	for _, p := range slices.Backward(path) {
 		switch n := p.(type) {
 		case *ast.AssignStmt:
-			if n.Tok != token.DEFINE {
+			if n.Tok != token.DEFINE || len(n.Lhs) == 1 && n.Lhs[0].Pos() != pos {
 				return
 			}
 			if len(n.Lhs) == 1 && len(n.Rhs) == 1 && pure(n.Rhs[0]) {
@@ -934,8 +966,15 @@ func (s *Sources) unusedVar(d *Diagnostic, f *srcFile, pos token.Pos) {
 			if len(n.Lhs) == 1 && len(n.Rhs) == 1 {
 				sp := f.spanOf(n.Lhs[0])
 				tp := f.fset.PositionFor(n.TokPos, false)
-				sp.EndLine, sp.EndCol = tp.Line, tp.Column+2
-				d.Fixes = append(d.Fixes, Fix{Title: "assign the value to `_`", Applicability: MachineApplicable, Edits: []Edit{{File: f.path, Span: sp, NewText: "_ ="}}})
+				var edits []Edit
+				if f.hasComment(n.Lhs[0].End(), n.TokPos) {
+					op := Span{File: f.path, Line: tp.Line, Col: tp.Column, EndLine: tp.Line, EndCol: tp.Column + 2}
+					edits = []Edit{{File: f.path, Span: sp, NewText: "_"}, {File: f.path, Span: op, NewText: "="}}
+				} else {
+					sp.EndLine, sp.EndCol = tp.Line, tp.Column+2
+					edits = []Edit{{File: f.path, Span: sp, NewText: "_ ="}}
+				}
+				d.Fixes = append(d.Fixes, Fix{Title: "assign the value to `_`", Applicability: MachineApplicable, Edits: edits})
 				return
 			}
 			others := 0
@@ -949,30 +988,34 @@ func (s *Sources) unusedVar(d *Diagnostic, f *srcFile, pos token.Pos) {
 			}
 			return
 		case *ast.RangeStmt:
-			if id, ok := n.Value.(*ast.Ident); ok && id.Pos() == pos {
-				// for k, v := range: drop ", v".
-				ke := f.fset.PositionFor(n.Key.End(), false)
-				sp := Span{File: f.path, Line: ke.Line, Col: ke.Column, EndLine: d.Span.EndLine, EndCol: d.Span.EndCol}
-				d.Fixes = append(d.Fixes, Fix{Title: "remove `" + name + "`", Applicability: MachineApplicable, Edits: []Edit{{File: f.path, Span: sp, NewText: ""}}})
+			key, ok := n.Key.(*ast.Ident)
+			value, _ := n.Value.(*ast.Ident)
+			if !ok || n.Tok != token.DEFINE || (key.Pos() != pos && (value == nil || value.Pos() != pos)) {
 				return
 			}
-			if id, ok := n.Key.(*ast.Ident); ok && id.Pos() == pos {
-				if n.Value == nil {
-					// for i := range xs: drop "i := ".
-					sp := f.spanOf(n.Key)
-					tp := f.fset.PositionFor(n.TokPos, false)
-					sp.EndLine, sp.EndCol = tp.Line, tp.Column+3
-					d.Fixes = append(d.Fixes, Fix{Title: "remove `" + name + "`", Applicability: MachineApplicable, Edits: []Edit{{File: f.path, Span: sp, NewText: ""}}})
-				} else {
-					d.Fixes = append(d.Fixes, Fix{Title: "replace `" + name + "` with `_`", Applicability: MaybeIncorrect, Edits: []Edit{{File: f.path, Span: d.Span, NewText: "_"}}})
-				}
+			if key.Pos() == pos && value != nil && value.Name != "_" {
+				d.Fixes = append(d.Fixes, Fix{Title: "replace `" + name + "` with `_`", Applicability: MaybeIncorrect, Edits: []Edit{{File: f.path, Span: f.spanOf(key), NewText: "_"}}})
+				return
 			}
+			start, end := key.Pos(), n.TokPos+token.Pos(len(":="))
+			if key.Name != "_" && value != nil && value.Pos() == pos {
+				start, end = key.End(), value.End()
+			} else if !f.hasComment(end, n.Range) {
+				end = n.Range
+			}
+			if f.hasComment(start, end) {
+				d.Help = append(d.Help, "Remove the unused range variable. Keep the comment.")
+				return
+			}
+			a, b := f.tf.PositionFor(start, false), f.tf.PositionFor(end, false)
+			sp := Span{File: f.path, Line: a.Line, Col: a.Column, EndLine: b.Line, EndCol: b.Column}
+			d.Fixes = append(d.Fixes, Fix{Title: "remove `" + name + "`", Applicability: MachineApplicable, Edits: []Edit{{File: f.path, Span: sp}}})
 			return
-		case *ast.DeclStmt:
-			gd := n.Decl.(*ast.GenDecl)
-			if len(gd.Specs) == 1 && len(gd.Specs[0].(*ast.ValueSpec).Names) == 1 {
-				if e, ok := deleteLines(f, n); ok {
-					d.Fixes = append(d.Fixes, Fix{Title: "remove the declaration of `" + name + "`", Applicability: MachineApplicable, Edits: []Edit{e}})
+		case *ast.ValueSpec:
+			for _, id := range n.Names {
+				if id.Pos() == pos && id.Name == name {
+					d.Fixes = append(d.Fixes, Fix{Title: "replace `" + name + "` with `_`", Applicability: MachineApplicable, Edits: []Edit{{File: f.path, Span: f.spanOf(id), NewText: "_"}}})
+					return
 				}
 			}
 			return
@@ -1107,25 +1150,23 @@ func outerDecl(f *srcFile, pos token.Pos, name string) (Span, bool) {
 // pure reports whether evaluating e has no side effects and cannot panic,
 // so a statement that only assigns it can be removed.
 func pure(e ast.Expr) bool {
-	switch e := e.(type) {
-	case *ast.BasicLit, *ast.Ident, *ast.FuncLit:
+	// More complex expressions can panic (negative shifts, unhashable
+	// map keys, interface comparisons) even when they contain no calls.
+	switch ast.Unparen(e).(type) {
+	case *ast.BasicLit, *ast.Ident:
 		return true
-	case *ast.ParenExpr:
-		return pure(e.X)
-	case *ast.UnaryExpr:
-		return e.Op != token.ARROW && pure(e.X)
-	case *ast.BinaryExpr:
-		return e.Op != token.QUO && e.Op != token.REM && pure(e.X) && pure(e.Y)
-	case *ast.CompositeLit:
-		for _, x := range e.Elts {
-			if kv, ok := x.(*ast.KeyValueExpr); ok {
-				x = kv.Value
-			}
-			if !pure(x) {
-				return false
-			}
+	}
+	return false
+}
+
+func (f *srcFile) hasComment(start, end token.Pos) bool {
+	if f.ast == nil || !start.IsValid() || !end.IsValid() {
+		return true
+	}
+	for _, c := range f.ast.Comments {
+		if c.Pos() < end && c.End() > start {
+			return true
 		}
-		return true
 	}
 	return false
 }
@@ -1136,7 +1177,8 @@ func deleteLines(f *srcFile, n ast.Node) (Edit, bool) {
 	p, e := f.fset.PositionFor(n.Pos(), false), f.fset.PositionFor(n.End(), false)
 	first, _ := f.line(p.Line)
 	last, _ := f.line(e.Line)
-	if strings.TrimSpace(first[:p.Column-1]) != "" || strings.TrimSpace(last[e.Column-1:]) != "" {
+	if f.hasComment(n.Pos(), n.End()) || p.Column < 1 || p.Column > len(first)+1 || e.Column < 1 || e.Column > len(last)+1 ||
+		strings.TrimSpace(first[:p.Column-1]) != "" || strings.TrimSpace(last[e.Column-1:]) != "" {
 		return Edit{}, false
 	}
 	sp := Span{File: f.path, Line: p.Line, Col: 1, EndLine: e.Line + 1, EndCol: 1}
@@ -1157,7 +1199,7 @@ func (s *Sources) unusedImport(d *Diagnostic, f *srcFile) {
 		}
 		for _, sp := range gd.Specs {
 			is := sp.(*ast.ImportSpec)
-			if p, _ := strconv.Unquote(is.Path.Value); p != path {
+			if p, _ := strconv.Unquote(is.Path.Value); p != path || f.spanOf(is).Line != d.Span.Line {
 				continue
 			}
 			d.Span = f.spanOf(is)
@@ -1483,7 +1525,7 @@ func (s *Sources) noNewVars(d *Diagnostic, f *srcFile, pos token.Pos) {
 		return
 	}
 	for _, n := range pathNodes(f.ast, pos) {
-		if as, ok := n.(*ast.AssignStmt); ok && as.Tok == token.DEFINE {
+		if as, ok := n.(*ast.AssignStmt); ok && as.Tok == token.DEFINE && as.TokPos == pos {
 			p := f.fset.PositionFor(as.TokPos, false)
 			sp := Span{File: f.path, Line: p.Line, Col: p.Column, EndLine: p.Line, EndCol: p.Column + 2}
 			d.Span = sp
