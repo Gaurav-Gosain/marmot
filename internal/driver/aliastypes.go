@@ -57,23 +57,6 @@ func newSegText(segs [][]byte) *segText {
 	return t
 }
 
-// segCursor reads bytes of a segText by offset; it keeps the piece of the
-// last read, so reads near each other cost no search.
-type segCursor struct {
-	t *segText
-	k int
-}
-
-func (c *segCursor) at(i int) byte {
-	for i >= c.t.off[c.k]+len(c.t.segs[c.k]) {
-		c.k++
-	}
-	for i < c.t.off[c.k] {
-		c.k--
-	}
-	return c.t.segs[c.k][i-c.t.off[c.k]]
-}
-
 // piece is the index of the piece that holds offset i (i < t.n).
 func (t *segText) piece(i int) int {
 	return sort.Search(len(t.segs), func(k int) bool { return t.off[k]+len(t.segs[k]) > i })
@@ -112,6 +95,42 @@ func (t *segText) writeRange(w io.Writer, i, j int) error {
 	return nil
 }
 
+// structEnd returns the offset after a struct type at i in piece k, or
+// zero. Check the common case directly in the piece. A piece boundary
+// may split the prefix or any nested type.
+func (t *segText) structEnd(k, i int) int {
+	const prefix = "!llvm.struct<"
+	j := i + len(prefix)
+	if j > t.n {
+		return 0
+	}
+	b := t.segs[k][i-t.off[k]:]
+	if len(b) < len(prefix) {
+		b = t.slice(i, j)
+	}
+	if !bytes.HasPrefix(b, []byte(prefix)) {
+		return 0
+	}
+	depth := 1
+	for ; k < len(t.segs); k++ {
+		s, base := t.segs[k], t.off[k]
+		for ; j < base+len(s); j++ {
+			switch s[j-base] {
+			case '<':
+				depth++
+			case '>':
+				depth--
+				if depth == 0 {
+					return j + 1
+				}
+			case '"', '\n':
+				return 0 // Leave named and multiline types alone.
+			}
+		}
+	}
+	return 0
+}
+
 // writeAliasSegs writes the text made of segs, in order, with its struct
 // types aliased (aliasTypes) to w, without joining the pieces or building the
 // result in memory: on tuios the copies were 1.7 GB of the driver's allocation.
@@ -120,68 +139,42 @@ func writeAliasSegs(w io.Writer, segs [][]byte) error {
 	if os.Getenv("MARMOT_NO_TYPEALIAS") != "" {
 		return t.writeRange(w, 0, t.n)
 	}
-	const prefix = "!llvm.struct<"
 	type span struct{ start, end int }
 	var spans []span
 	count := map[string]*int{}
 	inString := false
-	a := segCursor{t: t}
-	hasPrefix := func(i int) bool {
-		if i+len(prefix) > t.n {
-			return false
-		}
-		c := a
-		for k := 0; k < len(prefix); k++ {
-			if c.at(i+k) != prefix[k] {
-				return false
-			}
-		}
-		return true
-	}
-	for i := 0; i < t.n; i++ {
-		c := a.at(i)
-		if inString {
-			switch c {
+	// Keep an absolute offset so an escape or a type can skip bytes at
+	// the start of the next piece without a cursor lookup on every byte.
+	i := 0
+	for k, s := range t.segs {
+		base := t.off[k]
+		for ; i < base+len(s); i++ {
+			switch s[i-base] {
 			case '\\':
-				i++
-			case '"':
-				inString = false
-			}
-			continue
-		}
-		if c == '"' {
-			inString = true
-			continue
-		}
-		if c != '!' || !hasPrefix(i) {
-			continue
-		}
-		// The matching '>' of this struct type (nested <...> included).
-		depth, j := 0, i+len(prefix)-1
-		b := a
-		for ; j < t.n; j++ {
-			if cj := b.at(j); cj == '<' {
-				depth++
-			} else if cj == '>' {
-				depth--
-				if depth == 0 {
-					break
+				if inString {
+					i++
 				}
-			} else if cj == '"' || cj == '\n' {
-				j = t.n // a name or a line break inside: leave it
+			case '"':
+				inString = !inString
+			case '!':
+				if inString {
+					continue
+				}
+				end := t.structEnd(k, i)
+				if end == 0 {
+					continue
+				}
+				spans = append(spans, span{i, end})
+				ty := t.slice(i, end)
+				if p := count[string(ty)]; p != nil {
+					*p++
+				} else {
+					v := 1
+					count[string(ty)] = &v
+				}
+				i = end - 1
 			}
 		}
-		if j >= t.n {
-			continue
-		}
-		spans = append(spans, span{i, j + 1})
-		if p := count[string(t.slice(i, j+1))]; p != nil {
-			*p++
-		} else {
-			v := 1
-			count[string(t.slice(i, j+1))] = &v
-		}
-		i = j
 	}
 	const minAliasUses = 4
 	var types []string

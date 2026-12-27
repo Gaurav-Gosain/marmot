@@ -137,6 +137,15 @@ func TestAliasSegments(t *testing.T) {
 		if got := segs(text, nil); got != want {
 			t.Fatalf("one piece:\n%s\nwant:\n%s", got, want)
 		}
+		// Exercise tokens that span more than two pieces, including
+		// backslash escapes and the entire struct prefix.
+		cuts := make([]int, len(text)+1)
+		for i := range cuts {
+			cuts[i] = i
+		}
+		if got := segs(text, cuts); got != want {
+			t.Fatalf("one byte per piece:\n%s\nwant:\n%s", got, want)
+		}
 		for c := 0; c <= len(text); c++ {
 			if got := segs(text, []int{c}); got != want {
 				t.Fatalf("cut at %d:\n%s\nwant:\n%s", c, got, want)
