@@ -60,7 +60,9 @@ func TestLangPrograms(t *testing.T) {
 			"case T:", "langEditor[T].change", "lang-word", "lang-int64",
 			"clear(alias)", "clear(s[", "lang-arrays", "lang-string",
 			"lang-shift", "lang-f32", "lang-f64", "lang-complex",
-			"lang-wrap-i8", "lang-wrap-i16", "lang-wrap-i32", "lang-wrap-i64"} {
+			"lang-wrap-i8", "lang-wrap-i16", "lang-wrap-i32", "lang-wrap-i64",
+			"lang-unwind", "lang-shapes", "lang-promoted", "lang-loop", "lang-order",
+			"lang-compare", "lang-overlap", "lang-select", "lang-division", "lang-nan"} {
 			if !strings.Contains(src, mark) {
 				t.Errorf("seed %d lacks %q", seed, mark)
 			}
@@ -96,6 +98,16 @@ func TestLangReduce(t *testing.T) {
 		{"lang-complex", "langComplex(", "imag(c)"},
 		{"lang-arrays", "langArrays(", "clear(alias)"},
 		{"lang-word", "langDispatch(", "case T:"},
+		{"lang-unwind", "langRecovered(", "panic(&langFault"},
+		{"lang-shapes", "langShapes(", "b.pair[U]"},
+		{"lang-promoted", "langPromoted(", "langIface.add("},
+		{"lang-loop", "langLoop(", "goto update"},
+		{"lang-order", "langOrder(", "m[key(3)]"},
+		{"lang-compare", "langCompare(", "langEqual(a, b)"},
+		{"lang-overlap", "langOverlap(", "alias[i+1]"},
+		{"lang-select", "langSelect(", "channel(2, nil)"},
+		{"lang-division", "langDivision(", "q >> count"},
+		{"lang-nan", "langNaN(", "min(v, nan,"},
 	} {
 		keep := func(s string) bool {
 			return strings.Contains(s, `println("`+tc.label+`", `+tc.call) && strings.Contains(s, tc.stmt)

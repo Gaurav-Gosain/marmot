@@ -11,6 +11,8 @@ func (g *gen) langCalls() {
 	g.emit(`println("lang-compare", langCompare(int64(%s)))`, g.anyVar())
 	g.emit(`println("lang-overlap", langOverlap(int64(%s)))`, g.anyVar())
 	g.emit(`println("lang-select", langSelect(int64(%s)))`, g.anyVar())
+	g.emit(`println("lang-division", langDivision(int64(%s)))`, g.anyVar())
+	g.emit(`println("lang-nan", langNaN(0, int64(%s)))`, g.anyVar())
 	for exit, label := range []string{"continue", "break", "return", "goto", "inner", "exhaust"} {
 		g.emit(`println("lang-range-%s", langRange(int64(%s), %d))`, label, g.anyVar(), exit)
 	}
