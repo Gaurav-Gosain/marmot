@@ -85,6 +85,23 @@ var instancesPart = partID{math.MaxInt, 0}
 // among the parts; key is its text key for the backend ("" if none).
 func (b *build) addPart(m codegen.Module, key string, n int, id partID) {
 	b.partMu.Lock()
+	if strings.HasPrefix(key, instancePrefix) {
+		// Equal text must link only once. Tier zero's fallback promotes
+		// private constants to hidden globals named from the same digest.
+		// Use the first package in link order, independent of scheduling.
+		if j, ok := b.instanceIndex[key]; ok {
+			if id.pkg < b.partIDs[j].pkg {
+				b.partIDs[j] = id
+			}
+			b.partMu.Unlock()
+			return
+		}
+		if b.instanceIndex == nil {
+			b.instanceIndex = make(map[string]int)
+		}
+		b.instanceIndex[key] = len(b.parts)
+		key = "" // the backend hashes the pinned text
+	}
 	i := len(b.parts)
 	b.parts = append(b.parts, m)
 	b.partKeys = append(b.partKeys, key)
@@ -131,7 +148,7 @@ func (b *build) spillParts(i int, m *codegen.Module, parts []codegen.Module, cac
 			pm.Spilled(path)
 			// An empty backend key selects the hash of the MLIR. The
 			// package key would change on every edit to main.
-			b.addPart(*pm, "", n, partID{i, 1})
+			b.addPart(*pm, key, n, partID{i, 1})
 			m.InstanceKey = key
 			m.Text.Prepend(partsHeader + "2 " + key + "\n")
 			return b.spill(i, m, true, keys)

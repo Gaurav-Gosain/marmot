@@ -145,6 +145,8 @@ type build struct {
 	keyMemo        map[string]string // srcKey by package path
 	keyBase        string
 	progFlags      string // incremental builds: program flags the module keys assume
+	logMu          sync.Mutex
+	instanceIndex  map[string]int // instance digest -> stable object in parts
 	partMu         sync.Mutex
 	parts          []codegen.Module // modules after the first of packages split in parts
 	partKeys       []string
@@ -164,6 +166,8 @@ func (b *build) haveBackend() bool {
 
 func (b *build) logf(format string, args ...any) {
 	if b.cfg.Verbose {
+		b.logMu.Lock()
+		defer b.logMu.Unlock()
 		fmt.Fprintf(b.cfg.Stderr, "marmot: %6.0fms "+format+"\n", append([]any{float64(time.Since(b.start).Microseconds()) / 1000}, args...)...)
 	}
 }
@@ -743,7 +747,7 @@ func (b *build) run1() (string, error) {
 				for c, path := range paths[1:] {
 					key := b.textKey(i, partKey(pkgKeys[i], esc, c+1))
 					if instanceKey != "" {
-						key = "" // the backend hashes the pinned text, as on a miss
+						key = instanceKey // addPart shares one object across importers
 					}
 					b.addPart(codegen.Module{Name: pkgs[i].Pkg.Path(), Path: path}, key, n, partID{i, c + 1})
 				}
