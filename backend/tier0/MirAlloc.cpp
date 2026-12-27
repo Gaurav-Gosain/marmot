@@ -104,10 +104,8 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
   std::vector<uint32_t> clobber;                        // positions of calls
   std::vector<std::pair<uint32_t, uint32_t>> plainCalls; // (position, instruction) of Op::Call clobbers
   std::vector<uint32_t> uses(nv, 0);
-  static const bool tieBack = [] {
-    const char *e = getenv("MARMOT_TIER0_TIEBACK");
-    return !(e && *e == '0');
-  }();
+  static const char *const tieBackEnv = getenv("MARMOT_TIER0_TIEBACK");
+  const bool tieBack = tieBackEnv && *tieBackEnv ? *tieBackEnv != '0' : t.tieBack;
   static const bool tieFp = [] {
     const char *e = getenv("MARMOT_TIER0_TIEFP");
     return !(e && *e == '0');

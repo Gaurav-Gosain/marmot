@@ -39,6 +39,9 @@ struct TargetRegs {
   // Two-address integer and scalar floating-point operations (x86-64)
   // may reuse the first input register when its interval ends here.
   bool tieFirst = false;
+  // The default of MARMOT_TIER0_TIEBACK: an integer update may keep the
+  // register of the loop parameter it replaces.
+  bool tieBack = false;
   // The emitter stores and reloads the values of Alloc::saves around calls,
   // so an interval with calls inside may live in a caller saved register.
   bool callSave = false;

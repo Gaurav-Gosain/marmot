@@ -195,6 +195,7 @@ This can remove an extra jump on the other path.
 It skips sign extension and accepts all 32-bit constants as immediate operands.
 
 `MARMOT_TIER0_TIEBACK` lets an integer update reuse the register of a loop parameter on x86-64 and arm64.
+It is off by default on arm64. Set it to `1` there to enable it.
 The update must make the last read of that parameter in the block.
 The block must jump directly to the header and pass the result back as that parameter.
 The allocator keeps the parameter's register through its full interval, including any loop exit.

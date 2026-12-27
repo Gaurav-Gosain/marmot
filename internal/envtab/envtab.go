@@ -180,7 +180,7 @@ var Table = []Var{
 	{Name: "MARMOT_TIER0_STABLENAMES", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "stable unit names from definitions; =0 key for every module"},
 	{Name: "MARMOT_TIER0_TIE", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "two-address results in the first operand register"},
 	{Name: "MARMOT_TIER0_TIEPARAM", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "tied loop counters in the allocator"},
-	{Name: "MARMOT_TIER0_TIEBACK", Kind: Switch, Default: "on", Area: "tier0", Due: "2027-01-31", Note: "=0 disables register reuse for integer updates on loop back edges"},
+	{Name: "MARMOT_TIER0_TIEBACK", Kind: Switch, Default: "on x86-64, off arm64", Area: "tier0", Due: "2027-01-31", Note: "integer updates on loop back edges reuse the parameter's register; 1 on, 0 off; flip on arm64 needs the tier0 tests and conform dev on arm64"},
 	{Name: "MARMOT_TIER0_TIEFP", Kind: Switch, Default: "on", Area: "tier0", Due: "2027-01-31", Note: "=0 disables floating-point register reuse for the first input on x86-64 when TIE is on"},
 	{Name: "MARMOT_PRUNE_METHODS", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-31", Note: "=1 records method pruning facts in each module of a separate build"},
 	{Name: "MARMOT_WASM_DWARF", Kind: Config, Default: "off", Area: "wasm", Note: "=1 keeps DWARF in wasm modules (not workers or web)"},
