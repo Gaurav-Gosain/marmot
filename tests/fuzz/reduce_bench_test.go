@@ -236,7 +236,9 @@ func BenchmarkReduceSeeds(b *testing.B) {
 			}
 			b.ReportMetric(float64(seed), "seed")
 			modes := []mode{{name: "dev"}, {name: "release"}}
-			failure := stdoutDiff("obs 1", "obs 2").inMode(modes[1], interpResult{})
+			// The detector inspects the AST. It has no output stream on
+			// which the reducer can verify a print marker.
+			failure := compileError("synthetic fault").inMode(modes[1], interpResult{})
 			for range b.N {
 				checks := 0
 				check := func(_ context.Context, candidate string, ms []mode) comparison {
@@ -251,7 +253,7 @@ func BenchmarkReduceSeeds(b *testing.B) {
 				if !ok || !failure.sameFailure(replay) {
 					b.Fatalf("seed %d failed to replay: %s", seed, note)
 				}
-				// Exclude two confirmations and replay. Count any label probe.
+				// Exclude two confirmations and replay.
 				b.ReportMetric(float64(checks-3), "checks")
 				b.ReportMetric(float64(strings.Count(got, "\n")), "lines")
 				b.ReportMetric(float64(nodes), "nodes")
