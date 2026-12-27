@@ -35,6 +35,10 @@ type fileSig struct {
 // cachedGoList returns the graph for the patterns, from the cache when the
 // module trees still match it.
 func cachedGoList(st *store, sc *scope, tags, env []string, tests bool) (*graph, bool, error) {
+	if st == nil {
+		g, err := goList(sc.dir, sc.patterns, tags, env, tests)
+		return g, false, err
+	}
 	key := newHasher("golist")
 	key.str(toolID(), sc.dir, envKey(tags, hostGOOS(), hostGOARCH()), strings.Join(env, " "))
 	key.str(fmt.Sprint(tests))

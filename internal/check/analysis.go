@@ -127,6 +127,11 @@ func runAnalysis(sc *scope, opts Options, st *store, lc *lintConfig, lcErr error
 	stats.ListTime = time.Since(t0)
 	stats.Packages, stats.Roots = len(g.pkgs), len(g.roots)
 	e := newEngine(g, st, s, envKey(tags, hostGOOS(), hostGOARCH()), hostGOARCH(), sc)
+	// Fix computed the graph and package keys from fresh inputs. Only
+	// content-addressed facts and reports may be reused from here on.
+	if opts.fixing {
+		e.st = openStore(opts.CacheDir)
+	}
 	opts.progress("check: analyzing %d packages (%d with their dependencies)", len(g.roots), len(g.pkgs))
 	t1 := time.Now()
 	reps := make([]*report, len(g.roots))

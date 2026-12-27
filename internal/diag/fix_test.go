@@ -237,3 +237,16 @@ func TestFixRollback(t *testing.T) {
 		})
 	}
 }
+
+func TestFixInputDigest(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.go")
+	writeFixInput(t, path, fixInput)
+	ds := Finish([]Diagnostic{fixDiagnostic(fixEdit(path, 5, 10, "x"))}, NewSources(), Options{})
+	ds[0].Fixes[0].Edits[0].Digest[0] ^= 1
+	rejectFix(t, ds, path, "stale")
+	ds = Finish([]Diagnostic{fixDiagnostic(fixEdit(path, 5, 10, "x"))}, NewSources(), Options{})
+	NewBuildInputs().Bind(ds)
+	if len(ds[0].Fixes) != 0 || !ds[0].skipped {
+		t.Error("accepted an edit without a build input")
+	}
+}

@@ -556,7 +556,7 @@ func TestFindingLineGolden(t *testing.T) {
 		}
 	}
 	// The fmt check's own diagnostic, end to end.
-	d := fmtDiag("/m/main.go", []byte("package main\nfunc f(){}\n"), []byte("package main\n\nfunc f() {}\n"))
+	d := fmtDiag("/m/main.go", []byte("package main\nfunc f(){}\n"), fmtResult{Formatted: []byte("package main\n\nfunc f() {}\n")})
 	if got := findingLine(dir, &d); strings.Count(got, "(gofmt)") != 1 {
 		t.Errorf("fmt finding names its formatter %d times: %s", strings.Count(got, "(gofmt)"), got)
 	}

@@ -49,9 +49,10 @@ type Label struct {
 // Edit replaces the text of Span with NewText. An empty span (EndLine:EndCol
 // equal to Line:Col) inserts.
 type Edit struct {
-	File    string `json:"file"`
-	Span    Span   `json:"span"`
-	NewText string `json:"newText"`
+	File    string   `json:"file"`
+	Span    Span     `json:"span"`
+	NewText string   `json:"newText"`
+	Digest  [32]byte `json:"-"` // SHA-256 of the bytes used to compute the edit, preserved by gob
 
 	// Share the immutable source and byte offsets used to diagnose this file.
 	// Only in-process fixes have an expected source.
@@ -280,6 +281,9 @@ func Finish(ds []Diagnostic, src *Sources, opt Options) []Diagnostic {
 				e := &fix.Edits[j]
 				if e.source == nil {
 					e.source = src.file(e.File)
+					if e.source != nil && e.Digest == ([32]byte{}) {
+						e.Digest = e.source.digest
+					}
 				}
 			}
 		}

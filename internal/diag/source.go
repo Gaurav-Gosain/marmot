@@ -2,6 +2,7 @@ package diag
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"go/ast"
 	"go/parser"
 	"go/scanner"
@@ -17,6 +18,7 @@ type srcFile struct {
 	path   string
 	target string // resolved path of the source snapshot
 	data   []byte
+	digest [32]byte
 	lines  []int // byte offset of the start of each line
 	fset   *token.FileSet
 	ast    *ast.File // nil when the file does not parse
@@ -66,7 +68,7 @@ func (s *Sources) file(path string) *srcFile {
 		s.files[path] = nil
 		return nil
 	}
-	f := &srcFile{path: path, target: target, data: data, fset: token.NewFileSet()}
+	f := &srcFile{path: path, target: target, data: data, digest: sha256.Sum256(data), fset: token.NewFileSet()}
 	f.lines = append(f.lines, 0)
 	for i, c := range data {
 		if c == '\n' {

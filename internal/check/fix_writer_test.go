@@ -63,7 +63,7 @@ func TestPhysicalEditSpan(t *testing.T) {
 	}
 	d := f.Decls[0]
 	edit := analysis.TextEdit{Pos: d.Pos(), End: d.End()}
-	finding := toFinding(set, &analysis.Analyzer{}, analysis.Diagnostic{
+	finding := toFinding(set, nil, &analysis.Analyzer{}, analysis.Diagnostic{
 		Pos: d.Pos(), End: d.End(),
 		SuggestedFixes: []analysis.SuggestedFix{{TextEdits: []analysis.TextEdit{edit}}},
 	})

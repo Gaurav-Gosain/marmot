@@ -3,6 +3,7 @@ package check
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
@@ -73,6 +74,7 @@ func Fix(fo FixOptions) (*FixResult, error) {
 		dir = d
 	}
 	fo.Dir = dir
+	fo.fixing = true
 	scope, err := diag.NewFixScope(dir)
 	if err != nil {
 		return nil, err
@@ -309,6 +311,7 @@ func applyEdits(cs []candidate, start time.Time, original map[string]*fileState)
 	byFile := map[string][]fileEdit{}
 	var order []string
 	data := map[string][]byte{}
+	digests := map[string][32]byte{}
 	targets := map[string]string{}
 	for _, c := range cs {
 		for _, e := range c.edits {
@@ -335,7 +338,12 @@ func applyEdits(cs []candidate, start time.Time, original map[string]*fileState)
 					targets[e.File] = target
 				}
 				data[e.File] = src
+				digests[e.File] = sha256.Sum256(src)
 				order = append(order, e.File)
+			}
+			// The writer rechecks these exact bytes before installation.
+			if e.Digest != digests[e.File] {
+				return nil, &diag.FixError{File: e.File, Reason: "stale"}
 			}
 			a, b := offset(src, e.Span.Line, e.Span.Col), offset(src, e.Span.EndLine, e.Span.EndCol)
 			if a < 0 || b < a {

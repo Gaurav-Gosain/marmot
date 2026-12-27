@@ -83,6 +83,7 @@ type Options struct {
 	Offline  bool     // no network (vuln is skipped)
 	Verify   bool     // also run verify
 	Latent   bool     // verify: report latent findings too
+	fixing   bool     // bypass caches based on timestamps, including during verification
 	NoMemo   bool     // do not answer from the memo of an unchanged run
 	// LatentFiles are files whose latent verify findings are reported
 	// even without Latent: the files an agent changed.
@@ -184,7 +185,10 @@ func Run(opts Options) (*Result, error) {
 	if d, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = d
 	}
-	st := openStore(opts.CacheDir)
+	var st *store
+	if !opts.fixing {
+		st = openStore(opts.CacheDir)
+	}
 	sc, err := makeScope(dir, opts, st)
 	if err != nil {
 		return nil, err

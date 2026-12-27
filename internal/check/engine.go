@@ -3,6 +3,7 @@ package check
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/gob"
 	"fmt"
 	"go/ast"
@@ -31,7 +32,7 @@ import (
 
 // engineVersion changes whenever the cached form or the meaning of a
 // cached result changes.
-const engineVersion = "check-engine-3"
+const engineVersion = "check-engine-4"
 
 // finding is one analyzer diagnostic in a position independent form, as it
 // is cached.
@@ -481,12 +482,25 @@ func (e *engine) analyze(p *listPkg, root bool) (*factsEntry, *report, error) {
 	return fe, r, err
 }
 
+type analyzerSource struct {
+	data   []byte
+	digest [32]byte
+}
+
 func (e *engine) run(p *listPkg, root bool, deps map[string]*factsEntry) (*factsEntry, *report, error) {
 	fset := token.NewFileSet()
 	rep := &report{}
 	var files []*ast.File
+	sources := make(map[string]analyzerSource)
 	for _, name := range p.files() {
-		f, err := parser.ParseFile(fset, name, nil, parser.ParseComments)
+		data, err := os.ReadFile(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if root {
+			sources[name] = analyzerSource{data, sha256.Sum256(data)}
+		}
+		f, err := parser.ParseFile(fset, name, data, parser.ParseComments)
 		if err != nil {
 			if f == nil {
 				return nil, nil, err
@@ -570,7 +584,7 @@ func (e *engine) run(p *listPkg, root bool, deps map[string]*factsEntry) (*facts
 	if root {
 		analyzers = e.suite.all
 	}
-	results := e.exec(p, fset, files, pkg, info, tc.Sizes, typeErrs, facts, analyzers, hasErrors, rep)
+	results := e.exec(p, fset, files, sources, pkg, info, tc.Sizes, typeErrs, facts, analyzers, hasErrors, rep)
 	if e.sums {
 		e.summarizeRun(p, fset, files, pkg, info, rep, hasErrors)
 	}
@@ -681,7 +695,7 @@ func (e *engine) summary(p *listPkg) (*deadSummary, error) {
 
 // exec runs the analyzers and their prerequisites on one package and
 // returns the findings of the requested analyzers.
-func (e *engine) exec(p *listPkg, fset *token.FileSet, files []*ast.File, pkg *types.Package, info *types.Info, sizes types.Sizes, typeErrs []types.Error, facts *factSet, analyzers []*analysis.Analyzer, hasErrors bool, rep *report) []finding {
+func (e *engine) exec(p *listPkg, fset *token.FileSet, files []*ast.File, sources map[string]analyzerSource, pkg *types.Package, info *types.Info, sizes types.Sizes, typeErrs []types.Error, facts *factSet, analyzers []*analysis.Analyzer, hasErrors bool, rep *report) []finding {
 	type action struct {
 		once     sync.Once
 		result   any
@@ -775,11 +789,14 @@ func (e *engine) exec(p *listPkg, fset *token.FileSet, files []*ast.File, pkg *t
 				if !readable[name] {
 					return nil, fmt.Errorf("Pass.ReadFile: %s is not a file of the package", name)
 				}
+				if src, ok := sources[name]; ok {
+					return bytes.Clone(src.data), nil
+				}
 				return os.ReadFile(name)
 			}
 			var mu sync.Mutex
 			pass.Report = func(d analysis.Diagnostic) {
-				f := toFinding(fset, a, d)
+				f := toFinding(fset, sources, a, d)
 				mu.Lock()
 				act.findings = append(act.findings, f)
 				mu.Unlock()
@@ -821,14 +838,14 @@ func (e *engine) exec(p *listPkg, fset *token.FileSet, files []*ast.File, pkg *t
 
 var errSkipped = fmt.Errorf("skipped: the package has errors")
 
-func toFinding(fset *token.FileSet, a *analysis.Analyzer, d analysis.Diagnostic) finding {
+func toFinding(fset *token.FileSet, sources map[string]analyzerSource, a *analysis.Analyzer, d analysis.Diagnostic) finding {
 	f := finding{Analyzer: a.Name, Category: d.Category, Message: d.Message, URL: d.URL, Span: span(fset, d.Pos, d.End, true)}
 	for _, sf := range d.SuggestedFixes {
 		rf := rawFix{Message: sf.Message}
 		for _, te := range sf.TextEdits {
 			// Display positions may follow line directives. Edits always use physical bytes.
 			s := span(fset, te.Pos, te.End, false)
-			rf.Edits = append(rf.Edits, diag.Edit{File: s.File, Span: s, NewText: string(te.NewText)})
+			rf.Edits = append(rf.Edits, diag.Edit{File: s.File, Span: s, NewText: string(te.NewText), Digest: sources[s.File].digest})
 		}
 		f.Fixes = append(f.Fixes, rf)
 	}

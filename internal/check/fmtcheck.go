@@ -2,6 +2,7 @@ package check
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/gob"
 	"fmt"
 	"go/ast"
@@ -23,6 +24,7 @@ import (
 
 // fmtResult is the cached outcome for one file version.
 type fmtResult struct {
+	Digest    [32]byte
 	Formatted []byte // nil when the file is already formatted
 	Err       string
 }
@@ -62,7 +64,7 @@ func runFmt(sc *scope, st *store, r *CheckResult) {
 				return // this version was formatted
 			}
 			// Keyed by size and time: an unchanged file is not read.
-			h := newHasher("fmt")
+			h := newHasher("fmt-2")
 			h.str(toolID(), f, fmt.Sprint(info.Size(), info.ModTime().UnixNano()))
 			key := h.sum()
 			var fr fmtResult
@@ -77,6 +79,7 @@ func runFmt(sc *scope, st *store, r *CheckResult) {
 					fr.Err = err.Error()
 				} else if !bytes.Equal(got, data) {
 					fr.Formatted = got
+					fr.Digest = sha256.Sum256(data)
 				}
 				var buf bytes.Buffer
 				if gob.NewEncoder(&buf).Encode(fr) == nil {
@@ -103,7 +106,7 @@ func runFmt(sc *scope, st *store, r *CheckResult) {
 					return
 				}
 			}
-			d := fmtDiag(f, data, fr.Formatted)
+			d := fmtDiag(f, data, fr)
 			res[i] = out{d: &d}
 		}(i, f)
 	}
@@ -136,7 +139,8 @@ func genOutput(f string) bool {
 
 // fmtDiag reports a file that is not formatted, with the first changed
 // line as its position and the whole new text as one fix.
-func fmtDiag(file string, old, new []byte) diag.Diagnostic {
+func fmtDiag(file string, old []byte, result fmtResult) diag.Diagnostic {
+	new := result.Formatted
 	ol, nl := strings.Split(string(old), "\n"), strings.Split(string(new), "\n")
 	line := 1
 	for line <= len(ol) && line <= len(nl) && ol[line-1] == nl[line-1] {
@@ -159,7 +163,7 @@ func fmtDiag(file string, old, new []byte) diag.Diagnostic {
 		Fixes: []diag.Fix{{
 			Title:         "format the file",
 			Applicability: diag.MachineApplicable,
-			Edits:         []diag.Edit{{File: file, Span: diag.Span{File: file, Line: 1, Col: 1, EndLine: lastLine, EndCol: lastCol}, NewText: string(new)}},
+			Edits:         []diag.Edit{{File: file, Span: diag.Span{File: file, Line: 1, Col: 1, EndLine: lastLine, EndCol: lastCol}, NewText: string(new), Digest: result.Digest}},
 		}},
 	}
 }

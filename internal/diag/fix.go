@@ -90,7 +90,7 @@ func ApplyFixes(ds []Diagnostic, codes map[string]bool, maybe bool) ([]Applied, 
 		conflict := false
 		changed := false
 		for _, e := range fx.Edits {
-			if e.source == nil || e.source.path != e.File {
+			if e.source == nil || e.source.path != e.File || e.Digest != e.source.digest {
 				return nil, &FixError{e.File, "stale"}
 			}
 			f := files[e.source.target]

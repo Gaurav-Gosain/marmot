@@ -94,12 +94,16 @@ diagnostics:
 					SkipFix(d, "The file uses line directives.")
 					continue diagnostics
 				}
-				if recorded {
-					if in.changed || in.target != e.source.target || in.hash != sha256.Sum256(e.source.data) {
+				switch {
+				case recorded:
+					if in.changed || in.target != e.source.target || in.hash != e.Digest {
 						e.source = nil
 					}
-				} else if err != nil || ChangedAfter(e.File, b.start) {
+				case err != nil || ChangedAfter(e.File, b.start):
 					e.source = nil
+				default:
+					SkipFix(d, "The build did not record the source. Apply the fix manually.")
+					continue diagnostics
 				}
 			}
 		}
