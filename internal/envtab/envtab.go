@@ -174,6 +174,7 @@ var Table = []Var{
 	{Name: "MARMOT_TIER0_CMPBYTE", Kind: Switch, Default: "on x86-64, off arm64", Area: "tier0", Due: "2027-01-31", Note: "compares bytes in memory for equality on x86-64 (0 disables it)"},
 	{Name: "MARMOT_TIER0_MEMADD", Kind: Switch, Default: "on x86-64, off arm64", Area: "tier0", Due: "2027-01-31", Note: "adds an integer directly to memory on one source line on x86-64 (0 disables it)"},
 	{Name: "MARMOT_TIER0_FRAMECOPY", Kind: Switch, Default: "on x86-64, off arm64", Area: "tier0", Due: "2027-01-31", Note: "copies large pointer-free values from the frame on x86-64 (0 disables it)"},
+	{Name: "MARMOT_TIER0_STRINGEQ", Kind: Switch, Default: "off", Area: "tier0", Due: "2027-01-31", Note: "compares strings of equal length with runtime.memequal in x86-64 development builds"},
 	{Name: "MARMOT_TIER0_INTCMP", Kind: Switch, Default: "off", Area: "tier0", Due: "2027-01-31", Note: "folds integer self-comparisons and selects integer limits on x86-64"},
 	{Name: "MARMOT_TIER0_DECFLAGS", Kind: Switch, Default: "on x86-64, off arm64", Area: "tier0", Due: "2027-01-31", Note: "uses the zero flag from a decrement on x86-64 (0 disables it)"},
 	{Name: "MARMOT_TIER0_LOOPBOUNDS", Kind: Switch, Default: "on x86-64, off arm64", Area: "tier0", Due: "2027-01-31", Note: "removes bounds checks for bounded loop indices on x86-64 (0 disables it)"},

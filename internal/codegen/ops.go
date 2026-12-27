@@ -254,6 +254,8 @@ func (f *funcGen) equal(x, y string, t types.Type, guard func()) string {
 	return res
 }
 
+var optStringEq = os.Getenv("MARMOT_TIER0_STRINGEQ") == "1"
+
 func (f *funcGen) stringEqual(x, y string) string {
 	lx := f.extractRaw(x, tString, 1)
 	ly := f.extractRaw(y, tString, 1)
@@ -263,9 +265,18 @@ func (f *funcGen) stringEqual(x, y string) string {
 	fls := f.op("llvm.mlir.constant(false) : i1")
 	f.emit("llvm.cond_br %s, %s, %s(%s : i1)", sameLen, cmpB, done, fls)
 	fmt.Fprintf(f.b, "  %s:\n", cmpB)
-	c := f.rtcall("cmpstring", x, y)
-	z := f.constInt(0, mlir.I64)
-	eq := f.op("llvm.icmp \"eq\" %s, %s : i64", c, z)
+	var eq string
+	// The release string pass recognizes cmpstring as a transient use
+	// of a converted byte slice. Extracting the data pointers hides it.
+	if optStringEq && f.m.p.opts.GOARCH == "amd64" && !f.m.p.opts.Release {
+		px := f.extractRaw(x, tString, 0)
+		py := f.extractRaw(y, tString, 0)
+		eq = f.rtcall("memequal", px, py, lx)
+	} else {
+		c := f.rtcall("cmpstring", x, y)
+		z := f.constInt(0, mlir.I64)
+		eq = f.op("llvm.icmp \"eq\" %s, %s : i64", c, z)
+	}
 	f.emit("llvm.br %s(%s : i1)", done, eq)
 	r := f.newVal()
 	fmt.Fprintf(f.b, "  %s(%s: i1):\n", done, r)

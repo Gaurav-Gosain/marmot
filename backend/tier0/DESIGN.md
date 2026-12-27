@@ -206,6 +206,10 @@ The front end knows the Go type and preserves the instruction that produced the 
 This also applies to release builds. MIR drops unreachable branches and uses conditional moves for integer minimum and maximum.
 Both values must already exist. The extra block must contain only a jump.
 
+Set `MARMOT_TIER0_STRINGEQ=1` in x86-64 development builds to call `runtime.memequal` after the string lengths match.
+Ordering comparisons and release builds keep `runtime.cmpstring`.
+The release pass recognizes that call when it removes temporary string copies.
+
 The next six optimizations are on by default on x86-64. Set a switch to `0` to disable the optimization.
 These switches have no effect on arm64.
 
