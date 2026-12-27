@@ -153,11 +153,11 @@ func (s *Sources) enrich(d *Diagnostic, opt Options) {
 				}
 				switch x := n.(type) {
 				case *ast.CompositeLit, *ast.CallExpr, *ast.FuncLit:
-					if f.fset.Position(x.Pos()).Line == d.Span.Line {
+					if f.fset.PositionFor(x.Pos(), false).Line == d.Span.Line {
 						best = x
 					}
 				case *ast.UnaryExpr:
-					if x.Op == token.AND && f.fset.Position(x.Pos()).Line == d.Span.Line {
+					if x.Op == token.AND && f.fset.PositionFor(x.Pos(), false).Line == d.Span.Line {
 						best = x
 					}
 				}
@@ -496,21 +496,21 @@ func addImportEdit(f *srcFile, path string) Edit {
 			for _, sp := range gd.Specs {
 				is := sp.(*ast.ImportSpec)
 				if is.Path.Value > quoted && is.Name == nil {
-					p := f.fset.Position(is.Pos())
+					p := f.fset.PositionFor(is.Pos(), false)
 					sp := Span{File: f.path, Line: p.Line, Col: 1, EndLine: p.Line, EndCol: 1}
 					return Edit{File: f.path, Span: sp, NewText: "\t" + quoted + "\n"}
 				}
 			}
-			p := f.fset.Position(gd.Rparen)
+			p := f.fset.PositionFor(gd.Rparen, false)
 			sp := Span{File: f.path, Line: p.Line, Col: 1, EndLine: p.Line, EndCol: 1}
 			return Edit{File: f.path, Span: sp, NewText: "\t" + quoted + "\n"}
 		}
 		// import "x": add a second import line after it.
-		p := f.fset.Position(gd.End())
+		p := f.fset.PositionFor(gd.End(), false)
 		sp := Span{File: f.path, Line: p.Line + 1, Col: 1, EndLine: p.Line + 1, EndCol: 1}
 		return Edit{File: f.path, Span: sp, NewText: "import " + quoted + "\n"}
 	}
-	p := f.fset.Position(f.ast.Name.End())
+	p := f.fset.PositionFor(f.ast.Name.End(), false)
 	sp := Span{File: f.path, Line: p.Line + 1, Col: 1, EndLine: p.Line + 1, EndCol: 1}
 	return Edit{File: f.path, Span: sp, NewText: "\nimport " + quoted + "\n"}
 }
@@ -933,7 +933,7 @@ func (s *Sources) unusedVar(d *Diagnostic, f *srcFile, pos token.Pos) {
 			}
 			if len(n.Lhs) == 1 && len(n.Rhs) == 1 {
 				sp := f.spanOf(n.Lhs[0])
-				tp := f.fset.Position(n.TokPos)
+				tp := f.fset.PositionFor(n.TokPos, false)
 				sp.EndLine, sp.EndCol = tp.Line, tp.Column+2
 				d.Fixes = append(d.Fixes, Fix{Title: "assign the value to `_`", Applicability: MachineApplicable, Edits: []Edit{{File: f.path, Span: sp, NewText: "_ ="}}})
 				return
@@ -951,7 +951,7 @@ func (s *Sources) unusedVar(d *Diagnostic, f *srcFile, pos token.Pos) {
 		case *ast.RangeStmt:
 			if id, ok := n.Value.(*ast.Ident); ok && id.Pos() == pos {
 				// for k, v := range: drop ", v".
-				ke := f.fset.Position(n.Key.End())
+				ke := f.fset.PositionFor(n.Key.End(), false)
 				sp := Span{File: f.path, Line: ke.Line, Col: ke.Column, EndLine: d.Span.EndLine, EndCol: d.Span.EndCol}
 				d.Fixes = append(d.Fixes, Fix{Title: "remove `" + name + "`", Applicability: MachineApplicable, Edits: []Edit{{File: f.path, Span: sp, NewText: ""}}})
 				return
@@ -960,7 +960,7 @@ func (s *Sources) unusedVar(d *Diagnostic, f *srcFile, pos token.Pos) {
 				if n.Value == nil {
 					// for i := range xs: drop "i := ".
 					sp := f.spanOf(n.Key)
-					tp := f.fset.Position(n.TokPos)
+					tp := f.fset.PositionFor(n.TokPos, false)
 					sp.EndLine, sp.EndCol = tp.Line, tp.Column+3
 					d.Fixes = append(d.Fixes, Fix{Title: "remove `" + name + "`", Applicability: MachineApplicable, Edits: []Edit{{File: f.path, Span: sp, NewText: ""}}})
 				} else {
@@ -1133,7 +1133,7 @@ func pure(e ast.Expr) bool {
 // deleteLines returns an edit that removes the whole lines n occupies, when
 // nothing else is on them.
 func deleteLines(f *srcFile, n ast.Node) (Edit, bool) {
-	p, e := f.fset.Position(n.Pos()), f.fset.Position(n.End())
+	p, e := f.fset.PositionFor(n.Pos(), false), f.fset.PositionFor(n.End(), false)
 	first, _ := f.line(p.Line)
 	last, _ := f.line(e.Line)
 	if strings.TrimSpace(first[:p.Column-1]) != "" || strings.TrimSpace(last[e.Column-1:]) != "" {
@@ -1373,7 +1373,7 @@ func (s *Sources) mismatched(d *Diagnostic, f *srcFile, pos token.Pos) {
 		if !ok || f.text(be) != m[1] {
 			continue
 		}
-		op := f.fset.Position(be.OpPos)
+		op := f.fset.PositionFor(be.OpPos, false)
 		d.Span = Span{File: f.path, Line: op.Line, Col: op.Column, EndLine: op.Line, EndCol: op.Column + len(be.Op.String())}
 		d.Primary = ""
 		d.Labels = append(d.Labels, Label{Span: f.spanOf(be.X), Text: "`" + lt + "`"}, Label{Span: f.spanOf(be.Y), Text: "`" + rt + "`"})
@@ -1484,7 +1484,7 @@ func (s *Sources) noNewVars(d *Diagnostic, f *srcFile, pos token.Pos) {
 	}
 	for _, n := range pathNodes(f.ast, pos) {
 		if as, ok := n.(*ast.AssignStmt); ok && as.Tok == token.DEFINE {
-			p := f.fset.Position(as.TokPos)
+			p := f.fset.PositionFor(as.TokPos, false)
 			sp := Span{File: f.path, Line: p.Line, Col: p.Column, EndLine: p.Line, EndCol: p.Column + 2}
 			d.Span = sp
 			d.Primary = "no new variables on the left"
@@ -1917,7 +1917,7 @@ func (s *Sources) otherHints(d *Diagnostic, f *srcFile, pos token.Pos) {
 			if be, ok := n.(*ast.BinaryExpr); ok && be.Pos() == pos {
 				d.Span = f.spanOf(be)
 				if be.Op == token.EQL {
-					op := f.fset.Position(be.OpPos)
+					op := f.fset.PositionFor(be.OpPos, false)
 					d.Fixes = append(d.Fixes, Fix{Title: "to assign, use `=`", Applicability: MaybeIncorrect,
 						Edits: []Edit{{File: f.path, Span: Span{File: f.path, Line: op.Line, Col: op.Column, EndLine: op.Line, EndCol: op.Column + 2}, NewText: "="}}})
 				}

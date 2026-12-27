@@ -1,9 +1,13 @@
 package check
 
 import (
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/tools/go/analysis"
 )
 
 func TestAnalyzerWriter(t *testing.T) {
@@ -48,5 +52,26 @@ func TestAnalyzerWriteCount(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, "a.go")); string(data) != "package p\nvar   X=3\n" {
 		t.Fatalf("source changed: %q", data)
+	}
+}
+
+func TestPhysicalEditSpan(t *testing.T) {
+	set := token.NewFileSet()
+	f, err := parser.ParseFile(set, "a.go", "package p\n//line b.go:20:3\nvar a = 1\n", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := f.Decls[0]
+	edit := analysis.TextEdit{Pos: d.Pos(), End: d.End()}
+	finding := toFinding(set, &analysis.Analyzer{}, analysis.Diagnostic{
+		Pos: d.Pos(), End: d.End(),
+		SuggestedFixes: []analysis.SuggestedFix{{TextEdits: []analysis.TextEdit{edit}}},
+	})
+	if finding.Span.File != "b.go" || finding.Span.Line != 20 {
+		t.Errorf("unexpected display span %+v", finding.Span)
+	}
+	s := finding.Fixes[0].Edits[0].Span
+	if s.File != "a.go" || s.Line != 3 || s.Col != 1 || s.EndLine != 3 || s.EndCol != 10 {
+		t.Fatalf("unexpected physical span %+v", s)
 	}
 }

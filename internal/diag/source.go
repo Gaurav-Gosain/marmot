@@ -131,13 +131,13 @@ func (f *srcFile) tokenPos(line, col int) token.Pos {
 
 // spanOf returns the span of an AST node.
 func (f *srcFile) spanOf(n ast.Node) Span {
-	p, e := f.fset.Position(n.Pos()), f.fset.Position(n.End())
+	p, e := f.fset.PositionFor(n.Pos(), false), f.fset.PositionFor(n.End(), false)
 	return Span{File: f.path, Line: p.Line, Col: p.Column, EndLine: e.Line, EndCol: e.Column}
 }
 
 // text returns the source text of a node.
 func (f *srcFile) text(n ast.Node) string {
-	a, b := f.fset.Position(n.Pos()).Offset, f.fset.Position(n.End()).Offset
+	a, b := f.fset.PositionFor(n.Pos(), false).Offset, f.fset.PositionFor(n.End(), false).Offset
 	if a < 0 || b > len(f.data) || a > b {
 		return ""
 	}
@@ -237,7 +237,7 @@ func enclosingFunc(f *srcFile, pos token.Pos) *ast.FuncDecl {
 func signature(f *srcFile, fd *ast.FuncDecl) string {
 	end := fd.Type.End()
 	start := fd.Pos()
-	a, b := f.fset.Position(start).Offset, f.fset.Position(end).Offset
+	a, b := f.fset.PositionFor(start, false).Offset, f.fset.PositionFor(end, false).Offset
 	if a < 0 || b > len(f.data) || a >= b {
 		return ""
 	}

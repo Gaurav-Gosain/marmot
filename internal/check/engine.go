@@ -31,7 +31,7 @@ import (
 
 // engineVersion changes whenever the cached form or the meaning of a
 // cached result changes.
-const engineVersion = "check-engine-2"
+const engineVersion = "check-engine-3"
 
 // finding is one analyzer diagnostic in a position independent form, as it
 // is cached.
@@ -822,29 +822,30 @@ func (e *engine) exec(p *listPkg, fset *token.FileSet, files []*ast.File, pkg *t
 var errSkipped = fmt.Errorf("skipped: the package has errors")
 
 func toFinding(fset *token.FileSet, a *analysis.Analyzer, d analysis.Diagnostic) finding {
-	f := finding{Analyzer: a.Name, Category: d.Category, Message: d.Message, URL: d.URL, Span: span(fset, d.Pos, d.End)}
+	f := finding{Analyzer: a.Name, Category: d.Category, Message: d.Message, URL: d.URL, Span: span(fset, d.Pos, d.End, true)}
 	for _, sf := range d.SuggestedFixes {
 		rf := rawFix{Message: sf.Message}
 		for _, te := range sf.TextEdits {
-			s := span(fset, te.Pos, te.End)
+			// Display positions may follow line directives. Edits always use physical bytes.
+			s := span(fset, te.Pos, te.End, false)
 			rf.Edits = append(rf.Edits, diag.Edit{File: s.File, Span: s, NewText: string(te.NewText)})
 		}
 		f.Fixes = append(f.Fixes, rf)
 	}
 	for _, r := range d.Related {
-		f.Related = append(f.Related, diag.Related{Span: span(fset, r.Pos, r.End), Message: r.Message})
+		f.Related = append(f.Related, diag.Related{Span: span(fset, r.Pos, r.End, true), Message: r.Message})
 	}
 	return f
 }
 
-func span(fset *token.FileSet, pos, end token.Pos) diag.Span {
+func span(fset *token.FileSet, pos, end token.Pos, adjusted bool) diag.Span {
 	if !pos.IsValid() {
 		return diag.Span{}
 	}
-	a := fset.Position(pos)
+	a := fset.PositionFor(pos, adjusted)
 	s := diag.Span{File: a.Filename, Line: a.Line, Col: a.Column, EndLine: a.Line, EndCol: a.Column}
 	if end.IsValid() && end >= pos {
-		b := fset.Position(end)
+		b := fset.PositionFor(end, adjusted)
 		if b.Filename == a.Filename {
 			s.EndLine, s.EndCol = b.Line, b.Column
 		}
