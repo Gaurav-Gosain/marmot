@@ -211,7 +211,17 @@ private:
     int32_t rel = int32_t(target - int64_t(field + 4));
     std::memcpy(&w.bytes(Sect::Text)[field], &rel, 4);
   }
-  void relax(size_t relocFrom, std::vector<ModuleGen::Row> &rows);
+  std::vector<ModuleGen::Row> rows;
+  void row(Location l) {
+    auto r = lineOf(l);
+    if (!r) return;
+    uint32_t file = mg.fileId(r->first);
+    uint64_t at = a.here() - fnStart;
+    if (!rows.empty() && std::get<1>(rows.back()) == r->second && std::get<2>(rows.back()) == file) return;
+    if (!rows.empty() && std::get<0>(rows.back()) == at) rows.pop_back();
+    rows.push_back({at, r->second, file});
+  }
+  void relax(size_t relocFrom);
 
   uint64_t slotOff(uint32_t s) const { return slotBase + 8 * uint64_t(s); }
   bool isFp(VId v) const {
@@ -1742,7 +1752,7 @@ void nops(std::vector<uint8_t> &out, uint64_t n) {
   }
 }
 
-void Emitter::relax(size_t relocFrom, std::vector<ModuleGen::Row> &rows) {
+void Emitter::relax(size_t relocFrom) {
   if (jumps.empty()) return;
   const uint64_t start = fnStart;
   const size_t n = jumps.size();
@@ -1899,16 +1909,6 @@ void Emitter::run() {
   layout();
   fnStart = a.here();
   size_t relocFrom = w.checkpoint().rels;
-  std::vector<ModuleGen::Row> rows;
-  auto row = [&](Location l) {
-    auto r = lineOf(l);
-    if (!r) return;
-    uint32_t file = mg.fileId(r->first);
-    uint64_t at = a.here() - fnStart;
-    if (!rows.empty() && std::get<1>(rows.back()) == r->second && std::get<2>(rows.back()) == file) return;
-    if (!rows.empty() && std::get<0>(rows.back()) == at) rows.pop_back();
-    rows.push_back({at, r->second, file});
-  };
   row(fn.getLoc());
   std::map<std::string, uint64_t> ob;
   uint64_t was = a.here();
@@ -1983,7 +1983,7 @@ void Emitter::run() {
     edgeMoves(st.edge);
     branchTo(st.target);
   }
-  relax(relocFrom, rows);
+  relax(relocFrom);
   auto lk = fn.getLinkage();
   std::string sym = symName(fn.getSymName());
   w.define(sym, Sect::Text, fnStart, !isLocalLinkage(lk), isWeakLinkage(lk), isHidden(fn));
