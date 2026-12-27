@@ -148,7 +148,21 @@ func (m *moduleGen) funcValueSym(fn *ssa.Function) string {
 	if m.defined[csym] {
 		return csym
 	}
-	// Wrapper with the hidden closure parameter.
+	// Keep the closure object here. We may not have seen the imported
+	// instance yet: arguments are evaluated before the callee's funcRef.
+	if m.imports != nil && m.p.owner[fn] == m.pkg && fn.Parent() == nil &&
+		fn.Signature.Recv() == nil && fn.Synthetic == "" && len(fn.Blocks) != 0 && !mayRecover(fn) {
+		m.imports.adapters = append(m.imports.adapters, fn)
+	} else {
+		m.funcValueWrapper(fn, target)
+	}
+	m.constGlobal(csym, "linkonce_odr", true, cStruct(cAddr(wsym)))
+	return csym
+}
+
+// funcValueWrapper emits the wrapper with the hidden closure parameter.
+func (m *moduleGen) funcValueWrapper(fn *ssa.Function, target string) {
+	wsym := target + "$fv"
 	params, ret := m.signature(fn)
 	var b strings.Builder
 	fmt.Fprintf(&b, "  llvm.func linkonce_odr %s(", mlir.Symbol(wsym))
@@ -187,8 +201,6 @@ func (m *moduleGen) funcValueSym(fn *ssa.Function) string {
 	}
 	m.defined[wsym] = true
 	m.defs.WriteString(b.String())
-	m.constGlobal(csym, "linkonce_odr", true, cStruct(cAddr(wsym)))
-	return csym
 }
 
 // makeClosure allocates a closure object {code, free variables...}.

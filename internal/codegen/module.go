@@ -118,6 +118,17 @@ func (p *Program) generate(pkg *ssa.Package, safe map[string]family, imports *he
 	}
 	m.static.emitObjects()
 	m.keepWriteOnlyGlobals(pkg, names)
+	if imports != nil {
+		for _, fn := range imports.adapters {
+			target := p.symbol(fn)
+			if len(imports.fns) == 0 {
+				m.funcValueWrapper(fn, target)
+			} else {
+				params, ret := m.signature(fn)
+				m.declareRaw(target+"$fv", append(params, tP), ret, "")
+			}
+		}
+	}
 	return m.finish(pkg.Pkg.Path())
 }
 

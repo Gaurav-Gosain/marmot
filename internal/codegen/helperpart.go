@@ -25,6 +25,7 @@ type helperSet struct {
 	typeSeen    map[string]bool
 	fnSeen      map[string]bool
 	unsupported bool
+	adapters    []*ssa.Function // simple function values in an instance part
 }
 
 func newHelperSet() *helperSet {
@@ -83,6 +84,13 @@ func (p *Program) generateHelpers(pkg *ssa.Package, h *helperSet, safe map[strin
 	}
 	for m.drain(); len(m.regionQueue) > 0 || len(m.slotQueue) > 0; m.drain() {
 		m.drainRegions()
+	}
+	for _, fn := range h.adapters {
+		target := m.funcRef(fn)
+		if !m.defined[target+"$fv"] {
+			m.funcValueWrapper(fn, target)
+		}
+		keep = append(keep, target+"$fv")
 	}
 	// Nothing in this module refers to most of what it defines: keep the
 	// linkonce definitions from being dropped as unused (compiler.used, so

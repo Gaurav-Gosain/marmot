@@ -162,7 +162,16 @@ func probe() (ok bool) {
 	g.Fault([]int{1})
 	return
 }
+func catcher() {
+	if recover() != "caught" { panic("bad recover") }
+}
+//go:noinline
+func runCatch(f func()) {
+	defer f()
+	panic("caught")
+}
 func main() {
+	runCatch(catcher)
 	x := 23
 	_ = x
 	a := []record{{key: 4, INIT}, {key: 7, INIT}}
@@ -227,6 +236,16 @@ func main() {
 		if got := len(parts()); got != edit.count {
 			t.Fatalf("edit %d: %d parts, want %d\n%s", i, got, edit.count, log)
 		}
+		if i == 0 {
+			extra, err := os.ReadFile(parts()[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(extra, []byte("llvm.func linkonce_odr @main.less$fv(")) ||
+				bytes.Contains(extra, []byte("main.less$fv.c")) || bytes.Contains(extra, []byte("main.catcher$fv")) {
+				t.Fatal("the instance part must contain only the simple adapter and no closure object")
+			}
+		}
 		if i == 1 && !strings.Contains(log, "compiled 1 of ") {
 			t.Fatalf("the comparator edit recompiled the instances\n%s", log)
 		}
@@ -248,6 +267,13 @@ func main() {
 	if log := buildRun(code, "7", false); !strings.Contains(log, "compiled 0 of ") {
 		t.Fatalf("the batch build missed the optimized part\n%s", log)
 	}
+	// Without an imported instance the adapter must stay in the only module.
+	buildRun(`package main
+func inc(i int) int { return i+1 }
+//go:noinline
+func apply(f func(int) int) int { return f(6) }
+func main() { println(apply(inc)) }
+`, "7", false)
 }
 
 func TestInstancePartLimits(t *testing.T) {

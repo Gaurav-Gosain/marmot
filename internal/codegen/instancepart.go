@@ -37,6 +37,7 @@ func (p *Program) GenerateInstanceParts(pkg *ssa.Package) ([]Module, string, err
 			return []Module{first}, "no imported instances", nil
 		}
 		sort.Slice(h.fns, func(i, j int) bool { return p.symbol(h.fns[i]) < p.symbol(h.fns[j]) })
+		sort.Slice(h.adapters, func(i, j int) bool { return p.symbol(h.adapters[i]) < p.symbol(h.adapters[j]) })
 		if extra, err := p.generateHelpers(pkg, h, nil); err == nil {
 			extra.InstancePart = true
 			return []Module{first, extra}, "separate module", nil
