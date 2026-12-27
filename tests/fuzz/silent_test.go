@@ -267,7 +267,7 @@ if grep -q 'tier1 instance' p.go; then
 	if test -f "../seen-${0##*/}"; then stage=unchanged; fi
 	touch "../seen-${0##*/}"
 fi
-echo "${0##*/} $stage $MARMOT_TIER1" >> ../calls
+echo "${0##*/} $stage $MARMOT_TIER1" >> "$CALLS"
 printf '#!/bin/sh\n' > "$3"
 if [ "${0##*/}" = go ] && [ "$stage" = "$STALE" ]; then echo 'echo changed' >> "$3"; fi
 chmod +x "$3"
@@ -283,12 +283,14 @@ chmod +x "$3"
 		t.Run(stage, func(t *testing.T) {
 			t.Setenv("STALE", stage)
 			root := t.TempDir()
+			record := filepath.Join(root, "calls")
+			t.Setenv("CALLS", record)
 			rn := runner{root: root, work: root, mroot: root, marmot: filepath.Join(dir, "marmot")}
 			c := rn.check(context.Background(), "package main\nfunc main() {}\n", modes)
 			if !c.differs() || c.id.edit != name || c.id.mode != "dev-edit" {
 				t.Fatalf("missed the stale binary: %+v", c)
 			}
-			calls, err := os.ReadFile(filepath.Join(root, "t1", "calls"))
+			calls, err := os.ReadFile(record)
 			if err != nil {
 				t.Fatal(err)
 			}
