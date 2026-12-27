@@ -85,7 +85,7 @@ func B(n int) int { return n+2 }`, 0)
 			}
 			if tc.name == "later-part" {
 				// A and B are separate parts in member order.
-				if _, ok := b.cachedModule(partKey(keys[0], 1)); ok || b.partKeys[0] != "" {
+				if _, ok := b.cachedModule(partKey(keys[0], b.escSum(0), 1)); ok || b.partKeys[0] != "" {
 					t.Error("published the rejected part or its backend key")
 				}
 			}

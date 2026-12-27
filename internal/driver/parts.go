@@ -23,8 +23,11 @@ import (
 // so that their generation and their backend jobs run in parallel. The
 // first part's module is the package's module; the others come after every
 // package's first module. In the MLIR cache, part c of the package with key
-// k has key partKey(k, c), and the first part's text starts with a line
-// "// marmot parts N".
+// k has key partKey(k, esc, c), and the first part's text starts with a line
+// "// marmot parts N". esc is the escHeader hash of the first part (escSum):
+// k does not cover the escape tags, so a build with other tags has other
+// parts under the same k. Without esc in the name, such a build that ended
+// before it wrote its first part left the old first part with a new part.
 //
 //	MARMOT_PART_INSTRS  SSA instructions per part (default 40000; 0: no parts)
 
@@ -64,7 +67,13 @@ func (b *build) partInstrs() int {
 	return 40000
 }
 
-func partKey(k string, c int) string { return fmt.Sprintf("%s-p%d", k, c) }
+func partKey(k, esc string, c int) string {
+	key := fmt.Sprintf("%s-p%d", k, c)
+	if esc != "" {
+		key += "-e" + esc
+	}
+	return key
+}
 
 // A partID names a part: part c (from 1) of the package with index pkg.
 // The instances module (home.go) comes after every part.
@@ -155,7 +164,7 @@ func (b *build) spillPart(i, c int, pm *codegen.Module, cacheable bool, failed *
 		failed.Store(true)
 	}
 	if cacheable && !failed.Load() {
-		if p := b.saveModule(partKey(keys[i], c), "", pm.Text.Segments()); p != "" {
+		if p := b.saveModule(partKey(keys[i], b.escSum(i), c), "", pm.Text.Segments()); p != "" {
 			pm.Spilled(p)
 			return nil
 		}
@@ -181,7 +190,7 @@ func (b *build) registerPart(i, c int, pm *codegen.Module, cacheable bool, faile
 	if filepath.Dir(pm.Path) != b.work {
 		var key string
 		if cacheable {
-			key = b.textKey(i, partKey(keys[i], c))
+			key = b.textKey(i, partKey(keys[i], b.escSum(i), c))
 		}
 		b.addPart(*pm, key, n, partID{i, c})
 		return nil
@@ -302,7 +311,7 @@ func (b *build) cachedParts(k string) (paths []string, esc string, instanceKey s
 		if key != "" {
 			p, ok = b.cachedInstance(key)
 		} else {
-			p, ok = b.cachedModule(partKey(k, c))
+			p, ok = b.cachedModule(partKey(k, esc, c))
 		}
 		if !ok {
 			return nil, "", "", false

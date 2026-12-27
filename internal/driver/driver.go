@@ -725,7 +725,7 @@ func (b *build) run1() (string, error) {
 					b.stream.send(i, paths[0], b.moduleJobKey(i, pkgKeys[i], &mods[i]), pkgs[i].Pkg.Path())
 				}
 				for c, path := range paths[1:] {
-					key := b.textKey(i, partKey(pkgKeys[i], c+1))
+					key := b.textKey(i, partKey(pkgKeys[i], esc, c+1))
 					if instanceKey != "" {
 						key = "" // the backend hashes the pinned text, as on a miss
 					}
