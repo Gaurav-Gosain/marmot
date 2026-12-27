@@ -602,7 +602,7 @@ func (rn *runner) check(ctx context.Context, src string, ms []mode) comparison {
 		ir = rn.runInterp(ctx, dir, file, want)
 	}
 	for _, m := range ms {
-		c := rn.checkMode(ctx, dir, file, m, want)
+		c := rn.checkMode(ctx, dir, file, src, m, want)
 		if c.differs() {
 			return c.inMode(m, ir)
 		}
@@ -623,7 +623,7 @@ func (rn *runner) buildEnv() []string {
 }
 
 // checkMode builds file with marmot in mode m, runs it and compares the run with want.
-func (rn *runner) checkMode(ctx context.Context, dir, file string, m mode, want outcome, extra ...string) comparison {
+func (rn *runner) checkMode(ctx context.Context, dir, file, src string, m mode, want outcome, extra ...string) comparison {
 	exe := filepath.Join(dir, "got")
 	if m.name != "" {
 		exe += "-" + m.name
@@ -638,7 +638,7 @@ func (rn *runner) checkMode(ctx context.Context, dir, file string, m mode, want 
 		return c
 	}
 	got, bad := shContext(ctx, 10*time.Second, dir, append(stressEnv(), extra...), exe)
-	c := runDifference(want, got, bad)
+	c := runDifferenceAt(want, got, bad, src)
 	if c.differs() {
 		c.detail = fmt.Sprintf("%s\n== go run: exit %d\n-- stdout\n%s-- stderr\n%s\n== marmot run: exit %d %s\n-- stdout\n%s-- stderr\n%s",
 			build, want.code, want.stdout, want.stderr, got.code, bad, got.stdout, got.stderr)
@@ -1297,12 +1297,12 @@ func (rn *runner) cause(src string, m mode) string {
 	if bad != "" {
 		return ""
 	}
-	if !rn.checkMode(context.Background(), dir, file, m, want).differs() {
+	if !rn.checkMode(context.Background(), dir, file, src, m, want).differs() {
 		return ""
 	}
 	var off []string
 	for _, s := range defaultOnSwitches() {
-		if !rn.checkMode(context.Background(), dir, file, m, want, s+"=0").differs() {
+		if !rn.checkMode(context.Background(), dir, file, src, m, want, s+"=0").differs() {
 			off = append(off, s)
 		}
 	}
@@ -1311,7 +1311,7 @@ func (rn *runner) cause(src string, m mode) string {
 		c = "cause: " + strings.Join(off, ", ") + " (passes with =0)."
 	}
 	if slices.Contains(m.args, "-release") {
-		if !rn.checkMode(context.Background(), dir, file, mode{"O2", []string{"-O", "2"}}, want).differs() {
+		if !rn.checkMode(context.Background(), dir, file, src, mode{"O2", []string{"-O", "2"}}, want).differs() {
 			c += " The program passes at -O 2."
 		} else {
 			c += " The program also fails at -O 2."

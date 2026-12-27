@@ -40,6 +40,12 @@ func labeledMatch(first, probe comparison) bool {
 	if probe.id.wantLabel == "" && probe.id.gotLabel == "" {
 		return false
 	}
+	for _, pair := range [][2]outcome{{first.want, probe.want}, {first.got, probe.got}} {
+		if pair[0].stdout != marker.ReplaceAllString(pair[1].stdout, "") ||
+			pair[0].stderr != marker.ReplaceAllString(pair[1].stderr, "") {
+			return false
+		}
+	}
 	probe.id.wantLabel, probe.id.gotLabel = "", ""
 	return first.sameFailure(probe)
 }
@@ -64,8 +70,17 @@ func labelPrints(src, stream string) string {
 		add = append(add, insertion{set.File(pos).Offset(pos), 0, text})
 	}
 	for n := range ast.Preorder(file) {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
+		// A marker changes the byte count returned by fmt.Print*.
+		var call *ast.CallExpr
+		switch stmt := n.(type) {
+		case *ast.ExprStmt:
+			call, _ = ast.Unparen(stmt.X).(*ast.CallExpr)
+		case *ast.DeferStmt:
+			call = stmt.Call
+		case *ast.GoStmt:
+			call = stmt.Call
+		}
+		if call == nil {
 			continue
 		}
 		var name string

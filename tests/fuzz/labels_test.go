@@ -57,7 +57,7 @@ func main(){
 
 func TestRaceAccessOrder(t *testing.T) {
 	report := func(a, b string) string {
-		return "==================\nWARNING: DATA RACE\nWrite at 0x1:\n  main." + a + "()\n\nPrevious read at 0x2:\n  main." + b + "()\n"
+		return "==================\nWARNING: DATA RACE\nWrite at 0x1:\n  main." + a + "()\n\nPrevious read at 0x2:\n  main." + b + "()\n==================\n"
 	}
 	a := stderrDiff(report("a", "b"), report("c", "d"))
 	b := stderrDiff(report("b", "a"), report("d", "c"))

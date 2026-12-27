@@ -4,23 +4,26 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
 // A zero identity means that there was no marmot difference. This includes
 // candidates that stock Go could not build or run.
 type failureID struct {
-	mode, side, category string
-	want, got            string
-	field                int
-	wantPanic, gotPanic  string
-	wantCode, gotCode    int
-	wantRace, gotRace    string
-	wantLabel, gotLabel  string
+	mode, side, category  string
+	want, got             string
+	field                 int
+	wantPanic, gotPanic   string
+	wantCode, gotCode     int
+	wantRace, gotRace     string
+	wantOutput, gotOutput string
+	wantLabel, gotLabel   string
 }
 
 type comparison struct {
 	id          failureID
+	want, got   outcome
 	why, detail string // display only
 	shrinkLog   string
 	reproduced  bool
@@ -84,14 +87,22 @@ func buildFailure(b outcome, bad string) comparison {
 }
 
 func runDifference(want, got outcome, bad string) comparison {
+	return runDifferenceAt(want, got, bad, "")
+}
+
+func runDifferenceAt(want, got outcome, bad, src string) comparison {
 	c := compareRun(want, got, bad)
 	if c.differs() {
-		w, wr := raceReport(want.stderr)
-		g, gr := raceReport(got.stderr)
-		if c.id.category == "stderr" && (wr != "" || gr != "") {
+		c.want, c.got = want, got
+		w, wr := raceReport(want.stderr, src)
+		g, gr := raceReport(got.stderr, src)
+		if wr != "" || gr != "" {
 			// Stack addresses, access order and goroutine numbers are
 			// scheduling details, not the failing observation.
-			c.id = outputDifference("stderr", normStderr(w), normStderr(g)).id
+			if c.id.category == "stderr" {
+				c.id = outputDifference("stderr", normStderr(w), normStderr(g)).id
+			}
+			c.id.wantOutput, c.id.gotOutput = w, g
 		}
 		c.id.wantCode, c.id.gotCode = want.code, got.code
 		c.id.wantPanic, c.id.gotPanic = crashText(want), crashText(got)
@@ -138,32 +149,75 @@ func crashText(o outcome) string {
 	return strings.TrimSpace(msg + " " + signal)
 }
 
-// Keep the first user frame of each conflicting access, not the frames
-// that created the goroutines. The accesses can arrive in either order.
-func raceReport(stderr string) (string, string) {
-	before, report, ok := strings.Cut(stderr, "WARNING: DATA RACE\n")
-	if !ok {
-		return stderr, ""
-	}
-	before = strings.TrimSuffix(before, "==================\n")
-	report, _, _ = strings.Cut(report, "\n==================")
-	first, second, _ := strings.Cut(report, "\nPrevious ")
-	frame := func(stack string) string {
-		for line := range strings.SplitSeq(stack, "\n") {
-			if strings.HasPrefix(line, "Goroutine ") {
-				break
-			}
-			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "main.") {
-				if i := strings.LastIndexByte(line, '('); i > 0 {
-					return line[:i]
+var (
+	raceStart    = regexp.MustCompile(`(?m)^==================\nWARNING: DATA RACE\n(?:Atomic )?(?:[Rr]ead|[Ww]rite) at 0x[[:xdigit:]]+[^\n]*:\n`)
+	racePrevious = regexp.MustCompile(`(?m)^Previous (?:atomic )?(?:read|write) at 0x[[:xdigit:]]+[^\n]*:\n`)
+	raceEnd      = regexp.MustCompile(`(?m)^==================(?:\n|$)`)
+	anonymous    = regexp.MustCompile(`\.func[0-9]+(?:\.[0-9]+)*$`)
+	raceLocation = regexp.MustCompile(`(?:^|[/\\])p\.go:([0-9]+)\b`)
+)
+
+// A deletion can renumber closures. Use the actual access line in the
+// single source file that ran. Identical lines remain indistinguishable.
+func raceFrame(stack, src string) string {
+	for stack != "" {
+		line, rest, _ := strings.Cut(stack, "\n")
+		stack = rest
+		if strings.HasPrefix(line, "Goroutine ") {
+			break
+		}
+		line = strings.TrimSpace(line)
+		i := strings.LastIndexByte(line, '(')
+		if i < 0 || !strings.HasPrefix(line, "main.") {
+			continue
+		}
+		name := line[:i]
+		if anonymous.MatchString(name) {
+			loc, _, _ := strings.Cut(rest, "\n")
+			if m := raceLocation.FindStringSubmatch(strings.TrimSpace(loc)); m != nil {
+				n, _ := strconv.Atoi(m[1])
+				lines := strings.Split(src, "\n")
+				if n > 0 && n <= len(lines) {
+					return "closure " + strings.TrimSpace(lines[n-1])
 				}
 			}
 		}
-		return ""
+		return name
 	}
-	a, b := frame(first), frame(second)
-	return before, strings.TrimSpace("race " + min(a, b) + " " + max(a, b))
+	return ""
+}
+
+// Strip complete reports only. Keep surrounding output and identify the
+// first pair of conflicting accesses regardless of scheduling order.
+func raceReport(stderr, src string) (string, string) {
+	var out strings.Builder
+	var id string
+	for {
+		start := raceStart.FindStringIndex(stderr)
+		if start == nil {
+			break
+		}
+		body := stderr[start[1]:]
+		end := raceEnd.FindStringIndex(body)
+		if end == nil {
+			break
+		}
+		prev := racePrevious.FindStringIndex(body[:end[0]])
+		if prev == nil {
+			out.WriteString(stderr[:start[1]])
+			stderr = body
+			continue
+		}
+		if id == "" {
+			a := raceFrame(body[:prev[0]], src)
+			b := raceFrame(body[prev[1]:end[0]], src)
+			id = strings.TrimSpace("race " + min(a, b) + " " + max(a, b))
+		}
+		out.WriteString(stderr[:start[0]])
+		stderr = body[end[1]:]
+	}
+	out.WriteString(stderr)
+	return out.String(), id
 }
 
 func outputDifference(stream, want, got string) comparison {

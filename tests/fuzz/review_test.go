@@ -170,3 +170,56 @@ func TestLabelFallback(t *testing.T) {
 		t.Errorf("expected a logged fallback: %q, %q", got, note)
 	}
 }
+
+func TestProbeStreams(t *testing.T) {
+	const src = `package main
+import "fmt"
+func main() {
+	n, _ := fmt.Println(0)
+	fmt.Println(10+2/n)
+}`
+	copy := labelPrints(src, "stdout")
+	if !strings.Contains(copy, "n, _ := fmt.Println(0)") || !marker.MatchString(copy) {
+		t.Errorf("unexpected labels: %s", copy)
+	}
+	first := stdoutDiff("10\n20\n", "11\n20\n")
+	for _, tc := range []struct{ w, g, we, ge string }{
+		{"10\n20\n", "10\n21\n", "", ""},
+		{"10\n22\n", "11\n20\n", "", ""},
+		{"10\n20\n", "11\n20\n", "extra", ""},
+		{"10\n20\n", "11\n20\n", "", "extra"},
+	} {
+		probe := runDifference(outcome{stdout: "__fuzz1__ " + tc.w, stderr: tc.we}, outcome{stdout: "__fuzz1__ " + tc.g, stderr: tc.ge}, "")
+		if labeledMatch(first, probe) {
+			t.Errorf("accepted changed output %+v", tc)
+		}
+	}
+}
+
+func TestClosureAccess(t *testing.T) {
+	race := func(src, name string, line int) comparison {
+		frame := fmt.Sprintf("  main.main.%s()\n      /work/p.go:%d +0x12\n", name, line)
+		report := "==================\nWARNING: DATA RACE\nWrite at 0x1 by goroutine 7:\n" + frame + "\nPrevious write at 0x1 by goroutine 8:\n" + frame + "==================\n"
+		return runDifferenceAt(outcome{}, outcome{code: 66, stderr: report}, "", src)
+	}
+	const a, b = "run(func(){a++})\n", "run(func(){b++})\n"
+	if race(a+b, "func1", 1).sameFailure(race(b, "func1", 1)) || !race(a+b, "func2", 2).sameFailure(race(b, "func1", 1)) {
+		t.Error("the race must follow the source line when closures move")
+	}
+}
+
+func TestRaceSurroundings(t *testing.T) {
+	const header = "==================\nWARNING: DATA RACE\n"
+	const one = header + "Read at 0x1:\n  main.a()\n"
+	const end = "==================\n"
+	for _, prefix := range []string{"WARNING: DATA RACE\n", header, one + end, one + "Previous write at 0x1:\n  main.b()\n" + end} {
+		a := stderrDiff(prefix+"first\n", prefix+"different\n")
+		if a.sameFailure(stderrDiff(prefix+"second\n", prefix+"different\n")) {
+			t.Errorf("lost output after %q", prefix)
+		}
+	}
+	report := one + "Previous write at 0x1:\n  main.b()\n" + end
+	if runtimeExit("before\n" + report + "after\n").sameFailure(runtimeExit("before\n" + report + "changed\n")) {
+		t.Error("lost ordinary output on exit")
+	}
+}
