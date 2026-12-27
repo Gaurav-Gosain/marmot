@@ -259,7 +259,7 @@ func TestDevEdit(t *testing.T) {
 	}
 	const fake = `#!/bin/sh
 set -eu
-test "$4" = . && test -s go.mod && test "$GOWORK" = off || exit 2
+test "$4" = -buildvcs=false && test "$5" = . && test -s go.mod && test "$GOWORK" = off || exit 2
 stage=before
 if grep -q 'tier1 edit' p.go; then stage=init; fi
 if grep -q 'tier1 instance' p.go; then

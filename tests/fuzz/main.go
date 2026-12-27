@@ -597,8 +597,10 @@ func parseModes(s string) ([]mode, error) {
 	var ms []mode
 	for _, m := range strings.Split(s, ",") {
 		switch m {
-		case "dev", "dev-edit":
+		case "dev":
 			ms = append(ms, mode{m, nil})
+		case "dev-edit":
+			ms = append(ms, mode{m, []string{"-buildvcs=false"}})
 		case "O2":
 			ms = append(ms, mode{m, []string{"-O", "2"}})
 		case "release":
@@ -710,12 +712,16 @@ func (rn *runner) sourceError(err error) comparison {
 
 func (rn *runner) checkSource(ctx context.Context, dir, src string, ms []mode, extra ...string) comparison {
 	file := filepath.Join(dir, "p.go")
-	root, arg := rn.root, file
+	root, args := rn.root, []string{"build", "-o", filepath.Join(dir, "ref")}
 	var env []string
 	if devEditIndex(ms) >= 0 {
-		root, arg = filepath.Join(dir, "src"), "."
+		// The temporary module has no VCS history of its own.
+		root = filepath.Join(dir, "src")
+		args = append(args, "-buildvcs=false", ".")
 		file = filepath.Join(root, "p.go")
 		env = []string{"GOWORK=off"}
+	} else {
+		args = append(args, file)
 	}
 	// Rewriting identical bytes could change the timestamp and mask an
 	// executable cache hit on the unchanged rebuild.
@@ -724,7 +730,7 @@ func (rn *runner) checkSource(ctx context.Context, dir, src string, ms []mode, e
 			return rn.sourceError(err)
 		}
 	}
-	ref, bad := shContext(ctx, 2*time.Minute, root, env, "go", "build", "-o", filepath.Join(dir, "ref"), arg)
+	ref, bad := shContext(ctx, 2*time.Minute, root, env, "go", args...)
 	if ctx.Err() != nil {
 		return comparison{}
 	}
