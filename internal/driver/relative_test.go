@@ -240,3 +240,93 @@ func TestInstancePartMissingFragment(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestInstancePartLinkFragments(t *testing.T) {
+	_, src, write, run := instanceFixture(t)
+	t.Setenv("MARMOT_TIER1", "0")
+	write("go.mod", "module example.org/link\n\ngo 1.24\n")
+	const program = `package main
+import "runtime"
+func main() { probe() }
+//go:noinline
+func probe() {
+	_, file, line, _ := runtime.Caller(0)
+	println(file, line)
+}
+`
+	write("main.go", program)
+	path := filepath.Join(src, "main.go")
+	first, _ := run(".", path+" 6")
+	t.Setenv("TMPDIR", t.TempDir())
+
+	// Remove only a resolved work file, after resolveUserLines has run.
+	var removed string
+	testBeforeLink = func(string) {
+		files, err := filepath.Glob(filepath.Join(os.TempDir(), "marmot-*", "m*.o.pcln"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(data, []byte("\tmain.probe\n")) && bytes.Contains(data, []byte("P\t"+path+"\n")) {
+				if err := os.Remove(file); err != nil {
+					t.Fatal(err)
+				}
+				removed = file
+				return
+			}
+		}
+		t.Fatal("missing resolved probe fragment")
+	}
+	t.Cleanup(func() { testBeforeLink = nil })
+	_, err := build1(first.cfg)
+	testBeforeLink = nil
+	if removed == "" || err == nil || !strings.Contains(err.Error(), removed) || !strings.Contains(err.Error(), "required PC table") {
+		t.Errorf("removed %q before link: %v", removed, err)
+	}
+
+	// Remove it after writeFragList instead. Let the real tool read the list.
+	tool := first.pclnTool()
+	if err := os.Rename(tool, tool+".real"); err != nil {
+		t.Fatal(err)
+	}
+	const drop = `#!/bin/sh
+set -eu
+while IFS= read -r fragment; do
+	if grep -q "^F.*$DROP_SYMBOL$" "$fragment"; then
+		rm "$fragment"
+		echo "$fragment" > "$2.dropped"
+		break
+	fi
+done < "$2"
+exec "$0.real" "$@"
+`
+	if err := os.WriteFile(tool, []byte(drop), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DROP_SYMBOL", "main.probe")
+	if _, err := build1(first.cfg); err == nil || !strings.Contains(err.Error(), ".pcln: cannot read") {
+		t.Errorf("lost listed fragment: %v", err)
+	}
+
+	// A missing optional fragment must not cost probe its lines.
+	t.Setenv("DROP_SYMBOL", "runtime.Caller")
+	b, _ := run(".", path+" 6")
+	if !fileExists(filepath.Join(b.work, "pcln.frags.dropped")) {
+		t.Fatal("did not remove the optional fragment")
+	}
+
+	// The directive excludes this file from relative lines. No package
+	// needs a helper fragment now, so the tool is still best effort.
+	write("main.go", "//line ordinary.go:1\n"+program)
+	t.Setenv("DROP_SYMBOL", "main.probe")
+	var log bytes.Buffer
+	cfg := first.cfg
+	cfg.Stderr = &log
+	if _, err := build1(cfg); err != nil || !strings.Contains(log.String(), ".pcln: cannot read") {
+		t.Errorf("optional fragment: %v\n%s", err, log.String())
+	}
+}

@@ -146,7 +146,8 @@ type build struct {
 	keyBase        string
 	progFlags      string // incremental builds: program flags the module keys assume
 	logMu          sync.Mutex
-	instanceIndex  map[string]int // instance digest -> stable object in parts
+	instanceIndex  map[string]int  // instance digest -> stable object in parts
+	requiredFrags  map[string]bool // objects needed for relative lines through the final link
 	partMu         sync.Mutex
 	parts          []codegen.Module // modules after the first of packages split in parts
 	partKeys       []string
@@ -849,6 +850,7 @@ func (b *build) run1() (string, error) {
 		if err := b.resolveUserLines(objs, bases, required); err != nil {
 			return "", err
 		}
+		b.requiredFrags = required
 	}
 	b.logf("compiled %d objects", len(objs))
 	switch cfg.Emit {

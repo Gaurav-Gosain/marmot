@@ -28,7 +28,7 @@ func (b *build) wantPcln() bool {
 	if b.cross() && (b.crossSysroot() == "" || ldLLD() == "") {
 		return false
 	}
-	return fileExists(b.pclnTool())
+	return len(b.requiredFrags) != 0 || fileExists(b.pclnTool())
 }
 
 // pclnV3 turns on version 3 tables (inlined frames) for every build:
@@ -281,35 +281,56 @@ func (b *build) linkWithFragsELF(objs []string, link func(extra []string, out st
 	if err := link(nil, tmp); err != nil {
 		return err
 	}
-	list, err := b.writeFragList(objs)
-	if err == nil {
-		tbl := filepath.Join(b.work, "pcln.bin")
-		args := append([]string{"-frags", list}, b.pclnVersionArgs()...)
-		dir := filepath.Join(b.work, "dwarf")
-		args = append(args, b.dwarfArgs(dir)...)
-		if err = b.run(b.pclnTool(), append(args, "-binary", tmp, "-o", tbl)...); err == nil {
-			origins := b.cOriginSectionArgs(tmp, b.rtLib("librtcore.a"))
-			b.logf("pcln table added (fragments)")
-			return b.finishELF(tmp, tbl, dir, origins, out)
+	tbl := filepath.Join(b.work, "pcln.bin")
+	dir := filepath.Join(b.work, "dwarf")
+	makeTable := func(frags string) error {
+		list, err := b.writeFragList(frags)
+		if err != nil {
+			return err
 		}
+		args := append([]string{"-frags", list}, b.pclnVersionArgs()...)
+		args = append(args, b.dwarfArgs(dir)...)
+		return b.run(b.pclnTool(), append(args, "-binary", tmp, "-o", tbl)...)
+	}
+	frags := b.fragList(objs)
+	err := makeTable(frags)
+	if err != nil && len(b.requiredFrags) != 0 {
+		// An optional fragment may have vanished after we listed it.
+		// Retry once without it. Never fall back to dropping the table.
+		if now := b.fragList(objs); len(now) < len(frags) {
+			err = makeTable(now)
+		}
+		if err != nil {
+			return fmt.Errorf("cannot build the required PC table: %w. Rebuild with MARMOT_USER_PART=0", err)
+		}
+	}
+	if err == nil {
+		origins := b.cOriginSectionArgs(tmp, b.rtLib("librtcore.a"))
+		b.logf("pcln table added (fragments)")
+		return b.finishELF(tmp, tbl, dir, origins, out)
 	}
 	b.logf("pcln: fragments: %v (no table)", err)
 	return b.run(llvmTool("llvm-objcopy"), elfStrip(), tmp, out)
 }
 
-// writeFragList writes the list of the objects' fragment files.
-func (b *build) writeFragList(objs []string) (string, error) {
+// Always list required fragments. The tool reports the path if it cannot
+// read one, even if the file disappeared after resolveUserLines.
+func (b *build) fragList(objs []string) string {
 	var frags strings.Builder
 	for _, o := range objs {
-		if fileExists(o + ".pcln") {
+		if b.requiredFrags[o] || fileExists(o+".pcln") {
 			frags.WriteString(o + ".pcln\n")
 		}
 	}
-	if frags.Len() == 0 {
+	return frags.String()
+}
+
+func (b *build) writeFragList(frags string) (string, error) {
+	if frags == "" {
 		return "", fmt.Errorf("no fragments")
 	}
 	list := filepath.Join(b.work, "pcln.frags")
-	return list, os.WriteFile(list, []byte(frags.String()), 0o644)
+	return list, os.WriteFile(list, []byte(frags), 0o644)
 }
 
 // sameText reports whether two Mach-O files have their code at the same
@@ -343,7 +364,7 @@ var droppedRe = regexp.MustCompile(`[1-9][0-9]* local symbols dropped`)
 // and 4 KB (an edit changes the table little); if the table does not fit,
 // one more link with the size marmot-pcln asks for.
 func (b *build) linkWithFrags(objs []string, link func(extra []string, out string) error, out string) error {
-	list, err := b.writeFragList(objs)
+	list, err := b.writeFragList(b.fragList(objs))
 	if err != nil {
 		return err
 	}
