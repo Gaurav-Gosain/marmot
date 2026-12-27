@@ -69,6 +69,10 @@ func (m *moduleGen) loc(pos token.Pos) string {
 		m.locName, m.locQuoted = p.Filename, q
 	}
 	key := locKey{m.locQuoted, p.Line, p.Column}
+	if r := m.relative; r != nil && pos >= r.start && pos < r.end && p.Line >= r.line {
+		key.file = strconv.Quote(r.id)
+		key.line -= r.line - 1
+	}
 	n, ok := m.locs[key]
 	if !ok {
 		if m.locs == nil {

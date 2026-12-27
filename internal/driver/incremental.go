@@ -131,7 +131,18 @@ func (b *build) checkProgFlags(lp *loader.Program) (keepExported, reflectCall bo
 	return ke, rc
 }
 
-// moduleCached reports whether the module of p is in the MLIR cache.
+// A main module package can also be an external dependency in a build
+// sharing the cache. The PC tool can be absent in one of those builds.
+func (b *build) userPartKey(p *packages.Package, k string) string {
+	if mainModule(p) && os.Getenv("MARMOT_USER_PART") == "1" && b.instancePart() {
+		if b.relativeLines() {
+			return k + "-user-rel"
+		}
+		return k + "-user"
+	}
+	return k
+}
+
 // moduleCached reports whether the module of p, whose loader ModBase is
 // base, is in the MLIR cache.
 func (b *build) moduleCached(p *packages.Package, base string) bool {
@@ -142,6 +153,7 @@ func (b *build) moduleCached(p *packages.Package, base string) bool {
 	if apiKeys {
 		k = b.moduleKey(base)
 	}
+	k = b.userPartKey(p, k)
 	return rootdir.Use(b.cfg.Root, filepath.Join(b.cfg.Root, "build", "cache", "mlir", k+".mlir"))
 }
 

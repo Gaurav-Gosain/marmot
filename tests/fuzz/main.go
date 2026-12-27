@@ -682,11 +682,42 @@ func (rn *runner) checkVersions(ctx context.Context, dir, src string, ms []mode,
 	}
 	edited := src + "\nfunc init() { println(\"tier1 edit\") }\n"
 	final := instanceEdit(edited)
-	for _, step := range []struct{ name, src string }{
-		{"init edit", edited},
-		{"instance edit", final},
-		{"unchanged rebuild", final},
-	} {
+	type version struct{ name, src, helper string }
+	steps := []version{{"init edit", edited, ""}, {"instance edit", final, ""}}
+	if os.Getenv("MARMOT_USER_PART") == "1" {
+		// Add the library after the first build. Other modes in a mixed
+		// run still use the single source file outside the module.
+		const use = `package main
+import "example.org/fuzz/helper"
+func init() { println("tier1 helper", helper.Run(9)) }
+`
+		const helper = `package helper
+import "runtime"
+func Run(x int) int { return value(x) }
+//go:noinline
+func value(x int) int {
+	_, _, line, _ := runtime.Caller(0)
+	return x + line
+}
+`
+		if err := os.MkdirAll(filepath.Join(pkg, "helper"), 0755); err != nil {
+			return rn.sourceError(err)
+		}
+		if err := os.WriteFile(filepath.Join(pkg, "use.go"), []byte(use), 0644); err != nil {
+			return rn.sourceError(err)
+		}
+		steps[0].helper = helper
+		changed := strings.Replace(helper, "x + line", "x - line", 1)
+		final = "\n" + final
+		steps = append(steps, version{"helper edit", steps[1].src, changed}, version{"line edit", final, "\n" + changed})
+	}
+	steps = append(steps, version{"unchanged rebuild", final, ""})
+	for _, step := range steps {
+		if step.helper != "" {
+			if err := os.WriteFile(filepath.Join(pkg, "helper", "helper.go"), []byte(step.helper), 0644); err != nil {
+				return rn.sourceError(err)
+			}
+		}
 		next := rn.checkSource(ctx, dir, step.src, ms[i:i+1], extra...)
 		if next.differs() {
 			next.id.edit = step.name

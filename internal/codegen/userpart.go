@@ -2,6 +2,7 @@ package codegen
 
 import (
 	"go/token"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -50,5 +51,38 @@ func (p *Program) stableUsers(pkg *ssa.Package) map[*ssa.Function]bool {
 			}
 		}
 	}
+	// Keep a small arithmetic leaf beside its only direct callers. Tier
+	// zero can then still inline it and fold branches on its result.
+	for _, root := range roots {
+		for _, block := range root.Blocks {
+			for _, inst := range block.Instrs {
+				if call, ok := inst.(*ssa.Call); ok {
+					fn := call.Call.StaticCallee()
+					if users[fn] && p.arithmeticLeaf(fn) && !slices.ContainsFunc(callers[fn], func(c *ssa.Function) bool { return users[c] }) {
+						delete(users, fn)
+					}
+				}
+			}
+		}
+	}
 	return users
+}
+
+// A conservative subset of the candidates for tier zero leaf inlining.
+func (p *Program) arithmeticLeaf(fn *ssa.Function) bool {
+	if p.pragmas[fn]&pragmaNoinline != 0 || len(fn.Blocks) != 1 {
+		return false
+	}
+	n := 0
+	for _, inst := range fn.Blocks[0].Instrs {
+		switch inst.(type) {
+		case *ssa.DebugRef:
+			continue
+		case *ssa.Return, *ssa.BinOp, *ssa.Convert, *ssa.ChangeType:
+			n++
+		default:
+			return false
+		}
+	}
+	return n <= 24
 }

@@ -252,6 +252,7 @@ func TestSaveSeedSkipsPartialFailures(t *testing.T) {
 // The second compiler deliberately returns its first binary. The edit
 // must be visible to the reference run and survive in the failure ID.
 func TestDevEdit(t *testing.T) {
+	t.Setenv("MARMOT_USER_PART", "0")
 	dir := t.TempDir()
 	modes, err := parseModes("dev-edit")
 	if err != nil {
@@ -264,8 +265,12 @@ stage=before
 if grep -q 'tier1 edit' p.go; then stage=init; fi
 if grep -q 'tier1 instance' p.go; then
 	stage=instance
-	if test -f "../seen-${0##*/}"; then stage=unchanged; fi
-	touch "../seen-${0##*/}"
+	if test -f helper/helper.go && grep -q 'x - line' helper/helper.go; then
+		stage=helper
+		if test -z "$(head -1 helper/helper.go)" && test -z "$(head -1 p.go)"; then stage=line; fi
+	fi
+	if test -f "../seen-${0##*/}-$stage"; then stage=unchanged; fi
+	touch "../seen-${0##*/}-$stage"
 fi
 echo "${0##*/} $stage $MARMOT_TIER1" >> "$CALLS"
 printf '#!/bin/sh\n' > "$3"
@@ -279,8 +284,13 @@ chmod +x "$3"
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("MARMOT_TIER1", "0")
-	for stage, name := range map[string]string{"init": "init edit", "instance": "instance edit", "unchanged": "unchanged rebuild"} {
+	for stage, name := range map[string]string{"init": "init edit", "instance": "instance edit", "unchanged": "unchanged rebuild", "helper": "helper edit", "line": "line edit"} {
 		t.Run(stage, func(t *testing.T) {
+			versions := []string{"before", "init", "instance", "unchanged"}
+			if stage == "helper" || stage == "line" {
+				t.Setenv("MARMOT_USER_PART", "1")
+				versions = []string{"before", "init", "instance", "helper", "line", "unchanged"}
+			}
 			t.Setenv("STALE", stage)
 			root := t.TempDir()
 			record := filepath.Join(root, "calls")
@@ -295,7 +305,7 @@ chmod +x "$3"
 				t.Fatal(err)
 			}
 			var want string
-			for _, version := range []string{"before", "init", "instance", "unchanged"} {
+			for _, version := range versions {
 				want += "go " + version + " 0\nmarmot " + version + " sync\n"
 				if version == stage {
 					break

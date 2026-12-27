@@ -25,6 +25,7 @@ type helperSet struct {
 	typeSeen    map[string]bool
 	fnSeen      map[string]bool
 	unsupported bool
+	bases       map[string]LineBase
 	users       map[*ssa.Function]bool // strong definitions owned by the stable module
 	adapters    []*ssa.Function        // simple function values in an instance part
 }
@@ -77,9 +78,10 @@ func (p *Program) generateHelpers(pkg *ssa.Package, h *helperSet, safe map[strin
 	m.laterPart = true // the first part defines the package's own descriptors
 	m.static = &staticInit{}
 	if len(h.users) != 0 {
+		files := p.relativeFiles(pkg)
 		for _, fn := range p.byPkg[pkg] {
 			if h.users[fn] {
-				m.function(fn, false)
+				m.userFunction(fn, files, h)
 			}
 		}
 	}

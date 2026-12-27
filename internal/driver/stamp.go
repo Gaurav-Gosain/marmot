@@ -1,7 +1,6 @@
 package driver
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -289,6 +288,7 @@ func (b *build) packageKeys(lp *loader.Program, cg *codegen.Program, pkgs []*ssa
 			} else {
 				out[i] = b.moduleKeyFromSource(p)
 			}
+			out[i] = b.userPartKey(p, out[i])
 			continue
 		}
 		h := sha256.New()
@@ -431,16 +431,8 @@ func (b *build) saveModule(k, esc string, segs [][]byte) string {
 	}
 	p := filepath.Join(dir, k+".mlir")
 	var head []byte
-	if len(segs) > 0 && bytes.HasPrefix(segs[0], []byte(partsHeader)) {
-		// The parts line stays first (cachedParts reads it). spillParts
-		// puts it in a piece of its own, first.
-		if n := bytes.IndexByte(segs[0], '\n') + 1; n > 0 {
-			head = segs[0][:n]
-			segs = append([][]byte{segs[0][n:]}, segs[1:]...)
-		}
-	}
 	if esc != "" {
-		head = append([]byte(escHeader+esc+"\n"), head...)
+		head = []byte(escHeader + esc + "\n")
 	}
 	ck, err := writeModuleFileChecked(p, head, segs)
 	if err != nil {

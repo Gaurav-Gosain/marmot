@@ -201,6 +201,7 @@ func main() {
 	t.Setenv("TMPDIR", t.TempDir())
 	exe := filepath.Join(root, "prog")
 	pattern := "."
+	trim := false
 	buildRun := func(code, want string, fault bool) string {
 		t.Helper()
 		if old, err := os.ReadFile(filepath.Join(src, "main.go")); err != nil || string(old) != code {
@@ -208,13 +209,16 @@ func main() {
 		}
 		var log bytes.Buffer
 		cfg := Config{Root: root, Dir: src, Output: exe, OptLevel: "2", Emit: "exe", GC: "precise", Dialect: "llvm",
-			Patterns: []string{pattern}, Stderr: &log, Verbose: true, Work: true}
+			Patterns: []string{pattern}, Stderr: &log, Verbose: true, Work: true, TrimPath: trim}
 		if _, err := Build(cfg); err != nil {
 			t.Fatalf("%v\n%s", err, log.String())
 		}
 		out, err := exec.Command(exe).CombinedOutput()
 		if fault {
-			if err == nil || !bytes.Contains(out, []byte("g.go:13")) {
+			if want == "" {
+				want = "g.go:13"
+			}
+			if err == nil || !bytes.Contains(out, []byte(want)) {
 				t.Fatalf("missing fault line: %v\n%s", err, out)
 			}
 		} else if err != nil || strings.TrimSpace(string(out)) != want {
@@ -302,6 +306,7 @@ func main() { println(apply(inc)) }
 	pattern = "."
 	const entry = `package main
 import "example.com/edit/lib"
+//go:noinline
 func check(x int) int { return x*2 }
 func main() { println(check(lib.Run(3))) }
 `
@@ -348,6 +353,36 @@ func even(x int) int {
 	check(edited, "18", 4)
 	buildRun(code, "7", false)
 	buildRun(strings.Replace(code, "println(r.key)", "g.Fault([]int{1})", 1), "", true)
+
+	if runtime.GOOS != "linux" {
+		return
+	}
+	trim = true
+	t.Setenv("MARMOT_DWARF", "raw")
+	const probe = `package main
+import "runtime"
+func main() {
+	probe(false)
+}
+//go:noinline
+func probe(fail bool) {
+	_, file, line, _ := runtime.Caller(0)
+	println(file, line)
+	if fail { panic("fault") }
+}
+`
+	before = len(parts())
+	check(probe, "example.com/edit/main.go 8", 1)
+	checkUserDWARF(t, exe, "example.com/edit/main.go", 8)
+	check("\n"+probe, "example.com/edit/main.go 9", 1)
+	shifted := strings.Replace("\n"+probe, "probe(false)", "\n	probe(false)", 1)
+	check(shifted, "example.com/edit/main.go 10", 1)
+	check(shifted, "example.com/edit/main.go 10", 1)
+	checkUserDWARF(t, exe, "example.com/edit/main.go", 10)
+	buildRun(strings.Replace(shifted, "probe(false)", "probe(true)", 1), "example.com/edit/main.go:12", true)
+	if got := len(parts()) - before; got != 1 {
+		t.Fatalf("a line shift created %d parts", got)
+	}
 }
 
 func TestInstancePartLimits(t *testing.T) {

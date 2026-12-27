@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/Gaurav-Gosain/marmot/internal/codegen"
 	"github.com/Gaurav-Gosain/marmot/internal/rootdir"
 )
 
@@ -135,6 +136,22 @@ func (t *segText) structEnd(k, i int) int {
 // types aliased (aliasTypes) to w, without joining the pieces or building the
 // result in memory: on tuios the copies were 1.7 GB of the driver's allocation.
 func writeAliasSegs(w io.Writer, segs [][]byte) error {
+	// Keep the cache headers ahead of the aliases, in the cache and in
+	// work files. Each Prepend supplies one header in its own segment.
+	for len(segs) > 0 && (bytes.HasPrefix(segs[0], []byte(partsHeader)) || bytes.HasPrefix(segs[0], []byte(codegen.LineBasesHeader))) {
+		n := bytes.IndexByte(segs[0], '\n') + 1
+		if n == 0 {
+			break
+		}
+		if _, err := w.Write(segs[0][:n]); err != nil {
+			return err
+		}
+		if n < len(segs[0]) {
+			segs = append([][]byte{segs[0][n:]}, segs[1:]...)
+			break
+		}
+		segs = segs[1:]
+	}
 	t := newSegText(segs)
 	if os.Getenv("MARMOT_NO_TYPEALIAS") != "" {
 		return t.writeRange(w, 0, t.n)

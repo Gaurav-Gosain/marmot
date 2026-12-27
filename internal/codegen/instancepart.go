@@ -1,6 +1,7 @@
 package codegen
 
 import (
+	"encoding/json"
 	"sort"
 
 	"golang.org/x/tools/go/ssa"
@@ -43,6 +44,13 @@ func (p *Program) GenerateInstanceParts(pkg *ssa.Package, users bool) ([]Module,
 		sort.Slice(h.fns, func(i, j int) bool { return p.symbol(h.fns[i]) < p.symbol(h.fns[j]) })
 		sort.Slice(h.adapters, func(i, j int) bool { return p.symbol(h.adapters[i]) < p.symbol(h.adapters[j]) })
 		if extra, err := p.generateHelpers(pkg, h, nil); err == nil {
+			if len(h.bases) != 0 {
+				bases, err := json.Marshal(h.bases)
+				if err != nil {
+					return nil, "", err
+				}
+				first.Text.Prepend(LineBasesHeader + string(bases) + "\n")
+			}
 			extra.InstancePart = true
 			return []Module{first, extra}, "separate module", nil
 		}

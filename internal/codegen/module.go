@@ -50,6 +50,7 @@ type moduleGen struct {
 	locLast      token.Pos         // the last position looked up and its suffix
 	locLastRef   string
 	locDefs      textBuf
+	relative     *relativeLoc
 	decls        map[string]string
 	defined      map[string]bool
 	queue        []*ssa.Function

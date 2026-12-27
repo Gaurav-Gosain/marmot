@@ -46,7 +46,8 @@ type Options struct {
 	// LineLocs: op locations carry the line only (column 1), for optimized
 	// builds (locs.go). Tracebacks and DWARF line tables use lines; distinct
 	// columns only add location aliases and DILocations.
-	LineLocs bool
+	LineLocs      bool
+	RelativeLines bool // resolve user helper locations at the ELF fragment link
 	// NoptrSections puts package variables without pointers in sections the
 	// collector does not scan (noptr.go).
 	NoptrSections bool
