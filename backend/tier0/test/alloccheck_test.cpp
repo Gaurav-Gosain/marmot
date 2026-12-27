@@ -140,6 +140,16 @@ void byteBranch() {
   e.fault("byteIndex", 1, index, "Location also required", [&](Alloc &a) { a.loc[index] = a.loc[base]; });
 }
 
+void memoryAdd() {
+  Example e;
+  e.regs.gpr.caller = {6, 7, 8};
+  VId p = e.param(), x = e.param(), i = e.param();
+  e.emit(Op::MemAdd, p, x, i).aux = 8;
+  e.ret({});
+  e.run();
+  e.fault("addIndex", 0, i, "Location also required", [&](Alloc &a) { a.loc[i] = a.loc[x]; });
+}
+
 void memoryArithmetic() {
   for (Op op : {Op::MulMem, Op::FAddMem, Op::FMulMem}) {
     Example e;
@@ -314,6 +324,7 @@ int main() {
   subtraction();
   arithmetic();
   byteBranch();
+  memoryAdd();
   memoryArithmetic();
   floatTies();
   calls();

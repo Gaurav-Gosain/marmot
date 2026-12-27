@@ -607,7 +607,7 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
       if (in.dead) continue;
       switch (in.op) {
       case Op::Frame: case Op::Zero: case Op::Copy8: break;  // a (and b) are addresses
-      case Op::Load: case Op::Store: mark(in.b); mark(in.c); break;  // a is the address
+      case Op::Load: case Op::Store: case Op::MemAdd: mark(in.b); mark(in.c); break;  // a is the address
       case Op::MemCall: mark(in.c); if (in.aux == 1) mark(in.b); break;
       case Op::Add:
         if (derivedAdd(in) >= 0) break;  // a derived address: its uses are checked instead

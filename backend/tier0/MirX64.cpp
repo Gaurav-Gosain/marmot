@@ -1525,6 +1525,23 @@ void Emitter::emit(uint32_t i) {
     finG(in.dst, d);
     return;
   }
+  case Op::MemAdd: {
+    auto [base, off] = addrOf(in.a, in.imm, S1);
+    uint64_t bits;
+    bool imm = konst(in.b, bits) && (in.w == 32 || int64_t(bits) == int32_t(bits));
+    unsigned r = imm ? 0 : gp(in.b, S0);
+    if (in.c != None) a.index(gp(in.c, S2), unsigned(in.imm2));
+    if (imm) {
+      bool small = int32_t(bits) == int8_t(bits);
+      a.rm(in.w == 64, {uint8_t(small ? 0x83 : 0x81)}, 0, base, d32(off));
+      if (small) a.u8(uint8_t(bits));
+      else a.u32(uint32_t(bits));
+    } else {
+      a.rm(in.w == 64, {0x01}, r, base, d32(off));
+    }
+    a.noIndex();
+    return;
+  }
   case Op::Store: {
     unsigned size = in.aux;
     auto [base, off] = addrOf(in.a, in.imm, S1);

@@ -311,6 +311,7 @@ t_abi() {
 for t in intrinsics wide ext card cse; do run $t t_basic $t; done
 run foldload t_memory foldload FOLDLOAD '(mul|fadd|fmul)mem[.]' 3
 run cmpbyte t_memory cmpbyte CMPBYTE 'cmpbyte[.]' 2
+run memadd t_memory memadd MEMADD 'memadd[.]' 2
 run access t_access
 run cmp32 t_cmp32
 run sat t_sat

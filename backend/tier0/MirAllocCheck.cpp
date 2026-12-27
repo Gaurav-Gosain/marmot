@@ -201,6 +201,9 @@ class Checker {
         fail(in.dst, "Invalid fused comparison");
       return;
     }
+    if (in.op == Op::MemAdd && (!abi.x64 || in.dst != None || in.a == None || in.b == None ||
+                                in.flags || (in.w != 32 && in.w != 64) || in.aux * 8 != in.w))
+      fail(in.a, "Invalid memory add");
     if (in.op == Op::Const || in.op == Op::Frame) {
       if (a.loc[in.dst].k != Loc::Remat || f.vals[in.dst].def != pc ||
           (in.op == Op::Frame && in.aux >= f.objs.size()))
