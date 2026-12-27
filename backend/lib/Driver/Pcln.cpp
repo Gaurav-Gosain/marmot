@@ -817,10 +817,21 @@ std::string encode(Table &t, uint64_t base, uint32_t quantum, unsigned version,
   std::vector<uint32_t> fileUses(t.files.size()), fileOrder(t.files.size()), fileNo(t.files.size());
   llvm::StringMap<uint32_t> nameUses;
   std::vector<llvm::StringMapEntry<uint32_t> *> names;
+  // Count the same transitions that the line table encodes. Two different
+  // file IDs can resolve to one location. Keep every original row for the
+  // parent lookup below: equal locations can belong to different inline nodes.
+  auto forEachChange = [](const auto &rows, auto visit) {
+    for (size_t i = 0; i < rows.size(); ++i)
+      if (!i || std::get<1>(rows[i - 1]) != std::get<1>(rows[i]) ||
+          std::get<2>(rows[i - 1]) != std::get<2>(rows[i]))
+        visit(rows[i]);
+  };
   for (auto &[lo, f] : t.funcs) {
-    for (auto &r : f.rows)
+    std::stable_sort(f.rows.begin(), f.rows.end());
+    forEachChange(f.rows, [&](const auto &r) {
       if (std::get<2>(r) < fileUses.size())
         ++fileUses[std::get<2>(r)];
+    });
     if (version < 3)
       continue;
     for (const Inline &in : f.inl) {
@@ -851,7 +862,6 @@ std::string encode(Table &t, uint64_t base, uint32_t quantum, unsigned version,
   uint64_t textEnd = 0;
   uint32_t ninl = 0, funcIndex = 0;
   for (auto &[lo, f] : t.funcs) {
-    std::stable_sort(f.rows.begin(), f.rows.end());
     // Inline tree (version 3): nodes, then pc ranges mapped to the innermost
     // node that covers them.
     if (version >= 3 && !f.inl.empty()) {
@@ -941,10 +951,7 @@ std::string encode(Table &t, uint64_t base, uint32_t quantum, unsigned version,
     // Only rows that change the line or the file (DWARF also has rows for
     // columns and statement flags).
     std::vector<std::tuple<uint64_t, uint32_t, uint32_t>> rows;
-    for (auto &r : f.rows)
-      if (rows.empty() || std::get<1>(rows.back()) != std::get<1>(r) ||
-          std::get<2>(rows.back()) != std::get<2>(r))
-        rows.push_back(r);
+    forEachChange(f.rows, [&](const auto &r) { rows.push_back(r); });
     uint32_t lineOff = lines.size();
     uint32_t entryLine = rows.empty() ? 0 : std::get<1>(rows.front());
     uint32_t entryFile = rows.empty() ? 0 : std::get<2>(rows.front());
