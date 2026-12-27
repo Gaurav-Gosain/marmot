@@ -53,7 +53,7 @@ func (f *funcGen) statementRanges() [][2]token.Pos {
 }
 
 // schedule returns b's instructions in evaluation order.
-func (f *funcGen) schedule(b *ssa.BasicBlock, ranges [][2]token.Pos) []ssa.Instruction {
+func (f *funcGen) schedule(b *ssa.BasicBlock, ranges [][2]token.Pos, exit ssa.Instruction) []ssa.Instruction {
 	s := &evalSched{f: f, b: b, done: map[ssa.Instruction]bool{}, pending: map[ssa.Instruction]bool{}}
 	s.reset()
 	var cur [2]token.Pos
@@ -62,6 +62,9 @@ func (f *funcGen) schedule(b *ssa.BasicBlock, ranges [][2]token.Pos) []ssa.Instr
 		inBlock[x] = true
 	}
 	for _, x := range b.Instrs {
+		if x == exit {
+			s.flush() // finish return expressions before deferred calls
+		}
 		if _, phi := x.(*ssa.Phi); phi {
 			s.emit(x)
 			continue

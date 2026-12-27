@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Gaurav-Gosain/marmot/internal/mlir"
+	"github.com/Gaurav-Gosain/marmot/internal/ssadefer"
 	"github.com/Gaurav-Gosain/marmot/verify/ssacheck"
 	"golang.org/x/tools/go/ssa"
 )
@@ -52,76 +53,75 @@ type funcGen struct {
 	lastPos token.Pos // last valid curPos (locations)
 	blkName map[*ssa.BasicBlock]string
 
-	frame             string // _deferframe address, "" if none
-	noinlineCalls     bool   // mark calls no_inline (defer thunks)
-	curBlock          *ssa.BasicBlock
-	statSym           string                          // the function's symbol, for MARMOT_SSASTATS (ssastats.go)
-	nilDone           map[ssa.Value][]*ssa.BasicBlock // blocks where a value was nil checked (nilCheckOf)
-	fvValue           map[ssa.Value]bool              // free variables captured by value
-	open              *openDefers                     // open-coded defers, nil if not used
-	stackOK           map[ssa.Value]bool
-	bigTemps          []string                          // copies made by tempFor (MARMOT_PASSCHECK=bigval)
-	bigReads          []*ssa.UnOp                       // big-value loads read in place (bigread.go; MARMOT_PASSCHECK=bigval)
-	inPlace           map[ssa.Value]bool                // big values that point into memory read in place, with their big elements and fields
-	frameDefers       []*ssa.Defer                      // defers whose record is in this frame (MARMOT_PASSCHECK=escape)
-	frameBufs         []ssa.Value                       // conversions and makes with a frame buffer (stackconv.go)
-	roConvs           []*ssa.Convert                    // []byte(s) conversions that alias the string (readOnlyBytes)
-	region            string                            // region clone: the rt_region parameter
-	ctorSlot          string                            // slot clone (ctorslot.go): the slot parameter
-	ctorSites         map[ssa.Value]bool                // slot clone: the instructions that build the object in the slot
-	regionCalls       map[ssa.Instruction]*regionPlan   // calls that use a region clone
-	regionFree        map[ssa.Instruction][]*regionPlan // free these regions after the instruction
-	frameCalls        map[ssa.Instruction]bool          // calls that allocate into the frame region
-	frameArg          map[ssa.Instruction]int           // frame region calls: the argument that points into the frame (MARMOT_PASSCHECK=escape)
-	frameSlot         string                            // holds the frame region (nil until first use)         // heap Allocs and closures that live in the frame
-	reuseAppend       map[ssa.Instruction]bool          // appends whose old array can be freed on growth
-	appendStack       map[ssa.Instruction]string        // appends with a frame buffer (appendstack.go)
-	stackNow          string                            // the frame buffer of the append being emitted
-	reuseNow          bool
-	appendElems       map[*ssa.Slice][]ssa.Value // append(s, a, b): elements by varargs slice
-	litCopy           map[*ssa.Alloc]string      // constant literal objects: their image (litcopy.go)
-	curInstr          ssa.Instruction            // the instruction being emitted (tempFor)
-	addr0             map[string]bool            // values that are addresses in address space 0 (gcptr.go)
-	slot0             map[string]bool            // the stack slots among them
-	slotCast          map[string]string          // stack slot -> its cast to a GC pointer
-	stack0            map[string]bool            // stack slots and addresses computed from them (wb.go)
-	fresh             map[string]bool            // objects allocated since the last call in this block, and their parts (wb.go)
-	allocd            map[string]bool            // values that are an allocation result, for the whole function (wb.go)
-	wbFlag            string                     // the marking flag loaded since the last call in this block (wb.go)
-	cardBase          string                     // the card table, loaded in the entry block (wb.go)
-	cardSkip          bool                       // the value being stored points at no heap object (wb.go)
-	noCard            string                     // with cards: the rooted type of the value being stored, tagged on its store (go.nocard)
-	callTag           string                     // an attribute for the next directCall (go.copytype of a slicecopy)
-	cardDone          map[string]bool            // small objects whose card was marked since the last call (wb.go)
-	cardRoot          string                     // the small object the store being emitted writes into, or "" (wb.go)
-	mapLits           map[*ssa.MapUpdate]*mapLit // constant map literals: the loop at their last update (maplit.go)
-	mapLitChecks      []ssacheck.MapLit          // the folded map literals, for the checker (maplit.go)
-	appendMake        map[*ssa.MakeSlice]bool    // append(s, make([]T, n)...): no temporary
-	appendMakeChecks  []ssacheck.AppendMake      // the fused appends of make, for the checker (memory.go)
-	skipInstr         map[ssa.Instruction]bool   // instructions folded into others
-	forceUnsafe       bool                       // the access goes through a locally punned pointer
-	implicitRunDefers bool
-	curArgs           []ssa.Value                           // SSA arguments of a call being expanded as an intrinsic
-	gpuKernel         *gpuKernel                            // the kernel func being emitted in a -gpu build (gpukernel.go)
-	unroll            map[*ssa.BasicBlock]int               // //marmot:unroll counts of the back-edge blocks (unroll.go)
-	volatile          map[ssa.Value]bool                    // stack slots that live across setjmp
-	sunk              map[ssa.Instruction]bool              // loads moved after calls (evalorder.go)
-	sinkBefore        map[ssa.Instruction][]ssa.Instruction // emit these sunk loads before the instruction
-	sunkDone          map[ssa.Instruction]bool
-	wrapOld           string                         // recoverWrapEnter result (recoverwrap.go)
-	deferThunk        bool                           // emitting a defer thunk: a builtin call here is the deferred call itself
-	recoverTok        string                         // wasm: 1 when the function was called directly by a deferred call, else 2 (wasmRecoverToken)
-	wrapClaim         string                         // wasm: in a compiler wrapper, i1 true when the deferred call invoked it (wasmClaim)
-	selfSym           string                         // a defer thunk's or open defer runner's own symbol (wasm recover token)
-	shared            bool                           // emitted with linkonce_odr linkage (a shared function), and so are its helpers
-	helperSeq         *int                           // helpers made so far for this function and its helpers (helperSym)
-	nItabCache        int                            // itab cache sites made so far for this function (itabcache.go)
-	constOperands     bool                           // the binary op being emitted has two constant operands
-	fuseLookup        map[*ssa.Lookup]*ssa.MapUpdate // map read-modify-write pairs (mapfuse.go)
-	fuseSlot          map[*ssa.MapUpdate]string
-	mapFuseChecks     []ssacheck.MapFuse // the fused pairs, for the checker (mapfuse.go)
-	fmDone            bool               // fmText is computed (fastmathAttr)
-	fmText            string             // the fast-math attribute of float operations, or ""
+	frame            string // _deferframe address, "" if none
+	noinlineCalls    bool   // mark calls no_inline (defer thunks)
+	curBlock         *ssa.BasicBlock
+	statSym          string                          // the function's symbol, for MARMOT_SSASTATS (ssastats.go)
+	nilDone          map[ssa.Value][]*ssa.BasicBlock // blocks where a value was nil checked (nilCheckOf)
+	fvValue          map[ssa.Value]bool              // free variables captured by value
+	open             *openDefers                     // open-coded defers, nil if not used
+	stackOK          map[ssa.Value]bool
+	bigTemps         []string                          // copies made by tempFor (MARMOT_PASSCHECK=bigval)
+	bigReads         []*ssa.UnOp                       // big-value loads read in place (bigread.go; MARMOT_PASSCHECK=bigval)
+	inPlace          map[ssa.Value]bool                // big values that point into memory read in place, with their big elements and fields
+	frameDefers      []*ssa.Defer                      // defers whose record is in this frame (MARMOT_PASSCHECK=escape)
+	frameBufs        []ssa.Value                       // conversions and makes with a frame buffer (stackconv.go)
+	roConvs          []*ssa.Convert                    // []byte(s) conversions that alias the string (readOnlyBytes)
+	region           string                            // region clone: the rt_region parameter
+	ctorSlot         string                            // slot clone (ctorslot.go): the slot parameter
+	ctorSites        map[ssa.Value]bool                // slot clone: the instructions that build the object in the slot
+	regionCalls      map[ssa.Instruction]*regionPlan   // calls that use a region clone
+	regionFree       map[ssa.Instruction][]*regionPlan // free these regions after the instruction
+	frameCalls       map[ssa.Instruction]bool          // calls that allocate into the frame region
+	frameArg         map[ssa.Instruction]int           // frame region calls: the argument that points into the frame (MARMOT_PASSCHECK=escape)
+	frameSlot        string                            // holds the frame region (nil until first use)         // heap Allocs and closures that live in the frame
+	reuseAppend      map[ssa.Instruction]bool          // appends whose old array can be freed on growth
+	appendStack      map[ssa.Instruction]string        // appends with a frame buffer (appendstack.go)
+	stackNow         string                            // the frame buffer of the append being emitted
+	reuseNow         bool
+	appendElems      map[*ssa.Slice][]ssa.Value            // append(s, a, b): elements by varargs slice
+	litCopy          map[*ssa.Alloc]string                 // constant literal objects: their image (litcopy.go)
+	curInstr         ssa.Instruction                       // the instruction being emitted (tempFor)
+	addr0            map[string]bool                       // values that are addresses in address space 0 (gcptr.go)
+	slot0            map[string]bool                       // the stack slots among them
+	slotCast         map[string]string                     // stack slot -> its cast to a GC pointer
+	stack0           map[string]bool                       // stack slots and addresses computed from them (wb.go)
+	fresh            map[string]bool                       // objects allocated since the last call in this block, and their parts (wb.go)
+	allocd           map[string]bool                       // values that are an allocation result, for the whole function (wb.go)
+	wbFlag           string                                // the marking flag loaded since the last call in this block (wb.go)
+	cardBase         string                                // the card table, loaded in the entry block (wb.go)
+	cardSkip         bool                                  // the value being stored points at no heap object (wb.go)
+	noCard           string                                // with cards: the rooted type of the value being stored, tagged on its store (go.nocard)
+	callTag          string                                // an attribute for the next directCall (go.copytype of a slicecopy)
+	cardDone         map[string]bool                       // small objects whose card was marked since the last call (wb.go)
+	cardRoot         string                                // the small object the store being emitted writes into, or "" (wb.go)
+	mapLits          map[*ssa.MapUpdate]*mapLit            // constant map literals: the loop at their last update (maplit.go)
+	mapLitChecks     []ssacheck.MapLit                     // the folded map literals, for the checker (maplit.go)
+	appendMake       map[*ssa.MakeSlice]bool               // append(s, make([]T, n)...): no temporary
+	appendMakeChecks []ssacheck.AppendMake                 // the fused appends of make, for the checker (memory.go)
+	skipInstr        map[ssa.Instruction]bool              // instructions folded into others
+	forceUnsafe      bool                                  // the access goes through a locally punned pointer
+	curArgs          []ssa.Value                           // SSA arguments of a call being expanded as an intrinsic
+	gpuKernel        *gpuKernel                            // the kernel func being emitted in a -gpu build (gpukernel.go)
+	unroll           map[*ssa.BasicBlock]int               // //marmot:unroll counts of the back-edge blocks (unroll.go)
+	volatile         map[ssa.Value]bool                    // stack slots that live across setjmp
+	sunk             map[ssa.Instruction]bool              // loads moved after calls (evalorder.go)
+	sinkBefore       map[ssa.Instruction][]ssa.Instruction // emit these sunk loads before the instruction
+	sunkDone         map[ssa.Instruction]bool
+	wrapOld          string                         // recoverWrapEnter result (recoverwrap.go)
+	deferThunk       bool                           // emitting a defer thunk: a builtin call here is the deferred call itself
+	recoverTok       string                         // wasm: 1 when the function was called directly by a deferred call, else 2 (wasmRecoverToken)
+	wrapClaim        string                         // wasm: in a compiler wrapper, i1 true when the deferred call invoked it (wasmClaim)
+	selfSym          string                         // a defer thunk's or open defer runner's own symbol (wasm recover token)
+	shared           bool                           // emitted with linkonce_odr linkage (a shared function), and so are its helpers
+	helperSeq        *int                           // helpers made so far for this function and its helpers (helperSym)
+	nItabCache       int                            // itab cache sites made so far for this function (itabcache.go)
+	constOperands    bool                           // the binary op being emitted has two constant operands
+	fuseLookup       map[*ssa.Lookup]*ssa.MapUpdate // map read-modify-write pairs (mapfuse.go)
+	fuseSlot         map[*ssa.MapUpdate]string
+	mapFuseChecks    []ssacheck.MapFuse // the fused pairs, for the checker (mapfuse.go)
+	fmDone           bool               // fmText is computed (fastmathAttr)
+	fmText           string             // the fast-math attribute of float operations, or ""
 }
 
 // function emits fn. shared functions get linkonce_odr linkage.
@@ -380,7 +380,6 @@ func (f *funcGen) gen(sym string, shared bool) {
 	} else if needsFrame(fn) {
 		f.volatile = volatileAllocs(fn, f.stackOK)
 		f.setupFrame()
-		f.implicitRunDefers = !hasRunDefers(fn)
 	}
 	if f.m.p.isRecoverWrapper(fn) {
 		f.wrapOld = f.recoverWrapEnter()
@@ -428,8 +427,12 @@ func (f *funcGen) gen(sym string, shared bool) {
 	}
 	for i, b := range order {
 		instrs := b.Instrs
+		var exit ssa.Instruction
+		if i := ssadefer.Exit(b); i >= 0 {
+			exit = instrs[i]
+		}
 		if sched {
-			instrs = f.schedule(b, ranges)
+			instrs = f.schedule(b, ranges, exit)
 		}
 		if i > 0 || len(b.Preds) > 0 {
 			f.blockHeader(b, i == 0)
@@ -447,11 +450,15 @@ func (f *funcGen) gen(sym string, shared bool) {
 			f.curBlock = b
 			f.emitSunk(instr)
 			f.curPos = instr.Pos()
-			if _, ok := instr.(*ssa.RunDefers); ok {
+			if instr == exit {
 				// As gc's exit code: deferred calls run at a return are at
 				// the function's closing brace (frames, tracebacks).
 				if p := f.bodyEnd(); p.IsValid() {
 					f.curPos = p
+				}
+				if _, explicit := instr.(*ssa.RunDefers); !explicit {
+					f.rtcall("deferreturn", f.frame)
+					f.curPos = instr.Pos()
 				}
 			}
 			if f.m.p.opts.InitSnapshot {
@@ -1072,14 +1079,6 @@ func (f *funcGen) ret(r *ssa.Return) {
 	f.freeFrameRegion()
 	if f.wrapOld != "" {
 		f.rtcall("recoverWrapExit", f.wrapOld)
-	}
-	if f.implicitRunDefers && r.Block() != f.fn.Recover {
-		// The function only hands its defer stack to range-over-func
-		// bodies; SSA has no RunDefers for it.
-		if p := f.bodyEnd(); p.IsValid() {
-			f.curPos = p
-		}
-		f.rtcall("deferreturn", f.frame)
 	}
 	switch len(r.Results) {
 	case 0:

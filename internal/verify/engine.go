@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 
+	"github.com/Gaurav-Gosain/marmot/internal/ssadefer"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -651,9 +652,13 @@ func guardNode(v ssa.Value) node {
 // transfer runs the instructions of b on s. When check is non-nil it is
 // called at every instruction before its effect, for obligations.
 func (e *engine) transfer(b *ssa.BasicBlock, s *state, check func(ssa.Instruction, *state)) *state {
-	for _, in := range b.Instrs {
+	exit := ssadefer.Exit(b)
+	for i, in := range b.Instrs {
 		if _, ok := in.(*ssa.Phi); ok {
 			continue
+		}
+		if i == exit {
+			clear(s.mem) // deferred calls can change the result slots
 		}
 		if check != nil {
 			check(in, s)

@@ -300,15 +300,3 @@ func isOwnDeferStack(ds ssa.Value) bool {
 		return false
 	}
 }
-
-// hasRunDefers reports whether fn contains RunDefers instructions.
-func hasRunDefers(fn *ssa.Function) bool {
-	for _, b := range fn.Blocks {
-		for _, instr := range b.Instrs {
-			if _, ok := instr.(*ssa.RunDefers); ok {
-				return true
-			}
-		}
-	}
-	return false
-}

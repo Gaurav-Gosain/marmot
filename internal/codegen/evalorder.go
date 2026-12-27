@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/Gaurav-Gosain/marmot/internal/ssadefer"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -103,9 +104,14 @@ func (f *funcGen) computeSinks() {
 	ranges := stmtRanges(body)
 	lits := complitRanges(body)
 	for _, b := range f.fn.Blocks {
+		// No user expression extends across the deferred calls.
+		instrs := b.Instrs
+		if i := ssadefer.Exit(b); i >= 0 {
+			instrs = instrs[:i]
+		}
 		exprOf := map[ssa.Value]ast.Expr{}
 		pos := map[ssa.Instruction]int{}
-		for i, instr := range b.Instrs {
+		for i, instr := range instrs {
 			pos[instr] = i
 			if d, ok := instr.(*ssa.DebugRef); ok {
 				if _, seen := exprOf[d.X]; !seen {
@@ -113,7 +119,7 @@ func (f *funcGen) computeSinks() {
 				}
 			}
 		}
-		for i, instr := range b.Instrs {
+		for i, instr := range instrs {
 			l, ok := instr.(*ssa.UnOp)
 			if !ok || l.Op != token.MUL || f.volatile[l.X] {
 				continue
@@ -153,12 +159,12 @@ func (f *funcGen) computeSinks() {
 			if use < 0 {
 				continue
 			}
-			if f.skipInstr[b.Instrs[use]] || f.m.static != nil && f.m.static.skip[b.Instrs[use]] {
+			if f.skipInstr[instrs[use]] || f.m.static != nil && f.m.static.skip[instrs[use]] {
 				continue
 			}
 			called, stored := false, false
 			for k := i + 1; k < use; k++ {
-				switch c := b.Instrs[k].(type) {
+				switch c := instrs[k].(type) {
 				case *ssa.Call:
 					if c.Pos() >= lo && c.Pos() < hi {
 						called = true
@@ -167,7 +173,7 @@ func (f *funcGen) computeSinks() {
 					stored = true
 				}
 			}
-			target := b.Instrs[use]
+			target := instrs[use]
 			if !called {
 				// A composite literal element is stored before the later
 				// elements run: move the element store after the last call
@@ -182,16 +188,16 @@ func (f *funcGen) computeSinks() {
 					continue
 				}
 				last := -1
-				for k := use + 1; k < len(b.Instrs); k++ {
-					if c, ok := b.Instrs[k].(*ssa.Call); ok && c.Pos() >= llo && c.Pos() < lhi {
+				for k := use + 1; k < len(instrs); k++ {
+					if c, ok := instrs[k].(*ssa.Call); ok && c.Pos() >= llo && c.Pos() < lhi {
 						last = k
 					}
 				}
-				if last < 0 || last+1 >= len(b.Instrs) {
+				if last < 0 || last+1 >= len(instrs) {
 					continue
 				}
 				addr := st.Addr.(ssa.Instruction)
-				target = b.Instrs[last+1]
+				target = instrs[last+1]
 				if f.skipInstr[target] || f.sunk[target] {
 					continue
 				}
