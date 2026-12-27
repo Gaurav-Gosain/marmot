@@ -72,6 +72,7 @@ enum class Op : uint8_t {
              // with an index c as for Load
   // x86-64: a op [b + (c << imm2) + imm]. Keep a as the tied input.
   MulMem, FAddMem, FMulMem,
+  CmpByte,   // eq/ne of a and the byte at [b + (c << imm2) + imm]
   Zero,      // aux2 bytes of zeros at [a + imm]
   Copy8,     // memory copy of aux2 bytes from [b + imm2] to [a + imm] (no overlap)
   MemCall,   // memmove / memset: aux 0 memmove(a, b, c), 1 memset(a, b, c)

@@ -126,6 +126,20 @@ void arithmetic() {
   e.fault("staleRemat", 1, sum, "Invalid rematerialization", [&](Alloc &a) { a.loc[sum].k = Loc::Remat; });
 }
 
+void byteBranch() {
+  Example e;
+  e.regs.gpr.caller = {6, 7, 8};
+  VId x = e.param(), base = e.param(), index = e.param();
+  VId v = e.result(e.emit(Op::CmpByte, x, base, index));
+  e.emit(Op::CondBr, v).aux2 = 1;
+  e.block();
+  e.ret({});
+  e.f.edges = {{1, 0, 0}, {1, 0, 0}};
+  e.f.blocks[1].preds = {0};
+  e.run();
+  e.fault("byteIndex", 1, index, "Location also required", [&](Alloc &a) { a.loc[index] = a.loc[base]; });
+}
+
 void memoryArithmetic() {
   for (Op op : {Op::MulMem, Op::FAddMem, Op::FMulMem}) {
     Example e;
@@ -299,6 +313,7 @@ int main() {
   setenv("MARMOT_TIER0_TIEFP", "1", 1);
   subtraction();
   arithmetic();
+  byteBranch();
   memoryArithmetic();
   floatTies();
   calls();

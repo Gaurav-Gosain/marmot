@@ -195,7 +195,8 @@ class Checker {
     if (in.dead) return;
     if (a.fused[pc]) {
       const Inst &term = f.insts[b.end - 1];
-      if (in.op != Op::ICmp || term.op != Op::CondBr || term.a != in.dst ||
+      bool byte = abi.x64 && in.op == Op::CmpByte && pc == b.end - 2;
+      if ((!byte && in.op != Op::ICmp) || term.op != Op::CondBr || term.a != in.dst ||
           f.vals[in.dst].def != pc || a.loc[in.dst].k != Loc::None)
         fail(in.dst, "Invalid fused comparison");
       return;
@@ -225,6 +226,7 @@ class Checker {
       const Inst &cmp = f.insts[f.vals[in.a].def];
       read(cmp.a);
       read(cmp.b);
+      read(cmp.c);
     } else {
       read(in.a);
     }

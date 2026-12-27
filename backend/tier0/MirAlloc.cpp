@@ -90,7 +90,9 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
     if (term.op != Op::CondBr) continue;
     const Val &c = f.vals[term.a];
     if (c.def == ~0u || c.uses != 1 || c.def < b.begin || c.def >= b.end) continue;
-    if (f.insts[c.def].op == Op::ICmp) a.fused[c.def] = 1;
+    // A comparison in memory can fault. Never sink it past another instruction.
+    Op op = f.insts[c.def].op;
+    if (op == Op::ICmp || (op == Op::CmpByte && c.def == b.end - 2)) a.fused[c.def] = 1;
   }
   // Remade at each use.
   for (const Inst &in : f.insts)

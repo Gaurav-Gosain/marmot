@@ -609,6 +609,17 @@ void Emitter::zeroMem(unsigned base, int64_t off, uint64_t n) {
 }
 
 void Emitter::cmpFlags(const Inst &c) {
+  if (c.op == Op::CmpByte) {
+    auto [base, off] = addrOf(c.b, c.imm, S1);
+    uint64_t bits;
+    bool immediate = konst(c.a, bits);
+    unsigned r = immediate ? 7 : gp(c.a, S0);
+    if (c.c != None) a.index(gp(c.c, S2), unsigned(c.imm2));
+    a.rm(false, {uint8_t(immediate ? 0x80 : 0x38)}, r, base, d32(off), !immediate);
+    a.noIndex();
+    if (immediate) a.u8(uint8_t(bits));
+    return;
+  }
   static const bool cmp32 = [] {
     const char *e = getenv("MARMOT_TIER0_CMP32");
     return !(e && *e == '0');
@@ -1073,7 +1084,7 @@ void Emitter::emit(uint32_t i) {
   case Op::And: case Op::Or: case Op::Xor: case Op::Shl: case Op::LShr: case Op::AShr: case Op::UMulH:
     binop(in);
     return;
-  case Op::ICmp: {
+  case Op::CmpByte: case Op::ICmp: {
     cmpFlags(in);
     unsigned d = dstG(in.dst, S0);
     a.setcc(icmpCC(LL::ICmpPredicate(in.aux)), d);
@@ -1628,7 +1639,9 @@ void Emitter::emit(uint32_t i) {
     const Val &cv = f.vals[in.a];
     if (cv.def != ~0u && al.fused[cv.def]) {
       const Inst &ic = f.insts[cv.def];
+      if (ic.op == Op::CmpByte && ic.src) row(ic.src->getLoc());
       cmpFlags(ic);
+      if (ic.op == Op::CmpByte && in.src) row(in.src->getLoc());
       cc = icmpCC(LL::ICmpPredicate(ic.aux));
     } else {
       unsigned c = gp(in.a, S0);

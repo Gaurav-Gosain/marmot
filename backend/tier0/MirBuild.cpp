@@ -1976,7 +1976,11 @@ void Builder::foldMemory() {
     const char *e = getenv("MARMOT_TIER0_FOLDLOAD");
     return e && *e == '1';
   }();
-  if (!loads) return;
+  static const bool bytes = [] {
+    const char *e = getenv("MARMOT_TIER0_CMPBYTE");
+    return e && *e == '1';
+  }();
+  if (!loads && !bytes) return;
   for (const BB &b : f.blocks) {
     if (b.dead) continue;
     Inst *prev = nullptr;
@@ -1988,12 +1992,20 @@ void Builder::foldMemory() {
       if (!l || l->op != Op::Load || l->flags || f.vals[l->dst].uses != 1 ||
           l->w != in.w || l->aux * 8 != in.w)
         continue;
-      if (in.b != l->dst || (in.w != 32 && in.w != 64)) continue;
-      switch (in.op) {
-      case Op::Mul: in.op = Op::MulMem; break;
-      case Op::FAdd: in.op = Op::FAddMem; break;
-      case Op::FMul: in.op = Op::FMulMem; break;
-      default: continue;
+      if (bytes && in.op == Op::ICmp && in.w == 8) {
+        using P = LL::ICmpPredicate;
+        if (P(in.aux) != P::eq && P(in.aux) != P::ne) continue;
+        if (in.a == l->dst) std::swap(in.a, in.b);
+        if (in.b != l->dst) continue;
+        in.op = Op::CmpByte;
+      } else {
+        if (!loads || in.b != l->dst || (in.w != 32 && in.w != 64)) continue;
+        switch (in.op) {
+        case Op::Mul: in.op = Op::MulMem; break;
+        case Op::FAdd: in.op = Op::FAddMem; break;
+        case Op::FMul: in.op = Op::FMulMem; break;
+        default: continue;
+        }
       }
       in.b = l->a;
       in.c = l->c;
@@ -2029,7 +2041,7 @@ static const char *opName(Op o) {
       "shl", "lshr", "ashr", "umulh", "icmp", "select", "sext", "trunc", "fadd", "fsub", "fmul", "fdiv", "fmin",
       "fmax", "fminnum", "fmaxnum", "fneg", "fsqrt", "fma", "fmuladd", "fcmp", "sitofp", "uitofp", "fptosi", "fptoui",
       "fptosi.sat", "fptoui.sat", "fpext", "fptrunc", "bits", "ctlz", "cttz", "ctpop", "bswap", "bitrev", "fshl",
-      "fshr", "frameaddr", "load", "store", "mulmem", "faddmem", "fmulmem", "zero", "copy8", "memcall", "call", "atomicrmw", "cmpxchg", "fence",
+      "fshr", "frameaddr", "load", "store", "mulmem", "faddmem", "fmulmem", "cmpbyte", "zero", "copy8", "memcall", "call", "atomicrmw", "cmpxchg", "fence",
       "pause", "br", "condbr", "switch", "ret", "unreachable"};
   static_assert(sizeof(names) / sizeof(names[0]) == size_t(Op::Unreachable) + 1, "op names");
   return names[size_t(o)];
