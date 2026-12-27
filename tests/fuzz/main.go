@@ -667,16 +667,21 @@ func devEditIndex(ms []mode) int {
 func (rn *runner) checkVersions(ctx context.Context, dir, src string, ms []mode, extra ...string) comparison {
 	i := devEditIndex(ms)
 	if i < 0 {
-		return rn.checkSource(ctx, dir, src, ms, extra...)
+		return rn.checkSource(ctx, dir, src, ms, true, extra...)
 	}
 	pkg := filepath.Join(dir, "src")
+	// Each -cause trial reuses dir. Discard all generated sources from
+	// the previous trial, even when it stopped at an intermediate edit.
+	if err := os.RemoveAll(pkg); err != nil {
+		return rn.sourceError(err)
+	}
 	if err := os.MkdirAll(pkg, 0o755); err != nil {
 		return rn.sourceError(err)
 	}
 	if err := os.WriteFile(filepath.Join(pkg, "go.mod"), []byte("module example.org/fuzz\n\ngo 1.27\n"), 0o644); err != nil {
 		return rn.sourceError(err)
 	}
-	first := rn.checkSource(ctx, dir, src, ms, extra...)
+	first := rn.checkSource(ctx, dir, src, ms, true, extra...)
 	if first.differs() || first.detail != "" || ctx.Err() != nil {
 		return first
 	}
@@ -718,7 +723,9 @@ func value(x int) int {
 				return rn.sourceError(err)
 			}
 		}
-		next := rn.checkSource(ctx, dir, step.src, ms[i:i+1], extra...)
+		// Only the original seed is a single-file interpreter input.
+		// The edits use a second initializer and packages outside its library.
+		next := rn.checkSource(ctx, dir, step.src, ms[i:i+1], false, extra...)
 		if next.differs() {
 			next.id.edit = step.name
 			next.why = "after " + step.name + ": " + next.why
@@ -726,9 +733,6 @@ func value(x int) int {
 		}
 		if next.detail != "" || ctx.Err() != nil {
 			return next
-		}
-		if !first.ir.load && first.ir.unavailable == "" && first.ir.why == "" {
-			first = next
 		}
 	}
 	return first
@@ -741,7 +745,7 @@ func (rn *runner) sourceError(err error) comparison {
 	return comparison{detail: err.Error()}
 }
 
-func (rn *runner) checkSource(ctx context.Context, dir, src string, ms []mode, extra ...string) comparison {
+func (rn *runner) checkSource(ctx context.Context, dir, src string, ms []mode, interpret bool, extra ...string) comparison {
 	file := filepath.Join(dir, "p.go")
 	root, args := rn.root, []string{"build", "-o", filepath.Join(dir, "ref")}
 	var env []string
@@ -783,7 +787,7 @@ func (rn *runner) checkSource(ctx context.Context, dir, src string, ms []mode, e
 		return comparison{detail: "Stock Go could not run the program. " + bad}
 	}
 	var ir interpResult
-	if rn.interp != "" {
+	if interpret && rn.interp != "" {
 		ir = rn.runInterp(ctx, dir, file, want)
 	}
 	for _, m := range ms {

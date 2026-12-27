@@ -317,3 +317,42 @@ chmod +x "$3"
 		})
 	}
 }
+
+// Cause trials share a directory. Each one must start from the seed alone.
+// The single-file interpreter can check the seed, but has no helper package.
+func TestDevEditTrials(t *testing.T) {
+	t.Setenv("MARMOT_USER_PART", "1")
+	dir := t.TempDir()
+	modes, err := parseModes("dev-edit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rn := runner{root: "../..", work: dir, mroot: dir, marmot: filepath.Join(dir, "marmot")}
+	rn.interp, rn.std, err = buildInterp(rn.root, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const compiler = `#!/bin/sh
+set -eu
+if ! grep -q 'tier1 edit' p.go; then
+	test ! -e use.go && test ! -e helper/helper.go || exit 2
+	echo seed >> ../calls
+elif test -f use.go && test -s helper/helper.go; then
+	echo helper >> ../calls
+fi
+cp ../ref "$3"
+`
+	if err := os.WriteFile(rn.marmot, []byte(compiler), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		c := rn.checkVersions(context.Background(), dir, "package main\nfunc main() {}\n", modes)
+		if c.differs() || c.detail != "" || !c.ir.ran || c.ir.why != "" {
+			t.Errorf("trial %d: %+v", i, c)
+		}
+	}
+	calls, err := os.ReadFile(filepath.Join(dir, "calls"))
+	if err != nil || string(calls) != strings.Repeat("seed\n"+strings.Repeat("helper\n", 5), 2) {
+		t.Fatalf("wrong edit sequence: %q, %v", calls, err)
+	}
+}
