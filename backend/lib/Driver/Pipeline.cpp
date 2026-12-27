@@ -1530,7 +1530,9 @@ static void constantStoresToCopies(llvm::Module &m) {
 
 bool optimizeAndEmit(llvm::Module &lmod, llvm::TargetMachine &tm, const std::string &input,
                      const std::string &output, const CompileOptions &opts,
-                     PhaseTimes &times, llvm::raw_ostream &errs) {
+                     PhaseTimes &times, llvm::raw_ostream &errs, bool *outputError) {
+  if (outputError)
+    *outputError = false;
   PhaseTimer timer;
   auto fail = [&](const llvm::Twine &msg) {
     errs << input << ": " << msg << "\n";
@@ -1642,8 +1644,13 @@ bool optimizeAndEmit(llvm::Module &lmod, llvm::TargetMachine &tm, const std::str
   bool binary = opts.emit == Emit::Obj || opts.emit == Emit::BC;
   llvm::ToolOutputFile out(output, ec,
                            binary ? llvm::sys::fs::OF_None : llvm::sys::fs::OF_Text);
+  auto ioFailure = [&](std::error_code error) {
+    if (outputError)
+      *outputError = true;
+    return fail(output + ": " + error.message());
+  };
   if (ec)
-    return fail(output + ": " + ec.message());
+    return ioFailure(ec);
   switch (opts.emit) {
   case Emit::LLVM:
     lmod.print(out.os(), nullptr);
@@ -1683,6 +1690,13 @@ bool optimizeAndEmit(llvm::Module &lmod, llvm::TargetMachine &tm, const std::str
   }
   case Emit::MLIR:
     break;
+  }
+  if (outputError) {
+    out.os().close();
+    if (auto error = out.os().error()) {
+      out.os().clear_error();
+      return ioFailure(error);
+    }
   }
   out.keep();
   times.write += timer.lap();

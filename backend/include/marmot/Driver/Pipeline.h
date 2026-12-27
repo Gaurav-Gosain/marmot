@@ -180,9 +180,10 @@ std::unique_ptr<llvm::Module> translateFile(const std::string &input,
                                             llvm::raw_ostream &errs,
                                             const std::string *mlirOutput = nullptr);
 // Runtime bitcode import, function attributes, LLVM pipeline, emission.
+// The tier 1 worker retries output errors even for an unchanged input.
 bool optimizeAndEmit(llvm::Module &lmod, llvm::TargetMachine &tm, const std::string &input,
                      const std::string &output, const CompileOptions &opts,
-                     PhaseTimes &times, llvm::raw_ostream &errs);
+                     PhaseTimes &times, llvm::raw_ostream &errs, bool *outputError = nullptr);
 
 // Validates the -O value. Returns false for an unknown level.
 bool parseOptLevel(const std::string &s, char &level);

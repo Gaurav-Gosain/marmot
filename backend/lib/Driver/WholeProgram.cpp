@@ -281,21 +281,21 @@ public:
       os << total << "\n";
   }
 
-  void put(const std::string &key, StringRef kind, StringRef data) {
+  bool put(const std::string &key, StringRef kind, StringRef data) {
     if (!enabled())
-      return;
+      return false;
     ++misses;
     std::string final = path(key, kind);
     SmallString<128> tmp;
     if (sys::fs::createUniqueFile(final + ".tmp%%%%%%", tmp))
-      return;
+      return false;
     std::string entry = withCheck(data);
     {
       std::error_code ec;
       raw_fd_ostream os(tmp, ec, sys::fs::OF_None);
       if (ec) {
         sys::fs::remove(tmp);
-        return;
+        return false;
       }
       os << entry;
       os.close();
@@ -303,13 +303,15 @@ public:
         // A short write (a full disk): never rename it into the cache.
         os.clear_error();
         sys::fs::remove(tmp);
-        return;
+        return false;
       }
     }
-    if (sys::fs::rename(tmp, final))
+    if (sys::fs::rename(tmp, final)) {
       sys::fs::remove(tmp);
-    else
-      written += entry.size();
+      return false;
+    }
+    written += entry.size();
+    return true;
   }
 
   // Whether an entry exists (no hit is counted, no time touched).
@@ -899,7 +901,11 @@ bool writeFile(const std::string &path, StringRef data) {
   if (ec)
     return false;
   os << data;
-  return !os.has_error();
+  os.close();
+  if (!os.has_error())
+    return true;
+  os.clear_error();
+  return false;
 }
 
 } // namespace
@@ -2161,6 +2167,7 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
     std::string err, obj;
     auto tm = createTargetMachine(o2, err);
     ParsedModulePtr pm = tm ? parseFile(in, opts, es, nullptr, std::move(input)) : nullptr;
+    bool outputError = false;
     bool good = pm && lowerModule(*pm, in, opts, *tm, t, es);
     if (good) {
       LLVMContext ctx;
@@ -2177,33 +2184,41 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
           good = src && importInstances(*lm, std::move(src), es, in);
         }
       }
-      good = good && optimizeAndEmit(*lm, *tm, in, out, o2, t, es);
+      good = good && optimizeAndEmit(*lm, *tm, in, out, o2, t, es, &outputError);
       if (good) {
         auto buf = MemoryBuffer::getFile(out);
-        good = bool(buf);
-        if (good)
+        if (!buf) {
+          es << out << ": " << buf.getError().message();
+          outputError = true;
+          good = false;
+        } else {
           obj = (*buf)->getBuffer().str();
+        }
       }
       sys::fs::remove(out);
     }
     pm = nullptr;
     std::string text;
-    if (good && opts.pclnFragments && !pcln::makeFragment(MemoryBufferRef(obj, in), 3, text, err))
+    if (good && opts.pclnFragments && !pcln::makeFragment(MemoryBufferRef(obj, in), 3, text, err)) {
+      es << err;
       good = false;
+    }
     {
       std::lock_guard<std::mutex> l(mu);
       if (good) {
         // The fragment first: a build that finds the object finds its table.
-        if (opts.pclnFragments)
-          cache.put(k, "pcln", text);
-        cache.put(k, "o", obj);
+        if ((opts.pclnFragments && !cache.put(k, "pcln", text)) || !cache.put(k, "o", obj)) {
+          es << "could not cache the optimized object";
+          outputError = true;
+          good = false;
+        }
         changed = true;
-      } else {
-        // A verified pair that fails compilation is different from a
-        // damaged spool entry. Keep tier 0 until the key changes or the
-        // normal object cache evicts this small negative entry.
-        if (paired)
-          cache.put(k, "t1failed", "1");
+      }
+      if (!good) {
+        // Only a compile failure of a verified pair survives across builds.
+        // Retry transient I/O failures, including a failed marker write.
+        if (paired && (outputError || !cache.put(k, "t1failed", "1")))
+          changed = true;
         ok = false;
         errs << "marmot-backend: tier1: " << in << ": " << (tm ? msgs : err) << "\n";
       }

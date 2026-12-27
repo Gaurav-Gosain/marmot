@@ -23,6 +23,13 @@
 // RUN: MARMOT_MAX_MEM_MB=1 %backend -tier0 -batch %t.jobs -cache-dir %t.cache -tier1-spool %t.spool; \
 // RUN: cmp %t.o %t.t0; test ! -e %t.spool/*.mlir; test ! -e %t.spool/epoch; done
 // RUN: %backend -tier0 -batch %t.jobs -cache-dir %t.cache -tier1-spool %t.spool
+// Block the object path. A failed write must leave no marker for this
+// key and must let the next build retry the identical pair.
+// RUN: for f in %t.spool/*.mlir; do mkdir "${f%.mlir}.o"; done
+// RUN: %not %backend -tier0 -cache-dir %t.cache -tier1-spool %t.spool -tier1-run
+// RUN: test -s %t.spool/epoch && test "$(find %t.cache -name '*.t1failed' | wc -l)" -eq 1
+// RUN: rm %t.spool/epoch
+// RUN: %backend -tier0 -batch %t.jobs -cache-dir %t.cache -tier1-spool %t.spool -tier1-spool-cached
 // RUN: test -s %t.spool/*.mlir
 // RUN: %backend -tier0 -cache-dir %t.cache -tier1-spool %t.spool -tier1-run
 // RUN: test -s %t.spool/epoch
