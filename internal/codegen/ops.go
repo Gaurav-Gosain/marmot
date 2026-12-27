@@ -22,7 +22,7 @@ func (f *funcGen) binop(op token.Token, X, Y ssa.Value, t types.Type, v *ssa.Bin
 		if c, ok := X.(*ssa.Const); ok && c.IsNil() {
 			return f.cmpNil(op, f.value(Y), Y.Type())
 		}
-		eq := f.equal(f.value(X), f.value(Y), t)
+		eq := f.equal(f.value(X), f.value(Y), t, nil)
 		if op == token.NEQ {
 			return f.not(eq)
 		}
@@ -153,7 +153,9 @@ func (f *funcGen) cmpNil(op token.Token, x string, t types.Type) string {
 const maxUnrolledEq = 64
 
 // equal returns x == y for comparable type t, as i1.
-func (f *funcGen) equal(x, y string, t types.Type) string {
+// Before comparing interfaces, guard checks the preceding fields and
+// elements of enclosing aggregates, outermost first.
+func (f *funcGen) equal(x, y string, t types.Type, guard func()) string {
 	vt := f.tm.valType(t)
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
@@ -176,6 +178,9 @@ func (f *funcGen) equal(x, y string, t types.Type) string {
 	case *types.Pointer, *types.Chan, *types.Map, *types.Signature:
 		return f.op("llvm.icmp \"eq\" %s, %s : %s", f.gcv(x), f.gcv(y), tP)
 	case *types.Interface:
+		if guard != nil {
+			guard()
+		}
 		if u.NumMethods() == 0 {
 			return f.rtcall("efaceeq", x, y)
 		}
@@ -184,37 +189,61 @@ func (f *funcGen) equal(x, y string, t types.Type) string {
 		if f.tm.isBig(t) {
 			return f.rtcall("typeequal", f.typeDesc(t), x, y)
 		}
+		if a, ok := t.Underlying().(*types.Array); ok && a.Len() > maxUnrolledEq {
+			// Compare long arrays that still fit in registers in memory too.
+			return f.rtcall("typeequal", f.typeDesc(t), f.spill(x, t), f.spill(y, t))
+		}
+	default:
+		f.fail(token.NoPos, "internal error: no lowering for comparison of %v", t)
+	}
+
+	// Only an interface comparison can panic. Keep accumulating with
+	// and until one is actually emitted, including in a nested aggregate.
+	// An inline aggregate cannot contain a nonempty interface-bearing
+	// array large enough to take the typeequal path above.
+	start := f.op("llvm.mlir.constant(true) : i1")
+	res := start
+	var done string
+	check := func() {
+		if guard != nil {
+			guard()
+			guard = nil
+		}
+		if res == start {
+			return
+		}
+		if done == "" {
+			done = f.newBlock()
+		}
+		next := f.newBlock()
+		f.emit("llvm.cond_br %s, %s, %s(%s : i1)", res, next, done, res)
+		fmt.Fprintf(f.b, "  %s:\n", next)
+		res = start // the prefix is true on this edge
+	}
+	part := func(i int, ft types.Type) {
+		a := f.extract(x, vt, i, ft)
+		b := f.extract(y, vt, i, ft)
+		eq := f.equal(a, b, ft, check)
+		res = f.and(res, eq)
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
-		res := f.op("llvm.mlir.constant(true) : i1")
 		for i := 0; i < u.NumFields(); i++ {
-			ft := u.Field(i).Type()
-			if u.Field(i).Name() == "_" {
-				continue
+			if field := u.Field(i); field.Name() != "_" {
+				part(i, field.Type())
 			}
-			a := f.extract(x, vt, i, ft)
-			b := f.extract(y, vt, i, ft)
-			res = f.and(res, f.equal(a, b, ft))
 		}
-		return res
 	case *types.Array:
-		if u.Len() > maxUnrolledEq {
-			// A long array that still fits in registers (at most
-			// bigValueSize bytes, so [128]uint16 but not [129]uint16):
-			// compare it in memory like a big one instead of unrolling.
-			return f.rtcall("typeequal", f.typeDesc(t), f.spill(x, t), f.spill(y, t))
-		}
-		res := f.op("llvm.mlir.constant(true) : i1")
 		for i := 0; i < int(u.Len()); i++ {
-			a := f.extract(x, vt, i, u.Elem())
-			b := f.extract(y, vt, i, u.Elem())
-			res = f.and(res, f.equal(a, b, u.Elem()))
+			part(i, u.Elem())
 		}
-		return res
 	}
-	f.fail(token.NoPos, "internal error: no lowering for comparison of %v", t)
-	return ""
+	if done != "" {
+		f.emit("llvm.br %s(%s : i1)", done, res)
+		res = f.newVal()
+		fmt.Fprintf(f.b, "  %s(%s: i1):\n", done, res)
+	}
+	return res
 }
 
 func (f *funcGen) stringEqual(x, y string) string {

@@ -1,0 +1,50 @@
+struct false true false
+struct reached panic panic panic
+length 2
+equal true false true
+element false true false
+field false true false
+dynamic type false true false
+reached panic panic panic
+slice first panic panic panic
+length 3
+equal true false true
+element false true false
+field false true false
+dynamic type false true false
+reached panic panic panic
+slice first panic panic panic
+length 4
+equal true false true
+element false true false
+field false true false
+dynamic type false true false
+reached panic panic panic
+slice first panic panic panic
+length 5
+equal true false true
+element false true false
+field false true false
+dynamic type false true false
+reached panic panic panic
+slice first panic panic panic
+length 6
+equal true false true
+element false true false
+field false true false
+dynamic type false true false
+reached panic panic panic
+slice first panic panic panic
+length 7
+equal true false true
+element false true false
+field false true false
+dynamic type false true false
+reached panic panic panic
+slice first panic panic panic
+outer false
+inner element false true false
+inner field false true false
+nonempty reached panic panic panic
+key 7 0
+hash panic
