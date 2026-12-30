@@ -398,6 +398,17 @@ static int phdr_cb(struct dl_phdr_info *info, size_t size, void *data) {
       ndata_segs++;
     }
   }
+  // The loader makes the RELRO part read-only once it has relocated it. It
+  // holds the compiler's constants (type descriptors, itabs, tables) and the
+  // GOT, never a heap pointer.
+  for (int i = 0; i < info->dlpi_phnum; i++) {
+    const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+    if (ph->p_type != PT_GNU_RELRO) continue;
+    uintptr_t lo = info->dlpi_addr + ph->p_vaddr, hi = lo + ph->p_memsz;
+    for (int j = 0; j < ndata_segs; j++)
+      if (data_segs[j].start >= lo && data_segs[j].start < hi)
+        data_segs[j].start = hi < data_segs[j].end ? hi : data_segs[j].end;
+  }
   return 1;  // stop after the main program
 }
 
@@ -447,7 +458,8 @@ void os_data_segments_init(void) {
 }
 
 // The runs of pages in [lo, hi) that can hold a heap pointer, from
-// /proc/self/pagemap: present (bit 63) or swapped (bit 62). A bss page
+// /proc/self/pagemap: present (bit 63) and not a page of the file (bit 61),
+// or swapped (bit 62). A bss page
 // nobody wrote is neither and holds zeros. A data page anyone wrote (the
 // program, or the loader relocating it) is private anonymous memory, so
 // present or swapped. A data page that was only read holds its link-time
@@ -475,7 +487,7 @@ static void touched_ranges(uintptr_t lo, uintptr_t hi, void (*fn)(void *start, v
     }
     n = (uintptr_t)r / sizeof vec[0];
     for (uintptr_t i = 0; i < n; i++, at += ps) {
-      if (vec[i] & (3ull << 62)) {
+      if ((vec[i] >> 62 & 1) || (vec[i] >> 61 & 5) == 4) {
         if (!run) run = at > start ? at : start;
       } else if (run) {
         fn((void *)run, (void *)at);
