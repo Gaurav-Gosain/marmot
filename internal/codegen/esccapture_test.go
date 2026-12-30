@@ -196,7 +196,7 @@ func TestEscapeCaptureChecked(t *testing.T) {
 			t.Errorf("%s: closure on the stack = %v, want %v", caller, stack[mc], !c.on)
 		}
 		for _, rule := range []bool{true, false} {
-			env := &ssacheck.Env{Summaries: optEscSummary, XPkg: optXPkgEscape, Ext: optEscapeExt, Capture: rule, Sizes: p.opts.Sizes}
+			env := &ssacheck.Env{Summaries: optEscSummary, XPkg: optXPkgEscape, Ext: optEscapeExt, Capture: rule, ByValue: p.byValueFreeVars, Sizes: p.opts.Sizes}
 			_, bad := ssacheck.Escape(caller, stack, env)
 			wantBad := !rule && !c.on
 			if got := len(bad) > 0; got != wantBad {

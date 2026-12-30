@@ -43,7 +43,7 @@ type Var struct {
 var Table = []Var{
 	{Name: "MARMOT_ALLOCSINK", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "allocation sinking"},
 	{Name: "MARMOT_APPENDSTACK", Kind: Switch, Default: "off", Area: "codegen", Due: "2027-01-31", Note: "=1 gives append sites a stack buffer; flip needs a verify checker root for append frame buffers and a release perfcmp"},
-	{Name: "MARMOT_BYVALUE", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "closures capture settled variables by value"},
+	{Name: "MARMOT_BYVALUE", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "closures capture settled variables by value (checked: verify/ssacheck byvalue)"},
 	{Name: "MARMOT_DEADINIT", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "drops initializers of package variables nothing reads; =0 turns it off"},
 	{Name: "MARMOT_ESC_CAPTURE", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "a value stored into a variable that closures capture escapes only if a load of it or a capturing closure does"},
 	{Name: "MARMOT_ESC_FIXPOINT", Kind: Switch, Default: "off", Area: "codegen", Due: "2027-01-31", Note: "escape summaries take the least fixed point over recursion; flip needs an ssacheck root for fixed-point summaries and identity on the world modules"},

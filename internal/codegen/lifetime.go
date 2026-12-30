@@ -29,7 +29,8 @@ import (
 //	                     turns it off
 //	MARMOT_STACKCONV     frame buffers for string(b), []byte(s) and small make;
 //	                     on by default, =0 turns it off
-//	MARMOT_BYVALUE       closures capture settled variables by value
+//	MARMOT_BYVALUE       closures capture settled variables by value; on by
+//	                     default, =0 turns it off
 //	MARMOT_STACKBOX      interface boxes on the stack when the interface value
 //	                     does not escape
 //	MARMOT_LOOPTEMP      copies of big values made in a loop in a frame slot
@@ -101,7 +102,7 @@ var (
 	optXPkgEscape   = lifetimeDefault("MARMOT_XPKG_ESCAPE")
 	optEscapeExt    = lifetimeDefault("MARMOT_ESCAPE_EXT")
 	optStackConv    = lifetimeDefault("MARMOT_STACKCONV")
-	optByValue      = lifetimeOn("MARMOT_BYVALUE")
+	optByValue      = lifetimeDefault("MARMOT_BYVALUE")
 	optStackBox     = lifetimeOn("MARMOT_STACKBOX")
 	optLoopTemp     = lifetimeOn("MARMOT_LOOPTEMP")
 	optMapFuse      = lifetimeOn("MARMOT_MAPFUSE")

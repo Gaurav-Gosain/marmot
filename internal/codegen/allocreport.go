@@ -289,10 +289,17 @@ func (p *Program) escapeWhy(v ssa.Value, seen map[ssa.Value]bool, noPhi bool) st
 				return "captured by a closure" + at(x)
 			}
 			byv := p.byValueFreeVars(fn)
+			byRef := false
 			for i, b := range x.Bindings {
-				if b == v && !byv[i] && p.freeVarEscapes(fn, i) {
-					return "captured by a closure whose body lets it escape" + at(x)
+				if b == v && !byv[i] {
+					byRef = true
+					if p.freeVarEscapes(fn, i) {
+						return "captured by a closure whose body lets it escape" + at(x)
+					}
 				}
+			}
+			if !byRef {
+				continue
 			}
 			if why := p.escapeWhy(x, seen, noPhi); why != "" {
 				return "captured by a closure that is " + why

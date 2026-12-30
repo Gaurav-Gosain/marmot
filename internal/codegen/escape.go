@@ -623,6 +623,10 @@ func (p *Program) stackAllocs(fn *ssa.Function) map[ssa.Value]bool {
 	return out
 }
 
+// maxByValue is the size of the largest variable a closure gets as a copy,
+// as in gc (cmd/compile/internal/escape: 128 bytes).
+const maxByValue = 128
+
 // byValueFreeVars returns the free variables of closure fn that can be
 // captured by value: at every MakeClosure of fn the binding is an Alloc
 // whose stores all happen before the closure is made (in the same block,
@@ -630,7 +634,8 @@ func (p *Program) stackAllocs(fn *ssa.Function) map[ssa.Value]bool {
 // fn only loads through the free variable. gc captures such variables by
 // value too.
 func (p *Program) byValueFreeVars(fn *ssa.Function) map[int]bool {
-	if !optByValue || fn.Parent() == nil || fn.Synthetic != "" || len(fn.FreeVars) == 0 {
+	if !optByValue || fn.Parent() == nil || fn.Synthetic != "" || len(fn.FreeVars) == 0 ||
+		fn.TypeParams().Len() > 0 && len(fn.TypeArgs()) == 0 {
 		return nil
 	}
 	p.escMu.Lock()
@@ -642,7 +647,8 @@ func (p *Program) byValueFreeVars(fn *ssa.Function) map[int]bool {
 	out := map[int]bool{}
 	refs := fn.Referrers()
 	for i, fv := range fn.FreeVars {
-		ok := refs != nil && len(*refs) > 0
+		pt, ok := fv.Type().Underlying().(*types.Pointer)
+		ok = ok && refs != nil && len(*refs) > 0 && p.opts.Sizes.Sizeof(pt.Elem()) <= maxByValue
 		for _, r := range *fv.Referrers() {
 			if u, isLoad := r.(*ssa.UnOp); isLoad && u.Op == token.MUL {
 				continue

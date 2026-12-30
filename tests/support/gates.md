@@ -8,7 +8,7 @@ forced on. Update a row when the switch or the default changes.
 | Transform | Switch | Default |
 | --- | --- | --- |
 | In-place reuse (reuse.go) | MARMOT_REUSE | off |
-| Capture by value (escape.go allocSettled) | MARMOT_BYVALUE | off |
+| Capture by value (escape.go allocSettled) | MARMOT_BYVALUE (=0 turns it off) | on |
 | Region inference (region.go) | MARMOT_REGIONS | off |
 | Frame regions (frameregion.go) | MARMOT_FRAME_REGIONS | off |
 | Allocation sinking (allocsink.go) | MARMOT_ALLOCSINK | off |
