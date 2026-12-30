@@ -49,9 +49,9 @@ func callerLeaks() *A             { return newA() }
 
 // ctorSlotOf: which functions are slot constructors, and the caller side.
 func TestCtorSlot(t *testing.T) {
-	saveC, saveD := optCtorSlot, optDevirt1
-	optCtorSlot, optDevirt1 = true, true
-	defer func() { optCtorSlot, optDevirt1 = saveC, saveD }()
+	saveC, saveD, saveP := optCtorSlot, optDevirt1, optCtorSlotPtr
+	optCtorSlot, optDevirt1, optCtorSlotPtr = true, true, false
+	defer func() { optCtorSlot, optDevirt1, optCtorSlotPtr = saveC, saveD, saveP }()
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "p.go", ctorSlotSrc, 0)
 	if err != nil {

@@ -70,6 +70,9 @@ import (
 //	                     adapter frame); MARMOT_GOASM=1 turns it on too
 //	MARMOT_NOESCAPEFN    trust internal/abi.NoEscape as gc does: its argument
 //	                     does not escape and its result is not followed
+//	MARMOT_CTORSLOT_PTR  slot constructors of types with pointers too, with a
+//	                     plan that zeroes the slot where its object is dead
+//	                     (ctorslotptr.go); on by default, =0 turns it off
 //	MARMOT_BIGREAD       a big value load that nothing can write while the value
 //	                     is live reads in place, without a copy (bigread.go);
 //	                     on by default, =0 turns it off
@@ -108,6 +111,7 @@ var (
 	optROConv       = lifetimeOn("MARMOT_ROCONV")
 	optDevirt1      = lifetimeDefault("MARMOT_DEVIRT1")
 	optCtorSlot     = lifetimeDefault("MARMOT_CTORSLOT")
+	optCtorSlotPtr  = optCtorSlot && lifetimeDefault("MARMOT_CTORSLOT_PTR") && !optAllocSink && !lifetimeOn("MARMOT_EVALORDER")
 	optEscFixpoint  = lifetimeOn("MARMOT_ESC_FIXPOINT")
 	optLocalStore   = lifetimeOn("MARMOT_ESC_LOCALSTORE")
 	optEscCapture   = lifetimeDefault("MARMOT_ESC_CAPTURE")
@@ -120,7 +124,7 @@ var (
 // LifetimeEnv lists the switch variables (for cache keys).
 var LifetimeEnv = []string{"MARMOT_LIFETIME", "MARMOT_REUSE", "MARMOT_REGIONS", "MARMOT_FRAME_REGIONS",
 	"MARMOT_ALLOCSINK", "MARMOT_ESCAPE_SUMMARY", "MARMOT_XPKG_ESCAPE", "MARMOT_ESCAPE_EXT", "MARMOT_STACKCONV", "MARMOT_BYVALUE", "MARMOT_STACKBOX", "MARMOT_LOOPTEMP",
-	"MARMOT_MAPFUSE", "MARMOT_APPENDMAKE", "MARMOT_DEFERELIDE", "MARMOT_DEADINIT", "MARMOT_EVALORDER", "MARMOT_NO_EVALORDER", "MARMOT_ROCONV", "MARMOT_DEVIRT1", "MARMOT_CTORSLOT", "MARMOT_ESC_FIXPOINT", "MARMOT_ESC_LOCALSTORE", "MARMOT_ESC_CAPTURE", "MARMOT_NOESCAPEFN", "MARMOT_MAPLIT_ALL", "MARMOT_ESC_NOESCAPEARGS", "MARMOT_BIGREAD"}
+	"MARMOT_MAPFUSE", "MARMOT_APPENDMAKE", "MARMOT_DEFERELIDE", "MARMOT_DEADINIT", "MARMOT_EVALORDER", "MARMOT_NO_EVALORDER", "MARMOT_ROCONV", "MARMOT_DEVIRT1", "MARMOT_CTORSLOT", "MARMOT_CTORSLOT_PTR", "MARMOT_ESC_FIXPOINT", "MARMOT_ESC_LOCALSTORE", "MARMOT_ESC_CAPTURE", "MARMOT_NOESCAPEFN", "MARMOT_MAPLIT_ALL", "MARMOT_ESC_NOESCAPEARGS", "MARMOT_BIGREAD"}
 
 // LifetimeSummary describes which lifetime transforms are on.
 func LifetimeSummary() string {

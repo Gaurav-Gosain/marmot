@@ -213,7 +213,8 @@ type Program struct {
 	deep      deepState
 	panicMemo map[panicKey]int
 	byValue   map[*ssa.Function]map[int]bool
-	ctorSlots map[*ssa.Function]*ctorSlot // ctorslot.go; nil value: not a slot constructor
+	ctorSlots map[*ssa.Function]*ctorSlot     // ctorslot.go; nil value: not a slot constructor
+	slotPlans map[*ssa.Call][]ssa.Instruction // ctorslotptr.go: the zero points of slot calls
 
 	realRootOnce sync.Once
 	realRoot     string // the GOROOT the merged one links to (realGOROOT)

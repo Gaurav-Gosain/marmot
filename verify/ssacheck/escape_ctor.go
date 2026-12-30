@@ -7,7 +7,7 @@ package ssacheck
 //     parameters (directly or through variables that hold them) and returns it, so the
 //     caller can build that closure in its own frame;
 //   - a slot constructor (CtorSlot): every result the callee returns is nil or one object
-//     it allocates (or gets from another slot constructor), the object leaves the callee
+//     it allocates, boxes in an interface (CtorSlotPtr) or gets from another slot constructor, the object leaves the callee
 //     only through the return, and at most one producer runs in a call. The caller passes
 //     a frame slot and the callee builds the object there.
 // The call's result must then not escape the caller; Escape checks that like any other
@@ -159,7 +159,15 @@ func (c *esc) slotCtor(fn *ssa.Function, visiting map[*ssa.Function]bool) string
 			return ""
 		case *ssa.MakeInterface:
 			if !isDirectIface(x.X.Type()) {
-				return "returns a boxed value"
+				if !c.env.CtorSlotPtr {
+					return "returns a boxed value"
+				}
+				// The box of a value is the object: it is built where x runs.
+				producers = append(producers, x)
+				if why := c.leaks(x, onCycle(x.Block()), true); why != "" {
+					return "its box escapes other than by the return: " + why
+				}
+				return ""
 			}
 			return walk(x.X)
 		case *ssa.ChangeInterface:

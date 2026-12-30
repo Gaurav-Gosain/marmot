@@ -20,6 +20,7 @@ forced on. Update a row when the switch or the default changes.
 | append(s, make([]T, n)...) without the temporary (memory.go) | MARMOT_APPENDMAKE (=0 turns it off) | on |
 | Interface calls with one dynamic type use that method's summaries (devirt1.go) | MARMOT_DEVIRT1 (=0 turns it off) | on |
 | Constructor results in a slot of the caller's frame (ctorslot.go) | MARMOT_CTORSLOT (=0 turns it off) | on |
+| Slots of constructor results with pointers, zeroed where the object is dead (ctorslotptr.go) | MARMOT_CTORSLOT_PTR (=0 turns it off) | on |
 | Dead initializer removal (staticinit.go) | MARMOT_DEADINIT (=0 turns it off) | on |
 | Package variables that init copies from other static variables become static data, and map literals with constant keys fold every constant entry (staticglobal.go, maplit.go) | MARMOT_MAPLIT_ALL (=0 turns it off) | on |
 | Build info for runtime/debug.ReadBuildInfo and go version -m (buildinfo.go) | MARMOT_BUILDINFO (=0 turns it off) | on |

@@ -68,6 +68,8 @@ type funcGen struct {
 	frameBufs        []ssa.Value                       // conversions and makes with a frame buffer (stackconv.go)
 	roConvs          []*ssa.Convert                    // []byte(s) conversions that alias the string (readOnlyBytes)
 	region           string                            // region clone: the rt_region parameter
+	ctorSlotOf       map[*ssa.Call]string              // the frame slot of each slot call (ctorslotptr.go)
+	slotZeros        map[ssa.Instruction][]*ssa.Call   // slots zeroed before an instruction (ctorslotptr.go)
 	ctorSlot         string                            // slot clone (ctorslot.go): the slot parameter
 	ctorSites        map[ssa.Value]bool                // slot clone: the instructions that build the object in the slot
 	regionCalls      map[ssa.Instruction]*regionPlan   // calls that use a region clone
@@ -372,6 +374,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 			f.reject(famFrameRegion, "escape", "a frame region call", bad)
 		}
 	}
+	f.findSlotZeros()
 	f.findReusableAppends()
 	f.findAppendStack()
 	if od := openDefersFor(fn); od != nil && os.Getenv("MARMOT_NO_OPENDEFER") == "" && !f.safe(famOpenDefer) {
@@ -885,6 +888,7 @@ func (f *funcGen) instr(instr ssa.Instruction) {
 	prev := f.curInstr
 	f.curInstr = instr
 	defer func() { f.curInstr = prev }()
+	f.zeroSlots(instr)
 	switch v := instr.(type) {
 	case *ssa.DebugRef:
 	case *ssa.Phi:

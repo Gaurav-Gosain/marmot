@@ -24,7 +24,9 @@ func (f *funcGen) makeInterface(v *ssa.MakeInterface) {
 	t := v.X.Type()
 	if _, isConst := v.X.(*ssa.Const); !isDirectIface(t) && !isConst && f.m.p.opts.Sizes.Sizeof(t) != 0 {
 		where := "heap"
-		if f.stackOK[v] {
+		if f.ctorSlot != "" && f.ctorSites[v] {
+			where = "slot"
+		} else if f.stackOK[v] {
 			where = "stack"
 		} else if b, ok := t.Underlying().(*types.Basic); ok && f.m.p.opts.Sizes.Sizeof(t) == 1 && b.Info()&(types.IsBoolean|types.IsInteger) != 0 {
 			where = "static" // runtime.staticuint64s (scalarBox)
@@ -38,13 +40,18 @@ func (f *funcGen) makeInterface(v *ssa.MakeInterface) {
 		} else {
 			tab = f.m.itabSym(t, v.Type())
 		}
-		data := f.boxValue(v.X)
+		data := f.slotBox(v)
+		if data == "" {
+			data = f.boxValue(v.X)
+		}
 		f.vals[v] = f.op("go.make_iface %s, %s", mlir.Symbol(tab), data)
 		return
 	}
 	tw := f.typeWord(t, v.Type())
-	var data string
-	if f.stackOK[v] && f.frameFull(f.m.p.opts.Sizes.Sizeof(t)) == "" {
+	data := f.slotBox(v)
+	if data != "" {
+		// The caller's slot (ctorslot.go).
+	} else if f.stackOK[v] && f.frameFull(f.m.p.opts.Sizes.Sizeof(t)) == "" {
 		// The interface value does not escape (MARMOT_STACKBOX): its box
 		// is a frame slot.
 		data = f.alloca(f.tm.memType(t), f.m.p.opts.Sizes.Alignof(t), f.m.p.opts.Sizes.Sizeof(t))
@@ -60,6 +67,16 @@ func (f *funcGen) makeInterface(v *ssa.MakeInterface) {
 	} else if optWB && f.allocd[data] {
 		f.allocd[f.vals[v]] = true
 	}
+}
+
+// slotBox builds the box of v in the caller's slot when v is the object of
+// this slot clone (ctorslot.go), else returns "".
+func (f *funcGen) slotBox(v *ssa.MakeInterface) string {
+	if f.ctorSlot == "" || !f.ctorSites[v] {
+		return ""
+	}
+	f.store(f.value(v.X), f.ctorSlot, v.X.Type())
+	return f.ctorSlot
 }
 
 // boxValue returns the interface data word for value x.

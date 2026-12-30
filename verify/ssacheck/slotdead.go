@@ -79,6 +79,12 @@ func slotPtrElem(fn *ssa.Function, visiting map[*ssa.Function]bool) types.Type {
 				}
 			}
 		case *ssa.MakeInterface:
+			if t := x.X.Type(); !isDirectIface(t) {
+				if noPtr(t) {
+					return nil
+				}
+				return t
+			}
 			return walk(x.X)
 		case *ssa.ChangeInterface:
 			return walk(x.X)

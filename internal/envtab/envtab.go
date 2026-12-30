@@ -77,6 +77,7 @@ var Table = []Var{
 	{Name: "MARMOT_WB", Kind: Switch, Default: "off", Area: "codegen", Due: "2027-03-31", Note: "write barrier: 1 flag, cards, cardflag, cardstub; flip needs concurrent marking in the runtime"},
 	{Name: "MARMOT_APPENDMAKE", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "append(s, make([]T, n)...) without the temporary"},
 	{Name: "MARMOT_CTORSLOT", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "constructor results built in a caller frame slot"},
+	{Name: "MARMOT_CTORSLOT_PTR", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "constructor results with pointers built in a caller frame slot, zeroed where the object is dead"},
 	{Name: "MARMOT_BIGREAD", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "a big value load that nothing can write while the value is live reads in place, without a copy"},
 	{Name: "MARMOT_DEFERELIDE", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "open-coded defers without the _defer record when nothing may panic"},
 	{Name: "MARMOT_DEVIRT1", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "one-dynamic-type interface calls use the method summaries"},

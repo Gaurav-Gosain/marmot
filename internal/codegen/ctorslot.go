@@ -13,7 +13,7 @@ import (
 //
 // A slot constructor F returns, as its only result, either nil or one
 // fresh object of type T that leaves F only through the return: a heap
-// allocation of F, or the result of a call to another slot constructor
+// allocation of F, the box of a T in an interface, or the result of a call to another slot constructor
 // (boxed in an interface or not). F$slot, emitted next to its callers like a
 // region clone (region.go), takes a trailing pointer to a zeroed T and
 // builds the object there instead. A caller whose escape analysis keeps the
@@ -96,12 +96,12 @@ func (p *Program) ctorSlotIn(fn *ssa.Function, running map[*ssa.Function]bool, c
 	if out.elem == nil || p.opts.Sizes.Sizeof(out.elem) > p.maxStackVar() {
 		return nil
 	}
-	// Only objects without pointers: stacks are scanned conservatively,
-	// so a slot that still holds the last object's pointers keeps what
-	// they reach alive until the next call zeroes it (gc's stack maps
-	// know the slot is dead). bench bintrees kept one extra tree alive
-	// and grew its peak RSS by 10%; sha256.Digest has no pointers.
-	if len(ptrWords(out.elem, p.opts.Sizes)) > 0 {
+	// Stacks are scanned conservatively, so a slot that still holds the
+	// last object's pointers keeps what they reach alive (gc's stack maps
+	// know the slot is dead). bench bintrees kept one extra tree alive and
+	// grew its peak RSS by 10%. An object with pointers needs a zeroing
+	// plan (ctorslotptr.go).
+	if !optCtorSlotPtr && len(ptrWords(out.elem, p.opts.Sizes)) > 0 {
 		return nil
 	}
 	for s := range out.sites {
@@ -138,8 +138,16 @@ func (p *Program) freshValue(fn *ssa.Function, v ssa.Value, running map[*ssa.Fun
 			return x.Type().(*types.Pointer).Elem(), x, false
 		}
 	case *ssa.MakeInterface:
-		if isDirectIface(x.X.Type()) && isPtrRepr(x.X.Type()) {
-			return p.freshValue(fn, x.X, running, cycle)
+		if isDirectIface(x.X.Type()) {
+			if isPtrRepr(x.X.Type()) {
+				return p.freshValue(fn, x.X, running, cycle)
+			}
+			return nil, nil, false
+		}
+		// The box of a value is a fresh object too: ansi's color functions
+		// return color.RGBA values as color.Color.
+		if _, isConst := x.X.(*ssa.Const); optCtorSlotPtr && !isConst && p.opts.Sizes.Sizeof(x.X.Type()) > 0 {
+			return x.X.Type(), x, false
 		}
 	case *ssa.ChangeInterface:
 		return p.freshValue(fn, x.X, running, cycle)

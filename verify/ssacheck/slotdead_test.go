@@ -67,6 +67,24 @@ func recovered(p *int) (r int) {
 	return r
 }
 
+type C interface{ val() int }
+type named struct{ name string; p *int }
+type pair struct{ a, b int }
+
+func (n named) val() int { return *n.p }
+func (n pair) val() int  { return n.a }
+
+func newNamed(p *int) C { return named{"x", p} }
+func newPair(a int) C   { return pair{a, 1} }
+
+func boxed(p *int) int {
+	a := newNamed(p).val()
+	work()
+	return a
+}
+
+func boxedPair(a int) int { return newPair(a).val() }
+
 func sums() int {
 	s := newSum()
 	s.a = 1
@@ -153,6 +171,13 @@ func TestSlotDead(t *testing.T) {
 				out := append([]ssa.Instruction{callTo(t, fn, "work")}, returnsOf(fn)...)
 				return append(out, rb.Instrs[len(rb.Instrs)-1])
 			}},
+		{name: "box with pointers", fn: "boxed", ctor: "newNamed", want: "",
+			plan: func(fn *ssa.Function, _ *ssa.Call) []ssa.Instruction {
+				return []ssa.Instruction{callTo(t, fn, "work")}
+			}},
+		{name: "box with pointers, no plan", fn: "boxed", ctor: "newNamed", noPlan: true, want: "without a zeroing plan"},
+		{name: "box without pointers", fn: "boxedPair", ctor: "newPair", noPlan: true, want: ""},
+		{name: "box, switch off", fn: "boxedPair", ctor: "newPair", off: true, noPlan: true, want: "a boxed value"},
 		{name: "no pointers, switch off", fn: "sums", ctor: "newSum", off: true, noPlan: true, want: ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {

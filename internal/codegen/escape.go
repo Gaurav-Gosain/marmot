@@ -299,7 +299,7 @@ func (p *Program) escapesF(q *escQuery, v ssa.Value, seen map[ssa.Value]bool, no
 			// To a concrete type that is not pointer shaped, the result is
 			// a copy of the boxed value; to an interface (or a pointer
 			// shape) it is the same data word.
-			if !optStackBox {
+			if !optStackBox && !optCtorSlotPtr {
 				return true
 			}
 			if _, toIface := x.AssertedType.Underlying().(*types.Interface); !toIface && !isDirectIface(x.AssertedType) {
@@ -383,8 +383,12 @@ func (p *Program) callLeaksF(q *escQuery, c *ssa.CallCommon, v ssa.Value, res ss
 		toResult := false
 		if c.Value == v {
 			// The receiver (MARMOT_CTORSLOT): parameter 0 of the method,
-			// h.Write(data) on h := sha256.New().
-			if p.paramEscapesQ(q, m, 0) {
+			// h.Write(data) on h := sha256.New(). A value receiver that
+			// is not pointer shaped is a copy of the boxed value: the
+			// method never sees the box.
+			rt := m.Signature.Recv().Type()
+			copied := optCtorSlotPtr && !isPtrRepr(rt) && !isDirectIface(rt)
+			if !copied && p.paramEscapesQ(q, m, 0) {
 				if res == nil || !optEscapeExt || !p.paramToResultQ(q, m, 0) {
 					return true
 				}
@@ -595,7 +599,7 @@ func (p *Program) stackAllocs(fn *ssa.Function) map[ssa.Value]bool {
 					if !p.ctorCapturesStay(c) {
 						continue
 					}
-				} else if p.ctorSlotCall(fn, x) == nil {
+				} else if cs := p.ctorSlotCall(fn, x); cs == nil || !p.keepSlotPlan(fn, x, cs) {
 					continue
 				}
 				v = x
