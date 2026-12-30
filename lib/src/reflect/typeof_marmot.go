@@ -73,12 +73,31 @@ var (
 	tlSlots       []uint32
 )
 
+// strHash reads eight bytes at a time: the index hashes the type string of
+// every descriptor at the first use, some 20000 in a large program.
 func strHash(s string) uint32 {
-	h := uint32(2166136261)
-	for i := 0; i < len(s); i++ {
-		h = (h ^ uint32(s[i])) * 16777619
+	const k = 0x9e3779b97f4a7c15
+	h := uint64(len(s)) * k
+	if len(s) < 8 {
+		for i := 0; i < len(s); i++ {
+			h = (h ^ uint64(s[i])) * k
+			h ^= h >> 32
+		}
+		return uint32(h)
 	}
-	return h
+	p := unsafe.Pointer(unsafe.StringData(s))
+	for i := 0; i < len(s)-8; i += 8 {
+		h = (h ^ loadWord(unsafe.Add(p, i))) * k
+		h ^= h >> 32
+	}
+	h = (h ^ loadWord(unsafe.Add(p, len(s)-8))) * k
+	return uint32(h ^ h>>32)
+}
+
+func loadWord(p unsafe.Pointer) uint64 {
+	b := (*[8]byte)(p)
+	return uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 |
+		uint64(b[4])<<32 | uint64(b[5])<<40 | uint64(b[6])<<48 | uint64(b[7])<<56
 }
 
 func typelinksBuild() {
