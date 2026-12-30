@@ -2829,6 +2829,33 @@ static int retake(int64_t now) {
   return n;
 }
 
+// runtime.entersyscallblock: a system call bracket whose P is handed off here,
+// as retake does for a call that turned out to block. rt_exitsyscall then
+// finds the P gone, as after a retake. In a nested bracket the outer call
+// keeps its P.
+RT_API void rt_entersyscallblock(void) {
+  rt_m *m = getm();
+  rt_entersyscall();
+  rt_p *p = m ? m->p : NULL;
+  if (!p || !m->curg || m->curg->sysnest) return;
+  uint32_t s = P_SYSCALL;
+#if RT_TRACE
+  spin_lock(&tv2_plock);
+#endif
+  bool got = atomic_compare_exchange_strong(&p->status, &s, P_IDLE);
+  if (got) {
+    p->m = NULL;
+    atomic_fetch_add(&p->syscalltick, 1);
+#if RT_TRACE
+    if (tv2_active()) tv2_ev(m, TV2_EV_PROC_STEAL, 3, (uint64_t)p->id, ++p->tv2_seq, p->tv2_sysm, 0);
+#endif
+  }
+#if RT_TRACE
+  spin_unlock(&tv2_plock);
+#endif
+  if (got) handoffp(p);
+}
+
 static rt_m sysmon_m;
 
 // Signal handlers bump this to wake sysmon early.

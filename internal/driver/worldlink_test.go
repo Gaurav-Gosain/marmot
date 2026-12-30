@@ -271,7 +271,6 @@ var stdLeftMissing = map[string]string{
 	"runtime._cgo_unsetenv":                whyPurego,
 	"runtime.cgocall":                      whyPurego,
 	"runtime.checkptrBase":                 whySonic,
-	"runtime.entersyscallblock":            whyGvisor,
 	"runtime.findObject":                   whySonic,
 	"runtime.getm":                         whyGetm,
 	"runtime.goarm":                        whyArm,

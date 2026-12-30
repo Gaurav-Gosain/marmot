@@ -9,6 +9,10 @@ import "unsafe"
 func entersyscall() { rt_entersyscall() }
 func exitsyscall()  { rt_exitsyscall() }
 
+// entersyscallblock starts a system call that is known to wait. Modules pull
+// it by linkname (MyGo's poll of the GTK main loop).
+func entersyscallblock() { rt_entersyscallblock() }
+
 //go:linkname syscall_rawSyscallNoError syscall.rawSyscallNoError
 func syscall_rawSyscallNoError(trap, a1, a2, a3 uintptr) (r1, r2 uintptr) {
 	return uintptr(rt_rawsyscall(trap, a1, a2, a3, 0, 0, 0)), 0

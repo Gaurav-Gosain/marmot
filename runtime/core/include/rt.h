@@ -628,6 +628,9 @@ void rt_xgetbv(uint32_t *out);
 // Mark the current goroutine as entering/leaving a blocking system call.
 void rt_entersyscall(void);
 void rt_exitsyscall(void);
+// The same entry for a call that is known to wait: the P goes to other
+// goroutines at once, not when sysmon finds the call blocked.
+void rt_entersyscallblock(void);
 // cgo calls (cgo.c): the generated C wrappers bracket each C call.
 void rt_cgo_enter(void);
 void rt_cgo_exit(void);

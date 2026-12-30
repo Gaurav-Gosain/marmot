@@ -285,6 +285,9 @@ func rt_rawsyscall(num, a1, a2, a3, a4, a5, a6 uintptr) int
 //go:linkname rt_entersyscall rt_entersyscall
 func rt_entersyscall()
 
+//go:linkname rt_entersyscallblock rt_entersyscallblock
+func rt_entersyscallblock()
+
 //go:linkname rt_exitsyscall rt_exitsyscall
 func rt_exitsyscall()
 
