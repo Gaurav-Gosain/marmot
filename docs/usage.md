@@ -622,7 +622,8 @@ Packages that `import "C"` build unchanged: cmd/cgo itself reads the preamble an
 declarations (types, functions, variables, enums, `#define` constants, `C.CString` and the
 other helpers, errno results), and `#cgo CFLAGS`, `CPPFLAGS`, `LDFLAGS` and `pkg-config`
 lines are honored, with the same flag allowlist as `go build` (`CGO_CFLAGS_ALLOW` and friends
-extend it). The package's `.c`, `.s` and `.S` files are compiled with clang and cached, and
+extend it). `CGO_CPPFLAGS`, `CGO_CFLAGS` and `CGO_LDFLAGS` in the environment come before the
+flags of the package, as in the go command. The package's `.c`, `.s` and `.S` files are compiled with clang and cached, and
 `//export` lets C call Go, also from threads that C created.
 
 A call to C is a direct native call on the goroutine's own stack, with no argument copying

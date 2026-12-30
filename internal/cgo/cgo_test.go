@@ -67,6 +67,46 @@ func TestPrepare(t *testing.T) {
 	}
 }
 
+// TestEnvFlags: CGO_CPPFLAGS, CGO_CFLAGS and CGO_LDFLAGS of the environment
+// come before the flags of the package, as in the go command, and a quoted
+// field may hold a space.
+func TestEnvFlags(t *testing.T) {
+	cc, err := exec.LookPath("clang")
+	if err != nil {
+		t.Skip("no clang")
+	}
+	out, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Skip("no go")
+	}
+	dir, inc := t.TempDir(), filepath.Join(t.TempDir(), "with space")
+	if err := os.Mkdir(inc, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := "package env\n\n/*\n#cgo CFLAGS: -DWHO=2\n#cgo LDFLAGS: -lm\n#include \"env_only.h\"\n#if PRE != 7 || WHO != 2\n#error environment flags are missing or come last\n#endif\n*/\nimport \"C\"\n\nvar N = C.env_only\n"
+	for name, data := range map[string]string{filepath.Join(dir, "env.go"): src, filepath.Join(inc, "env_only.h"): "enum { env_only = 5 };\n"} {
+		if err := os.WriteFile(name, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("CGO_CPPFLAGS", "-DPRE=7")
+	t.Setenv("CGO_CFLAGS", "-w '-I"+inc+"'  -UWHO")
+	t.Setenv("CGO_LDFLAGS", "-L/env")
+	cfg := Config{CC: cc, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
+		RealGOROOT: strings.TrimSpace(string(out)), CacheDir: t.TempDir()}
+	p, err := Prepare(cfg, dir, "example.com/env", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"-L/env", "-lm"}; !slices.Equal(p.LDFLAGS, want) {
+		t.Errorf("LDFLAGS %q, want %q", p.LDFLAGS, want)
+	}
+	t.Setenv("CGO_CFLAGS", "'-Iopen")
+	if _, err := Prepare(cfg, dir, "example.com/env", nil); err == nil || !strings.Contains(err.Error(), "CGO_CFLAGS") {
+		t.Errorf("an open quote: got %v, want an error that names CGO_CFLAGS", err)
+	}
+}
+
 func TestBadFlags(t *testing.T) {
 	for _, tc := range []struct{ directive, want string }{
 		{"CFLAGS: -fplugin=evil.so", "invalid flag"},

@@ -40,6 +40,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -148,8 +149,14 @@ func Prepare(cfg Config, dir, importPath string, files []string) (*Package, erro
 	if err := checkLinkerFlags("LDFLAGS", src, bp.CgoLDFLAGS); err != nil {
 		return nil, err
 	}
-	flags := append(append([]string{}, bp.CgoCPPFLAGS...), bp.CgoCFLAGS...)
-	p.LDFLAGS = append([]string{}, bp.CgoLDFLAGS...)
+	env := map[string][]string{}
+	for _, name := range []string{"CGO_CPPFLAGS", "CGO_CFLAGS", "CGO_LDFLAGS"} {
+		if env[name], err = splitFlags(os.Getenv(name)); err != nil {
+			return nil, fmt.Errorf("%s: %v", name, err)
+		}
+	}
+	flags := slices.Concat(env["CGO_CPPFLAGS"], bp.CgoCPPFLAGS, env["CGO_CFLAGS"], bp.CgoCFLAGS)
+	p.LDFLAGS = slices.Concat(env["CGO_LDFLAGS"], bp.CgoLDFLAGS)
 	if len(bp.CgoPkgConfig) > 0 {
 		p.PkgConfig = bp.CgoPkgConfig
 		cf, lf, err := pkgConfig(bp.CgoPkgConfig)
@@ -239,6 +246,29 @@ func Prepare(cfg Config, dir, importPath string, files []string) (*Package, erro
 	}
 	sort.Strings(p.Imports)
 	return p, nil
+}
+
+// splitFlags splits the value of a CGO_*FLAGS environment variable as the go
+// command does: fields end at white space, and a field that starts with a
+// quote goes to the next quote of the same kind. There are no escapes.
+func splitFlags(s string) ([]string, error) {
+	var f []string
+	for s = strings.TrimLeft(s, " \t\n\r"); s != ""; s = strings.TrimLeft(s, " \t\n\r") {
+		if q := s[0]; q == '"' || q == '\'' {
+			i := strings.IndexByte(s[1:], q)
+			if i < 0 {
+				return nil, fmt.Errorf("unterminated %c string", q)
+			}
+			f, s = append(f, s[1:1+i]), s[i+2:]
+			continue
+		}
+		i := strings.IndexAny(s, " \t\n\r")
+		if i < 0 {
+			i = len(s)
+		}
+		f, s = append(f, s[:i]), s[i:]
+	}
+	return f, nil
 }
 
 // FileSig is path with its size and modification time, or "path missing".
