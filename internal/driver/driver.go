@@ -102,6 +102,10 @@ type Config struct {
 	// it is appended to, read per build. Set NoCache too: cached objects
 	// skip the code generator.
 	AllocReport io.Writer
+	// Command is the command line of this process when running it again
+	// makes the same build. A build without a change then links newer
+	// background objects in another process (relink.go).
+	Command []string
 }
 
 type build struct {
@@ -114,6 +118,7 @@ type build struct {
 	cfg            Config
 	closers        []func() error   // files opened for this build (the allocation report)
 	vcsEarly       func() string    // the stamp's version control key, started at the top of run1 (vcsfast.go)
+	epoch          string           // the round of background tier 1 this build links (relink.go)
 	upMods         []string         // go.mod, go.sum, go.work of the build (buildStamp)
 	up             *upInputs        // the source files of this build, for its up-to-date manifest (upfiles.go)
 	keepLocals     bool             // link without -x (the first link of a pc table build)
@@ -314,7 +319,7 @@ func (b *build) run1() (string, error) {
 		b.cfg.Stderr = os.Stderr
 	}
 	b.start = time.Now()
-	if cfg.Output != "" && cfg.Emit == "exe" && !cfg.Test && buildInfoOn() {
+	if cfg.Emit == "exe" && !cfg.Test && buildInfoOn() {
 		b.startVCSKey() // git status runs during the setup and checks below and the input listing
 	}
 	work, err := newWorkDir()
@@ -418,11 +423,18 @@ func (b *build) run1() (string, error) {
 		return "", err
 	}
 	stamp := ""
-	if cfg.Output != "" && cfg.Emit == "exe" && !cfg.Test {
+	if cfg.Emit == "exe" && !cfg.Test {
+		b.epoch = b.tier1Epoch()
 		stamp = b.buildStamp(goos, goarch)
-		if b.upToDate(stamp, cfg.Output) {
+		if relinking() {
+			if stamp == "" || !b.beginRelink() {
+				return cfg.Output, nil
+			}
+			cfg.Output = b.cfg.Output
+		}
+		if out, ok := b.upToDate(stamp, cfg.Output); ok {
 			b.logf("up to date (stamp %s)", stamp)
-			return cfg.Output, nil
+			return out, nil
 		}
 	}
 	b.logf("lifetime transforms on: %s", codegen.LifetimeSummary())
@@ -787,9 +799,10 @@ func (b *build) run1() (string, error) {
 	b.logf("generated %d modules", len(mods))
 	b.reportFallbacks(cg)
 
+	defaultName := defaultOutput(root, cfg.Emit)
 	out := cfg.Output
 	if out == "" {
-		out = defaultOutput(root, cfg.Emit)
+		out = defaultName
 	}
 
 	if cfg.Emit == "mlir" {
@@ -901,7 +914,10 @@ func (b *build) run1() (string, error) {
 	}
 	b.logf("linked %s", out)
 	if !b.fellBack {
-		b.saveStamp(stamp, out) // else the next build would copy the executable and print no warning
+		b.saveStamp(stamp, out, defaultName) // else the next build would copy the executable and print no warning
+	}
+	if relinking() {
+		return out, nil
 	}
 	b.startTier1()
 	b.stdAuto()

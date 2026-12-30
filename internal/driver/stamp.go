@@ -123,12 +123,11 @@ func (b *build) buildStamp(goos, goarch string) string {
 	}
 	fileSig(h, b.rtLib("librtcore.a"))
 	fileSig(h, b.rtLib("rtcore.bc"))
-	// Tier 1: the runner touches its epoch file when it has cached new -O2
-	// objects, so the next build links them instead of returning the tier0
-	// executable of the build before (steady state: 57 MB instead of 157 MB
-	// for tuios on linux/amd64).
+	// Tier 1: the manifest has the round whose -O2 objects the executable
+	// links (relink.go). A build without tier 1 shares no executable with
+	// those.
 	if b.tier1() {
-		fileSig(h, filepath.Join(b.tier1Spool(), "epoch"))
+		fmt.Fprintln(h, "tier1")
 	}
 	for _, k := range []string{"MARMOT_LIBSRC", "MARMOT_NO_BACKEND", "MARMOT_DIALECT", "MARMOT_KEEP_SYMBOLS", "MARMOT_LINKMAP", "MARMOT_WPO", "MARMOT_SPEC", "MARMOT_BACKEND_FLAGS", "MARMOT_PCLN_VERSION", "MARMOT_DWARF", "MARMOT_ESCAPE_ROUNDS", "GOAMD64"} {
 		fmt.Fprintf(h, "%s=%s\n", k, os.Getenv(k))
@@ -183,19 +182,31 @@ func stampExe(root, stamp string) string {
 	return filepath.Join(root, "build", "cache", "exe-"+stamp)
 }
 
-// upToDate copies the executable of a previous identical build to out.
-func (b *build) upToDate(stamp, out string) bool {
+// upToDate copies the executable of a previous identical build to out, or
+// to the default name of that build when out is "". It returns the path.
+func (b *build) upToDate(stamp, out string) (string, bool) {
 	if stamp == "" || b.cfg.NoCache || b.cfg.Emit != "exe" || b.cfg.Work || b.cross() {
-		return false
+		return "", false
 	}
 	cached := stampExe(b.cfg.Root, stamp)
 	m, ok := readUpManifest(cached + ".files")
 	if !ok || !fileExists(cached) {
-		return false
+		return "", false
 	}
-	if why := m.changed(); why != "" {
+	if out == "" {
+		out = m.Name
+	}
+	if why := m.changed(out); why != "" {
 		b.logf("rebuild: %s", why) // not "up to date": tools read that text as a hit
-		return false
+		return "", false
+	}
+	// Tier 1: the runner touches its epoch file when it has cached new -O2
+	// objects. The next executable links them (steady state: 57 MB instead
+	// of 157 MB for tuios on linux/amd64).
+	newer := b.epoch != "" && m.Epoch != b.epoch
+	if newer && !b.canRelink() {
+		b.logf("rebuild: background tier 1 has new objects")
+		return "", false
 	}
 	touch(cached)
 	touch(cached + ".files")
@@ -204,11 +215,18 @@ func (b *build) upToDate(stamp, out string) bool {
 	// own executable, so an executable of another build with this stamp
 	// (other files) is a miss too, as is a damaged entry: the build links
 	// again and overwrites out.
-	return copyExe(cached, out) == nil && rootdir.MatchesCheckValue(out, m.Exe)
+	if copyExe(cached, out) != nil || !rootdir.MatchesCheckValue(out, m.Exe) {
+		return "", false
+	}
+	if newer {
+		b.startRelink()
+	}
+	return out, true
 }
 
-// saveStamp records out as the result of the build with this stamp.
-func (b *build) saveStamp(stamp, out string) {
+// saveStamp records out as the result of the build with this stamp. name is
+// the output of this build when it is given none.
+func (b *build) saveStamp(stamp, out, name string) {
 	if stamp == "" || b.cfg.NoCache || b.cfg.Emit != "exe" || b.cross() {
 		return
 	}
@@ -227,7 +245,7 @@ func (b *build) saveStamp(stamp, out string) {
 		_ = os.Remove(tmp) // as above
 	} else if err := rootdir.WriteCheck(cached, ck); err != nil {
 		b.logf("executable cache: %v", err) // the entry reads as a miss
-	} else if err := b.writeUpManifest(cached+".files", ck); err != nil {
+	} else if err := b.writeUpManifest(cached+".files", ck, name, out); err != nil {
 		b.logf("executable cache: %v", err) // no manifest: the next build is a miss
 	}
 }

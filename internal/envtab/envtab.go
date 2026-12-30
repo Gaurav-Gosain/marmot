@@ -219,6 +219,7 @@ var Table = []Var{
 	{Name: "MARMOT_STD_AUTO", Kind: Config, Default: "off", Area: "driver", Note: "=1 background install-std once per toolchain"},
 	{Name: "MARMOT_SYSROOT", Kind: Config, Default: "marmot sysroot", Area: "driver", Note: "sysroot for cross cgo and links"},
 	{Name: "MARMOT_TIER0", Kind: Config, Default: "on (dev)", Area: "driver", Note: "=0 dev builds use LLVM instead of tier0"},
+	{Name: "MARMOT_RELINK", Kind: Config, Default: "off", Area: "driver", Note: "set by marmot for its background link after tier 1: the executable goes only to the cache"},
 	{Name: "MARMOT_TIER1", Kind: Config, Default: "on", Area: "driver", Note: "background -O2 recompiles; 0 off, sync waits"},
 	{Name: "MARMOT_DIALECT", Kind: Config, Default: "llvm dev, go -release", Area: "cmd", Note: "default of -dialect; undocumented"},
 	{Name: "MARMOT_OUTPUT", Kind: Config, Default: "auto", Area: "cmd", Note: "json, human or plain diagnostics and panic reports"},

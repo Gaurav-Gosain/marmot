@@ -49,7 +49,7 @@ Three things keep dev builds fast. Each is on by default and has a switch:
 | Part | What it does | Off with |
 | --- | --- | --- |
 | Fast code generator (tier 0) | Writes machine code directly, without LLVM. The code is not optimized. | `MARMOT_TIER0=0` |
-| Background optimization (tier 1) | After a dev build returns, the packages it compiled are compiled again with LLVM at `-O2` on idle cores; later builds link those objects. | `MARMOT_TIER1=0` |
+| Background optimization (tier 1) | After a dev build returns, the packages it compiled are compiled again with LLVM at `-O2` on idle cores; later builds link those objects. A build without a change does not wait for that link: it copies the program it has, and a background process links the better one for the build after it. | `MARMOT_TIER1=0` |
 | Incremental front end | Type checks and compiles only the changed packages and the packages that import them. | `MARMOT_INCREMENTAL=0` |
 
 Release builds never use tier 0.

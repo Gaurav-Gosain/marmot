@@ -262,6 +262,9 @@ func cmdBuild(args []string, run bool) int {
 		cfg.AllocReport = aw
 		cfg.NoCache = true // cached objects would skip the code generator's report
 	}
+	if self, err := os.Executable(); err == nil && !run {
+		cfg.Command = append([]string{self}, os.Args[1:]...)
+	}
 	exe, err := driver.Build(cfg)
 	if err != nil {
 		return rep.Fail(err)

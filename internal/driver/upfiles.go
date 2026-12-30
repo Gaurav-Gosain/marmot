@@ -68,12 +68,14 @@ type upPkgConfig struct {
 type upManifest struct {
 	V         int
 	Exe       string // the check of the executable (rootdir.FileCheck)
+	Name      string // the output of a build that is given none
+	Epoch     string `json:",omitempty"` // the round of background tier 1 it links (relink.go)
 	Files     []upFile
 	Dirs      []upDir
 	PkgConfig []upPkgConfig `json:",omitempty"`
 }
 
-const upVersion = 4
+const upVersion = 5
 
 // upInputs is what recordUpInputs saw when the loader listed the files.
 type upInputs struct {
@@ -252,18 +254,18 @@ func pkgConfigOut(args []string) (string, error) {
 // writeUpManifest saves the manifest of this build for the executable
 // whose check is exe. A file that changed since recordUpInputs (an edit
 // during the build) saves none: the next build compiles again.
-func (b *build) writeUpManifest(path, exe string) error {
+func (b *build) writeUpManifest(path, exe, name, out string) error {
 	if b.up == nil {
 		return errors.New("no file list of the build")
 	}
 	if b.up.err != nil {
 		return fmt.Errorf("no file list of the build: %v", b.up.err)
 	}
-	if why := b.up.m.changed(); why != "" {
+	if why := b.up.m.changed(out); why != "" {
 		return fmt.Errorf("not saved: %s during the build", why)
 	}
 	m := b.up.m
-	m.V, m.Exe = upVersion, exe
+	m.V, m.Exe, m.Name, m.Epoch = upVersion, exe, name, b.epoch
 	data, err := json.Marshal(&m)
 	if err != nil {
 		return err
@@ -277,16 +279,21 @@ func readUpManifest(path string) (*upManifest, bool) {
 		return nil, false
 	}
 	var m upManifest
-	if json.Unmarshal(data, &m) != nil || m.V != upVersion || m.Exe == "" {
+	if json.Unmarshal(data, &m) != nil || m.V != upVersion || m.Exe == "" || m.Name == "" {
 		return nil, false
 	}
 	return &m, true
 }
 
-// changed says what differs from the manifest, or "" when nothing does.
-func (m *upManifest) changed() string {
+// changed says what differs from the manifest, or "" when nothing does. The
+// name of out, the output of the build that asks, does not count: go build
+// too writes the program beside its sources.
+func (m *upManifest) changed(out string) string {
+	if p, err := filepath.Abs(out); err == nil {
+		out = p
+	}
 	for _, d := range m.Dirs {
-		if loader.EntryNames(d.Path) != d.Names {
+		if namesWithout(d.Path, loader.EntryNames(d.Path), out) != namesWithout(d.Path, d.Names, out) {
 			return d.Path + " has a new, removed or changed entry"
 		}
 	}
@@ -299,6 +306,19 @@ func (m *upManifest) changed() string {
 		}
 	}
 	return ""
+}
+
+// namesWithout is names, the loader.EntryNames of dir, without the regular
+// file out.
+func namesWithout(dir, names, out string) string {
+	if filepath.Dir(out) != dir {
+		return names
+	}
+	entry := "0:" + filepath.Base(out) + "/"
+	if rest, ok := strings.CutPrefix(names, entry); ok {
+		return rest
+	}
+	return strings.Replace(names, "/"+entry, "/", 1)
 }
 
 // The full loader reads syntax before it can list the files. Compare
