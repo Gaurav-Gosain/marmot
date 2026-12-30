@@ -32,7 +32,14 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/Passes/PassBuilder.h"
+#include "llvm/Transforms/AggressiveInstCombine/AggressiveInstCombine.h"
 #include "llvm/Transforms/IPO/FunctionImport.h"
+#include "llvm/Transforms/InstCombine/InstCombine.h"
+#include "llvm/Transforms/Scalar/CorrelatedValuePropagation.h"
+#include "llvm/Transforms/Scalar/EarlyCSE.h"
+#include "llvm/Transforms/Scalar/SROA.h"
+#include "llvm/Transforms/Scalar/SimplifyCFG.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/ModuleUtils.h"
@@ -97,16 +104,54 @@ namespace marmot {
 
 // Defined below; fingerprint() puts their values in the cache key.
 bool splitReachOn();
+// The size limit of an import counts instructions, and the frontend emits a
+// bounds check for every index. binary.LittleEndian.Uint64 is over the limit
+// that way, and one load and one check after simplification. Only functions
+// that can be imported and are a little over the limit get the passes.
+void simplifyImportCandidates(Module &m, TargetMachine &tm, unsigned over, unsigned atMost) {
+  SmallVector<Function *, 32> work;
+  for (Function &f : m)
+    if (!f.isDeclaration() && f.hasExternalLinkage() && !f.hasFnAttribute(Attribute::NoInline) &&
+        !f.hasFnAttribute(Attribute::OptimizeNone) && !f.getFunctionType()->isVarArg())
+      if (unsigned n = f.getInstructionCount(); n > over && n <= atMost)
+        work.push_back(&f);
+  if (work.empty())
+    return;
+  LoopAnalysisManager lam;
+  FunctionAnalysisManager fam;
+  CGSCCAnalysisManager cgam;
+  ModuleAnalysisManager mam;
+  PassBuilder pb(&tm);
+  pb.registerModuleAnalyses(mam);
+  pb.registerCGSCCAnalyses(cgam);
+  pb.registerFunctionAnalyses(fam);
+  pb.registerLoopAnalyses(lam);
+  pb.crossRegisterProxies(lam, fam, cgam, mam);
+  FunctionPassManager fpm;
+  fpm.addPass(SROAPass(SROAOptions::ModifyCFG));
+  fpm.addPass(EarlyCSEPass(/*UseMemorySSA=*/true));
+  fpm.addPass(CorrelatedValuePropagationPass());
+  fpm.addPass(SimplifyCFGPass());
+  fpm.addPass(InstCombinePass());
+  fpm.addPass(AggressiveInstCombinePass());
+  fpm.addPass(InstCombinePass());
+  for (Function *f : work)
+    fpm.run(*f, fam);
+}
+
 bool splitNameHashOn();
 bool splitAssocOn();
 
 namespace {
 
 // Bump when the meaning of a cache entry changes.
-constexpr const char *kCacheVersion = "marmot-backend-cache-25";
+constexpr const char *kCacheVersion = "marmot-backend-cache-26";
 
 // Largest function, in LLVM instructions, imported into other modules.
 constexpr unsigned kImportLimit = 40;
+
+// Functions up to this size are simplified before the summary counts them.
+constexpr unsigned kImportSimplifyLimit = 200;
 
 // Local symbols are written "@:<name>" in summaries (so cache entries do not
 // depend on job order) and become "<module index>:<name>" when loaded.
@@ -3107,6 +3152,8 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
       return;
     auto t0 = std::chrono::steady_clock::now();
     foldConstantBranches(*lm);
+    if (opts.optLevel != '0')
+      simplifyImportCandidates(*lm, *tm, kImportLimit, kImportSimplifyLimit);
     std::string summary = summarize(*lm, pkg, &t.detail.hash, noHash);
     if (noHashCheck) {
       std::string full = summarize(*lm, pkg), stripped;
