@@ -16,7 +16,7 @@ import (
 // and every variable that closure captures, a heap allocation. gc keeps them
 // in the frame.
 //
-// With the switch, a value stored into a captured variable escapes only if:
+// With the switch (on by default), a value stored into a captured variable escapes only if:
 // a load of the variable in its own function escapes; a load through a free
 // variable that captures it escapes in the closure body (nested captures
 // too); or a closure that captures it escapes. Any other use of the variable

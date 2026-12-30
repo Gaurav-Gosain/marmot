@@ -263,8 +263,8 @@ private:
     return success();
   }
 
-  // MARMOT_BOXSCALAR=1: a heap box of a small scalar needs no allocation,
-  // as gc and the frontend's own path do it: a 1-byte value (bool, int8,
+  // A heap box of a small scalar needs no allocation (MARMOT_BOXSCALAR=0
+  // turns this off), as gc and the frontend's own path do it: a 1-byte value (bool, int8,
   // uint8) points into runtime.staticuint64s, and 2, 4 and 8-byte integers
   // and floats go through runtime.convT16, convT32 and convT64 (which use
   // the static words for 0 to 255). An interface's data is never written,
@@ -272,7 +272,7 @@ private:
   FailureOr<Value> boxScalar(BoxOp op) {
     static const bool on = [] {
       const char *e = std::getenv("MARMOT_BOXSCALAR");
-      return e && *e == '1';
+      return !e || *e != '0';
     }();
     Type t = op.getValue().getType();
     if (!on || !t.isIntOrFloat())

@@ -63,7 +63,7 @@ import (
 //	                     escapes only if a loaded value does (escape.go)
 //	MARMOT_ESC_CAPTURE   a value stored into a variable that closures capture
 //	                     escapes only if a load of it or a capturing closure
-//	                     does (esccapture.go)
+//	                     does (esccapture.go); on by default, =0 turns it off
 //	MARMOT_ESC_NOESCAPEARGS a value stored into a frame variable whose address
 //	                     only goes to body-less //go:noescape functions escapes
 //	                     only if a load from it does (gc semantics; the goasm
@@ -110,7 +110,7 @@ var (
 	optCtorSlot     = lifetimeDefault("MARMOT_CTORSLOT")
 	optEscFixpoint  = lifetimeOn("MARMOT_ESC_FIXPOINT")
 	optLocalStore   = lifetimeOn("MARMOT_ESC_LOCALSTORE")
-	optEscCapture   = lifetimeOn("MARMOT_ESC_CAPTURE")
+	optEscCapture   = lifetimeDefault("MARMOT_ESC_CAPTURE")
 	optNoEscapeFn   = lifetimeOn("MARMOT_NOESCAPEFN")
 	optMapLitAll    = lifetimeDefault("MARMOT_MAPLIT_ALL")
 	optEscNoescArgs = lifetimeOn("MARMOT_ESC_NOESCAPEARGS") || os.Getenv("MARMOT_GOASM") == "1"

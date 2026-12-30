@@ -50,8 +50,8 @@ module {
 
   // ROUND: go.box @"type:int", %{{.*}} : i64
   // CHECK-LABEL: llvm.func @box
-  // CHECK: %[[P:.*]] = llvm.call @runtime.newobject
-  // CHECK: llvm.store %arg0, %[[P]] : i64, !llvm.ptr
+  // CHECK: %[[P:.*]] = llvm.call @runtime.convT64(%arg0)
+  // CHECK: llvm.return %[[P]]
   llvm.func @box(%x: i64) -> !llvm.ptr {
     %p = go.box @"type:int", %x : i64
     llvm.return %p : !llvm.ptr

@@ -258,7 +258,8 @@ Vendored at a pinned version under `tests/world` (see `tests/world/README.md`), 
 | Build info for runtime/debug.ReadBuildInfo and go version -m (buildinfo.go) | MARMOT_BUILDINFO (=0 turns it off) | on |
 | Up-to-date check reads the commit from the .git files and runs git status alone, beside the input hashing (vcsfast.go) | MARMOT_VCS_FAST (=0 turns it off) | on |
 | go env runs once per variable in a build (loader) | MARMOT_FASTSTART (=0 turns it off) | on |
-| A value stored into a variable that closures capture escapes only if a load of it or a capturing closure escapes (esccapture.go) | MARMOT_ESC_CAPTURE | off |
+| A value stored into a variable that closures capture escapes only if a load of it or a capturing closure escapes (esccapture.go) | MARMOT_ESC_CAPTURE (=0 turns it off) | on |
+| Small scalars in an interface point into a table of the runtime (GoToLLVM.cpp boxScalar) | MARMOT_BOXSCALAR (=0 turns it off) | on |
 | Per-site itab caches for assertions to non-empty interfaces (itabcache.go) | MARMOT_ITABCACHE | off |
 | Allocation without zeroing (rt_alloc_nozero in the runtime) | callers only | on |
 | API module keys of incremental dev builds (driver/stamp.go moduleKey) | MARMOT_API_KEYS=0 turns off | on |

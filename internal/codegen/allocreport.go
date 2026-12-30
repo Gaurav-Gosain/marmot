@@ -218,6 +218,11 @@ func (p *Program) escapeWhy(v ssa.Value, seen map[ssa.Value]bool, noPhi bool) st
 			}
 		case *ssa.Store:
 			if x.Val == v {
+				if optEscCapture && !noPhi {
+					if u, ok := p.capturedVar(x.Addr); ok && !p.capturedEscapes(newEscQuery(), u, map[ssa.Value]bool{}, false) {
+						continue
+					}
+				}
 				if _, ok := x.Addr.(*ssa.Global); ok {
 					return "stored in a global variable" + at(x)
 				}
