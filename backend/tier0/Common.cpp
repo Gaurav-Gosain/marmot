@@ -11,6 +11,60 @@ std::mutex opBytesMu;
 std::map<std::string, uint64_t> opBytesAll;
 const bool opStatsOn = getenv("TIER0_OPSTATS") != nullptr;
 
+struct StructLayout {
+  uint64_t size = 0, align = 1;
+  SmallVector<uint64_t, 4> offsets;
+};
+struct LayoutCache {
+  unsigned scopes = 0;
+  llvm::DenseMap<Type, std::unique_ptr<StructLayout>> structs;
+};
+static thread_local LayoutCache layoutCache;
+LayoutScope::LayoutScope() { ++layoutCache.scopes; }
+LayoutScope::~LayoutScope() {
+  if (--layoutCache.scopes == 0) layoutCache.structs.clear();
+}
+
+static std::pair<uint64_t, uint64_t> layoutOf(Type t);
+
+static StructLayout structLayout(LL::LLVMStructType s) {
+  StructLayout l;
+  bool packed = s.isPacked();
+  for (Type f : s.getBody()) {
+    auto [size, a] = layoutOf(f);
+    if (packed) a = 1;
+    uint64_t off = (l.size + a - 1) & ~(a - 1);
+    l.offsets.push_back(off);
+    l.size = off + size;
+    l.align = std::max(l.align, a);
+  }
+  l.size = (l.size + l.align - 1) & ~(l.align - 1);
+  return l;
+}
+
+// fn of the layout of s, kept while the thread has a LayoutScope.
+template <typename Fn>
+static auto withLayout(LL::LLVMStructType s, Fn &&fn) {
+  if (!layoutCache.scopes) return fn(structLayout(s));
+  if (auto it = layoutCache.structs.find(s); it != layoutCache.structs.end()) return fn(*it->second);
+  auto made = std::make_unique<StructLayout>(structLayout(s));
+  const StructLayout &l = *made;
+  layoutCache.structs.try_emplace(s, std::move(made));
+  return fn(l);
+}
+
+// Size and alignment.
+static std::pair<uint64_t, uint64_t> layoutOf(Type t) {
+  if (auto s = dyn_cast<LL::LLVMStructType>(t))
+    return withLayout(s, [](const StructLayout &l) { return std::pair(l.size, l.align); });
+  if (auto a = dyn_cast<LL::LLVMArrayType>(t)) {
+    auto [size, align] = layoutOf(a.getElementType());
+    return {size * a.getNumElements(), align};
+  }
+  uint64_t size = sizeOf(t);
+  return {size, size};
+}
+
 uint64_t sizeOf(Type t) {
   if (auto i = dyn_cast<IntegerType>(t)) {
     unsigned w = i.getWidth();
@@ -21,43 +75,15 @@ uint64_t sizeOf(Type t) {
   if (isa<LL::LLVMPointerType>(t)) return 8;
   if (t.isF32()) return 4;
   if (t.isF64()) return 8;
-  if (auto s = dyn_cast<LL::LLVMStructType>(t)) {
-    uint64_t off = 0, maxAlign = 1;
-    for (Type f : s.getBody()) {
-      uint64_t a = s.isPacked() ? 1 : alignOf(f);
-      off = (off + a - 1) & ~(a - 1);
-      off += sizeOf(f);
-      maxAlign = std::max(maxAlign, a);
-    }
-    return (off + maxAlign - 1) & ~(maxAlign - 1);
-  }
-  if (auto a = dyn_cast<LL::LLVMArrayType>(t)) return sizeOf(a.getElementType()) * a.getNumElements();
+  if (isa<LL::LLVMStructType, LL::LLVMArrayType>(t)) return layoutOf(t).first;
   unsupported("type");
 }
 
-uint64_t alignOf(Type t) {
-  if (auto s = dyn_cast<LL::LLVMStructType>(t)) {
-    if (s.isPacked()) return 1;
-    uint64_t a = 1;
-    for (Type f : s.getBody()) a = std::max(a, alignOf(f));
-    return a;
-  }
-  if (auto a = dyn_cast<LL::LLVMArrayType>(t)) return alignOf(a.getElementType());
-  return sizeOf(t);
-}
+uint64_t alignOf(Type t) { return layoutOf(t).second; }
 
 uint64_t fieldOffset(LL::LLVMStructType s, unsigned idx) {
-  uint64_t off = 0;
-  auto body = s.getBody();
-  for (unsigned i = 0; i < body.size(); i++) {
-    uint64_t a = s.isPacked() ? 1 : alignOf(body[i]);
-    off = (off + a - 1) & ~(a - 1);
-    if (i == idx) return off;
-    off += sizeOf(body[i]);
-  }
-  return off;
+  return withLayout(s, [&](const StructLayout &l) { return idx < l.offsets.size() ? l.offsets[idx] : l.size; });
 }
-
 
 std::pair<uint64_t, Type> elementAt(Type t, ArrayRef<int64_t> pos) {
   uint64_t off = 0;

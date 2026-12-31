@@ -391,6 +391,7 @@ void ModuleGen::emitFunctions(std::vector<std::string> &fallback, std::vector<st
     for (Part &pt : parts)
       ts.emplace_back([&, pp = &pt] {
         elfNames = x64;  // thread_local: each thread names symbols for the target
+        LayoutScope layouts;
         for (size_t i = pp->lo; i < pp->hi; i++) one(*pp->g, fns[i], pp->fallback, pp->reasons, pp->stats);
       });
     for (std::thread &t : ts) t.join();
@@ -721,6 +722,7 @@ static std::string stableUnit(ModuleOp module, const std::string &unit) {
 bool emit(ModuleOp module, const std::string &unit, const std::string &outObject, std::string &fragment,
           std::vector<std::string> &fallback, std::vector<std::string> &reasons, Stats &stats,
           std::string &err, Target target, unsigned threads) {
+  LayoutScope layouts;
   bool x64 = target == Target::X64Elf;
   lowerCards(module, x64);
   dropUnused(module);

@@ -1080,6 +1080,18 @@ static bool sameModule(mlir::ModuleOp a, mlir::ModuleOp b, std::string &diff) {
   return false;
 }
 
+static std::mutex gaveUpMu;
+static std::map<std::string, unsigned> gaveUp;
+std::map<std::string, unsigned> readerGaveUp() {
+  std::lock_guard<std::mutex> lock(gaveUpMu);
+  return gaveUp;
+}
+static void noteGaveUp(const std::string &why) {
+  std::lock_guard<std::mutex> lock(gaveUpMu);
+  // Grouped by reason: the reader adds " at line N" to each.
+  gaveUp[why.substr(0, why.rfind(" at line "))]++;
+}
+
 ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,
                           llvm::raw_ostream &errs, ParseHints *hints,
                           std::unique_ptr<llvm::MemoryBuffer> snapshot) {
@@ -1157,6 +1169,8 @@ ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,
   if (tryFast || check) {
     std::string why;
     pm->module = tier0::readModule(pm->ctx.get(), text, input, why, opts.parseThreads);
+    if (!pm->module)
+      noteGaveUp(why);
     if (hints && !pm->module)
       hints->fastFailed = true;
     if (check && pm->module) {
@@ -1177,6 +1191,7 @@ ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,
     if (pm->module && (!expandInits(*pm->module, *pm->diagStream) ||
                        (runVerify && mlir::failed(mlir::verify(*pm->module))))) {
       pm->module = nullptr;
+      noteGaveUp("rejected after reading");
       if (hints)
         hints->fastRejected = true;
     }

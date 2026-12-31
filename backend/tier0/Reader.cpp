@@ -17,6 +17,7 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSwitch.h"
 
+#include <array>
 #include <cstdint>
 #include <thread>
 
@@ -110,19 +111,28 @@ private:
     skipSpace();
     if (size_t(end - p) < w.size() || StringRef(p, w.size()) != w) return false;
     const char *q = p + w.size();
-    if (q < end && (isalnum(*q) || *q == '_' || *q == '.' || *q == '$')) return false;
+    if (q < end && wordChar(*q)) return false;
     p = q;
     return true;
   }
   void expectWord(StringRef w) {
     if (!consumeWord(w)) fail("expected " + w.str());
   }
-  static bool identChar(char c) { return isalnum(c) || c == '_' || c == '.' || c == '$' || c == '-'; }
+  static bool wordChar(char c) {
+    static constexpr auto table = [] {
+      std::array<bool, 256> t{};
+      for (int c = 0; c < 256; c++)
+        t[size_t(c)] = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '.' || c == '$';
+      return t;
+    }();
+    return table[(unsigned char)c];
+  }
+  static bool identChar(char c) { return wordChar(c) || c == '-'; }
   StringRef bareWord() {
     skipSpace();
     const char *s = p;
-    while (p < end && (isalnum(*p) || *p == '_' || *p == '.' || *p == '$')) ++p;
-    if (p == s) fail("expected a word");
+    while (p < end && wordChar(*p)) ++p;
+    if (p == s) fail("expected a word before " + StringRef(p, std::min<size_t>(size_t(end - p), 12)).split('\n').first.str());
     return StringRef(s, p - s);
   }
   // %name, ^name, @name, #name, !name: the text after the sigil.
@@ -240,7 +250,7 @@ private:
         !(p + 8 < end && StringRef(p, 9) == "!llvm.ptr")) {
       const char *s0 = p;
       const char *q = p;
-      while (q < end && *q != '<' && (isalnum(*q) || *q == '!' || *q == '.' || *q == '_')) ++q;
+      while (q < end && *q != '<' && (wordChar(*q) || *q == '!')) ++q;
       if (q < end && *q == '<') {
         int depth = 0;
         const char *e = q;
@@ -345,6 +355,15 @@ private:
     auto d = dyn_cast<DictionaryAttr>(parsedAttr(t));
     if (!d) fail("expected a dictionary");
     return d;
+  }
+
+  // {loop_annotation = ...} after a branch, the one attribute codegen gives it.
+  void loopAnnotation(Operation *op) {
+    if (!peek('{')) return;
+    for (NamedAttribute na : dict()) {
+      if (na.getName() != "loop_annotation" || !isa<LL::LoopAnnotationAttr>(na.getValue())) fail("branch attribute");
+      op->setAttr(na.getName(), na.getValue());
+    }
   }
 
   // ---- values and blocks ----
@@ -881,10 +900,12 @@ void Reader::operation() {
       Block *f = blockRef();
       SmallVector<Value> fo = succOperands();
       op = LL::CondBrOp::create(b, loc, c, t, to, f, fo, w);
+      loopAnnotation(op);
     } else if (name == "llvm.br") {
       Block *d = blockRef();
       SmallVector<Value> os = succOperands();
       op = LL::BrOp::create(b, loc, os, d);
+      loopAnnotation(op);
     } else if (name == "llvm.icmp" || name == "llvm.fcmp") {
       StringRef ps = rawString().drop_front().drop_back();
       Value l = use();
@@ -1093,6 +1114,7 @@ void Reader::operation() {
     else if (name == "llvm.uitofp") op = cast(LL::UIToFPOp());
     else if (name == "llvm.fptrunc") op = cast(LL::FPTruncOp());
     else if (name == "llvm.fpext") op = cast(LL::FPExtOp());
+    else if (name == "llvm.bitcast") op = cast(LL::BitcastOp());
     else if (name == "llvm.fneg") {
       Value v = use();
       expect(':');

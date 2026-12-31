@@ -598,6 +598,9 @@ int main(int argc, char **argv) {
       for (auto &[why, count] : st.tier0Reasons)
         errs() << format("tier0 fallback %u: ", count) << why << "\n";
     }
+    if (opts.timePhases)
+      for (auto &[why, count] : marmot::readerGaveUp())
+        errs() << format("reader gave up %u: ", count) << why << "\n";
   } else if (work.size() == 1) {
     runJob(work[0], false);
   } else {

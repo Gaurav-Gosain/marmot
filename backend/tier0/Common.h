@@ -53,6 +53,14 @@ void walkOf(Operation *op, Fn &&fn) {
 
 // ---- types and layout (the default data layout of arm64 and x86-64) ----
 
+// While a LayoutScope lives, its thread keeps the layout of each struct type it
+// meets. The types belong to one module's context, which must outlive the scope.
+struct LayoutScope {
+  LayoutScope();
+  ~LayoutScope();
+  LayoutScope(const LayoutScope &) = delete;
+  LayoutScope &operator=(const LayoutScope &) = delete;
+};
 uint64_t sizeOf(Type t);
 uint64_t alignOf(Type t);
 uint64_t fieldOffset(LL::LLVMStructType s, unsigned idx);

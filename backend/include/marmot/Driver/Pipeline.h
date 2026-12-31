@@ -5,6 +5,7 @@
 #include "marmot/Loops/Loops.h"
 #include "llvm/Support/MemoryBuffer.h"
 
+#include <map>
 #include <memory>
 #include <string>
 
@@ -145,6 +146,9 @@ struct ParseHints {
 ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,
                           llvm::raw_ostream &errs, ParseHints *hints = nullptr,
                           std::unique_ptr<llvm::MemoryBuffer> snapshot = nullptr);
+// Why the tier0 reader gave up on modules of this process, with counts:
+// each of them was read a second time by the MLIR parser (--time prints it).
+std::map<std::string, unsigned> readerGaveUp();
 // Verify a module parseFile left unverified (tier0 batches); a no-op when
 // it was verified. False with the diagnostics on errs.
 bool verifyParsed(ParsedModule &pm, const std::string &input, llvm::raw_ostream &errs);
