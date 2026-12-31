@@ -302,9 +302,11 @@ func godebugNotify(env string) {
 // 1.20 and older, ...). The driver records it in the build info as the go
 // command does (build DefaultGODEBUG=...); "" without build info. The
 // linker passes it as runtime.godebugDefault in gc.
-func godebugDefault() string {
+func godebugDefault() string { return godebugDefaultText }
+
+// defaultGODEBUG finds the setting in the build info s.
+func defaultGODEBUG(s string) string {
 	const key = "\tDefaultGODEBUG="
-	s := modinfoText
 	for i := 0; i+len(key) <= len(s); i++ {
 		if s[i:i+len(key)] != key || i < len("\nbuild") || s[i-len("\nbuild"):i] != "\nbuild" {
 			continue

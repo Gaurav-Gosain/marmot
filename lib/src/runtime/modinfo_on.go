@@ -16,9 +16,15 @@ func rt_modinfo(p **byte) int
 // modinfoText is the build info that debug_modinfo (linkname.go) returns.
 var modinfoText string
 
+// godebugDefaultText is the DefaultGODEBUG setting of modinfoText. Each of
+// the some 20 settings that register at start asks for it, and the build
+// info of a large program is 8 KB.
+var godebugDefaultText string
+
 func init() {
 	var p *byte
 	if n := rt_modinfo(&p); n > 0 && p != nil {
 		modinfoText = unsafe.String(p, int(n))
+		godebugDefaultText = defaultGODEBUG(modinfoText)
 	}
 }

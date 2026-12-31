@@ -698,6 +698,19 @@ void mcache_flush_all(void) {
 
 // ---- allocation ----
 
+// map_bits returns the n (1 to 64) bits of a pointer map from bit at on. It reads no byte that holds
+// none of them.
+INLINE uint64_t map_bits(const uint8_t *map, uintptr_t at, uintptr_t n) {
+  const uint8_t *b = map + at / 8;
+  uintptr_t skip = at % 8;
+  uint64_t v = (uint64_t)(b[0] >> skip);
+  for (uintptr_t got = 8 - skip; got < n; got += 8) v |= (uint64_t)*++b << got;
+  return n == 64 ? v : v & ((1ull << n) - 1);
+}
+
+// rt_heapbits_set writes the pointer bits of the object of clsize bytes at p. It works on up to 64
+// words at a time: an element that is short and starts at a bitmap word's next free bit is repeated
+// up to the end of that word.
 void rt_heapbits_set(uintptr_t p, uintptr_t size, uintptr_t clsize, const uint8_t *ptrmap,
                      uintptr_t elemsize) {
   static const uint8_t all_ptrs[1] = {1};
@@ -710,7 +723,7 @@ void rt_heapbits_set(uintptr_t p, uintptr_t size, uintptr_t clsize, const uint8_
   uintptr_t w0 = (p - rt_arena_start) / WORDSZ;
   uintptr_t nw = clsize / WORDSZ;
   uintptr_t ew = elemsize / WORDSZ;
-  uintptr_t used = (size / elemsize) * ew;  // words covered by whole elements
+  uintptr_t used = size == elemsize ? ew : (size / elemsize) * ew;  // words covered by whole elements
   uintptr_t e = 0;                          // word index within the element
   for (uintptr_t i = 0; i < nw;) {
     uintptr_t w = w0 + i;
@@ -718,10 +731,23 @@ void rt_heapbits_set(uintptr_t p, uintptr_t size, uintptr_t clsize, const uint8_
     uintptr_t n = 64 - shift;
     if (n > nw - i) n = nw - i;
     uint64_t bits = 0;
-    for (uintptr_t k = 0; k < n; k++, i++) {
-      if (i < used && ((ptrmap[e / 8] >> (e % 8)) & 1)) bits |= 1ull << k;
-      if (++e == ew) e = 0;
+    uintptr_t m = i >= used ? 0 : n < used - i ? n : used - i;
+    for (uintptr_t k = 0; k < m;) {
+      uintptr_t left = m - k;
+      uintptr_t c = ew - e < left ? ew - e : left;
+      uint64_t v = map_bits(ptrmap, e, c);
+      if (e == 0 && ew < left) {
+        for (uintptr_t w2 = ew; w2 < left; w2 *= 2) v |= v << w2;
+        if (left < 64) v &= (1ull << left) - 1;
+        c = left;
+        e = left % ew;
+      } else if ((e += c) == ew) {
+        e = 0;
+      }
+      bits |= v << k;
+      k += c;
     }
+    i += n;
     uint64_t mask = n == 64 ? ~0ull : ((1ull << n) - 1) << shift;
     rt_heapbits[w / 64] = (rt_heapbits[w / 64] & ~mask) | (bits << shift);
   }
