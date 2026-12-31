@@ -51,7 +51,9 @@ type bubble struct {
 	grp    unsafe.Pointer // the C core group of the members
 	driver *g             // the goroutine in Run
 	// driverParked is 1 while the driver is parked waiting for the group
-	// to go idle; whoever changes it to 0 readies the driver.
+	// to go idle; whoever changes it to 0 readies the driver. While the
+	// driver parks it is 2, and 3 when the group went idle meanwhile: only
+	// bubbleDriverParkCommit leaves those states.
 	driverParked uint32
 	rootDone     uint32
 	// pending counts goroutines started from outside the group (the root,
@@ -99,22 +101,33 @@ func bubbleInit() {
 // running (park callback rules: no allocation, no blocking).
 func bubbleIdle(p unsafe.Pointer) {
 	b := (*bubble)(p)
-	if atomicCas32(&b.driverParked, 1, 0) {
-		rt_ready(b.driver.handle)
+	for {
+		if atomicCas32(&b.driverParked, 1, 0) {
+			rt_ready(b.driver.handle)
+			return
+		}
+		if atomicCas32(&b.driverParked, 2, 3) || atomicLoad32(&b.driverParked) != 1 {
+			return
+		}
 	}
 }
 
 // bubbleDriverParkCommit runs after the driver is off its stack: it
 // publishes that the driver waits, and wakes it at once if the group went
-// idle before that.
+// idle before that. Once driverParked is 1 another thread can ready the
+// driver, which may end the bubble and free the group, so the counts are
+// read before that and nothing of b after it.
 func bubbleDriverParkCommit(p unsafe.Pointer) {
 	b := (*bubble)(p)
-	atomicStore32(&b.driverParked, 1)
+	atomicStore32(&b.driverParked, 2)
 	var running, alive int64
 	rt_group_counts(b.grp, &running, &alive)
-	if running == 0 && atomicLoad32(&b.pending) == 0 && atomicCas32(&b.driverParked, 1, 0) {
-		rt_ready(b.driver.handle)
+	idle := running == 0 && atomicLoad32(&b.pending) == 0
+	if !idle && atomicCas32(&b.driverParked, 2, 1) {
+		return
 	}
+	atomicStore32(&b.driverParked, 0)
+	rt_ready(b.driver.handle)
 }
 
 // newprocBubble starts fn in a goroutine of bubble b.
