@@ -75,6 +75,12 @@ func slotPtrElem(fn *ssa.Function, visiting map[*ssa.Function]bool) types.Type {
 		}
 		seen[v] = true
 		switch x := v.(type) {
+		case *ssa.ChangeType:
+			return walk(x.X)
+		case *ssa.Slice:
+			if a := returnedArray(x); a != nil {
+				return walk(a)
+			}
 		case *ssa.Phi:
 			for _, e := range x.Edges {
 				if t := walk(e); t != nil {

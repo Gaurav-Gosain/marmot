@@ -9,7 +9,8 @@ package ssacheck
 //   - a slot constructor (CtorSlot): every result the callee returns is nil or one object
 //     it allocates, boxes in an interface (CtorSlotPtr) or gets from another slot constructor, the object leaves the callee
 //     only through the return, and at most one producer runs in a call. The caller passes
-//     a frame slot and the callee builds the object there.
+//     a frame slot and the callee builds the object there. For a slice result the object is
+//     the array of a []T{a, b} that some return gives; other returns may give any slice.
 // The call's result must then not escape the caller; Escape checks that like any other
 // allocation.
 
@@ -200,6 +201,7 @@ func (c *esc) slotCtor(fn *ssa.Function, visiting map[*ssa.Function]bool) string
 		return "not a function with a body and one result"
 	}
 	var producers []ssa.Instruction
+	_, isSlice := fn.Signature.Results().At(0).Type().Underlying().(*types.Slice)
 	seen := map[ssa.Value]bool{}
 	var walk func(v ssa.Value) string
 	walk = func(v ssa.Value) string {
@@ -207,6 +209,18 @@ func (c *esc) slotCtor(fn *ssa.Function, visiting map[*ssa.Function]bool) string
 			return ""
 		}
 		seen[v] = true
+		if isSlice {
+			// []T{a, b}: the array is the object. Any other slice is not in the slot, so its
+			// producer allocates as in a plain call, and the caller's uses of the result are
+			// checked for it as well.
+			if a := returnedArray(v); a != nil {
+				producers = append(producers, a)
+				if why := c.leaks(a, onCycle(a.Block()), allResult); why != "" {
+					return "its array escapes other than by the return: " + why
+				}
+			}
+			return ""
+		}
 		switch x := v.(type) {
 		case *ssa.Const:
 			if x.IsNil() {
@@ -292,6 +306,24 @@ func (c *esc) slotCtor(fn *ssa.Function, visiting map[*ssa.Function]bool) string
 		}
 	}
 	return ""
+}
+
+// returnedArray: v is a slice of an array that its function allocates.
+func returnedArray(v ssa.Value) *ssa.Alloc {
+	for {
+		switch x := v.(type) {
+		case *ssa.ChangeType:
+			v = x.X
+		case *ssa.Slice:
+			a, ok := x.X.(*ssa.Alloc)
+			if !ok || !a.Heap {
+				return nil
+			}
+			return a
+		default:
+			return nil
+		}
+	}
 }
 
 // invokeCallee: the method an interface call reaches when its receiver has one dynamic type.

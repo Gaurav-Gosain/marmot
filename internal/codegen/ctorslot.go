@@ -14,7 +14,10 @@ import (
 // A slot constructor F returns, as its only result, either nil or one
 // fresh object of type T that leaves F only through the return: a heap
 // allocation of F, the box of a T in an interface, or the result of a call to another slot constructor
-// (boxed in an interface or not). F$slot, emitted next to its callers like a
+// (boxed in an interface or not). A function that returns a slice is one when
+// a return gives a slice of an array it allocates, []T{a, b}: the slot is an
+// array of the largest such length, and any other slice may be returned too
+// (it is not in the slot). F$slot, emitted next to its callers like a
 // region clone (region.go), takes a trailing pointer to a zeroed T and
 // builds the object there instead. A caller whose escape analysis keeps the
 // call's result in its frame (stackAllocs) allocates the slot in its frame
@@ -72,7 +75,9 @@ func (p *Program) ctorSlotIn(fn *ssa.Function, running map[*ssa.Function]bool, c
 		fn.Signature.Results().Len() != 1 || (fn.TypeParams().Len() > 0 && len(fn.TypeArgs()) == 0) {
 		return nil
 	}
-	if rt := fn.Signature.Results().At(0).Type(); !isPtrRepr(rt) && !types.IsInterface(rt) {
+	rt := fn.Signature.Results().At(0).Type()
+	sliceType, isSlice := rt.Underlying().(*types.Slice)
+	if !isSlice && !isPtrRepr(rt) && !types.IsInterface(rt) {
 		return nil
 	}
 	running[fn] = true
@@ -81,6 +86,17 @@ func (p *Program) ctorSlotIn(fn *ssa.Function, running map[*ssa.Function]bool, c
 	for _, b := range fn.Blocks {
 		ret, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
 		if !ok {
+			continue
+		}
+		if isSlice {
+			if a := freshArray(fn, ret.Results[0]); a != nil && !out.sites[a] {
+				n := a.Type().(*types.Pointer).Elem().Underlying().(*types.Array).Len()
+				if out.elem != nil {
+					n = max(n, out.elem.(*types.Array).Len())
+				}
+				out.elem = types.NewArray(sliceType.Elem(), n)
+				out.sites[a] = true
+			}
 			continue
 		}
 		elem, site, nilOnly := p.freshValue(fn, ret.Results[0], running, cycle)
@@ -122,6 +138,30 @@ func (p *Program) ctorSlotIn(fn *ssa.Function, running map[*ssa.Function]bool, c
 		}
 	}
 	return out
+}
+
+// freshArray returns the array that fn allocates and v, a slice fn returns,
+// is a slice of ([]T{a, b}, or make([]T, 2)), else nil.
+func freshArray(fn *ssa.Function, v ssa.Value) *ssa.Alloc {
+	for {
+		ct, ok := v.(*ssa.ChangeType)
+		if !ok {
+			break
+		}
+		v = ct.X
+	}
+	s, ok := v.(*ssa.Slice)
+	if !ok {
+		return nil
+	}
+	a, ok := s.X.(*ssa.Alloc)
+	if !ok || !a.Heap || a.Parent() != fn {
+		return nil
+	}
+	if at, ok := a.Type().(*types.Pointer).Elem().Underlying().(*types.Array); !ok || at.Len() == 0 {
+		return nil
+	}
+	return a
 }
 
 // freshValue returns, for value v returned by fn, the type of the fresh
