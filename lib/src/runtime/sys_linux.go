@@ -27,6 +27,7 @@ const (
 )
 
 //go:linkname rt_vfork rt_vfork
+//go:noescape
 func rt_vfork(num, a1, a2, a3 uintptr, pidfd *uintptr) int
 
 // syscall_rawVforkSyscall runs clone/clone3 for os/exec. The child of a clone
