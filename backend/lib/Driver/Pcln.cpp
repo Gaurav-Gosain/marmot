@@ -1620,7 +1620,8 @@ std::string gcName(const std::string &symIn) {
         clos += (clos.find(".func") == std::string::npos ? ".func" : ".") + w;
       else if (w == "bound")
         fm = true;
-      else if (w != "fv" && w != "thunk" && w != "ifn" && w != "tfn")
+      else if (w != "fv" && w != "thunk" && w != "ifn" && w != "tfn" && w != "slot" && w != "region")
+        // F$slot and F$region are copies of F for one kind of caller.
         clos += "$" + w;
       i = e == std::string::npos ? s.size() : e;
     } else {

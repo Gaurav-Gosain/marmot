@@ -60,6 +60,8 @@ run/gc/dead_slice_frame@native/dev  # tier0 frames are scanned word by word (no 
 run/gc/dead_slice_frame@native/gcstress  # tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
 run/gc/dead_slice_frame@native/poison  # tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
 run/gc/dead_slice_frame@native/stress  # tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
+run/mem/ctor_slot_ptr@native/lifetime  # MARMOT_ALLOCSINK turns the slots of constructor results with pointers off, so those objects are on the heap; the values are right
+run/mem/ctor_slot_ptr@native/evalorder  # MARMOT_EVALORDER turns the slots of constructor results with pointers off, so those objects are on the heap; the values are right
 run/gc/dead_slice_frame@native/lifetime  # tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
 run/gc/dead_slice_frame@native/evalorder  # tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
 run/gc/dead_slice_frame@native/cardstub  # tier0 frames are scanned word by word (no stack maps by default), so the dead slice in a stale slot stays alive; the stack maps step removes this line
