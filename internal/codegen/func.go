@@ -193,7 +193,7 @@ func (f *funcGen) helperSym(kind string) (sym, linkage string) {
 	}
 	*f.helperSeq++
 	base := f.m.p.symbol(f.fn)
-	if len(f.resSlots) > 0 {
+	if len(f.resSlots) > 0 || f.ctorSlot != "" {
 		base = f.statSym // the slot clone has helpers of its own
 	}
 	sym = fmt.Sprintf("%s$%s%d", base, kind, *f.helperSeq)

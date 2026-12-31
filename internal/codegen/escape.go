@@ -903,7 +903,7 @@ func (p *Program) localOnlyUses(v ssa.Value) (ok, viaCall bool) {
 			// &x hidden with abi.NoEscape, as sync.Map does for the hash of
 			// a key: as for gc, the callers promise that neither the
 			// address nor what it points to outlives them.
-			if !optLocalStore || !optNoEscapeFn || !p.onlyNoEscapeArg(x) {
+			if !optLocalStore || !optNoEscapeFn || !onlyNoEscapeArg(x) {
 				return false, false
 			}
 			viaCall = true
@@ -920,13 +920,14 @@ func (p *Program) localOnlyUses(v ssa.Value) (ok, viaCall bool) {
 }
 
 // onlyNoEscapeArg reports whether every use of x is an argument of
-// internal/abi.NoEscape.
-func (p *Program) onlyNoEscapeArg(x *ssa.Convert) bool {
+// internal/abi.NoEscape. That is a matter of the callee's name, so it holds
+// in every unit, also when the callee's package is not loaded.
+func onlyNoEscapeArg(x *ssa.Convert) bool {
 	for _, r := range *x.Referrers() {
 		switch c := r.(type) {
 		case *ssa.DebugRef:
 		case *ssa.Call:
-			if fn := p.calleeFor(x.Parent(), &c.Call); fn == nil || !isNoEscapeFunc(fn) {
+			if fn, ok := c.Call.Value.(*ssa.Function); !ok || !isNoEscapeFunc(fn) {
 				return false
 			}
 		default:

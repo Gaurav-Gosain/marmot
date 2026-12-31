@@ -221,6 +221,73 @@ func hidden() {
 	fmt.Println(n, gone)
 }
 
+// A function that starts a goroutine and defers calls returns a slice. Its
+// copy for the caller's frame has thunks of its own.
+func started(n int, done chan int) []point {
+	out := []point{{n, 1, ""}}
+	for i := range n {
+		defer func(v int) { done <- v }(i)
+	}
+	if n > 2 {
+		return append(out, point{n, 2, ""})
+	}
+	go tell(done, n)
+	return out
+}
+
+func rescued(n int) (out []point) {
+	defer func() {
+		if recover() != nil {
+			out = append(out, point{-n, 0, ""})
+		}
+	}()
+	if n < 0 {
+		panic("negative")
+	}
+	return []point{{n, n, ""}}
+}
+
+func launched(n int, done chan int) []point {
+	out := []point{{n, 1, ""}}
+	if n > 2 {
+		return append(out, point{n, 2, ""})
+	}
+	go tell(done, n)
+	return out
+}
+
+func tell(done chan int, n int) { done <- 10 * n }
+
+func helpers() {
+	done := make(chan int, 8)
+	total := 0
+	for n := range 5 {
+		for _, p := range started(n, done) {
+			total += p.X*10 + p.Y
+		}
+		for range n {
+			total += <-done
+		}
+		if n <= 2 {
+			total += <-done
+		}
+		for _, p := range rescued(n - 2) {
+			total += p.X
+		}
+	}
+	saved = append(started(2, done), rescued(4)...)
+	total += <-done + <-done + <-done
+	for _, p := range launched(1, done) {
+		total += p.X + <-done
+	}
+	saved = append(saved, launched(2, done)...)
+	saved = append(launched(3, done), saved...)
+	total += <-done
+	fmt.Println(total, rescued(-3), saved)
+}
+
+var saved []point
+
 func recursion() {
 	calls := 0
 	fmt.Println(countdown(9, func(i int) bool { calls += i; return i > 4 }), calls)
@@ -253,6 +320,7 @@ func main() {
 	boxes()
 	hidden()
 	recursion()
+	helpers()
 	fields()
 
 	m := map[string]int{"a/b": 1}

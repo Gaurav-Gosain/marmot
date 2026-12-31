@@ -14,6 +14,7 @@ xyz.a Qyz.a
 1560 false
 4 39
 {0 0 } {1 179 } {299 121 } 39
+277 [{3 0 }] [{3 1 } {3 2 } {2 1 } {4 4 } {2 1 }]
 Z [1] X [0 0] false false [1]
 reflect: FieldByName of non-struct type int
 map with a joined key 0
