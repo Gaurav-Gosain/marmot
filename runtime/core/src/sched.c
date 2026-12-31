@@ -2901,12 +2901,18 @@ static void sysmon(void *arg) {
   int idle = 0;
   int64_t idle_gc_at = 0;  // when the idle collection may start (0: no such sleep yet)
   uint32_t last_w = atomic_load(&sysmon_wake);  // the word at the previous look
-  // MARMOT_SYSMON_EAGER=1: sleep as soon as there is nothing to watch, as
-  // gc's sysmon does, rather than after 50 idle rounds. A goroutine that
-  // wakes and makes a system call kicks sysmon; without this each kick costs
-  // 50 more polls (a futex wait each) before sysmon sleeps again.
+  // Sleep as soon as there is nothing to watch, as gc's sysmon does, rather
+  // than after 50 idle rounds. A goroutine that wakes and makes a system call
+  // kicks sysmon; without this each kick costs 50 more polls (a futex wait
+  // each) before sysmon sleeps again. On by default on Linux, where the key
+  // latency of tuios did not change; MARMOT_SYSMON_EAGER=0 turns it off, =1
+  // turns it on elsewhere.
   const char *ev = rt_getenv("MARMOT_SYSMON_EAGER");
+#if RT_OS_LINUX
+  bool eager = !(ev && ev[0] == '0' && ev[1] == 0);
+#else
   bool eager = ev && ev[0] == '1' && ev[1] == 0;
+#endif
   for (;;) {
     sysmon_test_point(0, 0, 0);
     uint32_t w = atomic_load(&sysmon_wake);
