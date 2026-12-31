@@ -25,6 +25,12 @@ func (it *It) next() int       { it.n++; return *it.p + it.n }
 func (it *It) more() bool      { it.n++; return it.n < 4 }
 func work()                    {}
 func two(int, int) int         { return 0 }
+func clock() int               { return 1 }
+
+type Out struct { in *It; n int }
+type pair struct{ a, b int }
+
+func newOut(p *int) *Out       { return &Out{in: &It{p: p}} }
 
 type Color interface{ RGBA() (int, int) }
 type rgb struct{ r, g int }
@@ -55,6 +61,10 @@ func captured(p *int) int      { it := newIt(p); f := func() int { return it.nex
 func leaked(p *int) *It        { return newIt(p) }
 func readOver(p *int) int      { it := newIt(p); a := it.n; work(); return a }
 func bigOver(p *int) int       { it := newIt(p); a := it.big; work(); return a[*p] }
+func chain(p *int) int         { o := newOut(p); return two(o.in.n, clock()) }
+func chainOwn(p *int) int      { o := newOut(p); return o.in.next() }
+func element(p *int) pair      { o := newOut(p); return pair{o.n, clock()} }
+func elementDone(p *int) pair  { o := newOut(p); r := pair{o.n, 1}; work(); return r }
 func color(i int) int          { a, b := lookup(i).RGBA(); return a + b }
 func color2(i int) int         { a, _ := lookup2(i).RGBA(); return a }
 func colorNamed(p *int) int    { a, _ := makeNamed(p).RGBA(); work(); return a }
@@ -88,7 +98,8 @@ func TestCtorSlotPtr(t *testing.T) {
 		"bigOver": true, // copied into the variable before the slot is zeroed
 		"carried": false, "deferred": false, "captured": false, "leaked": false, "self": false,
 		"readOver": false,
-		"color":    true, "color2": true, "colorNamed": true, "colorAssert": true,
+		"chain":    false, "chainOwn": false, "element": false, "elementDone": true,
+		"color": true, "color2": true, "colorNamed": true, "colorAssert": true,
 		"colorAssertOver": true, "colorEither": false, "colorKept": false,
 	}
 	for name, slot := range want {

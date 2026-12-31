@@ -13,6 +13,9 @@ package ssacheck
 //     closure, and every D value is code of the caller (rules of the first version);
 //   - no D value is live where the call runs: the next object would be built under it;
 //   - (a) no D value is live at a zero point: a use after it would read the zeroed object;
+//   - (a') no load from the object that stands before a zero point can run after it: gc's
+//     evaluation order lets a load, and the loads its address comes from, run after the
+//     calls of its statement (internal/codegen/evalorder.go);
 //   - (b) the slot holds no object at a return (the recovery return included), and it holds
 //     no dead object at an instruction that can collect or block (a call, an allocation, a
 //     channel operation): there a scan would keep the dead object's pointers alive.
@@ -166,6 +169,9 @@ func (c *esc) slotDead(fn *ssa.Function, x *ssa.Call, plan []ssa.Instruction) st
 		if v := liveAt(z.Block(), pos[z]); v != nil {
 			return fmt.Sprintf("the slot is zeroed before %q, but %s, derived from the object, is still used", z, v.Name())
 		}
+		if l := lateLoad(z, pos, seen); l != nil {
+			return fmt.Sprintf("the slot is zeroed before %q, but the load %s of the object can run after it", z, l.Name())
+		}
 		zero[z] = true
 	}
 	// The slot's state at block entries: true when it may hold the object.
@@ -214,6 +220,94 @@ func (c *esc) slotDead(fn *ssa.Function, x *ssa.Call, plan []ssa.Instruction) st
 		}
 	}
 	return ""
+}
+
+// lateLoad returns a load before z in z's block that reads the object (its address chain
+// starts at a value of from) and that evaluation order can run after z, or nil. A load can
+// move to its first use in the block, or, when that use stores it in a composite literal, to
+// the point where the literal is complete. The chain moves with the load.
+func lateLoad(z ssa.Instruction, pos map[ssa.Instruction]int, from map[ssa.Value]bool) ssa.Value {
+	b := z.Block()
+	for i, in := range b.Instrs[:pos[z]] {
+		l, ok := in.(*ssa.UnOp)
+		if !ok || l.Op != token.MUL || !usedPast(l, i, z, pos) {
+			continue
+		}
+		for x := l.X; ; {
+			if from[x] {
+				return l
+			}
+			xi, ok := x.(ssa.Instruction)
+			if !ok || xi.Block() != b {
+				break
+			}
+			switch y := xi.(type) {
+			case *ssa.FieldAddr:
+				x = y.X
+				continue
+			case *ssa.IndexAddr:
+				x = y.X
+				continue
+			case *ssa.UnOp:
+				if y.Op == token.MUL {
+					x = y.X
+					continue
+				}
+			}
+			break
+		}
+	}
+	return nil
+}
+
+// usedPast: load l can be placed after z in their block.
+func usedPast(l *ssa.UnOp, at int, z ssa.Instruction, pos map[ssa.Instruction]int) bool {
+	b := z.Block()
+	for j := at + 1; j < len(b.Instrs); j++ {
+		in := b.Instrs[j]
+		if _, ok := in.(*ssa.DebugRef); ok {
+			continue
+		}
+		var buf [8]*ssa.Value
+		for _, op := range in.Operands(buf[:0]) {
+			if *op != ssa.Value(l) {
+				continue
+			}
+			if j > pos[z] {
+				return true
+			}
+			st, ok := in.(*ssa.Store)
+			if !ok {
+				continue
+			}
+			root := st.Addr
+			for {
+				if f, ok := root.(*ssa.FieldAddr); ok {
+					root = f.X
+				} else if x, ok := root.(*ssa.IndexAddr); ok {
+					root = x.X
+				} else {
+					break
+				}
+			}
+			lit, ok := root.(*ssa.Alloc)
+			if !ok || lit.Comment != "complit" {
+				continue
+			}
+			done := false // the literal is used as a whole before z
+			for _, r := range *lit.Referrers() {
+				switch r.(type) {
+				case *ssa.FieldAddr, *ssa.IndexAddr, *ssa.DebugRef:
+				default:
+					done = done || r.Block() == b && pos[r] <= pos[z]
+				}
+			}
+			if !done {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // mayCollect: in can run the collector or block the goroutine (so a scan can see the frame).

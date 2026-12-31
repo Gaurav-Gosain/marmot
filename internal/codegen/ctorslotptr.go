@@ -100,12 +100,88 @@ func (p *Program) slotPlan(fn *ssa.Function, x *ssa.Call) (plan []ssa.Instructio
 	for _, b := range fn.Blocks {
 		walk(b, func(in ssa.Instruction) {
 			plan = append(plan, in)
-			if readLive.before(in) {
+			if readLive.before(in) || readsLate(derived, in) {
 				ok = false
 			}
 		})
 	}
 	return plan, ok
+}
+
+// readsLate reports whether a load from the object that stands before zero
+// point z in the SSA may be emitted after it. Evaluation order (evalorder.go)
+// moves a load behind the calls of its statement, together with the loads and
+// addresses that lead to it: in f(it.in.n, g()) the load of it.in runs after
+// g too, although only it.in.n is used there.
+func readsLate(derived map[ssa.Value]bool, z ssa.Instruction) bool {
+	at := indexIn(z)
+	for _, in := range z.Block().Instrs[:at] {
+		u, ok := in.(*ssa.UnOp)
+		if ok && u.Op == token.MUL && derived[u.X] && latestUse(u) > at {
+			return true
+		}
+	}
+	return false
+}
+
+// latestUse returns the last position in its block to which the evaluation of
+// v, a load or an address, can move. A value stored in an element of a
+// composite literal moves behind the calls of the later elements, so at most
+// to the first use of the whole literal.
+func latestUse(v ssa.Value) int {
+	b := v.(ssa.Instruction).Block()
+	last := -1
+	for _, r := range *v.Referrers() {
+		if _, isDebug := r.(*ssa.DebugRef); isDebug || r.Block() != b {
+			continue
+		}
+		last = max(last, indexIn(r))
+		switch u := r.(type) {
+		case *ssa.FieldAddr, *ssa.IndexAddr:
+			last = max(last, latestUse(u.(ssa.Value)))
+		case *ssa.UnOp:
+			if u.Op == token.MUL {
+				last = max(last, latestUse(u))
+			}
+		case *ssa.Store:
+			if u.Val == v {
+				last = max(last, literalEnd(u.Addr, b))
+			}
+		}
+	}
+	return last
+}
+
+// literalEnd returns the position in b of the first use of the composite
+// literal that has an element at addr (the end of b when b does not use it),
+// or -1 when addr is not an element of one.
+func literalEnd(addr ssa.Value, b *ssa.BasicBlock) int {
+	for {
+		switch a := addr.(type) {
+		case *ssa.FieldAddr:
+			addr = a.X
+			continue
+		case *ssa.IndexAddr:
+			addr = a.X
+			continue
+		case *ssa.Alloc:
+			if a.Comment != "complit" {
+				return -1
+			}
+			end := len(b.Instrs)
+			for _, r := range *a.Referrers() {
+				switch r.(type) {
+				case *ssa.FieldAddr, *ssa.IndexAddr, *ssa.DebugRef:
+					continue
+				}
+				if r.Block() == b {
+					end = min(end, indexIn(r))
+				}
+			}
+			return end
+		}
+		return -1
+	}
 }
 
 // addReads adds v, a value loaded from the object, and the values that are

@@ -85,6 +85,33 @@ func boxed(p *int) int {
 
 func boxedPair(a int) int { return newPair(a).val() }
 
+type Out struct {
+	in *It
+	n  int
+}
+
+func newOut(p *int) *Out { return &Out{in: &It{p: p}} }
+
+func two(a, b int) int { return a + b }
+func clock() int       { return 1 }
+
+func chain(p *int) int {
+	o := newOut(p)
+	return two(o.in.n, clock())
+}
+
+func element(p *int) pair {
+	o := newOut(p)
+	return pair{o.n, clock()}
+}
+
+func elementDone(p *int) pair {
+	o := newOut(p)
+	r := pair{o.n, 1}
+	work()
+	return r
+}
+
 func sums() int {
 	s := newSum()
 	s.a = 1
@@ -171,6 +198,19 @@ func TestSlotDead(t *testing.T) {
 				out := append([]ssa.Instruction{callTo(t, fn, "work")}, returnsOf(fn)...)
 				return append(out, rb.Instrs[len(rb.Instrs)-1])
 			}},
+		// Evaluation order runs these loads after the call that stands behind them.
+		{name: "chain of loads over a call", fn: "chain", ctor: "newOut", want: "can run after it",
+			plan: func(fn *ssa.Function, _ *ssa.Call) []ssa.Instruction {
+				return []ssa.Instruction{callTo(t, fn, "clock")}
+			}},
+		{name: "chain of loads, zero after the use", fn: "chain", ctor: "newOut", want: "dead object",
+			plan: func(fn *ssa.Function, _ *ssa.Call) []ssa.Instruction { return []ssa.Instruction{callTo(t, fn, "two")} }},
+		{name: "literal element over a call", fn: "element", ctor: "newOut", want: "can run after it",
+			plan: func(fn *ssa.Function, _ *ssa.Call) []ssa.Instruction {
+				return []ssa.Instruction{callTo(t, fn, "clock")}
+			}},
+		{name: "literal complete before the call", fn: "elementDone", ctor: "newOut", want: "",
+			plan: func(fn *ssa.Function, _ *ssa.Call) []ssa.Instruction { return []ssa.Instruction{callTo(t, fn, "work")} }},
 		{name: "box with pointers", fn: "boxed", ctor: "newNamed", want: "",
 			plan: func(fn *ssa.Function, _ *ssa.Call) []ssa.Instruction {
 				return []ssa.Instruction{callTo(t, fn, "work")}
