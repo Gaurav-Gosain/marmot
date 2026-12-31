@@ -20,9 +20,18 @@ func time_Sleep(ns int64) {
 	rt_sleep(ns)
 }
 
+// clockBubble returns the bubble whose clock gp reads: its own, or the one
+// whose timers it fires. A timer sends the bubble's time to its channel.
+func clockBubble(gp *g) *bubble {
+	if gp.bubble != nil {
+		return gp.bubble
+	}
+	return gp.bubbleStart
+}
+
 //go:linkname time_now time.now
 func time_now() (sec int64, nsec int32, mono int64) {
-	if b := getg().bubble; b != nil {
+	if b := clockBubble(getg()); b != nil {
 		now := b.clock()
 		return now / 1e9, int32(now % 1e9), now
 	}
@@ -37,7 +46,7 @@ func time_runtimeNow() (sec int64, nsec int32, mono int64) {
 
 //go:linkname time_runtimeNano time.runtimeNano
 func time_runtimeNano() int64 {
-	if b := getg().bubble; b != nil {
+	if b := clockBubble(getg()); b != nil {
 		return b.clock()
 	}
 	return rt_nanotime()
