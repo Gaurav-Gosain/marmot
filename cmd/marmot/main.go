@@ -146,6 +146,9 @@ func cmdBuild(args []string, run bool) int {
 	if err := fs.Parse(args); err != nil {
 		return usageError(name, err)
 	}
+	if err := applyGOFLAGS(fs); err != nil {
+		return usageError(name, err)
+	}
 	out, opt, trace, pgo, emit, tags, gc, target, dialect := b.out, b.opt, b.trace, b.pgo, b.emit, b.tags, b.gc, b.target, b.dialect
 	strip, pgoGen, release, work, verbose, printCmd, nocache := b.strip, b.pgoGen, b.release, b.work, b.verbose, b.printCmd, b.nocache
 	of := b.output
