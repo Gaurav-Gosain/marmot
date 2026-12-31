@@ -156,47 +156,72 @@ func writeAliasSegs(w io.Writer, segs [][]byte) error {
 	if os.Getenv("MARMOT_NO_TYPEALIAS") != "" {
 		return t.writeRange(w, 0, t.n)
 	}
-	type span struct{ start, end int }
+	type span struct {
+		start   int
+		len, id int32
+	}
 	var spans []span
-	count := map[string]*int{}
+	ids := map[string]int32{} // the types, numbered as they come
+	var uses []int            // by id
 	inString := false
-	// Keep an absolute offset so an escape or a type can skip bytes at
-	// the start of the next piece without a cursor lookup on every byte.
+	// i is an absolute offset, so an escape or a type can skip bytes at the
+	// start of the next piece without a cursor lookup. The text holds long
+	// runs without a quote or a type, which IndexByte passes in one step.
 	i := 0
 	for k, s := range t.segs {
-		base := t.off[k]
-		for ; i < base+len(s); i++ {
-			switch s[i-base] {
-			case '\\':
-				if inString {
+		base, end := t.off[k], t.off[k]+len(s)
+		quote := -1 // the next quote at or after i in this piece (end: none)
+		for i < end {
+			if quote < i {
+				quote = end
+				if q := bytes.IndexByte(s[i-base:], '"'); q >= 0 {
+					quote = i + q
+				}
+			}
+			run := s[i-base : quote-base]
+			if inString {
+				if e := bytes.IndexByte(run, '\\'); e >= 0 {
+					i += e + 2
+				} else {
+					i = quote
+					if quote < end {
+						inString = false
+						i++
+					}
+				}
+				continue
+			}
+			b := bytes.IndexByte(run, '!')
+			if b < 0 {
+				i = quote
+				if quote < end {
+					inString = true
 					i++
 				}
-			case '"':
-				inString = !inString
-			case '!':
-				if inString {
-					continue
-				}
-				end := t.structEnd(k, i)
-				if end == 0 {
-					continue
-				}
-				spans = append(spans, span{i, end})
-				ty := t.slice(i, end)
-				if p := count[string(ty)]; p != nil {
-					*p++
-				} else {
-					v := 1
-					count[string(ty)] = &v
-				}
-				i = end - 1
+				continue
 			}
+			i += b
+			e := t.structEnd(k, i)
+			if e == 0 {
+				i++
+				continue
+			}
+			ty := t.slice(i, e)
+			id, seen := ids[string(ty)]
+			if !seen {
+				id = int32(len(uses))
+				ids[string(ty)] = id
+				uses = append(uses, 0)
+			}
+			uses[id]++
+			spans = append(spans, span{i, int32(e - i), id})
+			i = e
 		}
 	}
 	const minAliasUses = 4
 	var types []string
-	for ty, n := range count {
-		if *n >= minAliasUses {
+	for ty, id := range ids {
+		if uses[id] >= minAliasUses {
 			types = append(types, ty)
 		}
 	}
@@ -204,23 +229,24 @@ func writeAliasSegs(w io.Writer, segs [][]byte) error {
 		return t.writeRange(w, 0, t.n)
 	}
 	sort.Strings(types)
-	name := make(map[string]string, len(types))
+	names := make([]string, len(uses)) // the alias of a type by id, or ""
 	for k, ty := range types {
-		name[ty] = "!mt" + strconv.Itoa(k)
-		if _, err := io.WriteString(w, name[ty]+" = "+ty+"\n"); err != nil {
+		name := "!mt" + strconv.Itoa(k)
+		names[ids[ty]] = name
+		if _, err := io.WriteString(w, name+" = "+ty+"\n"); err != nil {
 			return err
 		}
 	}
 	last := 0
 	for _, s := range spans {
-		if n, ok := name[string(t.slice(s.start, s.end))]; ok {
+		if name := names[s.id]; name != "" {
 			if err := t.writeRange(w, last, s.start); err != nil {
 				return err
 			}
-			if _, err := io.WriteString(w, n); err != nil {
+			if _, err := io.WriteString(w, name); err != nil {
 				return err
 			}
-			last = s.end
+			last = s.start + int(s.len)
 		}
 	}
 	return t.writeRange(w, last, t.n)
