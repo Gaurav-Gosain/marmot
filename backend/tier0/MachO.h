@@ -5,9 +5,10 @@
 #ifndef MARMOT_TIER0_MACHO_H
 #define MARMOT_TIER0_MACHO_H
 
+#include "llvm/ADT/StringMap.h"
+
 #include <cstdint>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace marmot {
@@ -44,12 +45,12 @@ class MachOWriter {
 public:
   // Symbols. A name is defined at most once; undefined names are imports.
   // Returns the symbol index.
-  unsigned symbol(const std::string &name);
+  unsigned symbol(llvm::StringRef name);
   // Defines name at offset in sect. global: visible to other objects.
   // weak: may be defined in several objects (linkonce_odr / weak_odr), the
   // linker keeps one.
   // hidden: global but not exported from the linked image (private extern).
-  void define(const std::string &name, Sect sect, uint64_t offset, bool global, bool weak = false,
+  void define(llvm::StringRef name, Sect sect, uint64_t offset, bool global, bool weak = false,
               bool hidden = false);
 
   // A common symbol (tentative definition): the linker merges it with a real
@@ -141,7 +142,7 @@ private:
     std::vector<Rel> rels;
   };
   std::vector<Sym> syms_;
-  std::unordered_map<std::string, unsigned> index_;
+  llvm::StringMap<unsigned> index_;
   Section sec_[kNumSect];
   bool elf_ = false;
 };

@@ -3,6 +3,9 @@
 #ifndef MARMOT_TIER0_TIER0_H
 #define MARMOT_TIER0_TIER0_H
 
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/StringRef.h"
+
 #include <cstdint>
 #include <map>
 #include <string>
@@ -10,6 +13,7 @@
 
 namespace mlir {
 class ModuleOp;
+class Operation;
 }
 
 namespace marmot {
@@ -37,9 +41,12 @@ struct Stats {
 // fragment (Pcln.h format: files, functions, line rows from the operations'
 // locations) for the emitted functions. Returns false with err set on an
 // internal error.
+// inits: the globals whose initializer is still go.init text (Reader.h). Only
+// the globals that LLVM must compile are left in it.
 bool emit(mlir::ModuleOp module, const std::string &unit, const std::string &outObject,
           std::string &fragment, std::vector<std::string> &fallback, std::vector<std::string> &reasons,
-          Stats &stats, std::string &err, Target target = Target::Arm64MachO, unsigned threads = 1);
+          Stats &stats, std::string &err, Target target = Target::Arm64MachO, unsigned threads = 1,
+          llvm::DenseMap<mlir::Operation *, llvm::StringRef> *inits = nullptr);
 
 // With TIER0_OPSTATS set, the arm64 code bytes of every emit so far by
 // operation (name, ".agg" for an aggregate result or operand, and

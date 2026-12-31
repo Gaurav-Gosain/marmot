@@ -85,6 +85,11 @@ uint64_t fieldOffset(LL::LLVMStructType s, unsigned idx) {
   return withLayout(s, [&](const StructLayout &l) { return idx < l.offsets.size() ? l.offsets[idx] : l.size; });
 }
 
+ArrayRef<uint64_t> fieldOffsets(LL::LLVMStructType s) {
+  assert(layoutCache.scopes && "the offsets live in a LayoutScope");
+  return withLayout(s, [](const StructLayout &l) { return ArrayRef<uint64_t>(l.offsets); });
+}
+
 std::pair<uint64_t, Type> elementAt(Type t, ArrayRef<int64_t> pos) {
   uint64_t off = 0;
   for (int64_t p : pos) {

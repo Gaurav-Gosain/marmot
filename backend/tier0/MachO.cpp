@@ -52,16 +52,13 @@ const char *segName(unsigned i) { return i == 0 || i == 2 || i == 7 ? "__TEXT" :
 
 } // namespace
 
-unsigned MachOWriter::symbol(const std::string &name) {
-  auto it = index_.find(name);
-  if (it != index_.end()) return it->second;
-  unsigned i = unsigned(syms_.size());
-  syms_.push_back(Sym{name});
-  index_.emplace(name, i);
-  return i;
+unsigned MachOWriter::symbol(llvm::StringRef name) {
+  auto [it, fresh] = index_.try_emplace(name, unsigned(syms_.size()));
+  if (fresh) syms_.push_back(Sym{name.str()});
+  return it->second;
 }
 
-void MachOWriter::define(const std::string &name, Sect sect, uint64_t offset, bool global, bool weak,
+void MachOWriter::define(llvm::StringRef name, Sect sect, uint64_t offset, bool global, bool weak,
                          bool hidden) {
   Sym &s = syms_[symbol(name)];
   s.defined = true;

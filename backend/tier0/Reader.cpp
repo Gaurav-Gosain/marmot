@@ -18,7 +18,9 @@
 #include "llvm/ADT/StringSwitch.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
+#include <cstring>
 #include <thread>
 
 using namespace mlir;
@@ -32,17 +34,61 @@ struct Fail {
   std::string why;
 };
 
+// The number of a name such as %v12 (sigil, prefix, digits), or -1. A number
+// with leading zeros is a name of its own, not a number.
+int numbered(StringRef n, size_t prefix) {
+  size_t k = n.size() - prefix;
+  if (n.size() <= prefix || k > 7 || (n[prefix] == '0' && k > 1)) return -1;
+  int v = 0;
+  for (char c : n.drop_front(prefix)) {
+    if (c < '0' || c > '9') return -1;
+    v = v * 10 + (c - '0');
+  }
+  return v;
+}
+
+// Values by number, emptied in one step: an entry counts only in the round
+// that wrote it.
+template <typename T> class Numbered {
+  struct Slot {
+    uint32_t round = 0;
+    T v{};
+  };
+  std::vector<Slot> slots;
+  uint32_t round = 1;
+
+public:
+  void clear() { ++round; }
+  T *find(int n) {
+    return size_t(n) < slots.size() && slots[size_t(n)].round == round ? &slots[size_t(n)].v : nullptr;
+  }
+  // The entry of n, and whether it is new.
+  std::pair<T *, bool> insert(int n) {
+    if (size_t(n) >= slots.size()) slots.resize(std::max(size_t(n) + 1, slots.size() * 2));
+    Slot &s = slots[size_t(n)];
+    bool fresh = s.round != round;
+    if (fresh) s = {round, T{}};
+    return {&s.v, fresh};
+  }
+};
+
 class Reader {
 public:
   Reader(MLIRContext *ctx, StringRef text, StringRef name)
       : ctx(ctx), b(ctx), p(text.begin()), start(text.begin()), end(text.end()),
-        lineStart(text.begin()), file(StringAttr::get(ctx, name)) {}
+        lineStart(text.begin()), file(StringAttr::get(ctx, name)), i1(b.getI1Type()), i8(b.getI8Type()),
+        i32(b.getI32Type()), i64(b.getI64Type()), ptrTy(LL::LLVMPointerType::get(ctx)),
+        globalName(LL::GlobalOp::getOperationName(), ctx), noAttrs(DictionaryAttr::get(ctx)),
+        goInit(StringAttr::get(ctx, "go.init")) {}
 
   OwningOpRef<ModuleOp> run();
   // Function bodies to read on several threads (threads > 1).
   unsigned threads = 1;
   // A body reader shares its parent's alias tables.
   const Reader *parent = nullptr;
+  Lean *lean = nullptr;
+  LocationAttr leanLoc, leanArgLoc;
+  bool inlineLoc = false;  // a location of the front end outside the aliases
   struct Body {
     LL::LLVMFuncOp fn;
     const char *b, *e;  // after '{', at the matching '}'
@@ -64,14 +110,34 @@ private:
   unsigned line = 1;
   StringAttr file;
   Location unknownLoc = UnknownLoc::get(ctx);
+  Type i1, i8, i32, i64, ptrTy;
+  OperationName globalName;
+  DictionaryAttr noAttrs;
+  StringAttr goInit;
 
-  llvm::StringMap<Type> typeAliases;      // !mtN
-  llvm::StringMap<Location> locAliases;   // #locN
+  std::vector<Type> numberedTypes;           // !mtN
+  std::vector<LocationAttr> numberedLocs;    // #locN
+  llvm::StringMap<Type> typeAliases;         // the others
+  llvm::StringMap<Location> locAliases;
+  template <typename T> static bool addNumbered(std::vector<T> &v, int n, T x) {
+    if (size_t(n) >= v.size()) v.resize(size_t(n) + 1);
+    if (v[size_t(n)]) return false;
+    v[size_t(n)] = x;
+    return true;
+  }
   llvm::StringMap<Type> typeCache;        // type text -> type
   llvm::StringMap<Attribute> attrCache;   // attribute text -> attribute
   // Per function (or global initializer) scope.
+  Numbered<Value> numberedValues[3];  // %vN, %aN, %cN
+  Numbered<Block *> numberedBlocks;   // ^bbN
   llvm::DenseMap<StringRef, Value> values;
   llvm::DenseMap<StringRef, Block *> blocks;
+  Numbered<Value> *valueTable(StringRef n, int &k) {
+    char c = n[1];
+    if (c != 'v' && c != 'a' && c != 'c') return nullptr;
+    k = numbered(n, 2);
+    return k < 0 ? nullptr : &numberedValues[c == 'v' ? 0 : c == 'a' ? 1 : 2];
+  }
   llvm::SmallVector<Block *> pendingBlocks;  // referenced, not defined yet
 
   [[noreturn]] void fail(const std::string &why) {
@@ -199,6 +265,11 @@ private:
     skipSpace();
     if (p >= end || *p != '"') fail("expected a string");
     const char *s = p++;
+    if (auto *q = static_cast<const char *>(std::memchr(p, '"', size_t(end - p)));
+        q && !std::memchr(p, '\\', size_t(q - p)) && !std::memchr(p, '\n', size_t(q - p))) {
+      p = q + 1;
+      return StringRef(s, size_t(p - s));
+    }
     while (p < end && *p != '"') {
       if (*p == '\\') ++p;
       if (*p == '\n') fail("newline in string");
@@ -237,6 +308,7 @@ private:
   }
 
   Location here(const char *at) {
+    if (lean) return Location(leanLoc);
     // The parser's location for an operation without one: 1-based line and
     // column of its first token.
     return FileLineColLoc::get(file, line, unsigned(at - lineStart) + 1);
@@ -277,6 +349,22 @@ private:
   Type typeUncached() {
     skipSpace();
     const char *s = p;
+    if (p + 3 < end && p[0] == 'i') {
+      Type t;
+      size_t n = 0;
+      if (p[1] == '6' && p[2] == '4') t = i64, n = 3;
+      else if (p[1] == '3' && p[2] == '2') t = i32, n = 3;
+      else if (p[1] == '8') t = i8, n = 2;
+      else if (p[1] == '1') t = i1, n = 2;
+      if (n && !isdigit(p[n])) {
+        p += n;
+        return t;
+      }
+    }
+    if (size_t(end - p) > 9 && std::memcmp(p, "!llvm.ptr", 9) == 0 && p[9] != '<' && !wordChar(p[9])) {
+      p += 9;
+      return ptrTy;
+    }
     if (consumeWord("ptr") || consumeWord("!llvm.ptr")) {
       // ptr<N>: an address space (MARMOT_GCPTR marks GC pointers ptr<1>).
       unsigned as = 0;
@@ -287,7 +375,7 @@ private:
         expect('>');
         as = unsigned(n);
       }
-      return LL::LLVMPointerType::get(ctx, as);
+      return as ? Type(LL::LLVMPointerType::get(ctx, as)) : ptrTy;
     }
     if (p < end && *p == 'i' && p + 1 < end && isdigit(p[1])) {
       ++p;
@@ -299,7 +387,12 @@ private:
     if (consumeWord("f32")) return Float32Type::get(ctx);
     if (p + 3 < end && StringRef(p, 3) == "!mt") {
       StringRef n = sigilName('!');
-      const auto &ta = parent ? parent->typeAliases : typeAliases;
+      const Reader &r = parent ? *parent : *this;
+      if (int k = numbered(n, 3); k >= 0) {
+        if (size_t(k) >= r.numberedTypes.size() || !r.numberedTypes[size_t(k)]) fail("unknown type alias");
+        return r.numberedTypes[size_t(k)];
+      }
+      const auto &ta = r.typeAliases;
       auto it = ta.find(n);
       if (it == ta.end()) fail("unknown type alias");
       return it->second;
@@ -350,6 +443,15 @@ private:
     }
     return it->second;
   }
+  static constexpr StringRef goInitText = ", go.init = \"";
+  // The dictionary whose text up to its go.init entry is head.
+  llvm::StringMap<DictionaryAttr> headCache;
+  DictionaryAttr attrsWithoutInit(StringRef head) {
+    DictionaryAttr &d = headCache[head];
+    if (!d) d = dyn_cast<DictionaryAttr>(parsedAttr((head + "}").str()));
+    if (!d) fail("expected a dictionary");
+    return d;
+  }
   DictionaryAttr dict() {
     StringRef t = balanced();
     auto d = dyn_cast<DictionaryAttr>(parsedAttr(t));
@@ -369,16 +471,33 @@ private:
   // ---- values and blocks ----
   Value use() {
     StringRef n = sigilName('%');
+    int k;
+    if (auto *t = valueTable(n, k)) {
+      Value *v = t->find(k);
+      if (!v) fail("forward reference " + n.str());
+      return *v;
+    }
     auto it = values.find(n);
     if (it == values.end()) fail("forward reference " + n.str());
     return it->second;
   }
   void def(StringRef n, Value v) {
+    int k;
+    if (auto *t = valueTable(n, k)) {
+      auto [slot, fresh] = t->insert(k);
+      if (!fresh) fail("redefinition " + n.str());
+      *slot = v;
+      return;
+    }
     if (!values.try_emplace(n, v).second) fail("redefinition " + n.str());
   }
+  Block *&blockSlot(StringRef n) {
+    if (n.starts_with("^bb"))
+      if (int k = numbered(n, 3); k >= 0) return *numberedBlocks.insert(k).first;
+    return blocks[n];
+  }
   Block *blockRef() {
-    StringRef n = sigilName('^');
-    Block *&blk = blocks[n];
+    Block *&blk = blockSlot(sigilName('^'));
     if (!blk) {
       blk = new Block();
       pendingBlocks.push_back(blk);
@@ -416,7 +535,13 @@ private:
     skipSpace();
     if (peek('#')) {
       StringRef n = sigilName('#');
-      const auto &la = parent ? parent->locAliases : locAliases;
+      const Reader &r = parent ? *parent : *this;
+      if (n.starts_with("#loc"))
+        if (int k = numbered(n, 4); k >= 0) {
+          if (size_t(k) >= r.numberedLocs.size() || !r.numberedLocs[size_t(k)]) fail("unknown location alias");
+          return r.numberedLocs[size_t(k)];
+        }
+      const auto &la = r.locAliases;
       auto it = la.find(n);
       if (it == la.end()) fail("unknown location alias");
       return it->second;
@@ -428,10 +553,15 @@ private:
       int64_t l = integer();
       expect(':');
       int64_t c = integer();
-      return FileLineColLoc::get(StringAttr::get(ctx, s.drop_front().drop_back()), unsigned(l), unsigned(c));
+      inlineLoc = true;
+      s = s.drop_front().drop_back();
+      if (!lastFile || lastFile.getValue() != s) lastFile = StringAttr::get(ctx, s);
+      return FileLineColLoc::get(lastFile, unsigned(l), unsigned(c));
     }
     fail("location");
   }
+
+  StringAttr lastFile;
 
   // ---- operations ----
   void topLevel(ModuleOp m);
@@ -477,7 +607,9 @@ OwningOpRef<ModuleOp> Reader::run() {
       StringRef n = sigilName('!');
       expect('=');
       Type t = type();
-      if (!typeAliases.try_emplace(n, t).second) fail("type alias redefined");
+      int k = n.starts_with("!mt") ? numbered(n, 3) : -1;
+      if (k >= 0 ? !addNumbered(numberedTypes, k, t) : !typeAliases.try_emplace(n, t).second)
+        fail("type alias redefined");
       continue;
     }
     if (*p == '#') {
@@ -487,10 +619,18 @@ OwningOpRef<ModuleOp> Reader::run() {
       expect('(');
       Location l = locBody();
       expect(')');
-      if (!locAliases.try_emplace(n, l).second) fail("location alias redefined");
+      int k = n.starts_with("#loc") ? numbered(n, 4) : -1;
+      if (k >= 0 ? !addNumbered(numberedLocs, k, LocationAttr(l)) : !locAliases.try_emplace(n, l).second)
+        fail("location alias redefined");
       continue;
     }
     break;
+  }
+  const bool aliases = !numberedLocs.empty() || !locAliases.empty();
+  inlineLoc = false;
+  if (lean) {
+    leanLoc = aliases ? FileLineColLoc::get(ctx, "<autogenerated>", 1, 0) : FileLineColLoc::get(file, 1, 1);
+    leanArgLoc = aliases ? LocationAttr(unknownLoc) : leanLoc;
   }
   const char *at = p;
   expectWord("module");
@@ -502,6 +642,10 @@ OwningOpRef<ModuleOp> Reader::run() {
   if (!bodies.empty()) readBodies();
   Location ml = trailingLoc(m->getLoc());
   m->getOperation()->setLoc(ml);
+  if (lean) {
+    if (inlineLoc && !aliases) fail("location of the front end without an alias");
+    lean->frontendLocs = aliases;
+  }
   skipSpace();
   // Aliases may also follow the module.
   while (p < end) {
@@ -558,7 +702,7 @@ void Reader::func(ModuleOp m, Location at) {
       }
       if (peek('l')) fail("argument location");
       args.push_back({an, t});
-      argLocs.push_back(here(ap));
+      argLocs.push_back(lean ? Location(leanArgLoc) : here(ap));
       argTypes.push_back(t);
       argAttrs.push_back(d ? d : DictionaryAttr::get(ctx));
     } while (consume(','));
@@ -624,7 +768,22 @@ void Reader::global(ModuleOp m, Location at) {
   }
   expect(')');
   DictionaryAttr attrs;
-  if (peek('{')) attrs = dict();
+  std::optional<StringRef> init;
+  if (peek('{')) {
+    StringRef d = balanced();
+    // The go.init string comes last and is different in every global: apart
+    // from it, the attributes are a few texts that repeat. An unescaped quote
+    // cannot be inside another string, so the text found is the attribute.
+    if (size_t at = lean ? d.find(goInitText) : StringRef::npos; at != StringRef::npos && d.ends_with("\"}")) {
+      init = d.slice(at + goInitText.size(), d.size() - 2);
+      if (init->contains('"') || init->contains('\\')) init = std::nullopt;
+      else attrs = attrsWithoutInit(d.take_front(at));
+    }
+    if (!attrs) {
+      attrs = dyn_cast<DictionaryAttr>(parsedAttr(d));
+      if (!attrs) fail("expected a dictionary");
+    }
+  }
   Type t;
   if (consume(':')) t = type();
   else if (auto s = dyn_cast_or_null<StringAttr>(value))
@@ -632,10 +791,23 @@ void Reader::global(ModuleOp m, Location at) {
   else
     fail("global without a type");
   b.setInsertionPointToEnd(m.getBody());
-  auto g = LL::GlobalOp::create(b, at, t, constant, link, name, value);
-  g.setUnnamedAddr(ua ? *ua : LL::UnnamedAddr::None);  // the parser always sets it
+  LL::GlobalOp::Properties pr{};
+  pr.global_type = TypeAttr::get(t);
+  if (constant) pr.constant = UnitAttr::get(ctx);
+  pr.linkage = LL::LinkageAttr::get(ctx, link);
+  pr.sym_name = StringAttr::get(ctx, name);
+  pr.unnamed_addr = LL::UnnamedAddrAttr::get(ctx, ua ? *ua : LL::UnnamedAddr::None);  // the parser always sets it
+  pr.value = value;
+  auto g = cast<LL::GlobalOp>(b.insert(Operation::create(at, globalName, TypeRange(), ValueRange(), noAttrs,
+                                                         OpaqueProperties(&pr), BlockRange(), 1)));
   if (attrs)
-    for (NamedAttribute na : attrs) g->setAttr(na.getName(), na.getValue());
+    for (NamedAttribute na : attrs) {
+      if (lean && na.getName() == goInit && isa<StringAttr>(na.getValue()))
+        init = cast<StringAttr>(na.getValue()).getValue();
+      else
+        g->setAttr(na.getName(), na.getValue());
+    }
+  if (init) lean->inits[g] = *init;
   if (peek('{')) {
     ++p;
     region(g.getInitializerRegion(), {}, {});
@@ -646,8 +818,10 @@ void Reader::global(ModuleOp m, Location at) {
 
 // The body after its '{', to the matching '}'.
 void Reader::region(Region &r, ArrayRef<std::pair<StringRef, Type>> entryArgs, ArrayRef<Location> argLocs) {
-  values.clear();
-  blocks.clear();
+  for (auto &t : numberedValues) t.clear();
+  numberedBlocks.clear();
+  if (!values.empty()) values.clear();
+  if (!blocks.empty()) blocks.clear();
   pendingBlocks.clear();
   Block *entry = new Block();
   r.push_back(entry);
@@ -663,8 +837,7 @@ void Reader::region(Region &r, ArrayRef<std::pair<StringRef, Type>> entryArgs, A
       break;
     }
     if (*p == '^') {
-      StringRef n = sigilName('^');
-      Block *&blk = blocks[n];
+      Block *&blk = blockSlot(sigilName('^'));
       if (first && entry->empty() && entryArgs.empty() && !blk) {
         blk = entry;  // a labeled entry block
       } else {
@@ -680,7 +853,7 @@ void Reader::region(Region &r, ArrayRef<std::pair<StringRef, Type>> entryArgs, A
       if (consume('(')) {
         do {
           skipSpace();
-          Location al = here(p);
+          Location al = lean ? Location(leanArgLoc) : here(p);
           StringRef an = sigilName('%');
           expect(':');
           Type t = type();
@@ -1193,7 +1366,7 @@ void Reader::operation() {
   {
     skipSpace();
     if (p + 3 < end && StringRef(p, 4) == "loc(") op->setLoc(trailingLoc(loc0));
-    else op->setLoc(FileLineColLoc::get(file, atLine, atCol));
+    else op->setLoc(lean ? Location(leanLoc) : Location(FileLineColLoc::get(file, atLine, atCol)));
   }
 }
 
@@ -1305,12 +1478,16 @@ void Reader::readBodies() {
   bool threaded = ctx->isMultithreadingEnabled();
   if (!threaded) ctx->enableMultithreading();
   std::vector<std::string> errs(ranges.size());
+  std::atomic<bool> inlineSeen{false};
   {
     std::vector<std::thread> ts;
     for (size_t k = 0; k < ranges.size(); k++)
       ts.emplace_back([&, k] {
         Reader sub(ctx, StringRef(start, size_t(end - start)), file.getValue());
         sub.parent = this;
+        sub.lean = lean;
+        sub.leanLoc = leanLoc;
+        sub.leanArgLoc = leanArgLoc;
         try {
           for (size_t i = ranges[k].first; i < ranges[k].second; i++) {
             Body &bd = bodies[i];
@@ -1323,18 +1500,21 @@ void Reader::readBodies() {
         } catch (const Fail &f) {
           errs[k] = f.why;
         }
+        if (lean && sub.inlineLoc) inlineSeen = true;
       });
     for (std::thread &t : ts) t.join();
   }
+  inlineLoc |= inlineSeen;
   if (!threaded) ctx->disableMultithreading();
   for (const std::string &e : errs)
     if (!e.empty()) throw Fail{e};
 }
 
 OwningOpRef<ModuleOp> readModule(MLIRContext *ctx, StringRef text, StringRef name, std::string &why,
-                                 unsigned threads) {
+                                 unsigned threads, Lean *lean) {
   ctx->getOrLoadDialect<LL::LLVMDialect>();
   Reader r(ctx, text, name);
+  r.lean = lean;
   r.threads = threads ? threads : 1;
   // Small modules are not worth the threads.
   if (text.size() < (1u << 20)) r.threads = 1;

@@ -64,6 +64,8 @@ struct LayoutScope {
 uint64_t sizeOf(Type t);
 uint64_t alignOf(Type t);
 uint64_t fieldOffset(LL::LLVMStructType s, unsigned idx);
+// The offsets of all fields. Needs a LayoutScope, which owns them.
+ArrayRef<uint64_t> fieldOffsets(LL::LLVMStructType s);
 inline bool isAggregate(Type t) { return isa<LL::LLVMStructType, LL::LLVMArrayType>(t); }
 inline bool isFloat(Type t) { return t.isF32() || t.isF64(); }
 inline unsigned intWidth(Type t) {

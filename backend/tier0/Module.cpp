@@ -23,7 +23,7 @@ struct ConstVal {
   std::vector<uint8_t> bytes;
   struct Rel {
     uint64_t off;
-    std::string sym;
+    StringRef sym;  // the IR name
     int64_t addend;
   };
   std::vector<Rel> rels;
@@ -36,6 +36,92 @@ void putAPInt(std::vector<uint8_t> &b, uint64_t off, const APInt &v, uint64_t n)
   for (uint64_t i = 0; i < n; i += 8)
     putInt(b, off + i, v.zextOrTrunc(128).extractBitsAsZExtValue(64, unsigned(8 * i)), std::min<uint64_t>(8, n - i));
 }
+
+// The bytes and addresses of a go.init text (the grammar is in Pipeline.cpp)
+// for a value of type t, straight into a table that is zero before.
+struct InitReader {
+  StringRef s;
+  ConstVal &out;
+  size_t pos = 0;
+
+  [[noreturn]] void bad() { unsupported("bad go.init at offset " + std::to_string(pos)); }
+  bool at(char c) { return pos < s.size() && s[pos] == c; }
+  void expect(char c) {
+    if (!at(c)) bad();
+    ++pos;
+  }
+  uint64_t number() {
+    bool neg = at('-');
+    pos += neg;
+    size_t start = pos;
+    uint64_t u = 0;
+    while (pos < s.size() && llvm::isDigit(s[pos])) u = u * 10 + uint64_t(s[pos++] - '0');
+    if (pos == start) bad();
+    return neg ? 0 - u : u;
+  }
+  void integer(uint64_t off, uint64_t size, unsigned width) {
+    uint64_t v = number();
+    expect(';');
+    putInt(out.bytes, off, width < 64 ? v & ((uint64_t(1) << width) - 1) : v, size);
+  }
+  void value(Type t, uint64_t off) {
+    if (pos >= s.size()) bad();
+    switch (s[pos++]) {
+    case 'z': return;
+    case 'i': {
+      auto it = dyn_cast<IntegerType>(t);
+      if (!it || it.getWidth() > 64) bad();
+      return integer(off, sizeOf(t), it.getWidth());
+    }
+    case 'f': {
+      uint64_t bits;
+      if (pos + 16 > s.size() || s.substr(pos, 16).getAsInteger(16, bits)) bad();
+      pos += 16;
+      if (t.isF64()) return putInt(out.bytes, off, bits, 8);
+      if (!t.isF32()) bad();
+      return putInt(out.bytes, off, llvm::bit_cast<uint32_t>(float(llvm::bit_cast<double>(bits))), 4);
+    }
+    case 'a': {
+      uint64_t n = number();
+      expect(':');
+      if (n > s.size() - pos || !isa<LL::LLVMPointerType>(t)) bad();
+      out.rels.push_back({off, s.substr(pos, n), 0});
+      pos += n;
+      return;
+    }
+    case '(': {
+      if (auto st = dyn_cast<LL::LLVMStructType>(t)) {
+        ArrayRef<Type> body = st.getBody();
+        ArrayRef<uint64_t> offs = fieldOffsets(st);
+        for (size_t i = 0; !at(')'); i++) {
+          if (i >= body.size()) bad();
+          value(body[i], off + offs[i]);
+        }
+      } else if (auto ar = dyn_cast<LL::LLVMArrayType>(t)) {
+        Type et = ar.getElementType();
+        uint64_t es = sizeOf(et), n = ar.getNumElements();
+        auto it = dyn_cast<IntegerType>(et);
+        if (it && it.getWidth() > 64) bad();
+        for (uint64_t i = 0; !at(')'); i++) {
+          if (i >= n) bad();
+          if (it && at('i')) {
+            ++pos;
+            integer(off + i * es, es, it.getWidth());
+          } else {
+            value(et, off + i * es);
+          }
+        }
+      } else {
+        bad();
+      }
+      ++pos;
+      return;
+    }
+    }
+    --pos;
+    bad();
+  }
+};
 
 void attrBytes(Attribute a, Type t, std::vector<uint8_t> &b, uint64_t off) {
   if (auto i = dyn_cast<IntegerAttr>(a)) {
@@ -113,7 +199,7 @@ ConstVal evalInitializer(LL::GlobalOp g) {
         .Case<LL::AddressOfOp>([&](auto a) {
           ConstVal cv;
           cv.bytes.assign(8, 0);
-          cv.rels.push_back({0, machoName(a.getGlobalName()), 0});
+          cv.rels.push_back({0, a.getGlobalName(), 0});
           vals[a.getResult()] = std::move(cv);
         })
         .Case<LL::GEPOp>([&](auto gep) {
@@ -149,7 +235,7 @@ ConstVal evalInitializer(LL::GlobalOp g) {
           auto [off, ft] = elementAt(ins.getType(), ins.getPosition());
           ConstVal v = take(ins.getValue());
           std::copy(v.bytes.begin(), v.bytes.end(), cv.bytes.begin() + off);
-          for (auto &rel : v.rels) cv.rels.push_back({off + rel.off, std::move(rel.sym), rel.addend});
+          for (auto &rel : v.rels) cv.rels.push_back({off + rel.off, rel.sym, rel.addend});
           (void)ft;
           vals[ins.getResult()] = std::move(cv);
         })
@@ -176,7 +262,15 @@ bool isUsedList(LL::GlobalOp g) {
 void ModuleGen::emitGlobal(LL::GlobalOp g) {
   if (g.getThreadLocal_()) unsupported("thread local global");
   if (g.getSymName().starts_with("llvm.")) unsupported("special global " + g.getSymName().str());
-  ConstVal cv = evalInitializer(g);
+  ConstVal cv;
+  if (auto text = initText(g)) {
+    cv.bytes.assign(sizeOf(g.getGlobalType()), 0);
+    InitReader r{*text, cv};
+    r.value(g.getGlobalType(), 0);
+    if (r.pos != text->size()) r.bad();
+  } else {
+    cv = evalInitializer(g);
+  }
   std::string name = machoName(g.getSymName());
   uint64_t align = std::max<uint64_t>(g.getAlignment().value_or(0), alignOf(g.getGlobalType()));
   bool zero = cv.rels.empty() && std::all_of(cv.bytes.begin(), cv.bytes.end(), [](uint8_t b) { return b == 0; });
@@ -228,7 +322,8 @@ void ModuleGen::emitGlobal(LL::GlobalOp g) {
     uint8_t z = 0;
     w.emitData(s, &z, 1);
   }
-  for (auto &r : cv.rels) w.reloc(s, at + r.off, Reloc::Abs64, w.symbol(r.sym), r.addend);
+  for (auto &r : cv.rels)
+    w.reloc(s, at + r.off, Reloc::Abs64, elfNames ? w.symbol(r.sym) : w.symbol(machoName(r.sym)), r.addend);
 }
 
 // Dev builds skip the MLIR verifier for modules tier0 compiles, so tier0
@@ -326,13 +421,14 @@ static void mirProbe(ModuleGen &g, LL::LLVMFuncOp f) {
 void ModuleGen::emitFunctions(std::vector<std::string> &fallback, std::vector<std::string> &reasons,
                               Stats &stats) {
   std::vector<LL::LLVMFuncOp> fns;
+  for (Operation &op : module.getBody()->getOperations())
+    if (auto f = dyn_cast<LL::LLVMFuncOp>(op); f && !f.isExternal()) fns.push_back(f);
   std::vector<size_t> weight;
   size_t total = 0;
-  for (Operation &op : module.getBody()->getOperations())
-    if (auto f = dyn_cast<LL::LLVMFuncOp>(op); f && !f.isExternal()) {
+  if (threads > 1)
+    for (LL::LLVMFuncOp f : fns) {
       size_t n = 0;
       for (Block &blk : f.getBody()) n += blk.getOperations().size();
-      fns.push_back(f);
       weight.push_back(n);
       total += n;
     }
@@ -400,6 +496,9 @@ void ModuleGen::emitFunctions(std::vector<std::string> &fallback, std::vector<st
   std::vector<unsigned> symMap;
   for (Part &pt : parts) {
     w.appendText(pt.g->w, symMap);
+    // In the order the part met them, also those of rows it dropped later: the
+    // file list is then the one a single thread makes.
+    for (const std::string &f : pt.g->files) fileId(f);
     for (Lines &l : pt.g->lines) {
       std::vector<Row> rows = std::move(l.rows);
       for (auto &[off, line, file] : rows) file = fileId(pt.g->files[file]);
@@ -416,15 +515,33 @@ bool ModuleGen::isDefinedData(StringRef name) const {
   return definedNames.contains(name);
 }
 
+// Calls fn with each symbol a go.init text names: 'a' LENGTH ':' NAME.
+// The 16 hex digits of an 'f' may have an 'a' too, so they are stepped over.
+template <typename Fn> static void initNames(StringRef s, Fn fn) {
+  for (size_t at = 0; (at = s.find_first_of("af", at)) != StringRef::npos;) {
+    if (s[at] == 'f') {
+      at += 17;
+      continue;
+    }
+    size_t n = 0;
+    for (++at; at < s.size() && llvm::isDigit(s[at]); ++at) n = n * 10 + size_t(s[at] - '0');
+    if (at >= s.size() || s[at] != ':' || n > s.size() - at - 1) return;  // emitGlobal reports it
+    fn(s.substr(at + 1, n));
+    at += 1 + n;
+  }
+}
+
 // Removes discardable definitions (linkonce, linkonce_odr, internal,
 // private) that no other definition reaches, as LLVM does: unused method
 // value thunks, for example, may refer to functions nothing defines.
-static void dropUnused(ModuleOp module) {
+// inits: the initializers that are still go.init text, as in ModuleGen.
+static void dropUnused(ModuleOp module, llvm::DenseMap<Operation *, StringRef> *inits) {
   auto discardable = [](LL::Linkage l) {
     return l == LL::Linkage::Linkonce || l == LL::Linkage::LinkonceODR || l == LL::Linkage::Internal ||
            l == LL::Linkage::Private || l == LL::Linkage::AvailableExternally;
   };
   llvm::DenseMap<StringAttr, Operation *> syms;
+  llvm::DenseMap<StringRef, Operation *> byName;  // for the names in go.init texts
   std::vector<Operation *> work;
   for (Operation &op : module.getBody()->getOperations()) {
     LL::Linkage l;
@@ -441,6 +558,7 @@ static void dropUnused(ModuleOp module) {
       continue;
     }
     syms[name] = &op;
+    if (inits && !inits->empty()) byName[name.getValue()] = &op;
     if (!discardable(l)) work.push_back(&op);
   }
   llvm::DenseMap<Operation *, bool> live;
@@ -448,6 +566,12 @@ static void dropUnused(ModuleOp module) {
   while (!work.empty()) {
     Operation *op = work.back();
     work.pop_back();
+    if (inits)
+      if (auto it = inits->find(op); it != inits->end())
+        initNames(it->second, [&](StringRef name) {
+          auto to = byName.find(name);
+          if (to != byName.end() && live.try_emplace(to->second, true).second) work.push_back(to->second);
+        });
     auto mark = [&](StringAttr name) {
       auto it = syms.find(name);
       if (it != syms.end() && !live.count(it->second)) {
@@ -476,6 +600,14 @@ static void dropUnused(ModuleOp module) {
               LL::FPTruncOp, LL::FPExtOp, LL::FMAOp, LL::MinimumOp, LL::MaximumOp, LL::CallIntrinsicOp,
               LL::AtomicRMWOp, LL::AtomicCmpXchgOp, LL::MemmoveOp, LL::MemsetOp, LL::MemcpyOp>(inner))
         return;
+      if (auto f = dyn_cast<LL::LLVMFuncOp>(inner)) {
+        // Its other attributes are types, numbers and strings.
+        if (auto p = f.getPersonalityAttr()) mark(p.getAttr());
+        if (auto c = f.getComdatAttr()) mark(c.getRootReference());
+        for (NamedAttribute a : inner->getDiscardableAttrs())
+          a.getValue().walk([&](FlatSymbolRefAttr r) { mark(r.getAttr()); });  // walk-ok: mark never throws
+        return;
+      }
       if (auto g = dyn_cast<LL::GlobalOp>(inner)) {
         // Its value is a string or a number; a comdat names a symbol.
         if (auto c = g.getComdatAttr()) mark(c.getRootReference());
@@ -493,7 +625,10 @@ static void dropUnused(ModuleOp module) {
   for (auto &[name, op] : syms)
     if (!live.count(op)) dead.push_back(op);
   for (Operation *op : dead) op->dropAllReferences();
-  for (Operation *op : dead) op->erase();
+  for (Operation *op : dead) {
+    if (inits) inits->erase(op);
+    op->erase();
+  }
 }
 
 // Internal and private symbols become hidden globals with names unique to
@@ -555,7 +690,7 @@ bool ModuleGen::run(std::string &fragment, std::vector<std::string> &fallback,
       if (twice) returnsTwice.insert(f.getSymNameAttr());
       funcs[f.getSymNameAttr()] = f;
     } else if (auto g = dyn_cast<LL::GlobalOp>(op)) {
-      if (g.getValueOrNull() || !g.getInitializerRegion().empty()) {
+      if (hasInitializer(g)) {
         definedData[g.getSymNameAttr()] = true;
         definedNames.insert(g.getSymName());
       }
@@ -620,7 +755,11 @@ bool ModuleGen::run(std::string &fragment, std::vector<std::string> &fallback,
     for (auto &[off, id] : l.sites) os << "S\t" << off << "\t" << id << "\n";
   }
   os.flush();
-  // What stays for LLVM: the fallback functions, everything else declared.
+  // What stays for LLVM: the fallback functions, everything else declared. A
+  // module of functions and globals that tier0 covered is not needed any more.
+  if (fallback.empty() && llvm::all_of(module.getBody()->getOperations(),
+                                       [](Operation &op) { return isa<LL::LLVMFuncOp, LL::GlobalOp>(op); }))
+    return true;
   llvm::DenseMap<StringAttr, bool> keep;
   for (auto &n : fallback) keep[StringAttr::get(ctx, n)] = true;
   for (Operation &op : module.getBody()->getOperations()) {
@@ -634,6 +773,7 @@ bool ModuleGen::run(std::string &fragment, std::vector<std::string> &fallback,
       g.getInitializerRegion().dropAllReferences();
       g.getInitializerRegion().getBlocks().clear();
       g.removeValueAttr();
+      if (inits) inits->erase(g);
       g.setLinkage(LL::Linkage::External);
     }
   }
@@ -648,6 +788,7 @@ bool ModuleGen::run(std::string &fragment, std::vector<std::string> &fallback,
 // register; tier0 treats it as an ordinary call, which is safe, and the call
 // sits in a block of its own as the cold path did before.
 static void lowerCards(ModuleOp module, bool x64) {
+  if (!module.lookupSymbol("marmot.card")) return;
   std::vector<LL::CallOp> cards;
   walkOf<LL::CallOp>(module, [&](LL::CallOp c) {
     if (auto callee = c.getCallee(); callee && *callee == "marmot.card" && c.getNumOperands() == 2) cards.push_back(c);
@@ -689,7 +830,8 @@ static void lowerCards(ModuleOp module, bool x64) {
 // that defines no external symbol keeps the key (its local names alone
 // could repeat in another module). MARMOT_TIER0_STABLENAMES=0 goes back to
 // the key for every module.
-static std::string stableUnit(ModuleOp module, const std::string &unit) {
+static std::string stableUnit(ModuleOp module, const std::string &unit,
+                              const llvm::DenseMap<Operation *, StringRef> *inits) {
   static const bool on = [] {
     const char *e = getenv("MARMOT_TIER0_STABLENAMES");
     return !(e && *e == '0');
@@ -705,7 +847,8 @@ static std::string stableUnit(ModuleOp module, const std::string &unit) {
       n = f.getSymName();
       local = isLocalLinkage(f.getLinkage());
     } else if (auto g = dyn_cast<LL::GlobalOp>(op)) {
-      if (!g.getValueOrNull() && g.getInitializerRegion().empty()) continue;  // a declaration
+      if (!g.getValueOrNull() && g.getInitializerRegion().empty() && !(inits && inits->contains(g)))
+        continue;  // a declaration
       n = g.getSymName();
       local = isLocalLinkage(g.getLinkage());
     } else {
@@ -721,13 +864,14 @@ static std::string stableUnit(ModuleOp module, const std::string &unit) {
 
 bool emit(ModuleOp module, const std::string &unit, const std::string &outObject, std::string &fragment,
           std::vector<std::string> &fallback, std::vector<std::string> &reasons, Stats &stats,
-          std::string &err, Target target, unsigned threads) {
+          std::string &err, Target target, unsigned threads, llvm::DenseMap<Operation *, StringRef> *inits) {
   LayoutScope layouts;
   bool x64 = target == Target::X64Elf;
   lowerCards(module, x64);
-  dropUnused(module);
+  dropUnused(module, inits);
   elfNames = x64;
-  ModuleGen mg(module, stableUnit(module, unit), x64);
+  ModuleGen mg(module, stableUnit(module, unit, inits), x64);
+  mg.inits = inits;
   mg.threads = threads ? threads : 1;
   // MARMOT_TIER0_THREADS=N forces N threads (tests of the parallel path).
   if (const char *e = getenv("MARMOT_TIER0_THREADS"); e && atoi(e) > 0) mg.threads = unsigned(atoi(e));

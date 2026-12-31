@@ -2165,6 +2165,8 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
     else if (tt.getArch() == Triple::x86_64 && tt.isOSBinFormatELF())
       target = tier0::Target::X64Elf;
     if (!target || (!opts.gpuArch.empty() && hasGpuKernel(module))) {
+      if (!completeForLLVM(*pm, j.in, opts, es))
+        return;
       LLVMContext ctx;
       auto lm = translateLowered(*pm, j.in, *tm, ctx, t, es);
       if (!lm || !optimizeAndEmit(*lm, *tm, j.in, out0, opts, t, es))
@@ -2193,7 +2195,8 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
     unsigned others = busy++;
     unsigned cgThreads = unsigned(std::max(1, int(threads) - int(others)));
     bool emitted =
-        tier0::emit(module, key.substr(0, 16), out0, frag, fallback, reasons, st, err, *target, cgThreads);
+        tier0::emit(module, key.substr(0, 16), out0, frag, fallback, reasons, st, err, *target, cgThreads,
+                    &parsedInitTexts(*pm));
     busy--;
     if (!emitted) {
       es << j.in << ": tier0: " << err << "\n";
@@ -2217,6 +2220,8 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
     ++stats.compiled;
     const std::string out1 = opts.prepareOnly ? rest + ".prepare.tmp" : rest;
     if (needRest) {
+      if (!completeForLLVM(*pm, j.in, opts, es))
+        return;
       // Functions tier0 compiled are declarations now; a declaration
       // must not carry its subprogram (LLVM's verifier rejects it).
       module.walk([](mlir::LLVM::LLVMFuncOp f) {

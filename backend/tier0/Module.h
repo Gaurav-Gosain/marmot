@@ -76,6 +76,16 @@ public:
     std::vector<std::pair<uint64_t, uint32_t>> sites;
   };
   std::vector<Lines> lines;
+  // Initializers that are still go.init text (Reader.h), or null.
+  llvm::DenseMap<Operation *, StringRef> *inits = nullptr;
+  std::optional<StringRef> initText(Operation *g) const {
+    if (inits)
+      if (auto it = inits->find(g); it != inits->end()) return it->second;
+    return std::nullopt;
+  }
+  bool hasInitializer(LL::GlobalOp g) const {
+    return g.getValueOrNull() || !g.getInitializerRegion().empty() || initText(g);
+  }
   std::vector<std::string> files;
   llvm::StringMap<uint32_t> fileIndex;
   uint32_t fileId(StringRef f) {
