@@ -1,0 +1,13 @@
+1 true
+2 true
+3 true
+4 true
+5 true
+<nil> false
+1 2 3 4 5 0 
+sync.Map 0
+map[any] 0
+builder 1
+abc [0- 1-x 2-xx 3-xxx]
+true
+entries 105

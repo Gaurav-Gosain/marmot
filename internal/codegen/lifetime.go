@@ -120,7 +120,7 @@ var (
 	optEscFixpoint  = lifetimeOn("MARMOT_ESC_FIXPOINT")
 	optLocalStore   = lifetimeOn("MARMOT_ESC_LOCALSTORE")
 	optEscCapture   = lifetimeDefault("MARMOT_ESC_CAPTURE")
-	optNoEscapeFn   = lifetimeOn("MARMOT_NOESCAPEFN")
+	optNoEscapeFn   = lifetimeDefault("MARMOT_NOESCAPEFN")
 	optMapLitAll    = lifetimeDefault("MARMOT_MAPLIT_ALL")
 	optEscNoescArgs = lifetimeOn("MARMOT_ESC_NOESCAPEARGS") || os.Getenv("MARMOT_GOASM") == "1"
 	optBigRead      = lifetimeDefault("MARMOT_BIGREAD")

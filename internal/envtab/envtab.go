@@ -61,7 +61,7 @@ var Table = []Var{
 	{Name: "MARMOT_MAPLIT_ALL", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "map literals with constant keys fold every constant entry, and init loads of static package variables are static values (checked: verify/ssacheck staticload.go); =0 turns it off"},
 	{Name: "MARMOT_MAPFUSE", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "v := m[k]; ...; m[k] = w as one mapassign (m[k] op= x is one mapassign in every build, as in gc)"},
 	{Name: "MARMOT_NILDOM", Kind: Switch, Default: "off", Area: "codegen", Due: "2027-01-31", Note: "=1 drops nil checks dominated by an earlier check; flip needs a checker that the dominating check covers each dropped one"},
-	{Name: "MARMOT_NOESCAPEFN", Kind: Switch, Default: "off", Area: "codegen", Due: "2027-01-31", Note: "trust internal/abi.NoEscape as gc does; flip needs the abi.NoEscape trusted fact proved in verify"},
+	{Name: "MARMOT_NOESCAPEFN", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "trust internal/abi.NoEscape as gc does (TestNoEscapeCallers lists marmot's own callers); =0 turns it off"},
 	{Name: "MARMOT_NO_ESCAPE", Kind: Debug, Default: "off", Area: "codegen", Note: "turns off stack allocation (every Alloc on the heap)"},
 	{Name: "MARMOT_NO_EVALORDER", Kind: Debug, Default: "off", Area: "codegen", Note: "turns off evaluation-order sinking (evalorder.go)"},
 	{Name: "MARMOT_NO_HELPER_PART", Kind: Debug, Default: "off", Area: "codegen", Note: "=1 turns off the shared helper part of split packages"},

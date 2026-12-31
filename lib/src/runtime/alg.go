@@ -146,7 +146,12 @@ func hashOfDynamic(t *_type, data unsafe.Pointer, seed uintptr) uintptr {
 		panic(errorString("hash of unhashable type " + t.str))
 	}
 	if t.tflag&tflagDirectIface != 0 {
-		return mix(uintptr(unsafe.Pointer(t)), typehash(t, unsafe.Pointer(&data), seed))
+		// The value is the data word, and efaceeqT compares that word. typehash calls
+		// itself, so data would escape: one heap object for each lookup in a map[any].
+		if unsafe.Sizeof(data) == 8 {
+			return mix(uintptr(unsafe.Pointer(t)), memhash64(unsafe.Pointer(&data), seed))
+		}
+		return mix(uintptr(unsafe.Pointer(t)), memhash32(unsafe.Pointer(&data), seed))
 	}
 	return mix(uintptr(unsafe.Pointer(t)), typehash(t, data, seed))
 }
