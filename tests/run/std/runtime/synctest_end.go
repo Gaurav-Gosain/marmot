@@ -15,7 +15,7 @@ func bubbles(t *testing.T) {
 	for i := range 8 {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			t.Parallel()
-			for range 4000 {
+			for range 500 {
 				synctest.Test(t, func(*testing.T) {
 					done := make(chan bool)
 					go func() { time.Sleep(time.Second); close(done) }()

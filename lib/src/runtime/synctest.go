@@ -8,9 +8,10 @@
 //
 // The goroutine that called Run drives the bubble from outside. The C core
 // calls bubbleIdle when no member of the group is running; the driver then
-// wakes the goroutine blocked in Wait if there is one, else advances the
-// fake clock to the earliest bubble timer and fires the timers that are
-// due, else reports a deadlock. Run returns when no member is left.
+// fires the timers that are due already, else wakes the goroutine blocked in
+// Wait if there is one, else advances the fake clock to the earliest bubble
+// timer and fires the timers that are due, else reports a deadlock. Run
+// returns when no member is left.
 
 package runtime
 
@@ -190,21 +191,24 @@ func synctest_Run(f func()) {
 			break
 		}
 		lock(&b.mu)
-		if w := b.waiter; w != nil {
+		// A timer that is due at the present time (AfterFunc(0, f)) runs before
+		// Wait returns; only one that needs the clock to move waits for that.
+		due := len(b.timers) > 0 && b.timers[0].when <= b.now
+		if w := b.waiter; w != nil && !due {
 			b.waiter = nil
 			unlock(&b.mu)
 			rt_ready(w.handle)
 			continue
 		}
 		if len(b.timers) > 0 {
-			b.now = b.timers[0].when
-			var due []bubbleTimer
+			b.now = max(b.now, b.timers[0].when)
+			var fire []bubbleTimer
 			for len(b.timers) > 0 && b.timers[0].when <= b.now {
-				due = append(due, b.timers[0])
+				fire = append(fire, b.timers[0])
 				b.timers = b.timers[1:]
 			}
 			unlock(&b.mu)
-			for _, bt := range due {
+			for _, bt := range fire {
 				b.fire(bt)
 			}
 			continue
