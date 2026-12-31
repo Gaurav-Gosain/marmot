@@ -42,7 +42,7 @@ const (
 	famFrameBuf                       // frame buffers (stackconv.go)
 	famROConv                         // []byte(s) views of a string
 	famBigRead                        // big values read in place (bigread.go)
-	famResultSlot                     // big results in the caller's frame (resultslot.go)
+	famLoopBig                        // big values of one loop iteration in the frame (bigval.go, resultslot.go)
 	famStaticLoad                     // static loads in a package init (staticglobal.go), by the init's symbol
 	famMapLit                         // folded map literals (maplit.go)
 	famAppendMake                     // fused appends of make (memory.go)

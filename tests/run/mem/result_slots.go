@@ -7,8 +7,9 @@ import (
 	"testing"
 )
 
-// Results over 256 bytes are written into the caller's frame. Each program
-// part keeps a result past the point where its slot could be used again.
+// Results over 256 bytes, and copies of such values made in a loop, are in
+// the caller's frame. Each program part keeps a value past the point where
+// its slot could be used again.
 
 type win struct {
 	id   string
@@ -171,6 +172,58 @@ func keep(ws []win) *win {
 	return &w
 }
 
+var note = func() {}
+
+//go:noinline
+func kind(w win) string {
+	note()
+	return w.id
+}
+
+//go:noinline
+func scan(ws []win) (n int) {
+	for i := range ws {
+		w := &ws[i]
+		n += len(kind(*w))
+		prev := ws[i]
+		w.x[0]++
+		if w.x[0] != prev.x[0] {
+			n += prev.x[0]
+		}
+	}
+	return n
+}
+
+//go:noinline
+func copies(ws []win) {
+	var old win
+	var fs []func() string
+	var all []any
+	m := map[string]win{}
+	for i := range ws {
+		w := ws[i]
+		ws[i].id = "gone"
+		if i > 0 {
+			fmt.Println("old", old.id, w.id)
+		}
+		old = w
+		m[w.id] = w
+		all = append(all, w)
+		fs = append(fs, func() string { return w.id })
+		defer show("late", ws[i])
+		defer show("copy", w)
+	}
+	runtime.GC()
+	for i, f := range fs {
+		fmt.Println("kept", f(), all[i].(win).id, m[f()].x[1])
+	}
+	for _, w := range m {
+		if w.x[1]%100 != 1 {
+			fmt.Println("bad", w.id)
+		}
+	}
+}
+
 func main() {
 	a, n, b, err := pair(4)
 	fmt.Println(a.id, a.x[1], n, b.id, b.x[1], err)
@@ -199,5 +252,6 @@ func main() {
 	ws[1].id = "changed"
 	runtime.GC()
 	fmt.Println(p.id, p.sum())
-	fmt.Println("allocs", testing.AllocsPerRun(100, func() { gets(ws) }))
+	fmt.Println("allocs", testing.AllocsPerRun(100, func() { gets(ws) }), testing.AllocsPerRun(100, func() { scan(ws) }))
+	copies([]win{mk(0), mk(1), mk(2)})
 }

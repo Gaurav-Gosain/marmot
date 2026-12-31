@@ -19,4 +19,15 @@ box w0 9 w0 3
 box w1 109 w1 103
 box w2 209 w2 203
 w1 4780
-allocs 0
+allocs 0 0
+old w0 w1
+old w1 w2
+kept w0 w0 1
+kept w1 w1 101
+kept w2 w2 201
+copy w2 205
+late gone 205
+copy w1 105
+late gone 105
+copy w0 5
+late gone 5

@@ -18,7 +18,7 @@ import (
 //
 // A slot is written each time the call runs, so in a loop the results must
 // not live into the next iteration (iterationLocal). verify/ssacheck has
-// its own rule for that (ResultSlots).
+// its own rule for that (LoopBig).
 
 // bigResults returns the indexes of fn's results that are big values.
 func (m *moduleGen) bigResults(fn *ssa.Function) (idx []int) {
@@ -34,7 +34,7 @@ func (m *moduleGen) bigResults(fn *ssa.Function) (idx []int) {
 // resultSlots returns a frame slot for each big result of call, a static
 // call of fn, or nil when the call returns them as usual.
 func (f *funcGen) resultSlots(call *ssa.Call, fn *ssa.Function) []string {
-	if !optResultSlot || f.safe(famResultSlot) || f.region != "" || f.gpuKernel != nil || f.deferThunk || f.wrapClaim != "" || f.noinlineCalls || f.callTag != "" {
+	if !optResultSlot || f.region != "" || f.gpuKernel != nil || f.deferThunk || f.wrapClaim != "" || f.noinlineCalls || f.callTag != "" {
 		return nil
 	}
 	big := f.m.bigResults(fn)
@@ -43,7 +43,7 @@ func (f *funcGen) resultSlots(call *ssa.Call, fn *ssa.Function) []string {
 		fn.TypeParams().Len() > 0 && len(fn.TypeArgs()) == 0 || callsRecover(fn) || p.isRecoverWrapper(fn) || isCSymbol(p.symbol(fn)) || runtimeSymbol(p.symbol(fn)) {
 		return nil
 	}
-	if inLoop(call.Block()) && !f.iterationLocal(call, map[ssa.Value]bool{}) {
+	if inLoop(call.Block()) && (f.safe(famLoopBig) || !f.iterationLocal(call, map[ssa.Value]bool{})) {
 		return nil
 	}
 	var total int64
@@ -64,7 +64,7 @@ func (f *funcGen) resultSlots(call *ssa.Call, fn *ssa.Function) []string {
 	}
 	if p.passcheck.On("bigval") {
 		f.bigSlots = append(f.bigSlots, slots...)
-		f.slotCalls = append(f.slotCalls, call)
+		f.loopBig = append(f.loopBig, call)
 	}
 	return slots
 }

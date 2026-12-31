@@ -34,8 +34,11 @@ func (f *funcGen) tempFor1(t types.Type) string {
 	}
 	if f.curBlock != nil && inLoop(f.curBlock) {
 		v, ok := f.curInstr.(ssa.Value)
-		if !optLoopTemp || !ok || !f.iterationLocal(v, map[ssa.Value]bool{}) {
+		if !optLoopTemp || !ok || f.safe(famLoopBig) || !f.iterationLocal(v, map[ssa.Value]bool{}) {
 			return f.newObject(t)
+		}
+		if f.m.p.passcheck.On("bigval") {
+			f.loopBig = append(f.loopBig, v)
 		}
 	}
 	if f.frameFull(size) != "" {

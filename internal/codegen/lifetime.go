@@ -34,7 +34,8 @@ import (
 //	MARMOT_STACKBOX      interface boxes on the stack when the interface value
 //	                     does not escape
 //	MARMOT_LOOPTEMP      copies of big values made in a loop in a frame slot
-//	                     when the copy dies within its iteration (bigval.go)
+//	                     when the copy dies within its iteration (bigval.go);
+//	                     on by default, =0 turns it off
 //
 // Other transforms where a wrong analysis changes behavior, same
 // switches and default:
@@ -107,7 +108,7 @@ var (
 	optStackConv    = lifetimeDefault("MARMOT_STACKCONV")
 	optByValue      = lifetimeDefault("MARMOT_BYVALUE")
 	optStackBox     = lifetimeOn("MARMOT_STACKBOX")
-	optLoopTemp     = lifetimeOn("MARMOT_LOOPTEMP")
+	optLoopTemp     = lifetimeDefault("MARMOT_LOOPTEMP")
 	optMapFuse      = lifetimeOn("MARMOT_MAPFUSE")
 	optAppendMake   = lifetimeDefault("MARMOT_APPENDMAKE")
 	optDeferElide   = lifetimeDefault("MARMOT_DEFERELIDE")

@@ -72,8 +72,8 @@ type funcGen struct {
 	slotZeros        map[ssa.Instruction][]*ssa.Call   // slots zeroed before an instruction (ctorslotptr.go)
 	ctorSlot         string                            // slot clone (ctorslot.go): the slot parameter
 	resSlots         []string                          // slot clone (resultslot.go): the slot parameter of each big result
-	bigSlots         []string                          // the slots of their results
-	slotCalls        []*ssa.Call                       // calls with result slots (MARMOT_PASSCHECK=bigval)
+	bigSlots         []string                          // the frame slots of big results (resultslot.go)
+	loopBig          []ssa.Value                       // values with big copies or results in the frame, checked in loops (MARMOT_PASSCHECK=bigval)
 	ctorSites        map[ssa.Value]bool                // slot clone: the instructions that build the object in the slot
 	regionCalls      map[ssa.Instruction]*regionPlan   // calls that use a region clone
 	regionFree       map[ssa.Instruction][]*regionPlan // free these regions after the instruction
@@ -532,8 +532,8 @@ func (f *funcGen) gen(sym string, shared bool) {
 		if len(bad) > 0 {
 			f.reject(0, "bigval", "a big value copy", bad)
 		}
-		if bad := ssacheck.ResultSlots(f.slotCalls, f.tm.isBig); len(bad) > 0 {
-			f.reject(famResultSlot, "bigval", "a big result in the frame", bad)
+		if bad := ssacheck.LoopBig(f.loopBig, f.tm.isBig); len(bad) > 0 {
+			f.reject(famLoopBig, "bigval", "a big value of a loop in the frame", bad)
 		}
 		n, bad = ssacheck.BigRead(fn, f.bigReads, f.tm.isBig)
 		f.m.vc.BigRead.Add(int64(n))
