@@ -7,7 +7,7 @@ package ssacheck
 //
 //	settled   no store to the variable runs after the MakeClosure unless the variable is
 //	          made again first (a fresh one per loop iteration), and nothing but loads,
-//	          stores of other values and this MakeClosure uses its address
+//	          stores of other values and closures that only load it uses its address
 //	read-only the closure body only loads through the free variable
 //
 // With the copy, the closure holds no pointer to the variable: the escape rules count the
@@ -53,21 +53,26 @@ func ByValueCaptures(fn *ssa.Function, env *Env) (int, []string) {
 	return n, bad
 }
 
+// readOnly: a closure body only loads through its free variable fv.
+func readOnly(fv *ssa.FreeVar) string {
+	for _, r := range *fv.Referrers() {
+		if u, ok := r.(*ssa.UnOp); ok && u.Op == token.MUL {
+			continue
+		}
+		if _, ok := r.(*ssa.DebugRef); !ok {
+			return fmt.Sprintf("the body uses its address (%q)", r)
+		}
+	}
+	return ""
+}
+
 func byValueOK(mc *ssa.MakeClosure, body *ssa.Function, i int, bnd ssa.Value) string {
 	a, ok := bnd.(*ssa.Alloc)
 	if !ok {
 		return "it is not a variable"
 	}
-	for _, r := range *body.FreeVars[i].Referrers() {
-		switch x := r.(type) {
-		case *ssa.DebugRef:
-		case *ssa.UnOp:
-			if x.Op != token.MUL {
-				return fmt.Sprintf("the body uses its address (%q)", r)
-			}
-		default:
-			return fmt.Sprintf("the body uses its address (%q)", r)
-		}
+	if why := readOnly(body.FreeVars[i]); why != "" {
+		return why
 	}
 	stores := map[ssa.Instruction]bool{}
 	for _, r := range *a.Referrers() {
@@ -83,8 +88,17 @@ func byValueOK(mc *ssa.MakeClosure, body *ssa.Function, i int, bnd ssa.Value) st
 			}
 			stores[x] = true
 		case *ssa.MakeClosure:
-			if x != mc {
+			other, ok := x.Fn.(*ssa.Function)
+			if !ok {
 				return fmt.Sprintf("another closure captures it (%q), which may write it", r)
+			}
+			for k, bound := range x.Bindings {
+				if bound != bnd {
+					continue
+				}
+				if why := readOnly(other.FreeVars[k]); why != "" {
+					return fmt.Sprintf("another closure captures it (%q), and %s", r, why)
+				}
 			}
 		default:
 			return fmt.Sprintf("its address reaches %q", r)

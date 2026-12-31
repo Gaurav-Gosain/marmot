@@ -29,13 +29,76 @@ func (c *esc) ctorRoot(fn *ssa.Function, x *ssa.Call) string {
 	if callee == nil || !c.sameUnit(fn, callee) {
 		return "no static callee this compile may look into"
 	}
-	if c.env.Summaries && closureCtor(callee) && len(x.Call.Args) == len(callee.Params) {
-		return c.ctorCaptures(callee)
+	if maker := c.closureMaker(x); maker != nil {
+		return c.ctorCaptures(maker)
 	}
 	if c.env.CtorSlot {
 		return c.slotCtor(callee, map[*ssa.Function]bool{})
 	}
 	return "the callee is not a closure constructor"
+}
+
+// closureMaker returns the closure constructor whose closure x returns: its callee, or the
+// one at the end of a short chain of callees that each do nothing but return the result of
+// one static call, with their own parameters or constants as the arguments.
+func (c *esc) closureMaker(x *ssa.Call) *ssa.Function {
+	if !c.env.Summaries {
+		return nil
+	}
+	for hops := 0; hops < 4; hops++ {
+		g := x.Call.StaticCallee()
+		if x.Call.IsInvoke() || g == nil || !c.sameUnit(x.Parent(), g) || len(x.Call.Args) != len(g.Params) {
+			return nil
+		}
+		if closureCtor(g) {
+			return g
+		}
+		if x = onlyForwards(g); x == nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+func onlyForwards(g *ssa.Function) *ssa.Call {
+	if len(g.Blocks) != 1 || g.Recover != nil || len(g.FreeVars) > 0 {
+		return nil
+	}
+	instrs := g.Blocks[0].Instrs
+	ret, ok := instrs[len(instrs)-1].(*ssa.Return)
+	if !ok || len(ret.Results) != 1 {
+		return nil
+	}
+	chain := map[ssa.Instruction]bool{ret: true}
+	v := ret.Results[0]
+	for {
+		in, ok := v.(ssa.Instruction)
+		if !ok {
+			return nil
+		}
+		chain[in] = true
+		ct, ok := v.(*ssa.ChangeType)
+		if !ok {
+			break
+		}
+		v = ct.X
+	}
+	call, ok := v.(*ssa.Call)
+	if !ok {
+		return nil
+	}
+	for _, in := range instrs {
+		if _, dbg := in.(*ssa.DebugRef); !dbg && !chain[in] {
+			return nil
+		}
+	}
+	for _, a := range call.Call.Args {
+		_, isParam := a.(*ssa.Parameter)
+		if _, isConst := a.(*ssa.Const); !isParam && !isConst {
+			return nil
+		}
+	}
+	return call
 }
 
 // closureCtor: fn's one block holds only variables that receive a parameter each, one
@@ -164,7 +227,7 @@ func (c *esc) slotCtor(fn *ssa.Function, visiting map[*ssa.Function]bool) string
 				}
 				// The box of a value is the object: it is built where x runs.
 				producers = append(producers, x)
-				if why := c.leaks(x, onCycle(x.Block()), true); why != "" {
+				if why := c.leaks(x, onCycle(x.Block()), allResult); why != "" {
 					return "its box escapes other than by the return: " + why
 				}
 				return ""
@@ -177,7 +240,7 @@ func (c *esc) slotCtor(fn *ssa.Function, visiting map[*ssa.Function]bool) string
 				return "returns a frame variable"
 			}
 			producers = append(producers, x)
-			if why := c.leaks(x, onCycle(x.Block()), true); why != "" {
+			if why := c.leaks(x, onCycle(x.Block()), allResult); why != "" {
 				return "its object escapes other than by the return: " + why
 			}
 			return ""
@@ -190,7 +253,7 @@ func (c *esc) slotCtor(fn *ssa.Function, visiting map[*ssa.Function]bool) string
 				return "returns the result of " + g.String() + ": " + why
 			}
 			producers = append(producers, x)
-			if why := c.leaks(x, onCycle(x.Block()), true); why != "" {
+			if why := c.leaks(x, onCycle(x.Block()), allResult); why != "" {
 				return "the object from " + g.String() + " escapes other than by the return: " + why
 			}
 			return ""

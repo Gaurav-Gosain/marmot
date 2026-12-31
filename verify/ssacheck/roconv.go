@@ -65,7 +65,7 @@ func (w *written) rootUses(v *ssa.Convert) string {
 			if why := w.callWrites(&x.Call, v); why != "" {
 				return why
 			}
-			if why := w.c.call(&x.Call, v, nil, map[ssa.Value]bool{}, false, false); why != "" {
+			if why := w.c.call(&x.Call, v, nil, map[ssa.Value]bool{}, false, noResult); why != "" {
 				return "the callee may keep it: " + why
 			}
 		default:

@@ -169,7 +169,7 @@ func (c *esc) deepParamEscapes(fn *ssa.Function, i int) bool {
 	if i >= len(fn.Params) || len(fn.Blocks) == 0 {
 		return true
 	}
-	return c.summary(sumKey{fn, i, false, true}, fn.Params[i])
+	return c.summary(sumKey{fn, i, noResult, true}, fn.Params[i])
 }
 
 // cloneable returns "" when fn is region cloneable. Recursion within one question is

@@ -116,7 +116,7 @@ func (p *Program) capturedVar(addr ssa.Value) (capUses, bool) {
 // capturedEscapes reports whether a value stored into the captured variable
 // whose uses are u may escape. ret applies to loads in the variable's own
 // function only: a closure body's return is not its function's return.
-func (p *Program) capturedEscapes(q *escQuery, u capUses, seen map[ssa.Value]bool, ret bool) bool {
+func (p *Program) capturedEscapes(q *escQuery, u capUses, seen map[ssa.Value]bool, ret retMode) bool {
 	for _, l := range u.loads {
 		if optEscapeExt && len(ptrWords(l.Type(), p.opts.Sizes)) == 0 {
 			continue
@@ -129,12 +129,12 @@ func (p *Program) capturedEscapes(q *escQuery, u capUses, seen map[ssa.Value]boo
 		if optEscapeExt && len(ptrWords(l.Type(), p.opts.Sizes)) == 0 {
 			continue
 		}
-		if p.escapesF(q, l, seen, false, false) {
+		if p.escapesF(q, l, seen, false, retNone) {
 			return true
 		}
 	}
 	for _, mc := range u.closures {
-		if p.escapesF(q, mc, seen, false, false) {
+		if p.escapesF(q, mc, seen, false, retNone) {
 			return true
 		}
 	}

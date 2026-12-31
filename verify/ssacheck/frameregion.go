@@ -68,7 +68,7 @@ func (c *esc) frameCall(fn *ssa.Function, fc FrameCall, stack map[ssa.Value]bool
 		return "the argument does not point into a frame object"
 	}
 	c.deep = true
-	why := c.leaks(A, false, false)
+	why := c.leaks(A, false, noResult)
 	c.deep = false
 	if why != "" {
 		return "the frame object escapes deeply: " + why

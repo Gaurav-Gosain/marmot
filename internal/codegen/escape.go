@@ -22,6 +22,24 @@ import (
 type escKey struct {
 	fn *ssa.Function
 	v  int // parameter index (receiver first), or -1-i for free variable i
+	// except is j+1 for "escapes other than through the results other than
+	// result j" (paramFlowsTo), else 0.
+	except int
+}
+
+// retMode says which results of the function a value may leave through
+// without counting as escaping.
+type retMode int
+
+const (
+	retNone  retMode = iota // returning the value is escaping
+	retAny                  // any result
+	retOther                // retOther+j: any result but result j
+)
+
+// leaves reports whether r returns v in a way that counts as escaping.
+func (m retMode) leaves(r *ssa.Return, v ssa.Value) bool {
+	return m == retNone || m >= retOther && r.Results[m-retOther] == v
 }
 
 // escapeState holds memoized summaries. Guarded by Program.escMu. Only
@@ -68,7 +86,7 @@ func (p *Program) paramEscapesQ(q *escQuery, fn *ssa.Function, i int) bool {
 	if i >= len(fn.Params) {
 		return true
 	}
-	return p.summary(q, escKey{fn, i}, fn.Params[i], false)
+	return p.summary(q, escKey{fn: fn, v: i}, fn.Params[i], retNone)
 }
 
 // paramToResult reports whether parameter i of fn leaves fn only through
@@ -82,7 +100,42 @@ func (p *Program) paramToResultQ(q *escQuery, fn *ssa.Function, i int) bool {
 		return false
 	}
 	// "Escapes other than through the results"; recursion assumes it does.
-	return !p.summary(q, escKey{fn, -1000 - i}, fn.Params[i], true)
+	return !p.summary(q, escKey{fn: fn, v: -1000 - i}, fn.Params[i], retAny)
+}
+
+// paramFlowsTo reports whether parameter i of fn, which leaves fn only
+// through its results (paramToResultQ), may leave through result j.
+func (p *Program) paramFlowsTo(q *escQuery, fn *ssa.Function, i, j int) bool {
+	return p.summary(q, escKey{fn: fn, v: -1000 - i, except: j + 1}, fn.Params[i], retOther+retMode(j))
+}
+
+// resultEscapes reports whether the parameters of fn listed in params, which
+// leave fn only through its results, escape through res, the value of a call
+// of fn. Of several results only those that a parameter reaches count: in
+//
+//	func next(buf []T) (T, []T)
+//
+// buf may be the second result and never the first.
+func (p *Program) resultEscapes(q *escQuery, fn *ssa.Function, params []int, res ssa.Value, seen map[ssa.Value]bool, noPhi bool, ret retMode) bool {
+	if _, tuple := res.Type().(*types.Tuple); !tuple {
+		return p.escapesF(q, res, seen, noPhi, ret)
+	}
+	for _, r := range *res.Referrers() {
+		switch x := r.(type) {
+		case *ssa.DebugRef:
+		case *ssa.Extract:
+			if len(ptrWords(x.Type(), p.opts.Sizes)) == 0 {
+				continue
+			}
+			if slices.ContainsFunc(params, func(i int) bool { return p.paramFlowsTo(q, fn, i, x.Index) }) &&
+				p.escapesF(q, x, seen, noPhi, ret) {
+				return true
+			}
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 // freeVarEscapes reports whether free variable i of closure fn may escape.
@@ -94,12 +147,12 @@ func (p *Program) freeVarEscapesQ(q *escQuery, fn *ssa.Function, i int) bool {
 	if !optEscSummary || i >= len(fn.FreeVars) {
 		return true
 	}
-	return p.summary(q, escKey{fn, -1 - i}, fn.FreeVars[i], false)
+	return p.summary(q, escKey{fn: fn, v: -1 - i}, fn.FreeVars[i], retNone)
 }
 
 // summary reports whether v (a parameter or free variable of k.fn) may
-// escape; with ret, leaving through the results does not count.
-func (p *Program) summary(q *escQuery, k escKey, v ssa.Value, ret bool) bool {
+// escape. ret says which results it may leave through.
+func (p *Program) summary(q *escQuery, k escKey, v ssa.Value, ret retMode) bool {
 	p.escMu.Lock()
 	if p.esc.done == nil {
 		p.esc.done = map[escKey]bool{}
@@ -160,11 +213,11 @@ func (p *Program) summary(q *escQuery, k escKey, v ssa.Value, ret bool) bool {
 // escapes reports whether pointer value v (or a value derived from it) may
 // outlive the function. noPhi makes flow into a phi count as escaping.
 func (p *Program) escapes(v ssa.Value, seen map[ssa.Value]bool, noPhi bool) bool {
-	return p.escapesF(newEscQuery(), v, seen, noPhi, false)
+	return p.escapesF(newEscQuery(), v, seen, noPhi, retNone)
 }
 
-// escapesF is escapes; with ret, returning v (or a value derived from it)
-// from its function does not count as escaping.
+// escapesF is escapes; returning v (or a value derived from it) from its
+// function through a result that ret allows does not count as escaping.
 //
 // Every instruction that can carry a pointer to v's memory in its result
 // must be followed: its result escaping means v escapes. A case that stops
@@ -185,7 +238,7 @@ func (p *Program) escapes(v ssa.Value, seen map[ssa.Value]bool, noPhi bool) bool
 //   - escape outright: MakeInterface of a non-pointer value, Store of v
 //     into memory (except the local-store and capture cases), Go, Send,
 //     Panic, MapUpdate, Select, MultiConvert and any instruction not listed.
-func (p *Program) escapesF(q *escQuery, v ssa.Value, seen map[ssa.Value]bool, noPhi, ret bool) bool {
+func (p *Program) escapesF(q *escQuery, v ssa.Value, seen map[ssa.Value]bool, noPhi bool, ret retMode) bool {
 	if seen[v] {
 		return false
 	}
@@ -269,7 +322,7 @@ func (p *Program) escapesF(q *escQuery, v ssa.Value, seen map[ssa.Value]bool, no
 				return true
 			}
 		case *ssa.Return:
-			if !ret {
+			if ret.leaves(x, v) {
 				return true
 			}
 		case *ssa.Lookup:
@@ -309,7 +362,7 @@ func (p *Program) escapesF(q *escQuery, v ssa.Value, seen map[ssa.Value]bool, no
 				return true
 			}
 		case *ssa.ChangeInterface:
-			if (!optStackBox && !(optCtorSlot && ret)) || p.escapesF(q, x, seen, noPhi, ret) {
+			if (!optStackBox && !(optCtorSlot && ret != retNone)) || p.escapesF(q, x, seen, noPhi, ret) {
 				return true
 			}
 		case *ssa.MakeInterface:
@@ -317,7 +370,7 @@ func (p *Program) escapesF(q *escQuery, v ssa.Value, seen map[ssa.Value]bool, no
 			// pointer itself. In ret mode (MARMOT_CTORSLOT) the box is
 			// followed like the pointer, so a constructor that returns its
 			// object as an interface is a slot constructor (ctorslot.go).
-			if !optCtorSlot || !ret || !isDirectIface(x.X.Type()) || p.escapesF(q, x, seen, noPhi, ret) {
+			if !optCtorSlot || ret == retNone || !isDirectIface(x.X.Type()) || p.escapesF(q, x, seen, noPhi, ret) {
 				return true
 			}
 		case *ssa.Call:
@@ -328,7 +381,7 @@ func (p *Program) escapesF(q *escQuery, v ssa.Value, seen map[ssa.Value]bool, no
 			// The callee and arguments must survive the body frame of a
 			// range-over-func loop, or storage reuse on a later iteration.
 			if !isOwnDeferStack(x.DeferStack) || inLoop(x.Block()) ||
-				p.callLeaksF(q, &x.Call, v, nil, map[ssa.Value]bool{}, false, false) {
+				p.callLeaksF(q, &x.Call, v, nil, map[ssa.Value]bool{}, false, retNone) {
 				return true
 			}
 		case *ssa.MakeClosure:
@@ -363,12 +416,12 @@ func (p *Program) escapesF(q *escQuery, v ssa.Value, seen map[ssa.Value]bool, no
 // callLeaks reports whether passing v to call c may leak it. res is the
 // call's value (its result may carry v back), or nil for defer.
 func (p *Program) callLeaks(c *ssa.CallCommon, v ssa.Value, res ssa.Value) bool {
-	return p.callLeaksF(newEscQuery(), c, v, res, map[ssa.Value]bool{}, false, false)
+	return p.callLeaksF(newEscQuery(), c, v, res, map[ssa.Value]bool{}, false, retNone)
 }
 
 // callLeaksF reports whether passing v to call c may let it escape; res is
 // the call's value (nil for go and defer).
-func (p *Program) callLeaksF(q *escQuery, c *ssa.CallCommon, v ssa.Value, res ssa.Value, seen map[ssa.Value]bool, noPhi, ret bool) bool {
+func (p *Program) callLeaksF(q *escQuery, c *ssa.CallCommon, v ssa.Value, res ssa.Value, seen map[ssa.Value]bool, noPhi bool, ret retMode) bool {
 	if c.IsInvoke() {
 		// One dynamic type (MARMOT_DEVIRT1): the summaries of the method it
 		// reaches, whose parameters are the receiver, then c.Args.
@@ -380,7 +433,7 @@ func (p *Program) callLeaksF(q *escQuery, c *ssa.CallCommon, v ssa.Value, res ss
 		if m == nil || (c.Value == v && !optCtorSlot) || !summaryAllowed(v, m) || (!optEscapeExt && m.Signature.Variadic()) {
 			return true
 		}
-		toResult := false
+		var toResult []int
 		if c.Value == v {
 			// The receiver (MARMOT_CTORSLOT): parameter 0 of the method,
 			// h.Write(data) on h := sha256.New(). A value receiver that
@@ -392,7 +445,7 @@ func (p *Program) callLeaksF(q *escQuery, c *ssa.CallCommon, v ssa.Value, res ss
 				if res == nil || !optEscapeExt || !p.paramToResultQ(q, m, 0) {
 					return true
 				}
-				toResult = true
+				toResult = append(toResult, 0)
 			}
 		}
 		for i, a := range c.Args {
@@ -402,12 +455,9 @@ func (p *Program) callLeaksF(q *escQuery, c *ssa.CallCommon, v ssa.Value, res ss
 			if res == nil || !optEscapeExt || !p.paramToResultQ(q, m, i+1) {
 				return true
 			}
-			toResult = true
+			toResult = append(toResult, i+1)
 		}
-		if toResult {
-			return p.escapesF(q, res, seen, noPhi, ret)
-		}
-		return false
+		return len(toResult) > 0 && p.resultEscapes(q, m, toResult, res, seen, noPhi, ret)
 	}
 	if c.Value == v && !slices.Contains(c.Args, v) {
 		return false // calling the closure itself
@@ -485,51 +535,49 @@ func (p *Program) callLeaksF(q *escQuery, c *ssa.CallCommon, v ssa.Value, res ss
 		if !summaryAllowed(v, fn) {
 			return true
 		}
-		toResult := false
-		for i, a := range c.Args {
-			if a == v && p.paramEscapesQ(q, fn, i) {
-				// Leaking only through fn's results: then v escapes iff
-				// the call's value does.
-				if res == nil || !optEscapeExt || !p.paramToResultQ(q, fn, i) {
-					return true
-				}
-				toResult = true
-			}
+		return p.argLeaks(q, fn, c, v, res, seen, noPhi, ret)
+	case *ssa.MakeClosure:
+		// A closure of this function, called where it is known.
+		g, ok := fn.Fn.(*ssa.Function)
+		if !ok || !p.sameUnit(fn.Parent(), g) || !summaryAllowed(v, g) || (!optEscapeExt && g.Signature.Variadic()) {
+			return true
 		}
-		if toResult {
-			return p.escapesF(q, res, seen, noPhi, ret)
-		}
-		return false
+		return p.argLeaks(q, g, c, v, res, seen, noPhi, ret)
 	}
 	// A call through a function value that a static callee returns: when
 	// every return of that callee returns a closure of one function, that
 	// function is the callee (range over slices.Backward(s): the loop body
 	// closure is passed to Backward's own closure, which only calls it).
-	if g := p.returnedClosure(c.Value, v); g != nil {
-		toResult := false
-		for i, a := range c.Args {
-			if a != v || !p.paramEscapesQ(q, g, i) {
-				continue
-			}
-			if res == nil || !optEscapeExt || !p.paramToResultQ(q, g, i) {
-				return true
-			}
-			toResult = true
-		}
-		if toResult {
-			return p.escapesF(q, res, seen, noPhi, ret)
-		}
-		return false
+	if g := p.returnedClosure(c.Value, v, maxForward); g != nil {
+		return p.argLeaks(q, g, c, v, res, seen, noPhi, ret)
 	}
 	return true
 }
 
+// argLeaks reports whether v, an argument of call c of fn, may escape by
+// fn's summaries. When it leaves fn only through the results, it escapes iff
+// the call's value does.
+func (p *Program) argLeaks(q *escQuery, fn *ssa.Function, c *ssa.CallCommon, v, res ssa.Value, seen map[ssa.Value]bool, noPhi bool, ret retMode) bool {
+	var toResult []int
+	for i, a := range c.Args {
+		if a != v || !p.paramEscapesQ(q, fn, i) {
+			continue
+		}
+		if res == nil || !optEscapeExt || !p.paramToResultQ(q, fn, i) {
+			return true
+		}
+		toResult = append(toResult, i)
+	}
+	return len(toResult) > 0 && p.resultEscapes(q, fn, toResult, res, seen, noPhi, ret)
+}
+
 // returnedClosure returns the function g when fv is the result of a static
 // call whose callee returns only closures of g, and summaries may look into
-// both (MARMOT_ESCAPE_SUMMARY); else nil.
-func (p *Program) returnedClosure(fv ssa.Value, v ssa.Value) *ssa.Function {
+// both (MARMOT_ESCAPE_SUMMARY); else nil. A callee that returns what such a
+// call returns counts too, over depth calls (strings.SplitSeq).
+func (p *Program) returnedClosure(fv ssa.Value, v ssa.Value, depth int) *ssa.Function {
 	call, ok := fv.(*ssa.Call)
-	if !optEscSummary || !ok {
+	if !optEscSummary || !ok || depth == 0 {
 		return nil
 	}
 	f := p.calleeFor(call.Parent(), &call.Call)
@@ -553,12 +601,14 @@ func (p *Program) returnedClosure(fv ssa.Value, v ssa.Value) *ssa.Function {
 			}
 			res = ct.X
 		}
-		mc, ok := res.(*ssa.MakeClosure)
-		if !ok {
-			return nil
+		var fn *ssa.Function
+		switch x := res.(type) {
+		case *ssa.MakeClosure:
+			fn, _ = x.Fn.(*ssa.Function)
+		case *ssa.Call:
+			fn = p.returnedClosure(x, v, depth-1)
 		}
-		fn, ok := mc.Fn.(*ssa.Function)
-		if !ok || (g != nil && fn != g) {
+		if fn == nil || (g != nil && fn != g) {
 			return nil
 		}
 		g = fn
@@ -628,11 +678,9 @@ func (p *Program) stackAllocs(fn *ssa.Function) map[ssa.Value]bool {
 const maxByValue = 128
 
 // byValueFreeVars returns the free variables of closure fn that can be
-// captured by value: at every MakeClosure of fn the binding is an Alloc
-// whose stores all happen before the closure is made (in the same block,
-// earlier, or in a dominating block), that is not otherwise written, and
-// fn only loads through the free variable. gc captures such variables by
-// value too.
+// captured by value: at every MakeClosure of fn the binding is an Alloc that
+// no store writes after the closure is made (allocSettled), and fn only
+// loads through the free variable. gc captures such variables by value too.
 func (p *Program) byValueFreeVars(fn *ssa.Function) map[int]bool {
 	if !optByValue || fn.Parent() == nil || fn.Synthetic != "" || len(fn.FreeVars) == 0 ||
 		fn.TypeParams().Len() > 0 && len(fn.TypeArgs()) == 0 {
@@ -649,15 +697,7 @@ func (p *Program) byValueFreeVars(fn *ssa.Function) map[int]bool {
 	for i, fv := range fn.FreeVars {
 		pt, ok := fv.Type().Underlying().(*types.Pointer)
 		ok = ok && refs != nil && len(*refs) > 0 && p.opts.Sizes.Sizeof(pt.Elem()) <= maxByValue
-		for _, r := range *fv.Referrers() {
-			if u, isLoad := r.(*ssa.UnOp); isLoad && u.Op == token.MUL {
-				continue
-			}
-			if _, dbg := r.(*ssa.DebugRef); dbg {
-				continue
-			}
-			ok = false
-		}
+		ok = ok && loadsOnly(fv)
 		if ok {
 			for _, r := range *refs {
 				mc, isMC := r.(*ssa.MakeClosure)
@@ -680,21 +720,32 @@ func (p *Program) byValueFreeVars(fn *ssa.Function) map[int]bool {
 	return out
 }
 
-// allocSettled reports whether b is an Alloc whose every store comes before
-// mc (dominating it) and whose other uses only read it.
+// loadsOnly reports whether every use of address v is a load through it.
+func loadsOnly(v ssa.Value) bool {
+	for _, r := range *v.Referrers() {
+		switch x := r.(type) {
+		case *ssa.DebugRef:
+		case *ssa.UnOp:
+			if x.Op != token.MUL {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// allocSettled reports whether b is an Alloc that nothing writes after mc,
+// until the Alloc runs again and makes another variable: its address is only
+// used by loads, by stores that mc does not reach, and by closures whose
+// bodies only load it.
 func allocSettled(mc *ssa.MakeClosure, b ssa.Value) bool {
 	a, ok := b.(*ssa.Alloc)
 	if !ok {
 		return false
 	}
-	pos := func(instr ssa.Instruction) int {
-		for i, x := range instr.Block().Instrs {
-			if x == instr {
-				return i
-			}
-		}
-		return -1
-	}
+	stores := map[ssa.Instruction]bool{}
 	for _, r := range *a.Referrers() {
 		switch x := r.(type) {
 		case *ssa.DebugRef:
@@ -703,30 +754,49 @@ func allocSettled(mc *ssa.MakeClosure, b ssa.Value) bool {
 				return false
 			}
 		case *ssa.Store:
-			if x.Addr != ssa.Value(a) || x.Val == ssa.Value(a) {
+			if x.Addr != b || x.Val == b {
 				return false
 			}
-			sb, mb := x.Block(), mc.Block()
-			if sb == mb {
-				if pos(x) > pos(mc) {
-					return false
-				}
-				// In a loop the store runs again after the closure of the
-				// previous iteration was made, unless the variable itself is
-				// created fresh in this iteration (Alloc earlier in the block).
-				if inLoop(sb) && (a.Block() != sb || pos(a) > pos(x)) {
-					return false
-				}
-			} else if !sb.Dominates(mb) || inLoop(sb) {
-				return false
-			}
+			stores[x] = true
 		case *ssa.MakeClosure:
-			// Also captured by another closure: that one could write it.
-			if x != mc {
+			if x == mc {
+				continue
+			}
+			body, ok := x.Fn.(*ssa.Function)
+			if !ok {
 				return false
+			}
+			for i, bound := range x.Bindings {
+				if bound == b && !loadsOnly(body.FreeVars[i]) {
+					return false
+				}
 			}
 		default:
 			return false
+		}
+	}
+	at := slices.Index(mc.Block().Instrs, ssa.Instruction(mc))
+	work, seen := [][]ssa.Instruction{mc.Block().Instrs[at+1:]}, map[*ssa.BasicBlock]bool{}
+	for len(work) > 0 {
+		instrs := work[len(work)-1]
+		work = work[:len(work)-1]
+		again := false
+		for _, in := range instrs {
+			if stores[in] {
+				return false
+			}
+			if again = in == ssa.Instruction(a); again {
+				break
+			}
+		}
+		if again {
+			continue
+		}
+		for _, s := range instrs[len(instrs)-1].Block().Succs {
+			if !seen[s] {
+				seen[s] = true
+				work = append(work, s.Instrs)
+			}
 		}
 	}
 	return true
@@ -855,7 +925,7 @@ func (p *Program) noescapeBodyless(from *ssa.Function, c *ssa.CallCommon) bool {
 // localLoadsEscape reports whether a value loaded from local variable a, or
 // from a field or element of it, may escape. Every load counts, whichever
 // store it reads.
-func (p *Program) localLoadsEscape(q *escQuery, a ssa.Value, seen map[ssa.Value]bool, ret bool) bool {
+func (p *Program) localLoadsEscape(q *escQuery, a ssa.Value, seen map[ssa.Value]bool, ret retMode) bool {
 	for _, r := range *a.Referrers() {
 		switch x := r.(type) {
 		case *ssa.FieldAddr, *ssa.IndexAddr:

@@ -148,7 +148,7 @@ func (p *Program) deepParamEscapesQ(q *summaryQuery, fn *ssa.Function, i int) bo
 	if len(fn.Blocks) == 0 || i >= len(fn.Params) {
 		return true
 	}
-	k := escKey{fn, i}
+	k := escKey{fn: fn, v: i}
 	p.escMu.Lock()
 	if p.deep.done == nil {
 		p.deep.done = map[escKey]bool{}
@@ -193,7 +193,7 @@ func (p *Program) regionParam(fn *ssa.Function, i int) bool {
 	if !optFrameRegions || len(fn.Blocks) == 0 || fn.Recover != nil || len(fn.FreeVars) > 0 || i >= len(fn.Params) {
 		return false
 	}
-	k := escKey{fn, -100 - i}
+	k := escKey{fn: fn, v: -100 - i}
 	p.escMu.Lock()
 	if p.deep.param == nil {
 		p.deep.done = map[escKey]bool{}
@@ -391,7 +391,7 @@ func (p *Program) paramNoPtrStore(fn *ssa.Function, i int) bool {
 	if len(fn.Blocks) == 0 || i >= len(fn.Params) {
 		return false
 	}
-	k := escKey{fn, -2000 - i}
+	k := escKey{fn: fn, v: -2000 - i}
 	p.escMu.Lock()
 	if p.deep.param == nil {
 		p.deep.done = map[escKey]bool{}

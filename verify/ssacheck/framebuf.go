@@ -35,7 +35,7 @@ func FrameBuffers(fn *ssa.Function, vals []ssa.Value, env *Env) (int, []string) 
 			bad = append(bad, fmt.Sprintf("%s: frame buffer for %T %s", fn, v, v.Name()))
 			continue
 		}
-		if why := c.leaks(v, onCycle(in.Block()), false); why != "" {
+		if why := c.leaks(v, onCycle(in.Block()), noResult); why != "" {
 			bad = append(bad, fmt.Sprintf("%s: %s (%s) in a frame buffer, but %s", fn, v.Name(), v, why))
 		}
 	}

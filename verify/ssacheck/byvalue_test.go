@@ -64,6 +64,39 @@ func fresh(n int) int {
 	return s
 }
 
+// branches: several stores, all before the closure.
+func branches(n int) int {
+	var v int
+	if n > 1 {
+		v = n
+	} else {
+		v = -n
+	}
+	for v > 10 {
+		v--
+	}
+	f := func() int { return v }
+	return f()
+}
+
+// readers: two closures, both only read it.
+func readers(n int) int {
+	v := n
+	v++
+	f := func() int { return v }
+	g := func() int { return v + 1 }
+	return f() + g()
+}
+
+// writer: the closure made last writes it.
+func writer(n int) int {
+	v := n
+	f := func() int { return v }
+	g := func() { v++ }
+	g()
+	return f()
+}
+
 // writes: the body writes the variable.
 func writes(n int) int {
 	v := n
@@ -107,6 +140,9 @@ func TestByValueCaptures(t *testing.T) {
 		{"settled", ""},
 		{"kept", ""},
 		{"fresh", ""},
+		{"branches", ""},
+		{"readers", ""},
+		{"writer", "another closure captures it"},
 		{"keptRef", "runs after the closure is made"},
 		{"late", "runs after the closure is made"},
 		{"loop", "runs after the closure is made"},

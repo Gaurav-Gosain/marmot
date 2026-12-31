@@ -23,7 +23,51 @@ type closureCtor struct {
 	mc    *ssa.MakeClosure
 	param []int // per binding: index into the constructor's parameters
 	alloc []bool
+	args  []ssa.Value // ctorCall: the constructor's arguments in the caller
 }
+
+// forwardedCall returns the call of fn when all that fn does is to return
+// the result of a static call whose arguments are its parameters and
+// constants: strings.SplitSeq(s, sep) returns splitSeq(s, sep, 0). Else nil.
+// from is the function that is being compiled.
+func (p *Program) forwardedCall(from, fn *ssa.Function) *ssa.Call {
+	if len(fn.Blocks) != 1 || fn.Recover != nil || len(fn.FreeVars) > 0 {
+		return nil
+	}
+	var call *ssa.Call
+	var last ssa.Value
+	for _, instr := range fn.Blocks[0].Instrs {
+		switch x := instr.(type) {
+		case *ssa.DebugRef:
+		case *ssa.Call:
+			if call != nil || p.calleeFor(from, &x.Call) == nil {
+				return nil
+			}
+			for _, a := range x.Call.Args {
+				if _, isConst := a.(*ssa.Const); !isConst && paramIndex(fn, a) < 0 {
+					return nil
+				}
+			}
+			call, last = x, x
+		case *ssa.ChangeType:
+			if x.X != last {
+				return nil
+			}
+			last = x
+		case *ssa.Return:
+			if call == nil || len(x.Results) != 1 || x.Results[0] != last {
+				return nil
+			}
+			return call
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// maxForward is how many calls that only forward another call are followed.
+const maxForward = 4
 
 // closureCtorOf returns the shape of fn when fn is a closure constructor:
 // one block of allocations each stored once from a parameter, the
@@ -149,11 +193,30 @@ func (p *Program) ctorCall(call *ssa.Call) *closureCtor {
 	if !optEscSummary || call.Call.IsInvoke() {
 		return nil
 	}
-	fn := p.calleeFor(call.Parent(), &call.Call)
-	if fn == nil || len(call.Call.Args) != len(fn.Params) {
-		return nil
+	args, cc := call.Call.Args, &call.Call
+	for range maxForward {
+		fn := p.calleeFor(call.Parent(), cc)
+		if fn == nil || len(args) != len(fn.Params) {
+			return nil
+		}
+		if c := p.closureCtorOf(fn); c != nil {
+			c.args = args
+			return c
+		}
+		next := p.forwardedCall(call.Parent(), fn)
+		if next == nil {
+			return nil
+		}
+		outer := args
+		args, cc = make([]ssa.Value, len(next.Call.Args)), &next.Call
+		for i, a := range next.Call.Args {
+			if k := paramIndex(fn, a); k >= 0 {
+				a = outer[k]
+			}
+			args[i] = a
+		}
 	}
-	return p.closureCtorOf(fn)
+	return nil
 }
 
 // inlineCtor builds the closure of constructor call v in the frame and
@@ -165,7 +228,7 @@ func (f *funcGen) inlineCtor(v *ssa.Call, c *closureCtor) string {
 	btypes := make([]types.Type, len(c.mc.Bindings))
 	bvals := make([]string, len(c.mc.Bindings))
 	for i, bnd := range c.mc.Bindings {
-		arg := f.value(v.Call.Args[c.param[i]])
+		arg := f.value(c.args[c.param[i]])
 		if !c.alloc[i] {
 			btypes[i], bvals[i] = bnd.Type(), arg
 			continue

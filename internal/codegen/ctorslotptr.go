@@ -24,7 +24,7 @@ import (
 // (MARMOT_BIGREAD), so the zeroing would be seen by it.
 func (p *Program) slotPlan(fn *ssa.Function, x *ssa.Call) (plan []ssa.Instruction, ok bool) {
 	derived := map[ssa.Value]bool{}
-	if p.escapesF(newEscQuery(), x, derived, inLoop(x.Block()), false) {
+	if p.escapesF(newEscQuery(), x, derived, inLoop(x.Block()), retNone) {
 		return nil, false
 	}
 	derived[x] = true

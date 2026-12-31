@@ -117,7 +117,7 @@ func (p *Program) ctorSlotIn(fn *ssa.Function, running map[*ssa.Function]bool, c
 			}
 		}
 		// The object leaves fn only through the return.
-		if p.escapesF(newEscQuery(), s, map[ssa.Value]bool{}, false, true) {
+		if p.escapesF(newEscQuery(), s, map[ssa.Value]bool{}, false, retAny) {
 			return nil
 		}
 	}

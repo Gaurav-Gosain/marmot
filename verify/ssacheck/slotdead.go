@@ -38,7 +38,7 @@ func (c *esc) slotPointers(fn *ssa.Function, x *ssa.Call) string {
 	if callee == nil {
 		return ""
 	}
-	if c.env.Summaries && closureCtor(callee) && len(x.Call.Args) == len(callee.Params) {
+	if c.closureMaker(x) != nil {
 		return "" // a closure constructor: its slots are checked by ctorCaptures
 	}
 	elem := slotPtrElem(callee, map[*ssa.Function]bool{})
@@ -115,7 +115,7 @@ func slotPtrElem(fn *ssa.Function, visiting map[*ssa.Function]bool) types.Type {
 // slotDead checks the zeroing plan of slot call x of fn: "" when it holds, else why not.
 func (c *esc) slotDead(fn *ssa.Function, x *ssa.Call, plan []ssa.Instruction) string {
 	seen := map[ssa.Value]bool{}
-	if why := c.leaksFrom(x, seen, onCycle(x.Block()), false); why != "" {
+	if why := c.leaksFrom(x, seen, onCycle(x.Block()), noResult); why != "" {
 		return "the object escapes: " + why
 	}
 	pos := map[ssa.Instruction]int{}

@@ -66,7 +66,7 @@ func (p *Program) regionCloneableQ(q *summaryQuery, fn *ssa.Function) bool {
 	if ok {
 		return r
 	}
-	k := escKey{fn, regionCloneKey}
+	k := escKey{fn: fn, v: regionCloneKey}
 	if r, ok := q.local[k]; ok {
 		return r
 	}

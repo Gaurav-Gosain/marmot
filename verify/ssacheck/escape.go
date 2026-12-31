@@ -166,7 +166,7 @@ func Escape(fn *ssa.Function, stack map[ssa.Value]bool, env *Env) (int, []string
 				bad = append(bad, fmt.Sprintf("%s: %T %s on the stack: not a kind of allocation the rules move", fn, v, v.Name()))
 				continue
 			}
-			if why := c.leaks(v, loop, false); why != "" {
+			if why := c.leaks(v, loop, noResult); why != "" {
 				bad = append(bad, fmt.Sprintf("%s: %s (%s) on the stack, but %s", fn, v.Name(), v, why))
 			}
 		}
@@ -222,10 +222,33 @@ func isInteger(t types.Type) bool {
 // noPtr reports whether values of t hold no pointer word.
 func noPtr(t types.Type) bool { return firstPtr(t, map[types.Type]bool{}) == "" }
 
+// results says which results of a function a value may leave through without escaping: a
+// result index, or one of
+type results int
+
+const (
+	noResult  results = -1 // returning it is an escape
+	allResult results = -2 // every result is fine
+)
+
+// butResult: every result is fine except result j.
+func butResult(j int) results { return results(j) }
+
+// refuses: returning t in r is an escape.
+func (rs results) refuses(r *ssa.Return, t ssa.Value) bool {
+	switch rs {
+	case noResult:
+		return true
+	case allResult:
+		return false
+	}
+	return r.Results[rs] == t
+}
+
 type sumKey struct {
 	fn   *ssa.Function
 	v    int // parameter i, or -1-i for free variable i
-	ret  bool
+	ret  results
 	deep bool // pointers loaded through the value count as the value (region.go)
 }
 
@@ -237,7 +260,7 @@ type esc struct {
 }
 
 // summary reports whether v, a parameter or free variable of k.fn, may escape k.fn; with
-// k.ret, leaving through the results does not count. A plain summary that is being computed
+// k.ret, leaving through the results it allows does not count. A plain summary that is being computed
 // is assumed to escape, unless Env.Fixpoint is set.
 func (c *esc) summary(k sumKey, v ssa.Value) bool {
 	if r, ok := c.env.lookup(k); ok {
@@ -275,7 +298,7 @@ func (c *esc) paramEscapes(fn *ssa.Function, i int) bool {
 	if i >= len(fn.Params) {
 		return true
 	}
-	return c.summary(sumKey{fn, i, false, c.deep}, fn.Params[i])
+	return c.summary(sumKey{fn, i, noResult, c.deep}, fn.Params[i])
 }
 
 // paramOnlyToResult: parameter i leaves fn only through its results.
@@ -283,14 +306,47 @@ func (c *esc) paramOnlyToResult(fn *ssa.Function, i int) bool {
 	if len(fn.Blocks) == 0 || i >= len(fn.Params) {
 		return false
 	}
-	return !c.summary(sumKey{fn, i, true, c.deep}, fn.Params[i])
+	return !c.summary(sumKey{fn, i, allResult, c.deep}, fn.Params[i])
+}
+
+// fromCall: t is parameter i of callee for each i in params, which leave callee only through
+// its results; res is the call's value. With several results only the ones that some of these
+// parameters can be count.
+func (c *esc) fromCall(callee *ssa.Function, params []int, res ssa.Value, seen map[ssa.Value]bool, inCycle bool, ret results) string {
+	tup, ok := res.Type().(*types.Tuple)
+	if !ok {
+		return c.leaksFrom(res, seen, inCycle, ret)
+	}
+	carries := make([]bool, tup.Len())
+	for j := range carries {
+		for _, i := range params {
+			if !noPtr(tup.At(j).Type()) && c.summary(sumKey{callee, i, butResult(j), c.deep}, callee.Params[i]) {
+				carries[j] = true
+			}
+		}
+	}
+	for _, r := range *res.Referrers() {
+		if _, dbg := r.(*ssa.DebugRef); dbg {
+			continue
+		}
+		x, ok := r.(*ssa.Extract)
+		if !ok {
+			return fmt.Sprintf("all results of %s reach %q", callee, r)
+		}
+		if carries[x.Index] {
+			if why := c.leaksFrom(x, seen, inCycle, ret); why != "" {
+				return why
+			}
+		}
+	}
+	return ""
 }
 
 func (c *esc) freeVarEscapes(fn *ssa.Function, i int) bool {
 	if !c.env.Summaries || i >= len(fn.FreeVars) {
 		return true
 	}
-	return c.summary(sumKey{fn, -1 - i, false, c.deep}, fn.FreeVars[i])
+	return c.summary(sumKey{fn, -1 - i, noResult, c.deep}, fn.FreeVars[i])
 }
 
 func pkgOf(fn *ssa.Function) *ssa.Package {
@@ -320,14 +376,14 @@ func (c *esc) bodyLinks(fn *ssa.Function) bool {
 	return c.env.BodyLinks != nil && c.env.BodyLinks(fn)
 }
 
-// leaks follows the uses of root; "" when nothing outlives the function (with ret, leaving
-// through the function's results does not count).
-func (c *esc) leaks(root ssa.Value, inCycle, ret bool) string {
+// leaks follows the uses of root; "" when nothing outlives the function (leaving
+// through a result that ret allows does not count).
+func (c *esc) leaks(root ssa.Value, inCycle bool, ret results) string {
 	seen := map[ssa.Value]bool{}
 	return c.leaksFrom(root, seen, inCycle, ret)
 }
 
-func (c *esc) leaksFrom(t ssa.Value, seen map[ssa.Value]bool, inCycle, ret bool) string {
+func (c *esc) leaksFrom(t ssa.Value, seen map[ssa.Value]bool, inCycle bool, ret results) string {
 	if seen[t] {
 		return ""
 	}
@@ -345,7 +401,7 @@ func (c *esc) leaksFrom(t ssa.Value, seen map[ssa.Value]bool, inCycle, ret bool)
 }
 
 // use applies the table to one use of the tainted value t by instruction r.
-func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCycle, ret bool) string {
+func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCycle bool, ret results) string {
 	env := c.env
 	derive := func(v ssa.Value) string {
 		if why := c.leaksFrom(v, seen, inCycle, ret); why != "" {
@@ -398,12 +454,12 @@ func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCyc
 						if env.Ext && noPtr(l.Type()) {
 							continue
 						}
-						if why := c.leaksFrom(l, seen, inCycle, false); why != "" {
+						if why := c.leaksFrom(l, seen, inCycle, noResult); why != "" {
 							return "stored into a captured variable, loaded in a closure, then " + why
 						}
 					}
 					for _, mc := range u.closures {
-						if why := c.leaksFrom(mc, seen, inCycle, false); why != "" {
+						if why := c.leaksFrom(mc, seen, inCycle, noResult); why != "" {
 							return fmt.Sprintf("stored into a variable that %s captures, and %s", mc.Fn, why)
 						}
 					}
@@ -458,17 +514,17 @@ func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCyc
 		}
 		return ""
 	case *ssa.Return:
-		if ret {
+		if !ret.refuses(x, t) {
 			return ""
 		}
 		return "returned"
 	case *ssa.MakeInterface:
-		if env.CtorSlot && ret && isDirectIface(x.X.Type()) {
+		if env.CtorSlot && ret != noResult && isDirectIface(x.X.Type()) {
 			return derive(x)
 		}
 		return "put in an interface"
 	case *ssa.ChangeInterface:
-		if env.CtorSlot && ret {
+		if env.CtorSlot && ret != noResult {
 			return derive(x)
 		}
 		return "an interface conversion"
@@ -489,7 +545,7 @@ func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCyc
 		if onCycle(x.Block()) {
 			return "deferred in a loop"
 		}
-		return c.call(&x.Call, t, nil, map[ssa.Value]bool{}, false, false)
+		return c.call(&x.Call, t, nil, map[ssa.Value]bool{}, false, noResult)
 	case *ssa.MakeClosure:
 		fn, ok := x.Fn.(*ssa.Function)
 		if !ok || !c.sameUnit(x.Parent(), fn) {
@@ -567,14 +623,14 @@ func numberOnly(v ssa.Value, depth int) bool {
 }
 
 // call: t is used by call c; res is the call's value (nil for defer).
-func (c *esc) call(cc *ssa.CallCommon, t ssa.Value, res ssa.Value, seen map[ssa.Value]bool, inCycle, ret bool) string {
+func (c *esc) call(cc *ssa.CallCommon, t ssa.Value, res ssa.Value, seen map[ssa.Value]bool, inCycle bool, ret results) string {
 	env := c.env
 	from := t.Parent()
 	if res != nil {
 		from = res.Parent()
 	}
 	viaResult := func(callee *ssa.Function, first int, args []ssa.Value) string {
-		toResult := false
+		var toResult []int
 		for i, a := range args {
 			if a != t || !c.paramEscapes(callee, first+i) {
 				continue
@@ -582,10 +638,10 @@ func (c *esc) call(cc *ssa.CallCommon, t ssa.Value, res ssa.Value, seen map[ssa.
 			if res == nil || !env.Ext || !c.paramOnlyToResult(callee, first+i) {
 				return fmt.Sprintf("argument %d of %s, which may escape", first+i, callee)
 			}
-			toResult = true
+			toResult = append(toResult, first+i)
 		}
-		if toResult {
-			if why := c.leaksFrom(res, seen, inCycle, ret); why != "" {
+		if len(toResult) > 0 {
+			if why := c.fromCall(callee, toResult, res, seen, inCycle, ret); why != "" {
 				return "through the result of " + callee.String() + ": " + why
 			}
 		}
@@ -694,18 +750,26 @@ func (c *esc) call(cc *ssa.CallCommon, t ssa.Value, res ssa.Value, seen map[ssa.
 			return "an argument of " + fn.String()
 		}
 		return viaResult(fn, 0, cc.Args)
+	case *ssa.MakeClosure:
+		// The closure is made in this function: its body is the callee.
+		body, ok := fn.Fn.(*ssa.Function)
+		if !ok || !c.sameUnit(from, body) || !c.allowed(from, body) || (!env.Ext && body.Signature.Variadic()) {
+			return "an argument of a closure of unknown code"
+		}
+		return viaResult(body, 0, cc.Args)
 	}
-	if g := c.returnedClosure(cc.Value, t); g != nil {
+	if g := c.returnedClosure(cc.Value, t, 4); g != nil {
 		return viaResult(g, 0, cc.Args)
 	}
 	return "an argument of a call of unknown code"
 }
 
 // returnedClosure: fv is the result of a static call whose callee returns only closures of
-// one function g, and summaries may look into both.
-func (c *esc) returnedClosure(fv, t ssa.Value) *ssa.Function {
+// one function g, made there or returned by such a call in turn (hops), and summaries may look
+// into both.
+func (c *esc) returnedClosure(fv, t ssa.Value, hops int) *ssa.Function {
 	call, ok := fv.(*ssa.Call)
-	if !c.env.Summaries || !ok {
+	if !c.env.Summaries || !ok || hops == 0 {
 		return nil
 	}
 	f := call.Call.StaticCallee()
@@ -729,12 +793,13 @@ func (c *esc) returnedClosure(fv, t ssa.Value) *ssa.Function {
 			}
 			v = ct.X
 		}
-		mc, ok := v.(*ssa.MakeClosure)
-		if !ok {
-			return nil
+		var fn *ssa.Function
+		if mc, ok := v.(*ssa.MakeClosure); ok {
+			fn, _ = mc.Fn.(*ssa.Function)
+		} else {
+			fn = c.returnedClosure(v, t, hops-1)
 		}
-		fn, ok := mc.Fn.(*ssa.Function)
-		if !ok || (g != nil && fn != g) {
+		if fn == nil || (g != nil && fn != g) {
 			return nil
 		}
 		g = fn
