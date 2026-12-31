@@ -1253,7 +1253,7 @@ ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,
   }
   if (!pm->module) {
     lean = false;
-    pm->lean = {};
+    pm->lean = tier0::Lean();
   }
   // Only tier0 batches size parseThreads to the threads other jobs leave.
   if (!pm->module && opts.tier0 && opts.parseThreads > 1 && text.size() >= kParallelParseMin) {

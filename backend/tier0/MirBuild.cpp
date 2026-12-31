@@ -1896,6 +1896,13 @@ void Builder::intrinsic(LL::CallIntrinsicOp c) {
     VId xb = unary(Op::Bits, x, Cls::Int, 64);
     VId ax = f64(bin(Op::And, 64, xb, konst(sign - 1, 64)));
     VId big = f64(konst(two52, 64));
+    // One statement each: the order of the constants must not depend on the
+    // C++ compiler that built the backend.
+    auto oneIf = [&](LL::FCmpPredicate p, VId a, VId b) {
+      VId no = f64(konst(0, 64));
+      VId yes = f64(konst(one, 64));
+      return select(fcmp(p, a, b), yes, no);
+    };
     VId small = fcmp(LL::FCmpPredicate::olt, ax, big);
     VId r;
     if (name == "llvm.roundeven.f64") {
@@ -1903,12 +1910,14 @@ void Builder::intrinsic(LL::CallIntrinsicOp c) {
     } else {
       r = unary(Op::SIToFP, unary(Op::FPToSI, x, Cls::Int, 64, 64), Cls::F64, 64, 64);
       if (name == "llvm.floor.f64")
-        r = fop(Op::FSub, r, select(fcmp(LL::FCmpPredicate::ogt, r, x), f64(konst(one, 64)), f64(konst(0, 64))));
+        r = fop(Op::FSub, r, oneIf(LL::FCmpPredicate::ogt, r, x));
       else if (name == "llvm.ceil.f64")
-        r = fop(Op::FAdd, r, select(fcmp(LL::FCmpPredicate::olt, r, x), f64(konst(one, 64)), f64(konst(0, 64))));
+        r = fop(Op::FAdd, r, oneIf(LL::FCmpPredicate::olt, r, x));
     }
     VId rb = unary(Op::Bits, r, Cls::Int, 64);
-    r = f64(bin(Op::Or, 64, bin(Op::And, 64, rb, konst(sign - 1, 64)), bin(Op::And, 64, xb, konst(sign, 64))));
+    VId signOfX = bin(Op::And, 64, xb, konst(sign, 64));
+    VId magnitude = bin(Op::And, 64, rb, konst(sign - 1, 64));
+    r = f64(bin(Op::Or, 64, magnitude, signOfX));
     set(res, select(small, r, x));
   } else if (name == "llvm.fabs.f64" || name == "llvm.fabs.f32" || name == "llvm.copysign.f64" ||
              name == "llvm.copysign.f32") {
@@ -2043,12 +2052,14 @@ void Builder::wide(Operation &o) {
         VId big = icmp(LL::ICmpPredicate::uge, 64, s, konst(64));
         if (left) {
           // small: hi = hi << s | (lo >> 1) >> (63 - s), lo = lo << s; big: hi = lo << (s - 64), lo = 0
-          VId sh = bin(Op::Or, 64, bin(Op::Shl, 64, h, s), bin(Op::LShr, 64, bin(Op::LShr, 64, l, konst(1)), inv));
+          VId carry = bin(Op::LShr, 64, bin(Op::LShr, 64, l, konst(1)), inv);
+          VId sh = bin(Op::Or, 64, bin(Op::Shl, 64, h, s), carry);
           VId sl = bin(Op::Shl, 64, l, s);  // also the big hi (amount mod 64)
           out(select(big, konst(0), sl), select(big, sl, sh));
         } else {
           Op k = arith ? Op::AShr : Op::LShr;
-          VId sl = bin(Op::Or, 64, bin(Op::LShr, 64, l, s), bin(Op::Shl, 64, bin(Op::Shl, 64, h, konst(1)), inv));
+          VId carry = bin(Op::Shl, 64, bin(Op::Shl, 64, h, konst(1)), inv);
+          VId sl = bin(Op::Or, 64, bin(Op::LShr, 64, l, s), carry);
           VId sh = bin(k, 64, h, s);  // also the big lo
           VId bh = arith ? bin(Op::AShr, 64, h, konst(63)) : konst(0);
           out(select(big, sh, sl), select(big, bh, sh));
