@@ -129,6 +129,7 @@ var Table = []Var{
 	{Name: "MARMOT_GPU_FORCE", Kind: Debug, Default: "off", Area: "runtime-c", Note: "=1 skips the GPU cost model (test switch)"},
 	{Name: "MARMOT_GPU_WAIT", Kind: Debug, Default: "off", Area: "runtime-c", Note: "=1 waits for GPU setup instead of running early loops on CPU (test switch)"},
 	{Name: "MARMOT_SYSMON_EAGER", Kind: Switch, Default: "on for linux", Area: "runtime-c", Due: "2027-01-31", Note: "sysmon sleeps as soon as it has nothing to watch; =0 off, =1 on. darwin needs idle CPU and wake latency measured"},
+	{Name: "MARMOT_GC_GAP", Kind: Switch, Default: "on", Area: "runtime-c", Due: "2027-02-28", Note: "a heap near its goal collects once the program was idle for 2 ms; =0 off"},
 	{Name: "MARMOT_GC_ADAPT", Kind: Switch, Default: "on", Area: "runtime-c", Due: "2026-12-31", Note: "adaptive GC pacing; =0 off"},
 	{Name: "MARMOT_GPU", Kind: Config, Default: "on with -gpu", Area: "runtime-c", Note: "=0 keeps loops on the CPU; =1 offload for any caller"},
 	{Name: "MARMOT_MADV_REUSE", Kind: Switch, Default: "on", Area: "runtime-c", Hold: "default on: =0 is the kill switch", Note: "macOS madvise reuse; =0 off"},

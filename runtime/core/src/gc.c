@@ -237,6 +237,24 @@ RT_DATA static _Atomic uint32_t idle_gc_parked;  // 1 while idle_gc_g waits to b
 // Bytes allocated since the last collection, past which an idle program
 // is worth one collection.
 #define IDLE_GC_MIN (1u << 20)
+#define GAP_GC_NS 2000000
+
+// The gap collection. A program that answers events (a key, a frame, a
+// request) allocates only while it works, so a collection that starts at the
+// goal always stops it in the middle of an answer. Once seven eighths of the
+// growth to the goal are used and every P has been idle for GAP_GC_NS, the
+// collection that is due soon runs in that gap instead. The wait keeps it
+// out of short gaps, such as a client that waits for its server.
+// MARMOT_GC_GAP=0 turns it off.
+RT_DATA static bool gap_gc;
+RT_DATA static _Atomic bool idle_gc_gap;  // idle_gc_g was readied for a gap collection
+RT_DATA static uint64_t last_live;        // heap_live after the previous collection
+
+static bool gc_gap_wanted(void) {
+  uint64_t goal = __atomic_load_n(&next_gc, __ATOMIC_RELAXED), last = __atomic_load_n(&last_live, __ATOMIC_RELAXED);
+  if (!gap_gc || goal == UINT64_MAX || goal <= last) return false;
+  return atomic_load(&heap_live) >= goal - (goal - last) / 8;
+}
 
 static void idle_gc_park_done(void *arg) { atomic_store(&idle_gc_parked, 1); }
 
@@ -245,6 +263,12 @@ RT_DATA static _Atomic bool idle_done;  // the idle collection ran since the las
 static void idle_gc_proc(void *arg) {
   for (;;) {
     rt_park(idle_gc_park_done, NULL);
+    if (atomic_load(&idle_gc_gap)) {
+      // The program goes on, so it keeps its free memory for the goal. No
+      // collection if another one ran since sysmon looked.
+      if (gc_gap_wanted()) gc_collect(true);
+      continue;
+    }
     gc_collect(true);
     spin_lock(&heap_lock);
     heap_scavenge_min(0, rt_pagesize);
@@ -265,7 +289,10 @@ bool gc_idle_wanted(void) {
   return held > live && held - live >= IDLE_GC_MIN;
 }
 
-// From sysmon: start the idle collection (no P needed).
+// How long every P must have been idle before the collection that
+// gc_idle_wanted asks for.
+int64_t gc_idle_delay(void) { return gc_gap_wanted() ? GAP_GC_NS : 1000000000; }
+
 // Tests: a collection's partial scavenge, under the heap lock.
 uintptr_t gc_scavenge_partial_test(void) {
   spin_lock(&heap_lock);
@@ -274,9 +301,12 @@ uintptr_t gc_scavenge_partial_test(void) {
   return n;
 }
 
+// From sysmon: start the idle collection (no P needed).
 void gc_idle_start(void) {
   uint32_t one = 1;
-  if (idle_gc_g && atomic_compare_exchange_strong(&idle_gc_parked, &one, 0)) rt_ready(idle_gc_g);
+  if (!idle_gc_g || !atomic_compare_exchange_strong(&idle_gc_parked, &one, 0)) return;
+  atomic_store(&idle_gc_gap, gc_gap_wanted());
+  rt_ready(idle_gc_g);
 }
 
 // Made at startup, before the main goroutine (its stack is reserved only
@@ -367,7 +397,6 @@ RT_DATA static _Atomic int32_t wnidle;
 // is open, so a busy machine never makes the collector wait for them.
 RT_DATA static _Atomic int32_t wactive;
 RT_DATA static int32_t gc_nhelpers = -1;     // helper threads (not counting the collector)
-RT_DATA static uint64_t last_live;           // heap_live after the previous collection
 RT_DATA static _Atomic uint32_t helper_gen;  // bumped to start a phase
 RT_DATA static _Atomic int32_t phase_open;   // helpers may join
 RT_DATA static _Atomic int32_t phase_joined; // helpers inside the current phase
@@ -2539,6 +2568,8 @@ void gc_init(void) {
     gc_conc = 0;
   }
 #endif
+  const char *gap = rt_getenv("MARMOT_GC_GAP");
+  gap_gc = !(gap && *gap == '0');
   const char *a = rt_getenv("MARMOT_GC_ADAPT");
   pace_adapt = !(a && *a == '0');
   mem_limit = parse_memlimit(rt_getenv("GOMEMLIMIT"));

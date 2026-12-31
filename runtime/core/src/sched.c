@@ -2933,13 +2933,14 @@ static void sysmon(void *arg) {
         // the next timer (the timer M, or the poller's timeout).
         ns = -1;
         // Allocated since the last collection: collect once after a second
-        // of idleness, and return the memory.
-        // The second counts from the first such sleep: a wait that a
+        // of idleness, and return the memory. A heap near its goal collects
+        // after 2 ms (gc_idle_delay).
+        // The time counts from the first such sleep: a wait that a
         // signal handler ends (EINTR, the word unchanged) neither ends it
         // early nor starts it again.
         if (gc_idle_wanted() && (ns < 0 || ns > 1000000000)) {
           int64_t now = os_nanotime();
-          if (!idle_gc_at) idle_gc_at = now + 1000000000;
+          if (!idle_gc_at) idle_gc_at = now + gc_idle_delay();
           ns = idle_gc_at > now ? idle_gc_at - now : 0;
           idle_gc = true;
         }
