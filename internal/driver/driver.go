@@ -814,6 +814,39 @@ func (b *build) run1() (string, error) {
 		}
 	}
 
+	// What the link and the rest of this function need of the program is
+	// taken here. The backend and the link tools then run in other processes
+	// while the driver waits, and need none of it: drop it and give its
+	// memory back beside them (linkdrop.go).
+	mainIndex := slices.Index(pkgs, mainSSA)
+	user := make([]bool, len(pkgs))
+	for i, pkg := range pkgs {
+		user[i] = users[pkg]
+	}
+	relativeLines := opts.RelativeLines
+	links := cfg.Emit != "llvm" && cfg.Emit != "obj"
+	var gobjs []string
+	var infoText, infoVersion string
+	if links {
+		b.dylibs = cg.DynamicLibraries()
+		if gobjs, err = b.goasmObjects(lp.GoAsm); err != nil {
+			return "", err
+		}
+		b.godebugDefault = b.defaultGODEBUG(lp)
+		infoText, infoVersion = b.buildInfoText(lp), goVersion(lp.GOROOT)
+	}
+	var alive []func() (string, bool)
+	if linkDropCheck != nil {
+		alive = weakRefs(lp, cg)
+	}
+	lp, cg, pkgs, mainSSA, root, files, infos, ssaPkgs, users = nil, nil, nil, nil, nil, nil, nil, nil, nil
+	opts = codegen.Options{}
+	freed := make(chan struct{})
+	go func() {
+		defer close(freed)
+		freeProgram(b.logf)
+	}()
+
 	var objs []string
 	if b.stream != nil {
 		st := b.stream
@@ -822,10 +855,11 @@ func (b *build) run1() (string, error) {
 	} else {
 		want := -1 // -emit llvm: only the root package's module
 		if cfg.Emit == "llvm" {
-			want = slices.Index(pkgs, mainSSA)
+			want = mainIndex
 		}
 		objs, err = b.compile(mods, cfg.Emit, want)
 	}
+	<-freed
 	if err != nil {
 		return "", err
 	}
@@ -834,11 +868,11 @@ func (b *build) run1() (string, error) {
 	// private spill has no instance key, but keeps the same part ID.
 	var bases map[string]codegen.LineBase
 	var required map[string]bool
-	if opts.RelativeLines {
+	if relativeLines {
 		bases = make(map[string]codegen.LineBase)
 		required = make(map[string]bool)
-		for i, pkg := range pkgs {
-			if users[pkg] {
+		for i := range user {
+			if user[i] {
 				has, err := readLineBases(mods[i].Path, bases)
 				if err != nil {
 					return "", err
@@ -860,27 +894,17 @@ func (b *build) run1() (string, error) {
 	if cfg.Emit == "exe" {
 		objs = expandParts(objs, required)
 	}
-	if opts.RelativeLines {
+	if relativeLines {
 		if err := b.resolveUserLines(objs, bases, required); err != nil {
 			return "", err
 		}
 		b.requiredFrags = required
 	}
 	b.logf("compiled %d objects", len(objs))
-	switch cfg.Emit {
-	case "llvm", "obj":
-		for i, p := range pkgs {
-			if p == mainSSA {
-				return out, copyFile(objs[i], out)
-			}
-		}
+	if !links && mainIndex >= 0 {
+		return out, copyFile(objs[mainIndex], out)
 	}
-	b.dylibs = cg.DynamicLibraries()
 	objs = append(objs, b.cgoObjs...)
-	gobjs, err := b.goasmObjects(lp.GoAsm)
-	if err != nil {
-		return "", err
-	}
 	objs = append(objs, gobjs...)
 	if n, err := layoutPad(); err != nil {
 		return "", err
@@ -889,23 +913,14 @@ func (b *build) run1() (string, error) {
 	} else if pad != "" {
 		objs = append([]string{pad}, objs...) // first: everything after it moves by n
 	}
-	b.godebugDefault = b.defaultGODEBUG(lp)
-	if text := b.buildInfoText(lp); text != "" {
-		obj, err := b.buildInfoObject(goVersion(lp.GOROOT), text)
+	if infoText != "" {
+		obj, err := b.buildInfoObject(infoVersion, infoText)
 		if err != nil {
 			return "", err
 		}
 		objs = append(objs, obj)
 	}
-	// The link tools (ld, wasm-ld, wasm-opt) run next and need none of
-	// the program: drop it and give its memory back first (linkdrop.go).
-	var alive []func() (string, bool)
-	if linkDropCheck != nil {
-		alive = weakRefs(lp, cg)
-	}
-	lp, cg, mods, pkgs, mainSSA, root, files, infos, ssaPkgs = nil, nil, nil, nil, nil, nil, nil, nil, nil
-	b.parts = nil
-	freeForLink(b.logf)
+	mods, b.parts = nil, nil
 	if linkDropCheck != nil {
 		linkDropCheck(len(alive), stillReachable(alive))
 	}
