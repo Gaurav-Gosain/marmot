@@ -19,6 +19,11 @@ namespace marmot::go {
 /// declarations. The go-escape pass does this as its first step.
 void summarizeEscapes(mlir::ModuleOp m);
 
+/// What the aggregate-copies pass does, for the operations in roots only.
+/// The size limits are the defaults of the pass.
+mlir::LogicalResult copyAggregates(mlir::ModuleOp m, llvm::ArrayRef<mlir::Operation *> roots, uint64_t minSize = 256,
+                                   uint64_t maxValueSize = 1048576);
+
 } // namespace marmot::go
 
 #endif

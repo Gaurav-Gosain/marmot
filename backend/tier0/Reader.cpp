@@ -5,6 +5,7 @@
 // pipeline (MARMOT_PARSE_CHECK=1) compares the result with the parser's.
 
 #include "tier0/Reader.h"
+#include "tier0/Common.h"
 
 #include "mlir/AsmParser/AsmParser.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
@@ -89,6 +90,7 @@ public:
   Lean *lean = nullptr;
   LocationAttr leanLoc, leanArgLoc;
   bool inlineLoc = false;  // a location of the front end outside the aliases
+  bool goOps = false;      // an operation or an attribute of the go dialect that a pass lowers
   struct Body {
     LL::LLVMFuncOp fn;
     const char *b, *e;  // after '{', at the matching '}'
@@ -96,6 +98,7 @@ public:
     const char *lineStart;
     SmallVector<std::pair<StringRef, Type>> args;
     SmallVector<Location> argLocs;
+    bool wide = false;
   };
   std::vector<Body> bodies;
   void readBodies();
@@ -114,6 +117,125 @@ private:
   OperationName globalName;
   DictionaryAttr noAttrs;
   StringAttr goInit;
+
+  // ---- building operations ----
+  // The operations that make up nearly all of a module are created from
+  // their properties. The builders of the dialect look up the name of the
+  // operation and unique each attribute again, for each operation.
+  std::vector<std::optional<OperationName>> names;
+  static size_t nextName() {
+    static std::atomic<size_t> n{0};
+    return n++;
+  }
+  template <typename OpT> OperationName nameOf() {
+    static const size_t slot = nextName();
+    if (slot >= names.size()) names.resize(slot + 8);
+    if (!names[slot]) names[slot] = OperationName(OpT::getOperationName(), ctx);
+    return *names[slot];
+  }
+  template <typename OpT, typename P = EmptyProperties>
+  Operation *make(TypeRange types, ValueRange operands, P pr = {}, BlockRange succs = {},
+                  DictionaryAttr attrs = nullptr, unsigned regions = 0) {
+    OpaqueProperties op(nullptr);
+    if constexpr (!std::is_same_v<P, EmptyProperties>) op = OpaqueProperties(&pr);
+    return b.insert(
+        Operation::create(unknownLoc, nameOf<OpT>(), types, operands, attrs ? attrs : noAttrs, op, succs, regions));
+  }
+  llvm::DenseMap<StringRef, FlatSymbolRefAttr> symRefs;
+  FlatSymbolRefAttr symRef(StringRef name) {
+    FlatSymbolRefAttr &a = symRefs[name];
+    if (!a) a = FlatSymbolRefAttr::get(ctx, name);
+    return a;
+  }
+  llvm::DenseMap<Type, TypeAttr> typeAttrs;
+  TypeAttr typeAttr(Type t) {
+    TypeAttr &a = typeAttrs[t];
+    if (!a) a = TypeAttr::get(t);
+    return a;
+  }
+  // Small numbers: constants of the common integer types, and the constant
+  // positions of getelementptr (n, and 0 then n), extractvalue and insertvalue.
+  static constexpr int64_t kSmall = 256;
+  IntegerAttr smallInts[5][kSmall] = {};
+  DenseI32ArrayAttr smallGeps[2][kSmall] = {};
+  DenseI64ArrayAttr smallPos[kSmall] = {};
+  IntegerAttr intAttr(Type t, int64_t n) {
+    int k = t == i64 ? 0 : t == i32 ? 1 : t == i8 ? 2 : t == i1 ? 3 : -1;
+    if (k < 0 || n < 0 || n >= (k == 3 ? 2 : k == 2 ? 128 : kSmall)) return nullptr;
+    IntegerAttr &a = smallInts[k][n];
+    if (!a) a = IntegerAttr::get(t, n);
+    return a;
+  }
+  DenseI32ArrayAttr gepIndices(ArrayRef<int32_t> idx) {
+    bool two = idx.size() == 2 && idx[0] == 0;
+    if ((!two && idx.size() != 1) || idx.back() < 0 || idx.back() >= kSmall) return DenseI32ArrayAttr::get(ctx, idx);
+    DenseI32ArrayAttr &a = smallGeps[two][idx.back()];
+    if (!a) a = DenseI32ArrayAttr::get(ctx, idx);
+    return a;
+  }
+  DenseI64ArrayAttr position(ArrayRef<int64_t> pos) {
+    if (pos.size() != 1 || pos[0] < 0 || pos[0] >= kSmall) return DenseI64ArrayAttr::get(ctx, pos);
+    DenseI64ArrayAttr &a = smallPos[pos[0]];
+    if (!a) a = DenseI64ArrayAttr::get(ctx, pos);
+    return a;
+  }
+  LL::AtomicOrderingAttr notAtomic;
+  LL::AtomicOrderingAttr ordering(LL::AtomicOrdering o) {
+    if (o != LL::AtomicOrdering::not_atomic) return LL::AtomicOrderingAttr::get(ctx, o);
+    if (!notAtomic) notAtomic = LL::AtomicOrderingAttr::get(ctx, o);
+    return notAtomic;
+  }
+  LL::ICmpPredicateAttr predicates[10] = {};
+  // The attributes a call always has.
+  LL::CConvAttr ccc;
+  LL::TailCallKindAttr noTail;
+  LL::FastmathFlagsAttr noFast;
+  DenseI32ArrayAttr noBundles;
+  LL::CallOp::Properties callProps() {
+    if (!ccc) {
+      ccc = LL::CConvAttr::get(ctx, LL::CConv::C);
+      noTail = LL::TailCallKindAttr::get(ctx, LL::TailCallKind::None);
+      noFast = LL::FastmathFlagsAttr::get(ctx, LL::FastmathFlags::none);
+    }
+    LL::CallOp::Properties pr{};
+    pr.CConv = ccc;
+    pr.TailCallKind = noTail;
+    pr.fastmathFlags = noFast;
+    if (!noBundles) noBundles = DenseI32ArrayAttr::get(ctx, {});
+    pr.op_bundle_sizes = noBundles;
+    return pr;
+  }
+  DictionaryAttr goUnsafe;
+  DictionaryAttr unsafeAttrs() {
+    if (!goUnsafe) goUnsafe = DictionaryAttr::get(ctx, NamedAttribute("go.unsafe", UnitAttr::get(ctx)));
+    return goUnsafe;
+  }
+  Type elementType(Type t, ArrayRef<int64_t> pos);
+  // Functions repeat the same few attribute lists. The first function with a
+  // list is made by the builder of the dialect; the next ones copy its
+  // properties and set the name and the type.
+  struct FuncProto {
+    LL::LLVMFuncOp::Properties props;
+    DictionaryAttr discardable;
+  };
+  llvm::DenseMap<std::pair<Attribute, unsigned>, std::unique_ptr<FuncProto>> funcProtos;
+
+  // Whether the MLIR passes have work in what was read since the last clear:
+  // a value of at least kWide bytes (AggregateCopies). Goes with Lean::wide.
+  static constexpr uint64_t kWide = 256;
+  bool wide = false;
+  llvm::DenseMap<Type, bool> wideTypes;
+  void noteType(Type t) {
+    if (wide || !isa<LL::LLVMStructType, LL::LLVMArrayType>(t)) return;
+    auto [it, fresh] = wideTypes.try_emplace(t, true);
+    if (fresh) {
+      try {
+        it->second = sizeOf(t) >= kWide;
+      } catch (const Unsupported &) {
+      }
+    }
+    wide = it->second;
+  }
 
   std::vector<Type> numberedTypes;           // !mtN
   std::vector<LocationAttr> numberedLocs;    // #locN
@@ -645,6 +767,8 @@ OwningOpRef<ModuleOp> Reader::run() {
   if (lean) {
     if (inlineLoc && !aliases) fail("location of the front end without an alias");
     lean->frontendLocs = aliases;
+    lean->goOps = goOps;
+    lean->read = true;
   }
   skipSpace();
   // Aliases may also follow the module.
@@ -725,17 +849,34 @@ void Reader::func(ModuleOp m, Location at) {
   if (consumeWord("attributes")) attrs = dict();
   auto fty = LL::LLVMFunctionType::get(result, argTypes, false);
   b.setInsertionPointToEnd(m.getBody());
-  auto fn = LL::LLVMFuncOp::create(b, at, name, fty, link);
-  fn.setUnnamedAddr(LL::UnnamedAddr::None);  // as the parser sets it
-  if (anyArgAttr) fn.setAllArgAttrs(argAttrs);
+  LL::LLVMFuncOp fn;
+  std::unique_ptr<FuncProto> &proto = funcProtos[{attrs ? attrs : noAttrs, unsigned(link)}];
+  if (proto) {
+    LL::LLVMFuncOp::Properties pr = proto->props;
+    pr.sym_name = StringAttr::get(ctx, name);
+    pr.function_type = TypeAttr::get(fty);
+    fn = cast<LL::LLVMFuncOp>(make<LL::LLVMFuncOp>(TypeRange(), ValueRange(), pr, {}, proto->discardable, 1));
+    fn->setLoc(at);
+  } else {
+    fn = LL::LLVMFuncOp::create(b, at, name, fty, link);
+    fn.setUnnamedAddr(LL::UnnamedAddr::None);  // as the parser sets it
+    if (attrs)
+      for (NamedAttribute na : attrs) fn->setAttr(na.getName(), na.getValue());
+    proto = std::make_unique<FuncProto>(FuncProto{fn.getProperties(), fn->getDiscardableAttrDictionary()});
+  }
+  if (anyArgAttr) {
+    fn.setAllArgAttrs(argAttrs);
+    for (DictionaryAttr d : argAttrs) goOps |= d.contains("go.noescape");
+  }
   if (resAttr) fn.setResAttrsAttr(ArrayAttr::get(ctx, {resAttr}));
-  if (attrs)
-    for (NamedAttribute na : attrs) fn->setAttr(na.getName(), na.getValue());
+  wide = false;
+  for (Type t : argTypes) noteType(t);
   if (peek('{')) {
     if (!named && !args.empty()) fail("unnamed arguments with a body");
     ++p;
     if (threads > 1) {
-      Body bd{fn, nullptr, nullptr, 0, nullptr, {}, {}};
+      Body bd{fn, nullptr, nullptr, 0, nullptr, {}, {}, wide};
+      wide = false;  // readBodies lists the function
       bd.args.assign(args.begin(), args.end());
       bd.argLocs.assign(argLocs.begin(), argLocs.end());
       skipBody(bd);
@@ -743,6 +884,7 @@ void Reader::func(ModuleOp m, Location at) {
     } else {
       region(fn.getBody(), args, argLocs);
     }
+    if (wide && lean) lean->wide.push_back(fn);
   } else if (named) {
     fail("named arguments without a body");
   }
@@ -873,6 +1015,21 @@ void Reader::region(Region &r, ArrayRef<std::pair<StringRef, Type>> entryArgs, A
   if (!pendingBlocks.empty()) fail("undefined block");
 }
 
+// Integer operations whose properties are flags the text cannot have here.
+template <typename OpT>
+constexpr bool isIntBin = llvm::is_one_of<OpT, LL::AddOp, LL::SubOp, LL::MulOp, LL::AndOp, LL::OrOp, LL::XOrOp, LL::ShlOp,
+                                          LL::LShrOp, LL::AShrOp, LL::SDivOp, LL::UDivOp, LL::SRemOp, LL::URemOp>::value;
+
+// The type at pos in an aggregate type.
+Type Reader::elementType(Type t, ArrayRef<int64_t> pos) {
+  for (int64_t n : pos) {
+    if (auto s = dyn_cast<LL::LLVMStructType>(t); s && n >= 0 && size_t(n) < s.getBody().size()) t = s.getBody()[size_t(n)];
+    else if (auto a = dyn_cast<LL::LLVMArrayType>(t); a && n >= 0 && uint64_t(n) < a.getNumElements()) t = a.getElementType();
+    else fail("aggregate position");
+  }
+  return t;
+}
+
 static std::optional<LL::ICmpPredicate> icmpPred(StringRef s) { return LL::symbolizeICmpPredicate(s); }
 
 void Reader::operation() {
@@ -906,7 +1063,8 @@ void Reader::operation() {
       Type t = type();
       checkType(l, t);
       checkType(r, t);
-      return OpT::create(b, loc, l, r).getOperation();
+      if constexpr (isIntBin<OpT>) return make<OpT>(t, {l, r}, typename OpT::Properties{});
+      else return OpT::create(b, loc, l, r).getOperation();
     };
     auto cast = [&](auto tag) {
       using OpT = decltype(tag);
@@ -915,7 +1073,7 @@ void Reader::operation() {
       checkType(v, type());
       expectWord("to");
       Type t = type();
-      return OpT::create(b, loc, t, v).getOperation();
+      return make<OpT>(t, v, typename OpT::Properties{});
     };
     auto fun = [&](auto tag) {
       using OpT = decltype(tag);
@@ -951,7 +1109,7 @@ void Reader::operation() {
         Type t = type();
         if (t != IntegerType::get(ctx, 1)) fail("bool constant type");
         v = BoolAttr::get(ctx, tv);
-        op = LL::ConstantOp::create(b, loc, t, v);
+        op = make<LL::ConstantOp>(t, {}, LL::ConstantOp::Properties{v});
       } else if (p < end && (isdigit(*p) || *p == '-') && !(p[0] == '0' && p + 1 < end && p[1] == 'x')) {
         int64_t n = integer();
         if (peek('.') || peek('e')) fail("float constant");
@@ -962,14 +1120,18 @@ void Reader::operation() {
         Type t = type();
         auto it = dyn_cast<IntegerType>(at2);
         if (!it || at2 != t) fail("constant type");
-        APInt ap(64, uint64_t(n), true);
-        if (it.getWidth() < 64) {
-          if (!ap.isSignedIntN(it.getWidth()) && !ap.isIntN(it.getWidth())) fail("constant width");
-          ap = ap.trunc(it.getWidth());
-        } else if (it.getWidth() > 64) {
-          ap = ap.sext(it.getWidth());
+        if (IntegerAttr a = intAttr(t, n)) {
+          op = make<LL::ConstantOp>(t, {}, LL::ConstantOp::Properties{a});
+        } else {
+          APInt ap(64, uint64_t(n), true);
+          if (it.getWidth() < 64) {
+            if (!ap.isSignedIntN(it.getWidth()) && !ap.isIntN(it.getWidth())) fail("constant width");
+            ap = ap.trunc(it.getWidth());
+          } else if (it.getWidth() > 64) {
+            ap = ap.sext(it.getWidth());
+          }
+          op = make<LL::ConstantOp>(t, {}, LL::ConstantOp::Properties{IntegerAttr::get(t, ap)});
         }
-        op = LL::ConstantOp::create(b, loc, t, IntegerAttr::get(t, ap));
       } else {
         p = vs - 1;  // back to '('
         StringRef inner = balanced();
@@ -1023,12 +1185,15 @@ void Reader::operation() {
         auto fty = LL::LLVMFunctionType::get(rts.empty() ? Type(LL::LLVMVoidType::get(ctx)) : rts[0], ats, false);
         c = LL::CallOp::create(b, loc, fty, ops);
       } else {
-        c = LL::CallOp::create(b, loc, TypeRange(rts), callee, as);
+        LL::CallOp::Properties pr = callProps();
+        pr.callee = symRef(callee);
+        pr.operandSegmentSizes = {int32_t(as.size()), 0};
+        c = llvm::cast<LL::CallOp>(make<LL::CallOp>(rts, as, pr));
       }
       if (attrs)
         for (NamedAttribute na : attrs) {
-          if (na.getName() != "no_inline") fail("call attribute");
-          c->setAttr(na.getName(), na.getValue());
+          if (na.getName() != "no_inline" || !isa<UnitAttr>(na.getValue())) fail("call attribute");
+          c.getProperties().no_inline = llvm::cast<UnitAttr>(na.getValue());
         }
       op = c;
     } else if (name == "llvm.insertvalue") {
@@ -1042,7 +1207,7 @@ void Reader::operation() {
       expect(']');
       expect(':');
       checkType(c, type());
-      op = LL::InsertValueOp::create(b, loc, c, v, pos);
+      op = make<LL::InsertValueOp>(c.getType(), {c, v}, LL::InsertValueOp::Properties{position(pos)});
     } else if (name == "llvm.extractvalue") {
       Value c = use();
       expect('[');
@@ -1052,7 +1217,7 @@ void Reader::operation() {
       expect(']');
       expect(':');
       checkType(c, type());
-      op = LL::ExtractValueOp::create(b, loc, c, pos);
+      op = make<LL::ExtractValueOp>(elementType(c.getType(), pos), c, LL::ExtractValueOp::Properties{position(pos)});
     } else if (name == "llvm.cond_br") {
       Value c = use();
       std::optional<std::pair<uint32_t, uint32_t>> w;
@@ -1072,12 +1237,21 @@ void Reader::operation() {
       expect(',');
       Block *f = blockRef();
       SmallVector<Value> fo = succOperands();
-      op = LL::CondBrOp::create(b, loc, c, t, to, f, fo, w);
+      if (w) {
+        op = LL::CondBrOp::create(b, loc, c, t, to, f, fo, w);
+      } else {
+        LL::CondBrOp::Properties pr{};
+        pr.operandSegmentSizes = {1, int32_t(to.size()), int32_t(fo.size())};
+        SmallVector<Value> os{c};
+        os.append(to.begin(), to.end());
+        os.append(fo.begin(), fo.end());
+        op = make<LL::CondBrOp>(TypeRange(), os, pr, {t, f});
+      }
       loopAnnotation(op);
     } else if (name == "llvm.br") {
       Block *d = blockRef();
       SmallVector<Value> os = succOperands();
-      op = LL::BrOp::create(b, loc, os, d);
+      op = make<LL::BrOp>(TypeRange(), os, LL::BrOp::Properties{}, d);
       loopAnnotation(op);
     } else if (name == "llvm.icmp" || name == "llvm.fcmp") {
       StringRef ps = rawString().drop_front().drop_back();
@@ -1091,7 +1265,10 @@ void Reader::operation() {
       if (name == "llvm.icmp") {
         auto pr = icmpPred(ps);
         if (!pr) fail("icmp predicate");
-        op = LL::ICmpOp::create(b, loc, *pr, l, r);
+        if (!isa<IntegerType, LL::LLVMPointerType>(t)) fail("icmp type");
+        LL::ICmpPredicateAttr &pa = predicates[size_t(*pr)];
+        if (!pa) pa = LL::ICmpPredicateAttr::get(ctx, *pr);
+        op = make<LL::ICmpOp>(i1, {l, r}, LL::ICmpOp::Properties{pa});
       } else {
         auto pr = LL::symbolizeFCmpPredicate(ps);
         if (!pr) fail("fcmp predicate");
@@ -1128,9 +1305,11 @@ void Reader::operation() {
       if (!(p + 1 < end && p[0] == '-' && p[1] == '>')) fail("expected ->");
       p += 2;
       Type t = type();
-      auto l = LL::LoadOp::create(b, loc, t, a, align, vol, false, false, false, ord);
-      if (unsafe) l->setAttr("go.unsafe", UnitAttr::get(ctx));
-      op = l;
+      LL::LoadOp::Properties pr{};
+      if (align) pr.alignment = IntegerAttr::get(i64, align);
+      if (vol) pr.volatile_ = UnitAttr::get(ctx);
+      pr.ordering = ordering(ord);
+      op = make<LL::LoadOp>(t, a, pr, {}, unsafe ? unsafeAttrs() : noAttrs);
     } else if (name == "llvm.store") {
       bool vol = consumeWord("volatile");
       Value v = use();
@@ -1162,9 +1341,11 @@ void Reader::operation() {
       checkType(v, type());
       expect(',');
       checkType(a, type());
-      auto s = LL::StoreOp::create(b, loc, v, a, align, vol, false, false, ord);
-      if (unsafe) s->setAttr("go.unsafe", UnitAttr::get(ctx));
-      op = s;
+      LL::StoreOp::Properties pr{};
+      if (align) pr.alignment = IntegerAttr::get(i64, align);
+      if (vol) pr.volatile_ = UnitAttr::get(ctx);
+      pr.ordering = ordering(ord);
+      op = make<LL::StoreOp>(TypeRange(), {v, a}, pr, {}, unsafe ? unsafeAttrs() : noAttrs);
     } else if (name == "llvm.getelementptr") {
       LL::GEPNoWrapFlags flags = LL::GEPNoWrapFlags::none;
       if (consumeWord("inbounds")) flags = LL::GEPNoWrapFlags::inbounds;
@@ -1172,17 +1353,17 @@ void Reader::operation() {
       if (!peek('%')) fail("gep flags");
       Value base = use();
       expect('[');
-      SmallVector<LL::GEPArg> idx;
-      SmallVector<Value> dyn;
+      SmallVector<int32_t> idx;
+      SmallVector<Value> dyn{base};
       do {
         skipSpace();
         if (peek('%')) {
           Value v = use();
-          idx.push_back(v);
+          idx.push_back(LL::GEPOp::kDynamicIndex);
           dyn.push_back(v);
         } else {
           int64_t n = integer();
-          if (n < INT32_MIN || n > INT32_MAX) fail("gep index");
+          if (n <= INT32_MIN || n > INT32_MAX) fail("gep index");
           idx.push_back(int32_t(n));
         }
       } while (consume(','));
@@ -1190,7 +1371,7 @@ void Reader::operation() {
       expect(':');
       expect('(');
       checkType(base, type());
-      for (Value v : dyn) {
+      for (Value v : ArrayRef(dyn).drop_front()) {
         expect(',');
         checkType(v, type());
       }
@@ -1201,20 +1382,24 @@ void Reader::operation() {
       Type rt = type();
       expect(',');
       Type et = type();
-      op = LL::GEPOp::create(b, loc, rt, et, base, idx, flags);
+      LL::GEPOp::Properties pr{};
+      pr.elem_type = typeAttr(et);
+      pr.rawConstantIndices = gepIndices(idx);
+      pr.noWrapFlags = flags;
+      op = make<LL::GEPOp>(rt, dyn, pr);
     } else if (name == "llvm.mlir.addressof") {
       StringRef g = symName();
       expect(':');
       Type t = type();
-      op = LL::AddressOfOp::create(b, loc, t, g);
+      op = make<LL::AddressOfOp>(t, {}, LL::AddressOfOp::Properties{symRef(g)});
     } else if (name == "llvm.mlir.zero") {
       expect(':');
-      op = LL::ZeroOp::create(b, loc, type());
+      op = make<LL::ZeroOp>(type(), {});
     } else if (name == "llvm.mlir.undef") {
       expect(':');
-      op = LL::UndefOp::create(b, loc, type());
+      op = make<LL::UndefOp>(type(), {});
     } else if (name == "llvm.unreachable") {
-      op = LL::UnreachableOp::create(b, loc);
+      op = make<LL::UnreachableOp>(TypeRange(), {});
     } else if (name == "llvm.return") {
       SmallVector<Value, 1> vs;
       skipSpace();
@@ -1223,7 +1408,7 @@ void Reader::operation() {
         expect(':');
         checkType(vs[0], type());
       }
-      op = LL::ReturnOp::create(b, loc, vs);
+      op = make<LL::ReturnOp>(TypeRange(), vs);
     } else if (name == "llvm.select") {
       Value c = use();
       expect(',');
@@ -1362,7 +1547,10 @@ void Reader::operation() {
   }
   if (!op) fail("operation");
   if (op->getNumResults() != results.size()) fail("result count");
-  if (!results.empty()) def(results[0], op->getResult(0));
+  if (!results.empty()) {
+    def(results[0], op->getResult(0));
+    noteType(op->getResult(0).getType());
+  }
   {
     skipSpace();
     if (p + 3 < end && StringRef(p, 4) == "loc(") op->setLoc(trailingLoc(loc0));
@@ -1415,6 +1603,7 @@ Operation *Reader::genericOp(SmallVectorImpl<StringRef> &results, const char *at
   (void)results;
   Operation *op = Operation::create(st);
   if (!op) fail("generic operation");
+  if (!name.starts_with("llvm.")) goOps = true;
   b.insert(op);
   return op;
 }
@@ -1478,7 +1667,7 @@ void Reader::readBodies() {
   bool threaded = ctx->isMultithreadingEnabled();
   if (!threaded) ctx->enableMultithreading();
   std::vector<std::string> errs(ranges.size());
-  std::atomic<bool> inlineSeen{false};
+  std::atomic<bool> inlineSeen{false}, goSeen{false};
   {
     std::vector<std::thread> ts;
     for (size_t k = 0; k < ranges.size(); k++)
@@ -1495,16 +1684,23 @@ void Reader::readBodies() {
             sub.end = bd.e + 1;  // the region reader stops at the '}'
             sub.line = bd.line;
             sub.lineStart = bd.lineStart;
+            sub.wide = bd.wide;
             sub.region(bd.fn.getBody(), bd.args, bd.argLocs);
+            bd.wide = sub.wide;
           }
         } catch (const Fail &f) {
           errs[k] = f.why;
         }
         if (lean && sub.inlineLoc) inlineSeen = true;
+        if (sub.goOps) goSeen = true;
       });
     for (std::thread &t : ts) t.join();
   }
   inlineLoc |= inlineSeen;
+  goOps |= goSeen;
+  if (lean)
+    for (Body &bd : bodies)
+      if (bd.wide) lean->wide.push_back(bd.fn);
   if (!threaded) ctx->disableMultithreading();
   for (const std::string &e : errs)
     if (!e.empty()) throw Fail{e};

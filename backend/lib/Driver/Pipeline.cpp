@@ -1310,6 +1310,16 @@ bool runMLIRPasses(ParsedModule &pm, const std::string &input, const CompileOpti
   };
   mlir::ModuleOp module = *pm.module;
 
+  // The reader of a tier0 module says which functions the two passes of -O0
+  // have work in: mostly none.
+  if (pm.lean.read && opts.tier0 && opts.optLevel == '0' && !opts.verifyEach && !pm.lean.goOps) {
+    pm.debugScopes = pm.lean.frontendLocs;
+    if (!pm.lean.wide.empty() && mlir::failed(go::copyAggregates(module, pm.lean.wide)))
+      return fail("MLIR pass pipeline failed");
+    times.mlirPasses += timer.lap();
+    return true;
+  }
+
   // MLIR passes: go dialect passes and lowering to the llvm dialect.
   {
     mlir::PassManager mpm(pm.ctx.get(), mlir::ModuleOp::getOperationName());
