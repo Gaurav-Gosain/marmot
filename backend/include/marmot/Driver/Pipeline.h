@@ -160,8 +160,8 @@ void *parsedModuleOp(ParsedModule &pm);
 // What the tier0 reader kept beside the module of a tier0 batch (Reader.h).
 tier0::Lean &parsedLean(ParsedModule &pm);
 // Makes a module read for tier0 complete for LLVM: the initializers that are
-// still text, and the debug scopes. Before translateLowered, for a module or
-// the functions of one that tier0 leaves to LLVM.
+// still text, and the debug scopes. translateLowered does it first; a caller that
+// changes the module for LLVM before that calls it itself. A second call does nothing.
 bool completeForLLVM(ParsedModule &pm, const std::string &input, const CompileOptions &opts,
                      llvm::raw_ostream &errs);
 // The go passes, lowering and translation of a parsed module.
@@ -179,8 +179,9 @@ bool lowerModule(ParsedModule &pm, const std::string &input, const CompileOption
                  llvm::TargetMachine &tm, PhaseTimes &times, llvm::raw_ostream &errs);
 // The LLVM half: translation of a lowered module (frees the MLIR module).
 std::unique_ptr<llvm::Module> translateLowered(ParsedModule &pm, const std::string &input,
-                                               llvm::TargetMachine &tm, llvm::LLVMContext &lctx,
-                                               PhaseTimes &times, llvm::raw_ostream &errs);
+                                               const CompileOptions &opts, llvm::TargetMachine &tm,
+                                               llvm::LLVMContext &lctx, PhaseTimes &times,
+                                               llvm::raw_ostream &errs);
 
 // The two halves of compileFile, for the whole-program mode.
 std::unique_ptr<llvm::TargetMachine> createTargetMachine(const CompileOptions &opts,

@@ -2165,10 +2165,8 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
     else if (tt.getArch() == Triple::x86_64 && tt.isOSBinFormatELF())
       target = tier0::Target::X64Elf;
     if (!target || (!opts.gpuArch.empty() && hasGpuKernel(module))) {
-      if (!completeForLLVM(*pm, j.in, opts, es))
-        return;
       LLVMContext ctx;
-      auto lm = translateLowered(*pm, j.in, *tm, ctx, t, es);
+      auto lm = translateLowered(*pm, j.in, opts, *tm, ctx, t, es);
       if (!lm || !optimizeAndEmit(*lm, *tm, j.in, out0, opts, t, es))
         return;
       pm = nullptr;
@@ -2232,7 +2230,7 @@ bool compileTier0(const std::function<bool(WpoJob &)> &next, const CompileOption
             f->setLoc(mlir::FusedLoc::get(fl.getLocations(), mlir::Attribute(), f->getContext()));
       });
       LLVMContext ctx;
-      auto lm = translateLowered(*pm, j.in, *tm, ctx, t, es);
+      auto lm = translateLowered(*pm, j.in, opts, *tm, ctx, t, es);
       if (!lm || !optimizeAndEmit(*lm, *tm, j.in, out1, opts, t, es))
         return;
     }
@@ -2470,7 +2468,7 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
     bool good = pm && lowerModule(*pm, in, opts, *tm, t, es);
     if (good) {
       LLVMContext ctx;
-      auto lm = translateLowered(*pm, in, *tm, ctx, t, es);
+      auto lm = translateLowered(*pm, in, opts, *tm, ctx, t, es);
       pm = nullptr;
       const std::string out = (base + ".o").str();
       good = bool(lm);
@@ -2478,7 +2476,7 @@ bool runTier1(const CompileOptions &opts, const std::string &cacheDir, raw_ostre
         pm = parseFile(source, opts, es, nullptr, std::move(extra));
         good = pm && lowerModule(*pm, source, opts, *tm, t, es);
         if (good) {
-          auto src = translateLowered(*pm, source, *tm, ctx, t, es);
+          auto src = translateLowered(*pm, source, opts, *tm, ctx, t, es);
           pm = nullptr;
           good = src && importInstances(*lm, std::move(src), es, in);
         }

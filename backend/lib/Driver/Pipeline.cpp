@@ -1504,8 +1504,11 @@ static void associateTypeLinks(llvm::Module &m) {
 }
 
 std::unique_ptr<llvm::Module> translateLowered(ParsedModule &pm, const std::string &input,
-                                               llvm::TargetMachine &tm, llvm::LLVMContext &lctx,
-                                               PhaseTimes &times, llvm::raw_ostream &errs) {
+                                               const CompileOptions &opts, llvm::TargetMachine &tm,
+                                               llvm::LLVMContext &lctx, PhaseTimes &times,
+                                               llvm::raw_ostream &errs) {
+  if (!completeForLLVM(pm, input, opts, errs))
+    return nullptr;
   PhaseTimer timer;
   // LLVM never sees a module that was not verified.
   if (!verifyParsed(pm, input, errs))
@@ -1550,7 +1553,7 @@ std::unique_ptr<llvm::Module> lowerAndTranslate(ParsedModule &pm, const std::str
                                                 llvm::LLVMContext &lctx, PhaseTimes &times,
                                                 llvm::raw_ostream &errs,
                                                 const std::string *mlirOutput) {
-  if (!runMLIRPassesFor(pm, input, opts, tm, times, errs) || !completeForLLVM(pm, input, opts, errs))
+  if (!runMLIRPassesFor(pm, input, opts, tm, times, errs))
     return nullptr;
   PhaseTimer timer;
   auto fail = [&](const llvm::Twine &msg) -> std::unique_ptr<llvm::Module> {
@@ -1570,7 +1573,7 @@ std::unique_ptr<llvm::Module> lowerAndTranslate(ParsedModule &pm, const std::str
   }
 
   setTargetAttrs(module, tm);
-  return translateLowered(pm, input, tm, lctx, times, errs);
+  return translateLowered(pm, input, opts, tm, lctx, times, errs);
 }
 
 std::unique_ptr<llvm::Module> translateFile(const std::string &input,
