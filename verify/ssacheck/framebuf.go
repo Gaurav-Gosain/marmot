@@ -1,13 +1,14 @@
 package ssacheck
 
-// Frame buffers (internal/codegen stackconv.go, MARMOT_STACKCONV): string(b), []byte(s) and
-// make([]T, n, m) whose result does not escape get a frame buffer when the data fits. The
-// root is the Convert or MakeSlice; its result must not outlive the function (the escape
+// Frame buffers (internal/codegen stackconv.go, MARMOT_STACKCONV, and concatbuf.go,
+// MARMOT_CONCATBUF): string(b), []byte(s), a string sum and make([]T, n, m) whose result does not escape get a frame buffer when the data fits. The
+// root is the Convert, the outer sum or the MakeSlice; its result must not outlive the function (the escape
 // rules), and in a loop it must not reach a phi, so a value never outlives the iteration
 // that filled the buffer.
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
@@ -31,6 +32,11 @@ func FrameBuffers(fn *ssa.Function, vals []ssa.Value, env *Env) (int, []string) 
 				continue
 			}
 		case *ssa.MakeSlice:
+		case *ssa.BinOp:
+			if x.Op != token.ADD || !isString(x.Type()) {
+				bad = append(bad, fmt.Sprintf("%s: frame buffer for %s, which is not a string sum", fn, x.Name()))
+				continue
+			}
 		default:
 			bad = append(bad, fmt.Sprintf("%s: frame buffer for %T %s", fn, v, v.Name()))
 			continue

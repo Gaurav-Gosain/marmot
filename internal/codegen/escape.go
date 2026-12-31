@@ -857,8 +857,8 @@ func (p *Program) localStoreRoot(addr ssa.Value) *ssa.Alloc {
 				return nil
 			}
 			if a.Heap {
-				// Its address is taken (&f for the noescape call): only that
-				// form, and only when stackAllocs keeps the variable in the
+				// Its address is taken (&f for the noescape call or
+				// abi.NoEscape): only that form, and only when stackAllocs keeps the variable in the
 				// frame, so no heap object points into the frame.
 				if !viaCall || inLoop(a.Block()) || p.opts.Sizes.Sizeof(a.Type().(*types.Pointer).Elem()) > p.maxStackVar() ||
 					p.escapes(a, map[ssa.Value]bool{}, false) {
@@ -876,7 +876,7 @@ func (p *Program) localStoreRoot(addr ssa.Value) *ssa.Alloc {
 // and element addresses derived from it) is such an address, a store into
 // it, a load from it or a debug reference.
 // viaCall reports a use as an argument of a body-less //go:noescape function
-// (MARMOT_ESC_NOESCAPEARGS only).
+// (MARMOT_ESC_NOESCAPEARGS only) or of abi.NoEscape.
 func (p *Program) localOnlyUses(v ssa.Value) (ok, viaCall bool) {
 	refs := v.Referrers()
 	if refs == nil {
@@ -899,6 +899,14 @@ func (p *Program) localOnlyUses(v ssa.Value) (ok, viaCall bool) {
 			if x.Op != token.MUL {
 				return false, false
 			}
+		case *ssa.Convert:
+			// &x hidden with abi.NoEscape, as sync.Map does for the hash of
+			// a key: as for gc, the callers promise that neither the
+			// address nor what it points to outlives them.
+			if !optLocalStore || !optNoEscapeFn || !p.onlyNoEscapeArg(x) {
+				return false, false
+			}
+			viaCall = true
 		case *ssa.Call:
 			if !optEscNoescArgs || !p.noescapeBodyless(x.Parent(), x.Common()) || x.Common().Value == v {
 				return false, false
@@ -909,6 +917,23 @@ func (p *Program) localOnlyUses(v ssa.Value) (ok, viaCall bool) {
 		}
 	}
 	return true, viaCall
+}
+
+// onlyNoEscapeArg reports whether every use of x is an argument of
+// internal/abi.NoEscape.
+func (p *Program) onlyNoEscapeArg(x *ssa.Convert) bool {
+	for _, r := range *x.Referrers() {
+		switch c := r.(type) {
+		case *ssa.DebugRef:
+		case *ssa.Call:
+			if fn := p.calleeFor(x.Parent(), &c.Call); fn == nil || !isNoEscapeFunc(fn) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // noescapeBodyless reports whether c, a call in from, statically calls a

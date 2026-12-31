@@ -262,6 +262,10 @@ Vendored at a pinned version under `tests/world` (see `tests/world/README.md`), 
 | Up-to-date check reads the commit from the .git files and runs git status alone, beside the input hashing (vcsfast.go) | MARMOT_VCS_FAST (=0 turns it off) | on |
 | go env runs once per variable in a build (loader) | MARMOT_FASTSTART (=0 turns it off) | on |
 | A value stored into a variable that closures capture escapes only if a load of it or a capturing closure escapes (esccapture.go) | MARMOT_ESC_CAPTURE (=0 turns it off) | on |
+| A value stored into a frame variable escapes only if a load of it does (escape.go) | MARMOT_ESC_LOCALSTORE (=0 turns it off) | on |
+| Escape summaries of recursive functions take the least fixed point (escape.go) | MARMOT_ESC_FIXPOINT (=0 turns it off) | on |
+| Interface boxes in the frame when the value does not escape (iface.go) | MARMOT_STACKBOX (=0 turns it off) | on |
+| Sums of 2 to 5 strings that do not escape use a 32 byte buffer in the frame (concatbuf.go) | MARMOT_CONCATBUF (=0 turns it off) | on |
 | Small scalars in an interface point into a table of the runtime (GoToLLVM.cpp boxScalar) | MARMOT_BOXSCALAR (=0 turns it off) | on |
 | Per-site itab caches for assertions to non-empty interfaces (itabcache.go) | MARMOT_ITABCACHE | off |
 | Allocation without zeroing (rt_alloc_nozero in the runtime) | callers only | on |

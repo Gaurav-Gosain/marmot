@@ -427,7 +427,11 @@ func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCyc
 				if env.NoescArgs {
 					noesc = env.NoEscapePragma
 				}
-				if loads, viaCall, ok := frameVarLoads(x.Addr, noesc, env.Sizes); ok && (env.LocalStore || viaCall) {
+				var hidden func(*ssa.Function) bool
+				if env.LocalStore {
+					hidden = env.NoEscapeFunc
+				}
+				if loads, viaCall, ok := frameVarLoads(x.Addr, noesc, hidden, env.Sizes); ok && (env.LocalStore || viaCall) {
 					for _, l := range loads {
 						if env.Ext && noPtr(l.Type()) {
 							continue
@@ -524,7 +528,7 @@ func (c *esc) use(r ssa.Instruction, t ssa.Value, seen map[ssa.Value]bool, inCyc
 		}
 		return "put in an interface"
 	case *ssa.ChangeInterface:
-		if env.CtorSlot && ret != noResult {
+		if env.StackBox || env.CtorSlot && ret != noResult {
 			return derive(x)
 		}
 		return "an interface conversion"
@@ -818,7 +822,11 @@ func (c *esc) returnedClosure(fv, t ssa.Value, hops int) *ssa.Function {
 //
 // With noesc, an argument of a static call to a body-less function noesc accepts is a use too;
 // viaCall reports one.
-func frameVarLoads(addr ssa.Value, noesc func(*ssa.Function) bool, sizes types.Sizes) (loads []ssa.Value, viaCall, ok bool) {
+//
+// With hidden, an address turned into an unsafe.Pointer that only goes to functions hidden
+// accepts (internal/abi.NoEscape) is a use too, reported by viaCall: the callers promise that
+// neither the address nor what it points to outlives them.
+func frameVarLoads(addr ssa.Value, noesc, hidden func(*ssa.Function) bool, sizes types.Sizes) (loads []ssa.Value, viaCall, ok bool) {
 	var root *ssa.Alloc
 	for root == nil {
 		switch a := addr.(type) {
@@ -826,7 +834,7 @@ func frameVarLoads(addr ssa.Value, noesc func(*ssa.Function) bool, sizes types.S
 			// An address-taken variable (&f passed to the noescape call) only with noesc,
 			// outside loops and at most 64 KiB: codegen keeps such a variable in the frame,
 			// and its own check of the variable is the stack decision of the Alloc.
-			if a.Heap && (noesc == nil || onCycle(a.Block()) || sizes == nil || sizes.Sizeof(a.Type().(*types.Pointer).Elem()) > 64<<10) {
+			if a.Heap && (noesc == nil && hidden == nil || onCycle(a.Block()) || sizes == nil || sizes.Sizeof(a.Type().(*types.Pointer).Elem()) > 64<<10) {
 				return nil, false, false
 			}
 			root = a
@@ -865,6 +873,20 @@ func frameVarLoads(addr ssa.Value, noesc func(*ssa.Function) bool, sizes types.S
 					return nil, false, false
 				}
 				loads = append(loads, x)
+			case *ssa.Convert:
+				if hidden == nil || x.Referrers() == nil {
+					return nil, false, false
+				}
+				for _, u := range *x.Referrers() {
+					if _, dbg := u.(*ssa.DebugRef); dbg {
+						continue
+					}
+					c, isCall := u.(*ssa.Call)
+					if !isCall || c.Call.StaticCallee() == nil || !hidden(c.Call.StaticCallee()) {
+						return nil, false, false
+					}
+				}
+				viaCall = true
 			case *ssa.Call:
 				g := x.Call.StaticCallee()
 				if noesc == nil || g == nil || len(g.Blocks) != 0 || x.Call.Value == v || !noesc(g) {

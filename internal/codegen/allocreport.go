@@ -218,6 +218,11 @@ func (p *Program) escapeWhy(v ssa.Value, seen map[ssa.Value]bool, noPhi bool) st
 			}
 		case *ssa.Store:
 			if x.Val == v {
+				if optLocalStore && !noPhi {
+					if a := p.localStoreRoot(x.Addr); a != nil && !p.localLoadsEscape(newEscQuery(), a, map[ssa.Value]bool{}, retNone) {
+						continue
+					}
+				}
 				if optEscCapture && !noPhi {
 					if u, ok := p.capturedVar(x.Addr); ok && !p.capturedEscapes(newEscQuery(), u, map[ssa.Value]bool{}, retNone) {
 						continue

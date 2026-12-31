@@ -29,6 +29,9 @@ import (
 //	                     turns it off
 //	MARMOT_STACKCONV     frame buffers for string(b), []byte(s) and small make;
 //	                     on by default, =0 turns it off
+//	MARMOT_CONCATBUF     frame buffers for a+b, a+b+c and longer sums that do
+//	                     not escape (concatbuf.go); on by default, =0 turns
+//	                     it off
 //	MARMOT_BYVALUE       closures capture settled variables by value; on by
 //	                     default, =0 turns it off
 //	MARMOT_STACKBOX      interface boxes on the stack when the interface value
@@ -106,8 +109,9 @@ var (
 	optXPkgEscape   = lifetimeDefault("MARMOT_XPKG_ESCAPE")
 	optEscapeExt    = lifetimeDefault("MARMOT_ESCAPE_EXT")
 	optStackConv    = lifetimeDefault("MARMOT_STACKCONV")
+	optConcatBuf    = lifetimeDefault("MARMOT_CONCATBUF")
 	optByValue      = lifetimeDefault("MARMOT_BYVALUE")
-	optStackBox     = lifetimeOn("MARMOT_STACKBOX")
+	optStackBox     = lifetimeDefault("MARMOT_STACKBOX")
 	optLoopTemp     = lifetimeDefault("MARMOT_LOOPTEMP")
 	optMapFuse      = lifetimeOn("MARMOT_MAPFUSE")
 	optAppendMake   = lifetimeDefault("MARMOT_APPENDMAKE")
@@ -117,8 +121,8 @@ var (
 	optDevirt1      = lifetimeDefault("MARMOT_DEVIRT1")
 	optCtorSlot     = lifetimeDefault("MARMOT_CTORSLOT")
 	optCtorSlotPtr  = optCtorSlot && lifetimeDefault("MARMOT_CTORSLOT_PTR") && !optAllocSink && !lifetimeOn("MARMOT_EVALORDER")
-	optEscFixpoint  = lifetimeOn("MARMOT_ESC_FIXPOINT")
-	optLocalStore   = lifetimeOn("MARMOT_ESC_LOCALSTORE")
+	optEscFixpoint  = lifetimeDefault("MARMOT_ESC_FIXPOINT")
+	optLocalStore   = lifetimeDefault("MARMOT_ESC_LOCALSTORE")
 	optEscCapture   = lifetimeDefault("MARMOT_ESC_CAPTURE")
 	optNoEscapeFn   = lifetimeDefault("MARMOT_NOESCAPEFN")
 	optMapLitAll    = lifetimeDefault("MARMOT_MAPLIT_ALL")
@@ -129,7 +133,7 @@ var (
 
 // LifetimeEnv lists the switch variables (for cache keys).
 var LifetimeEnv = []string{"MARMOT_LIFETIME", "MARMOT_REUSE", "MARMOT_REGIONS", "MARMOT_FRAME_REGIONS",
-	"MARMOT_ALLOCSINK", "MARMOT_ESCAPE_SUMMARY", "MARMOT_XPKG_ESCAPE", "MARMOT_ESCAPE_EXT", "MARMOT_STACKCONV", "MARMOT_BYVALUE", "MARMOT_STACKBOX", "MARMOT_LOOPTEMP",
+	"MARMOT_ALLOCSINK", "MARMOT_ESCAPE_SUMMARY", "MARMOT_XPKG_ESCAPE", "MARMOT_ESCAPE_EXT", "MARMOT_STACKCONV", "MARMOT_CONCATBUF", "MARMOT_BYVALUE", "MARMOT_STACKBOX", "MARMOT_LOOPTEMP",
 	"MARMOT_MAPFUSE", "MARMOT_APPENDMAKE", "MARMOT_DEFERELIDE", "MARMOT_DEADINIT", "MARMOT_EVALORDER", "MARMOT_NO_EVALORDER", "MARMOT_ROCONV", "MARMOT_DEVIRT1", "MARMOT_CTORSLOT", "MARMOT_CTORSLOT_PTR", "MARMOT_ESC_FIXPOINT", "MARMOT_ESC_LOCALSTORE", "MARMOT_ESC_CAPTURE", "MARMOT_NOESCAPEFN", "MARMOT_MAPLIT_ALL", "MARMOT_ESC_NOESCAPEARGS", "MARMOT_BIGREAD", "MARMOT_RESULTSLOT"}
 
 // LifetimeSummary describes which lifetime transforms are on.

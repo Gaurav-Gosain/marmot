@@ -1,0 +1,24 @@
+wi-ndo,in-dow;in-dow,nd-ow-;nd-ow-,do-w-1;
+1 2 3 0
+map[x.win:x=dow y.win:y=dow z.win:z=dow]
+[w/q! w/q i/q! i/q n/q! n/q] aba k?k
+a+b|a+b 53 true
+xyz.a Qyz.a
+3617472 true
+[6 6 9] [3 10 11] [5 6]
+[window-1234567 b] [c window-1234567! end] 2 2 3
+[window-1234567# kept end]
+0 3 1 6 {2 4 window-1234567}
+[0 {0 0 p} 1000 {1 1 p} 2000 {2 2 p}] window-1234567r {1 2 s} 14 700 7
+<nil> false
+1560 false
+4 39
+{0 0 } {1 179 } {299 121 } 39
+Z [1] X [0 0] false false [1]
+reflect: FieldByName of non-struct type int
+map with a joined key 0
+sync.Map.Load 0
+returned slice 0
+returned strings 1
+FieldByName 0
+box 1
