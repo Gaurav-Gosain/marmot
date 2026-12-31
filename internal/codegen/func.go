@@ -71,6 +71,9 @@ type funcGen struct {
 	ctorSlotOf       map[*ssa.Call]string              // the frame slot of each slot call (ctorslotptr.go)
 	slotZeros        map[ssa.Instruction][]*ssa.Call   // slots zeroed before an instruction (ctorslotptr.go)
 	ctorSlot         string                            // slot clone (ctorslot.go): the slot parameter
+	resSlots         []string                          // slot clone (resultslot.go): the slot parameter of each big result
+	bigSlots         []string                          // the slots of their results
+	slotCalls        []*ssa.Call                       // calls with result slots (MARMOT_PASSCHECK=bigval)
 	ctorSites        map[ssa.Value]bool                // slot clone: the instructions that build the object in the slot
 	regionCalls      map[ssa.Instruction]*regionPlan   // calls that use a region clone
 	regionFree       map[ssa.Instruction][]*regionPlan // free these regions after the instruction
@@ -188,7 +191,11 @@ func (f *funcGen) helperSym(kind string) (sym, linkage string) {
 		f.helperSeq = new(int)
 	}
 	*f.helperSeq++
-	sym = fmt.Sprintf("%s$%s%d", f.m.p.symbol(f.fn), kind, *f.helperSeq)
+	base := f.m.p.symbol(f.fn)
+	if len(f.resSlots) > 0 {
+		base = f.statSym // the slot clone has helpers of its own
+	}
+	sym = fmt.Sprintf("%s$%s%d", base, kind, *f.helperSeq)
 	if f.shared {
 		return sym, "linkonce_odr"
 	}
@@ -215,9 +222,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 	fn := f.fn
 	f.unroll = f.m.p.unrollCounts(fn)
 	params, ret := f.m.signature(fn)
-	if f.region != "" || f.ctorSlot != "" {
-		params = append(params, tP)
-	}
+	params = append(params, f.slotParams()...)
 	var head strings.Builder
 	head.WriteString("  llvm.func ")
 	if shared {
@@ -261,6 +266,7 @@ func (f *funcGen) gen(sym string, shared bool) {
 	if f.ctorSlot != "" {
 		f.ctorSlot = argNames[len(argNames)-1]
 	}
+	copy(f.resSlots, argNames[len(argNames)-len(f.resSlots):])
 	if len(fn.FreeVars) > 0 {
 		f.ctx = argNames[len(argNames)-1]
 	}
@@ -521,10 +527,13 @@ func (f *funcGen) gen(sym string, shared bool) {
 			}
 		}
 		text := f.pro.String() + f.body.String() + f.cold.String()
-		n, bad := ssacheck.BigVal(sym, text, f.bigTemps, params)
+		n, bad := ssacheck.BigVal(sym, text, f.bigTemps, append(params, f.bigSlots...))
 		f.m.vc.Bigval.Add(int64(n))
 		if len(bad) > 0 {
 			f.reject(0, "bigval", "a big value copy", bad)
+		}
+		if bad := ssacheck.ResultSlots(f.slotCalls, f.tm.isBig); len(bad) > 0 {
+			f.reject(famResultSlot, "bigval", "a big result in the frame", bad)
 		}
 		n, bad = ssacheck.BigRead(fn, f.bigReads, f.tm.isBig)
 		f.m.vc.BigRead.Add(int64(n))
@@ -1088,13 +1097,13 @@ func (f *funcGen) ret(r *ssa.Return) {
 	case 0:
 		f.emit("llvm.return")
 	case 1:
-		v := f.escapeBig(f.value(r.Results[0]), r.Results[0].Type())
+		v := f.returnBig(f.value(r.Results[0]), 0)
 		f.emit("llvm.return %s : %s", f.gcv(v), f.tm.valType(r.Results[0].Type()))
 	default:
 		rt := f.tm.valType(f.fn.Signature.Results())
 		vs := make([]string, len(r.Results))
 		for i, x := range r.Results {
-			vs[i] = f.escapeBig(f.value(x), x.Type())
+			vs[i] = f.returnBig(f.value(x), i)
 		}
 		agg := f.build(rt, vs...)
 		f.emit("llvm.return %s : %s", agg, rt)

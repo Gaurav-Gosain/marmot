@@ -77,6 +77,9 @@ import (
 //	MARMOT_BIGREAD       a big value load that nothing can write while the value
 //	                     is live reads in place, without a copy (bigread.go);
 //	                     on by default, =0 turns it off
+//	MARMOT_RESULTSLOT    a static call gives frame slots for its big results,
+//	                     and a clone of the callee writes them there
+//	                     (resultslot.go); on by default, =0 turns it off
 //
 // What stays on: intraprocedural escape analysis (a value passed to any
 // call, other than len, cap, copy and print builtins, escapes).
@@ -120,12 +123,13 @@ var (
 	optMapLitAll    = lifetimeDefault("MARMOT_MAPLIT_ALL")
 	optEscNoescArgs = lifetimeOn("MARMOT_ESC_NOESCAPEARGS") || os.Getenv("MARMOT_GOASM") == "1"
 	optBigRead      = lifetimeDefault("MARMOT_BIGREAD")
+	optResultSlot   = lifetimeDefault("MARMOT_RESULTSLOT")
 )
 
 // LifetimeEnv lists the switch variables (for cache keys).
 var LifetimeEnv = []string{"MARMOT_LIFETIME", "MARMOT_REUSE", "MARMOT_REGIONS", "MARMOT_FRAME_REGIONS",
 	"MARMOT_ALLOCSINK", "MARMOT_ESCAPE_SUMMARY", "MARMOT_XPKG_ESCAPE", "MARMOT_ESCAPE_EXT", "MARMOT_STACKCONV", "MARMOT_BYVALUE", "MARMOT_STACKBOX", "MARMOT_LOOPTEMP",
-	"MARMOT_MAPFUSE", "MARMOT_APPENDMAKE", "MARMOT_DEFERELIDE", "MARMOT_DEADINIT", "MARMOT_EVALORDER", "MARMOT_NO_EVALORDER", "MARMOT_ROCONV", "MARMOT_DEVIRT1", "MARMOT_CTORSLOT", "MARMOT_CTORSLOT_PTR", "MARMOT_ESC_FIXPOINT", "MARMOT_ESC_LOCALSTORE", "MARMOT_ESC_CAPTURE", "MARMOT_NOESCAPEFN", "MARMOT_MAPLIT_ALL", "MARMOT_ESC_NOESCAPEARGS", "MARMOT_BIGREAD"}
+	"MARMOT_MAPFUSE", "MARMOT_APPENDMAKE", "MARMOT_DEFERELIDE", "MARMOT_DEADINIT", "MARMOT_EVALORDER", "MARMOT_NO_EVALORDER", "MARMOT_ROCONV", "MARMOT_DEVIRT1", "MARMOT_CTORSLOT", "MARMOT_CTORSLOT_PTR", "MARMOT_ESC_FIXPOINT", "MARMOT_ESC_LOCALSTORE", "MARMOT_ESC_CAPTURE", "MARMOT_NOESCAPEFN", "MARMOT_MAPLIT_ALL", "MARMOT_ESC_NOESCAPEARGS", "MARMOT_BIGREAD", "MARMOT_RESULTSLOT"}
 
 // LifetimeSummary describes which lifetime transforms are on.
 func LifetimeSummary() string {

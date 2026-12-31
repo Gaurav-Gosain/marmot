@@ -59,6 +59,11 @@ func (f *funcGen) call(c *ssa.CallCommon, instr ssa.Instruction) string {
 			if f.deferThunk || f.wrapClaim != "" {
 				f.passDeferCallee(f.addressOf(f.m.funcRef(fn)))
 			}
+			if call, ok := instr.(*ssa.Call); ok {
+				if slots := f.resultSlots(call, fn); slots != nil {
+					return f.callIntoSlots(c, fn, slots)
+				}
+			}
 			if f.gpuKernel != nil {
 				return f.gpuMarker(fn, f.directCall(fn, args))
 			}

@@ -200,18 +200,22 @@ func (f *funcGen) zeroObjAt(p string, t types.Type) {
 	f.emit("llvm.store %s, %s {alignment = %d : i64} : %s, %s", f.zero(mt), p, f.m.p.opts.Sizes.Alignof(t), mt, f.pty(p))
 }
 
-// callSlotClone calls the slot clone of fn with the object's slot.
-func (f *funcGen) callSlotClone(c *ssa.CallCommon, fn *ssa.Function, slot string) string {
+// callSlotClone calls the slot clone of fn with the object's slot, or the
+// slots of its big results (resultslot.go).
+func (f *funcGen) callSlotClone(c *ssa.CallCommon, fn *ssa.Function, slots ...string) string {
 	sym := f.m.slotClone(fn)
 	params, ret := f.m.signature(fn)
-	params = append(params, tP)
-	args := make([]string, 0, len(c.Args)+1)
+	for range slots {
+		params = append(params, tP)
+	}
+	args := make([]string, 0, len(c.Args)+len(slots))
 	for _, a := range c.Args {
 		args = append(args, f.value(a))
 	}
 	args = f.refArgs(sigParamTypes(fn.Signature), args, 0)
-	args = append(args, slot)
+	args = append(args, slots...)
 	args = f.gcArgs(args)
+	f.fresh = nil
 	if ret == "" {
 		f.emit("llvm.call %s(%s) : (%s) -> ()", mlir.Symbol(sym), joinArgs(args), joinArgs(params))
 		return ""
@@ -236,13 +240,16 @@ func (m *moduleGen) drainSlots() {
 	for len(m.slotQueue) > 0 {
 		fn := m.slotQueue[0]
 		m.slotQueue = m.slotQueue[1:]
-		cs := m.p.ctorSlotOf(fn)
-		if cs == nil {
-			panic(fmt.Sprintf("%s: slot clone of a function that is not a slot constructor", fn))
-		}
 		f := &funcGen{
 			m: m, fn: fn, tm: m.tm, vals: map[ssa.Value]string{},
-			blkName: map[*ssa.BasicBlock]string{}, ctorSlot: "%slot", ctorSites: cs.sites,
+			blkName: map[*ssa.BasicBlock]string{},
+		}
+		if big := m.bigResults(fn); len(big) > 0 {
+			f.resSlots = make([]string, len(big))
+		} else if cs := m.p.ctorSlotOf(fn); cs != nil {
+			f.ctorSlot, f.ctorSites = "%slot", cs.sites
+		} else {
+			panic(fmt.Sprintf("%s: slot clone of a function that is not a slot constructor", fn))
 		}
 		m.initBufs(f)
 		func() {
