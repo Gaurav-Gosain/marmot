@@ -835,6 +835,28 @@ uint64_t liveMemory() {
 #endif
 }
 
+// Whether liveMemory() is over n bytes. Process memory, one short read, answers
+// it in most cases. mallinfo2 walks the free lists of every arena under the
+// lock of the arena: asked for each job, it took 12% of the CPU time of a
+// release build of tuios and held up every thread that wanted memory. So malloc
+// is asked only when process memory is over n, and at most every 20 ms.
+bool liveMemoryOver(uint64_t n) {
+#if !defined(__APPLE__)
+  if (processMemory() <= n)
+    return false;
+#endif
+  using namespace std::chrono;
+  static std::mutex mu;
+  static steady_clock::time_point at;
+  static uint64_t last;
+  std::lock_guard<std::mutex> l(mu);
+  if (auto now = steady_clock::now(); !last || now - at > milliseconds(20)) {
+    last = liveMemory();
+    at = steady_clock::now();
+  }
+  return last > n;
+}
+
 // Gives what malloc holds from freed memory back to the system after a job.
 // glibc keeps freed arenas; the macOS allocator keeps freed pages too, and
 // the watchdog's phys_footprint counts them (a cold tuios -O 2 build held
@@ -2645,8 +2667,8 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
   // admission budget and the process memory now, plus its own estimate,
   // stays under 75% of the limit (what the budgets do not count, such as
   // the bitcode and summaries of every module, grows with the program; one
-  // job always runs). Called with admitMu held; mem is liveMemory().
-  auto fits = [&](uint64_t n, uint64_t mem) {
+  // job always runs). Called with admitMu held.
+  auto fits = [&](uint64_t n) {
     if (admitted == 0)
       return true;
     // The text in flight: the budget at the current phase's cost (or
@@ -2656,11 +2678,12 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
       return false;
     // The jobs in flight count at their whole estimate: one admitted just
     // before has not grown yet (two jobs started together passed 3 GB).
-    return !memLimit || mem + (admitted + n) * jobCost <= memLimit / 100 * 75;
+    const uint64_t room = memLimit / 100 * 75, need = (admitted + n) * jobCost;
+    return !memLimit || (need <= room && !liveMemoryOver(room - need));
   };
   auto admitWait = [&](uint64_t n) {
     std::unique_lock<std::mutex> l(admitMu);
-    admitCv.wait(l, [&] { return fits(n, admitted ? liveMemory() : 0); });
+    admitCv.wait(l, [&] { return fits(n); });
     admitted += n;
   };
   auto admitDone = [&](uint64_t n) {
@@ -2708,9 +2731,8 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
           {
             std::unique_lock<std::mutex> l(admitMu);
             auto pick = [&] {
-              uint64_t mem = admitted && memLimit ? liveMemory() : 0;
               for (size_t k = 0; k < pending.size(); ++k)
-                if (fits(inputSize[pending[k]], mem))
+                if (fits(inputSize[pending[k]]))
                   return k;
               return pending.size();
             };
@@ -2871,7 +2893,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     // and analyze: they count at the parse cost too.
     // Also when the process passes 60% of the limit, whatever the estimate.
     if (always || (memLimit && ((parsedBytes.load() + others) * kParseCost > memBudget ||
-                                liveMemory() > memLimit / 100 * 60))) {
+                                liveMemoryOver(memLimit / 100 * 60)))) {
       mods[i].parsed = nullptr;
       parsedBytes -= inputSize[i];
     }
@@ -2887,7 +2909,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     {
       std::lock_guard<std::mutex> l(admitMu);
       uint64_t kept = parsedBytes.load(), est = (kept + admitted) * kParseCost;
-      uint64_t mem = liveMemory(), soft = memLimit / 100 * 60;
+      uint64_t soft = memLimit / 100 * 60, mem = liveMemoryOver(soft) ? liveMemory() : 0;
       uint64_t excess = 0;
       if (est > memBudget)
         excess = (est - memBudget) / kParseCost;
