@@ -61,6 +61,7 @@
 #include "llvm/Support/Format.h"
 
 #include <chrono>
+#include <mutex>
 #include <thread>
 #include <utility>
 #include "llvm/ADT/StringSet.h"
@@ -646,12 +647,38 @@ struct ParsedModule {
   // tier0 batches: what only LLVM needs waits for completeForLLVM.
   tier0::Lean lean;
   bool debugScopes = false;  // the module needs its DISubprograms
+  bool pooled = false;       // ctx may go back to the ContextPool
+  size_t ctxText = 0;        // bytes of text ctx has read
 };
 
-void ParsedModuleDeleter::operator()(ParsedModule *p) const { delete p; }
+namespace {
+// Contexts of tier0 modules that are done, for the next ones. A new context
+// loads its dialects first, 1 to 2 ms, more than a small module takes. A context
+// keeps every type and attribute it has seen, so it retires after some text.
+struct ContextPool {
+  static constexpr size_t kMaxText = 8u << 20;
+  std::mutex mu;
+  std::vector<std::pair<std::unique_ptr<mlir::MLIRContext>, size_t>> free;
+};
+ContextPool &contextPool() {
+  static auto *pool = new ContextPool;  // never destroyed: the process ends faster
+  return *pool;
+}
+} // namespace
+
+void ParsedModuleDeleter::operator()(ParsedModule *p) const {
+  if (p->pooled && p->lean.read && p->ctxText < ContextPool::kMaxText) {
+    p->module = nullptr;
+    p->diag.reset();
+    ContextPool &pool = contextPool();
+    std::lock_guard<std::mutex> lock(pool.mu);
+    pool.free.emplace_back(std::move(p->ctx), p->ctxText);
+  }
+  delete p;
+}
 
 void *parsedModuleOp(ParsedModule &pm) { return pm.module->getOperation(); }
-tier0::InitTexts &parsedInitTexts(ParsedModule &pm) { return pm.lean.inits; }
+tier0::Lean &parsedLean(ParsedModule &pm) { return pm.lean; }
 
 namespace {
 // A large module parses in parallel (MLIR's parser is serial: a 16 MB module
@@ -1116,15 +1143,26 @@ ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,
     hints->verifySkipped = verify && !runVerify;
     hints->fastSkipped = fastParse() && !tryFast;
   }
-  mlir::DialectRegistry registry;
-  registerDialects(registry);
-  pm->ctx = std::make_unique<mlir::MLIRContext>(
-      registry, opts.singleThreaded ? mlir::MLIRContext::Threading::DISABLED
-                                    : mlir::MLIRContext::Threading::ENABLED);
-  // The setting above only leaves out the thread pool: the tables of types and
-  // attributes would still take a lock for every lookup.
-  if (opts.singleThreaded)
-    pm->ctx->disableMultithreading();
+  pm->pooled = opts.tier0 && opts.singleThreaded && !(hints && hints->bytecode);
+  if (pm->pooled) {
+    ContextPool &pool = contextPool();
+    std::lock_guard<std::mutex> lock(pool.mu);
+    if (!pool.free.empty()) {
+      std::tie(pm->ctx, pm->ctxText) = std::move(pool.free.back());
+      pool.free.pop_back();
+    }
+  }
+  if (!pm->ctx) {
+    mlir::DialectRegistry registry;
+    registerDialects(registry);
+    pm->ctx = std::make_unique<mlir::MLIRContext>(
+        registry, opts.singleThreaded ? mlir::MLIRContext::Threading::DISABLED
+                                      : mlir::MLIRContext::Threading::ENABLED);
+    // The setting above only leaves out the thread pool: the tables of types and
+    // attributes would still take a lock for every lookup.
+    if (opts.singleThreaded)
+      pm->ctx->disableMultithreading();
+  }
   if (hints && hints->bytecode) {
     // A copy: the module may point into the buffer (resource blobs), and
     // the caller frees its string when the module is no longer reparsed.
@@ -1176,6 +1214,7 @@ ParsedModulePtr parseFile(const std::string &input, const CompileOptions &opts,
   pm->diag = std::make_unique<mlir::SourceMgrDiagnosticHandler>(pm->sm, pm->ctx.get(),
                                                                  *pm->diagStream);
   llvm::StringRef text = pm->sm.getMemoryBuffer(1)->getBuffer();
+  pm->ctxText += text.size();
   // Every batch reads the frontend's text with the tier0 reader
   // (MARMOT_FAST_PARSE=0 turns it off), which gives up on text it does not
   // know; the MLIR parser reads that. MARMOT_PARSE_CHECK=1 reads
@@ -1320,6 +1359,7 @@ bool runMLIRPasses(ParsedModule &pm, const std::string &input, const CompileOpti
     return true;
   }
 
+  pm.lean.refs.clear();  // the passes may add calls
   // MLIR passes: go dialect passes and lowering to the llvm dialect.
   {
     mlir::PassManager mpm(pm.ctx.get(), mlir::ModuleOp::getOperationName());
@@ -1422,6 +1462,7 @@ bool lowerModule(ParsedModule &pm, const std::string &input, const CompileOption
 
 bool completeForLLVM(ParsedModule &pm, const std::string &input, const CompileOptions &opts,
                      llvm::raw_ostream &errs) {
+  pm.pooled = false;  // LLVM's translation leaves its own state in the context
   if (!expandInits(*pm.module, errs, &pm.lean.inits))
     return false;
   pm.lean.inits.clear();

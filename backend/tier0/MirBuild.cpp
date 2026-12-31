@@ -382,11 +382,15 @@ private:
   }
 
   // ---- llvm values ----
-  std::vector<std::pair<uint64_t, Type>> piecesOf(Type t) {
-    std::vector<std::pair<uint64_t, Type>> out;
-    pieceTypes(ctx, t, 0, out);
-    if (out.size() > maxPieces()) unsupported("mir: aggregate of more than the piece limit");
-    return out;
+  const std::vector<std::pair<uint64_t, Type>> &piecesOf(Type t) {
+    std::unique_ptr<std::vector<std::pair<uint64_t, Type>>> &out = mg.pieces[t];
+    if (!out) {
+      std::vector<std::pair<uint64_t, Type>> ps;
+      pieceTypes(ctx, t, 0, ps);
+      out = std::make_unique<std::vector<std::pair<uint64_t, Type>>>(std::move(ps));
+    }
+    if (out->size() > maxPieces()) unsupported("mir: aggregate of more than the piece limit");
+    return *out;
   }
   bool isAggOrWide(Type t) { return isAggregate(t) || isWide(t); }
   VId val(Value v) {
@@ -426,7 +430,6 @@ private:
   void gep(LL::GEPOp g);
   void call(LL::CallOp c);
   bool inlineCall(LL::CallOp c);
-  llvm::DenseMap<mlir::Operation *, bool> inlinable;  // callee -> may be inlined (MARMOT_TIER0_INLINE)
   void intrinsic(LL::CallIntrinsicOp c);
   void wide(Operation &o);
   bool fuseLoadStore(LL::LoadOp l);
@@ -652,6 +655,15 @@ bool Builder::decideByDominators() {
         reportMIR += "width %" + std::to_string(v) + " " + std::to_string(x.cls == Cls::Int ? x.width : 0) + "\n";
     }
   }
+  // Without a branch on an integer compare there is nothing to decide.
+  if (llvm::none_of(f.blocks, [&](const BB &bl) {
+        if (bl.end == bl.begin) return false;
+        const Inst &t = f.insts[bl.end - 1];
+        if (t.op != Op::CondBr) return false;
+        const Inst *c = defOf(t.a);
+        return c && c->op == Op::ICmp;
+      }))
+    return false;
   // Reverse postorder from the entry over the terminators' edges.
   auto succs = [&](uint32_t b, llvm::SmallVectorImpl<uint32_t> &out) {
     const BB &bl = f.blocks[b];
@@ -1089,11 +1101,15 @@ bool Builder::decideByDominators() {
     return bounds(bounds, c.b, limit) && limit.lo && bounds(bounds, c.a, index) && index.hi < limit.lo;
   };
   // Dominator tree children, then a preorder walk with an undo log.
-  std::vector<std::vector<uint32_t>> kids(rpo.size());
-  for (uint32_t i = 1; i < rpo.size(); i++)
-    if (idom[i] != ~0u) kids[idom[i]].push_back(i);
+  // As lists, first child and next sibling, in ascending order.
+  std::vector<uint32_t> child(rpo.size(), ~0u), sibling(rpo.size(), ~0u);
+  for (uint32_t i = uint32_t(rpo.size()); i-- > 1;)
+    if (idom[i] != ~0u) {
+      sibling[i] = child[idom[i]];
+      child[idom[i]] = i;
+    }
   bool any = false;
-  std::vector<std::pair<uint32_t, size_t>> walk{{0, 0}};
+  std::vector<uint32_t> walk{0};  // child: the next one to visit
   std::vector<size_t> mark;
   auto enter = [&](uint32_t i) {
     mark.push_back(undo.size());
@@ -1122,11 +1138,11 @@ bool Builder::decideByDominators() {
   };
   enter(0);
   while (!walk.empty()) {
-    auto &[i, k] = walk.back();
-    if (k < kids[i].size()) {
-      uint32_t c = kids[i][k++];
+    uint32_t i = walk.back();
+    if (uint32_t c = child[i]; c != ~0u) {
+      child[i] = sibling[c];
       enter(c);
-      walk.push_back({c, 0});
+      walk.push_back(c);
       continue;
     }
     for (size_t n = mark.back(); undo.size() > n; undo.pop_back()) facts.erase(undo.back());
@@ -1443,7 +1459,7 @@ void Builder::op(Operation &o) {
           return;
         }
         const Pieces &vs = pieces(s.getValue());
-        auto pt = piecesOf(t);
+        const auto &pt = piecesOf(t);
         for (size_t i = 0; i < vs.size(); i++) store(p, int64_t(pt[i].first), vs[i], sizeOf(pt[i].second), flags);
       })
       .Case<LL::AllocaOp>([&](auto a) {
@@ -1463,7 +1479,7 @@ void Builder::op(Operation &o) {
         Type ct = x.getContainer().getType();
         auto [off, t] = elementAt(ct, x.getPosition());
         const Pieces &src = pieces(x.getContainer());
-        auto pt = piecesOf(ct);
+        const auto &pt = piecesOf(ct);
         uint64_t end = off + sizeOf(t);
         Pieces r;
         for (size_t i = 0; i < pt.size(); i++)
@@ -1477,7 +1493,7 @@ void Builder::op(Operation &o) {
         Type ct = ins.getType();
         auto [off, t] = elementAt(ct, ins.getPosition());
         Pieces r = pieces(ins.getContainer());
-        auto pt = piecesOf(ct);
+        const auto &pt = piecesOf(ct);
         Pieces v = any(ins.getValue());
         uint64_t end = off + sizeOf(t);
         size_t k = 0;
@@ -1604,15 +1620,16 @@ void Builder::gep(LL::GEPOp g) {
   Type et = g.getElemType();
   bool first = true;
   int64_t constOff = 0;
-  for (auto idx : g.getIndices()) {
+  auto dynamic = g.getDynamicIndices().begin();
+  for (int32_t raw : g.getRawConstantIndices()) {
+    bool known = raw != LL::GEPOp::kDynamicIndex;
     uint64_t scale;
     if (first) {
       scale = sizeOf(et);
     } else if (auto s = dyn_cast<LL::LLVMStructType>(et)) {
-      auto ia = llvm::dyn_cast_if_present<IntegerAttr>(idx);
-      if (!ia) unsupported("dynamic struct index");
-      constOff += int64_t(fieldOffset(s, unsigned(ia.getInt())));
-      et = s.getBody()[ia.getInt()];
+      if (!known) unsupported("dynamic struct index");
+      constOff += int64_t(fieldOffset(s, unsigned(raw)));
+      et = s.getBody()[raw];
       continue;
     } else if (auto at = dyn_cast<LL::LLVMArrayType>(et)) {
       scale = sizeOf(at.getElementType());
@@ -1621,11 +1638,11 @@ void Builder::gep(LL::GEPOp g) {
       unsupported("gep into a scalar");
     }
     first = false;
-    if (auto ia = llvm::dyn_cast_if_present<IntegerAttr>(idx)) {
-      constOff += ia.getInt() * int64_t(scale);
+    if (known) {
+      constOff += int64_t(raw) * int64_t(scale);
       continue;
     }
-    Value iv = llvm::cast<Value>(idx);
+    Value iv = *dynamic++;
     unsigned w = intWidth(iv.getType());
     VId i = sextTo(val(iv), w, 64);  // GEP indices are signed
     if (scale == 0) continue;
@@ -1702,6 +1719,28 @@ static bool leafToInline(LL::LLVMFuncOp g) {
   return false;  // no return
 }
 
+// Whether calls to g may be inlined; mg keeps the answer.
+static bool inlinable(ModuleGen &mg, LL::LLVMFuncOp g) {
+  auto [e, fresh] = mg.inlinable.try_emplace(g.getOperation(), false);
+  if (!fresh || !leafToInline(g)) return e->second;
+  // Aggregates in the callee within the piece limit, so the caller cannot
+  // lose MIR because of what it inlines.
+  auto tooBig = [&](Type t) {
+    if (!isAggregate(t)) return false;
+    std::vector<std::pair<uint64_t, Type>> ps;
+    pieceTypes(g.getContext(), t, 0, ps);
+    return ps.size() > maxPieces();
+  };
+  for (Block &b : g.getBody()) {
+    for (BlockArgument a : b.getArguments())
+      if (tooBig(a.getType())) return false;
+    for (Operation &o : b)
+      for (Type t : o.getResultTypes())
+        if (tooBig(t)) return false;
+  }
+  return e->second = true;
+}
+
 bool Builder::inlineCall(LL::CallOp c) {
   if (!inlineOn || c.getNoInline()) return false;
   auto callee = c.getCalleeAttr();
@@ -1710,27 +1749,7 @@ bool Builder::inlineCall(LL::CallOp c) {
   if (it == mg.funcs.end()) return false;
   LL::LLVMFuncOp g = it->second;
   if (g.getOperation() == fn.getOperation()) return false;
-  auto [e, fresh] = inlinable.try_emplace(g.getOperation(), false);
-  if (fresh) {
-    e->second = leafToInline(g);
-    // Aggregates in the callee within the piece limit, so the caller cannot
-    // lose MIR because of what it inlines.
-    auto tooBig = [&](Type t) {
-      if (!isAggregate(t)) return false;
-      std::vector<std::pair<uint64_t, Type>> ps;
-      pieceTypes(ctx, t, 0, ps);
-      return ps.size() > maxPieces();
-    };
-    if (e->second)
-      for (Block &b : g.getBody()) {
-        for (BlockArgument a : b.getArguments())
-          if (tooBig(a.getType())) e->second = false;
-        for (Operation &o : b)
-          for (Type t : o.getResultTypes())
-            if (tooBig(t)) e->second = false;
-      }
-  }
-  if (!e->second) return false;
+  if (!inlinable(mg, g)) return false;
   Block &b = g.getBody().front();
   auto args = c.getArgOperands();
   if (args.size() != b.getNumArguments()) return false;
@@ -2450,6 +2469,8 @@ void Builder::dce() {
 }
 
 } // namespace
+
+bool bodyMayBeInlined(ModuleGen &mg, LL::LLVMFuncOp fn) { return inlineOn && inlinable(mg, fn); }
 
 void build(ModuleGen &mg, LL::LLVMFuncOp fn, Func &f, bool x64) {
   f.fn = fn;

@@ -988,8 +988,7 @@ void Emitter::call(const Inst &in) {
     callSaves(in, true);
     return;
   }
-  std::vector<std::pair<uint64_t, Type>> parts;
-  flatten(op.getResult().getType(), 0, parts);
+  const std::vector<std::pair<uint64_t, Type>> &parts = flatOf(op.getResult().getType()).parts;
   if (parts.size() != c.results.size()) unsupported("mir: result pieces");
   // Results: rax, rdx, rcx; xmm0, xmm1, then st0, st1 (popped through the
   // temporary into xmm13 and xmm14: not result registers, not allocated).
@@ -1027,8 +1026,7 @@ void Emitter::call(const Inst &in) {
 void Emitter::ret(const Inst &in) {
   const RetRec &r = f.rets[in.extra];
   if (!r.pieces.empty()) {
-    std::vector<std::pair<uint64_t, Type>> parts;
-    flatten(fn.getFunctionType().getReturnType(), 0, parts);
+    const std::vector<std::pair<uint64_t, Type>> &parts = flatOf(fn.getFunctionType().getReturnType()).parts;
     if (parts.size() != r.pieces.size()) unsupported("mir: return pieces");
     if (sret) {
       // The result pointer stays in rcx: fr() builds a float constant in r11
@@ -1944,8 +1942,7 @@ void Emitter::hints() {
   std::vector<ArgLoc> pl = assignArgsX64(TypeRange(fn.getFunctionType().getParams()), n, sretFn());
   for (size_t i = 0; i < pl.size() && i < f.params.size(); i++) set(f.params[i], pl[i].reg);
   auto results = [&](Type rt, const std::vector<VId> &vs) {
-    std::vector<std::pair<uint64_t, Type>> parts;
-    flatten(rt, 0, parts);
+    const std::vector<std::pair<uint64_t, Type>> &parts = flatOf(rt).parts;
     unsigned ngp = 0, nfp = 0;
     for (size_t i = 0; i < parts.size() && i < vs.size(); i++) {
       Type t = parts[i].second;

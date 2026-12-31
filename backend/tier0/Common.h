@@ -78,6 +78,13 @@ std::pair<uint64_t, Type> elementAt(Type t, ArrayRef<int64_t> pos);
 // Scalar pieces of a value in memory order, as LLVM splits aggregates for
 // calls and returns: offset and type of each.
 void flatten(Type t, uint64_t base, std::vector<std::pair<uint64_t, Type>> &out);
+// The same, kept with the layouts: the pieces, and how many of them are floats
+// (fp) and how many are not (gp). Needs a LayoutScope, which owns it.
+struct Flat {
+  std::vector<std::pair<uint64_t, Type>> parts;
+  unsigned gp = 0, fp = 0;
+};
+const Flat &flatOf(Type t);
 inline unsigned log2Size(uint64_t n) { return n == 1 ? 0 : n == 2 ? 1 : n == 4 ? 2 : 3; }
 // A scalar constant has no slot: its canonical bits are made where it is used.
 bool scalarConst(Value v, uint64_t &bits);

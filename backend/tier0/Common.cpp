@@ -18,11 +18,14 @@ struct StructLayout {
 struct LayoutCache {
   unsigned scopes = 0;
   llvm::DenseMap<Type, std::unique_ptr<StructLayout>> structs;
+  llvm::DenseMap<Type, std::unique_ptr<Flat>> flat;
 };
 static thread_local LayoutCache layoutCache;
 LayoutScope::LayoutScope() { ++layoutCache.scopes; }
 LayoutScope::~LayoutScope() {
-  if (--layoutCache.scopes == 0) layoutCache.structs.clear();
+  if (--layoutCache.scopes) return;
+  layoutCache.structs.clear();
+  layoutCache.flat.clear();
 }
 
 static std::pair<uint64_t, uint64_t> layoutOf(Type t);
@@ -119,6 +122,15 @@ void flatten(Type t, uint64_t base, std::vector<std::pair<uint64_t, Type>> &out)
   }
   if (sizeOf(t) > 8) unsupported("i128 in a call or aggregate value");  // also rejects unsupported scalars
   out.push_back({base, t});
+}
+
+const Flat &flatOf(Type t) {
+  assert(layoutCache.scopes && "the pieces live in a LayoutScope");
+  if (auto it = layoutCache.flat.find(t); it != layoutCache.flat.end()) return *it->second;
+  auto made = std::make_unique<Flat>();
+  flatten(t, 0, made->parts);
+  for (auto &p : made->parts) (isFloat(p.second) ? made->fp : made->gp)++;
+  return *layoutCache.flat.try_emplace(t, std::move(made)).first->second;
 }
 
 bool scalarConst(Value v, uint64_t &bits) {

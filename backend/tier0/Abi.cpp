@@ -82,10 +82,9 @@ std::vector<ArgLoc> assignArgsX64(TypeRange types, uint64_t &stackSize, bool sre
   std::vector<ArgLoc> out;
   unsigned ngp = sret ? 1 : 0, nfp = 0;
   uint64_t sp = 0;
+  out.reserve(types.size() + 4);
   for (unsigned i = 0; i < types.size(); i++) {
-    std::vector<std::pair<uint64_t, Type>> parts;
-    flatten(types[i], 0, parts);
-    for (auto [off, t] : parts) {
+    for (auto [off, t] : flatOf(types[i]).parts) {
       ArgLoc l{i, off, t, isFloat(t), -1, 0};
       if (l.fp ? nfp < 8 : ngp < 6) {
         l.reg = l.fp ? int(nfp++) : int(gpr[ngp++]);
@@ -104,11 +103,8 @@ std::vector<ArgLoc> assignArgsX64(TypeRange types, uint64_t &stackSize, bool sre
 // (xmm0, xmm1, then the x87 st0, st1), as llc assigns them; more and the
 // result goes through a pointer passed in rdi, returned again in rax.
 bool returnsInMemoryX64(Type t) {
-  std::vector<std::pair<uint64_t, Type>> parts;
-  flatten(t, 0, parts);
-  unsigned ngp = 0, nfp = 0;
-  for (auto &p : parts) (isFloat(p.second) ? nfp : ngp)++;
-  return ngp > 3 || nfp > 4;
+  const Flat &f = flatOf(t);
+  return f.gp > 3 || f.fp > 4;
 }
 
 const unsigned retGpr[3] = {X::RAX, X::RDX, X::RCX};

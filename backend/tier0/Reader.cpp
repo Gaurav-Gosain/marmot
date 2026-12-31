@@ -22,6 +22,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <thread>
 
 using namespace mlir;
@@ -141,11 +142,39 @@ private:
     return b.insert(
         Operation::create(unknownLoc, nameOf<OpT>(), types, operands, attrs ? attrs : noAttrs, op, succs, regions));
   }
-  llvm::DenseMap<StringRef, FlatSymbolRefAttr> symRefs;
+  struct SymRef {
+    FlatSymbolRefAttr attr;
+    unsigned body = 0;  // the last function that used it
+  };
+  llvm::DenseMap<StringRef, SymRef> symRefs;
   FlatSymbolRefAttr symRef(StringRef name) {
-    FlatSymbolRefAttr &a = symRefs[name];
-    if (!a) a = FlatSymbolRefAttr::get(ctx, name);
-    return a;
+    SymRef &s = symRefs[name];
+    if (!s.attr) s.attr = FlatSymbolRefAttr::get(ctx, name);
+    if (s.body != body) {
+      s.body = body;
+      symbols.push_back(s.attr.getAttr());
+    }
+    return s.attr;
+  }
+  // For Lean::refs: the function being read, and the symbols its operations
+  // name, unless an operation may name one in another way (otherRefs).
+  unsigned body = 0;
+  std::vector<StringAttr> symbols;
+  bool otherRefs = false;
+  // Reads the body of fn and lists its symbols and wide values.
+  void funcBody(LL::LLVMFuncOp fn, ArrayRef<std::pair<StringRef, Type>> args, ArrayRef<Location> argLocs) {
+    ++body;
+    otherRefs = false;
+    size_t from = symbols.size();
+    region(fn.getBody(), args, argLocs);
+    if (!otherRefs) refs.push_back({fn, {uint32_t(from), uint32_t(symbols.size())}});
+  }
+  std::vector<std::pair<Operation *, std::pair<uint32_t, uint32_t>>> refs;
+  // Moves the lists of r (this reader or one of its threads) into lean.
+  void giveRefs(Reader &r) {
+    uint32_t base = uint32_t(lean->symbols.size());
+    lean->symbols.insert(lean->symbols.end(), r.symbols.begin(), r.symbols.end());
+    for (auto &[f, range] : r.refs) lean->refs[f] = {base + range.first, base + range.second};
   }
   llvm::DenseMap<Type, TypeAttr> typeAttrs;
   TypeAttr typeAttr(Type t) {
@@ -768,6 +797,7 @@ OwningOpRef<ModuleOp> Reader::run() {
     if (inlineLoc && !aliases) fail("location of the front end without an alias");
     lean->frontendLocs = aliases;
     lean->goOps = goOps;
+    giveRefs(*this);
     lean->read = true;
   }
   skipSpace();
@@ -882,7 +912,7 @@ void Reader::func(ModuleOp m, Location at) {
       skipBody(bd);
       bodies.push_back(std::move(bd));
     } else {
-      region(fn.getBody(), args, argLocs);
+      funcBody(fn, args, argLocs);
     }
     if (wide && lean) lean->wide.push_back(fn);
   } else if (named) {
@@ -1604,6 +1634,7 @@ Operation *Reader::genericOp(SmallVectorImpl<StringRef> &results, const char *at
   Operation *op = Operation::create(st);
   if (!op) fail("generic operation");
   if (!name.starts_with("llvm.")) goOps = true;
+  otherRefs = true;
   b.insert(op);
   return op;
 }
@@ -1668,6 +1699,7 @@ void Reader::readBodies() {
   if (!threaded) ctx->enableMultithreading();
   std::vector<std::string> errs(ranges.size());
   std::atomic<bool> inlineSeen{false}, goSeen{false};
+  std::mutex refsMu;
   {
     std::vector<std::thread> ts;
     for (size_t k = 0; k < ranges.size(); k++)
@@ -1685,7 +1717,7 @@ void Reader::readBodies() {
             sub.line = bd.line;
             sub.lineStart = bd.lineStart;
             sub.wide = bd.wide;
-            sub.region(bd.fn.getBody(), bd.args, bd.argLocs);
+            sub.funcBody(bd.fn, bd.args, bd.argLocs);
             bd.wide = sub.wide;
           }
         } catch (const Fail &f) {
@@ -1693,6 +1725,10 @@ void Reader::readBodies() {
         }
         if (lean && sub.inlineLoc) inlineSeen = true;
         if (sub.goOps) goSeen = true;
+        if (lean) {
+          std::lock_guard<std::mutex> l(refsMu);
+          giveRefs(sub);
+        }
       });
     for (std::thread &t : ts) t.join();
   }

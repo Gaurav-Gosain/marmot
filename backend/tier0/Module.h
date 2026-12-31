@@ -5,6 +5,7 @@
 
 #include "Common.h"
 #include "MachO.h"
+#include "Reader.h"
 #include "Tier0.h"
 
 #include "mlir/IR/BuiltinOps.h"
@@ -42,6 +43,9 @@ public:
   // Value types seen and known to tier0 (checkFunction).
   llvm::DenseSet<Type> knownTypes;
   void checkFunction(LL::LLVMFuncOp fn);
+  // For MIR: the pieces of a type, and whether a function may be inlined.
+  llvm::DenseMap<Type, std::unique_ptr<std::vector<std::pair<uint64_t, Type>>>> pieces;
+  llvm::DenseMap<Operation *, bool> inlinable;
   // Whether argument i of call (or the result of fn) is llvm.signext: the
   // caller (callee) extends the narrow integer to 64 bits by its sign.
   // Tier0 keeps narrow integers zero extended, which covers llvm.zeroext.
@@ -77,7 +81,7 @@ public:
   };
   std::vector<Lines> lines;
   // Initializers that are still go.init text (Reader.h), or null.
-  llvm::DenseMap<Operation *, StringRef> *inits = nullptr;
+  InitTexts *inits = nullptr;
   std::optional<StringRef> initText(Operation *g) const {
     if (inits)
       if (auto it = inits->find(g); it != inits->end()) return it->second;

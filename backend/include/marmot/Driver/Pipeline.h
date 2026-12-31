@@ -3,16 +3,12 @@
 #define MARMOT_DRIVER_PIPELINE_H
 
 #include "marmot/Loops/Loops.h"
-#include "llvm/ADT/DenseMap.h"
 #include "llvm/Support/MemoryBuffer.h"
 
 #include <map>
 #include <memory>
 #include <string>
 
-namespace mlir {
-class Operation;
-}
 namespace llvm {
 class LLVMContext;
 class Module;
@@ -22,6 +18,9 @@ class raw_ostream;
 
 namespace marmot {
 
+namespace tier0 {
+struct Lean;
+}
 struct RuntimeLib;
 class LazyRuntimeLib;
 
@@ -158,8 +157,8 @@ std::map<std::string, unsigned> readerGaveUp();
 bool verifyParsed(ParsedModule &pm, const std::string &input, llvm::raw_ostream &errs);
 // The module operation, as an opaque pointer for passes (mlir::ModuleOp).
 void *parsedModuleOp(ParsedModule &pm);
-// The initializers of a tier0 batch's module that are still text (Reader.h).
-llvm::DenseMap<mlir::Operation *, llvm::StringRef> &parsedInitTexts(ParsedModule &pm);
+// What the tier0 reader kept beside the module of a tier0 batch (Reader.h).
+tier0::Lean &parsedLean(ParsedModule &pm);
 // Makes a module read for tier0 complete for LLVM: the initializers that are
 // still text, and the debug scopes. Before translateLowered, for a module or
 // the functions of one that tier0 leaves to LLVM.

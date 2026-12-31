@@ -6,6 +6,7 @@
 #ifndef MARMOT_TIER0_READER_H
 #define MARMOT_TIER0_READER_H
 
+#include "mlir/IR/BuiltinAttributes.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/OwningOpRef.h"
 #include "llvm/ADT/DenseMap.h"
@@ -33,6 +34,10 @@ struct Lean {
   // The functions with a parameter or a value of 256 bytes or more, the only
   // ones AggregateCopies has work in.
   std::vector<mlir::Operation *> wide;
+  // The symbols the operations of a function name, for functions in which only
+  // calls and addressof do: a range of symbols each.
+  llvm::DenseMap<mlir::Operation *, std::pair<uint32_t, uint32_t>> refs;
+  std::vector<mlir::StringAttr> symbols;
 };
 
 // The module in text (whose buffer name is name, used for the locations of

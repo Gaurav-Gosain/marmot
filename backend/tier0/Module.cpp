@@ -345,21 +345,33 @@ static bool knownValueType(Type t) {
 }
 
 void ModuleGen::checkFunction(LL::LLVMFuncOp fn) {
+  Type last;
   auto check = [&](Type t) {
-    if (knownTypes.contains(t)) return;
+    if (t == last || knownTypes.contains(t)) return;
+    last = t;
     if (!knownValueType(t)) unsupported("unexpected value type");
     knownTypes.insert(t);
   };
+  auto matches = [](LL::CallOp call, LL::LLVMFunctionType f) {
+    if (call.getVarCalleeType() || f.isVarArg()) return f == call.getCalleeFunctionType();
+    auto args = call.getArgOperands();
+    ArrayRef<Type> params = f.getParams();
+    if (args.size() != params.size()) return false;
+    for (size_t i = 0; i < params.size(); i++)
+      if (args[unsigned(i)].getType() != params[i]) return false;
+    return call.getNumResults() ? call.getResult().getType() == f.getReturnType()
+                                : isa<LL::LLVMVoidType>(f.getReturnType());
+  };
+  // An operand is a result or a block argument, so each is checked there.
   walkOps(fn, [&](Operation *op) {
     for (Type t : op->getResultTypes()) check(t);
-    for (Value v : op->getOperands()) check(v.getType());
     for (Region &rg : op->getRegions())
       for (Block &b : rg)
         for (BlockArgument a : b.getArguments()) check(a.getType());
     if (auto call = dyn_cast<LL::CallOp>(op)) {
       if (auto callee = call.getCalleeAttr()) {
         auto it = funcs.find(callee.getAttr());
-        if (it == funcs.end() || it->second.getFunctionType() != call.getCalleeFunctionType())
+        if (it == funcs.end() || !matches(call, it->second.getFunctionType()))
           unsupported("call that does not match its callee");
       }
     }
@@ -453,7 +465,15 @@ void ModuleGen::emitFunctions(std::vector<std::string> &fallback, std::vector<st
   unsigned n = threads;
   if (n > fns.size() / 8) n = unsigned(fns.size() / 8);
   if (n <= 1 || total < 20000) {
-    for (LL::LLVMFuncOp f : fns) one(*this, f, fallback, reasons, stats);
+    for (LL::LLVMFuncOp f : fns) {
+      size_t before = fallback.size();
+      one(*this, f, fallback, reasons, stats);
+      if (fallback.size() != before || mir::bodyMayBeInlined(*this, f)) continue;
+      // Nothing reads the body again. Freed now, while it is in the cache;
+      // the blocks stay, as an empty body would make it a declaration.
+      f.getBody().dropAllReferences();
+      for (Block &b : f.getBody()) b.getOperations().clear();
+    }
     return;
   }
   struct Part {
@@ -534,8 +554,10 @@ template <typename Fn> static void initNames(StringRef s, Fn fn) {
 // Removes discardable definitions (linkonce, linkonce_odr, internal,
 // private) that no other definition reaches, as LLVM does: unused method
 // value thunks, for example, may refer to functions nothing defines.
-// inits: the initializers that are still go.init text, as in ModuleGen.
-static void dropUnused(ModuleOp module, llvm::DenseMap<Operation *, StringRef> *inits) {
+// lean: what the reader kept: the initializers that are still go.init text,
+// and the symbols the operations of a function name.
+static void dropUnused(ModuleOp module, Lean *lean) {
+  InitTexts *inits = lean ? &lean->inits : nullptr;
   auto discardable = [](LL::Linkage l) {
     return l == LL::Linkage::Linkonce || l == LL::Linkage::LinkonceODR || l == LL::Linkage::Internal ||
            l == LL::Linkage::Private || l == LL::Linkage::AvailableExternally;
@@ -579,7 +601,7 @@ static void dropUnused(ModuleOp module, llvm::DenseMap<Operation *, StringRef> *
         work.push_back(it->second);
       }
     };
-    walkOps(op, [&](Operation *inner) {
+    auto visit = [&](Operation *inner) {
       // The operations of function bodies and initializers: calls and
       // addressof name symbols, the others name none. Anything else gets
       // the general walk over its attributes (slow: it visits every type).
@@ -619,7 +641,15 @@ static void dropUnused(ModuleOp module, llvm::DenseMap<Operation *, StringRef> *
       }
       for (NamedAttribute a : inner->getAttrs())
         a.getValue().walk([&](FlatSymbolRefAttr r) { mark(r.getAttr()); });  // walk-ok: mark never throws
-    });
+    };
+    if (lean)
+      if (auto it = lean->refs.find(op); it != lean->refs.end()) {
+        visit(op);
+        auto [from, to] = it->second;
+        for (uint32_t i = from; i < to; i++) mark(lean->symbols[i]);
+        continue;
+      }
+    walkOps(op, visit);
   }
   std::vector<Operation *> dead;
   for (auto &[name, op] : syms)
@@ -787,13 +817,14 @@ bool ModuleGen::run(std::string &fragment, std::vector<std::string> &fallback,
 // The stub takes the slot in the first argument register and preserves every
 // register; tier0 treats it as an ordinary call, which is safe, and the call
 // sits in a block of its own as the cold path did before.
-static void lowerCards(ModuleOp module, bool x64) {
-  if (!module.lookupSymbol("marmot.card")) return;
+// Whether it changed the module.
+static bool lowerCards(ModuleOp module, bool x64) {
+  if (!module.lookupSymbol("marmot.card")) return false;
   std::vector<LL::CallOp> cards;
   walkOf<LL::CallOp>(module, [&](LL::CallOp c) {
     if (auto callee = c.getCallee(); callee && *callee == "marmot.card" && c.getNumOperands() == 2) cards.push_back(c);
   });
-  if (cards.empty()) return;
+  if (cards.empty()) return false;
   OpBuilder b(module.getContext());
   StringRef stub = x64 ? "rt_card_rdi" : "rt_card_x0";
   auto ptr = LL::LLVMPointerType::get(module.getContext());
@@ -819,6 +850,7 @@ static void lowerCards(ModuleOp module, bool x64) {
   }
   if (Operation *d = module.lookupSymbol("marmot.card"))
     if (auto f = dyn_cast<LL::LLVMFuncOp>(d); f && f.isExternal()) f.erase();
+  return true;
 }
 
 // The suffix that makes this module's local
@@ -864,11 +896,13 @@ static std::string stableUnit(ModuleOp module, const std::string &unit,
 
 bool emit(ModuleOp module, const std::string &unit, const std::string &outObject, std::string &fragment,
           std::vector<std::string> &fallback, std::vector<std::string> &reasons, Stats &stats,
-          std::string &err, Target target, unsigned threads, llvm::DenseMap<Operation *, StringRef> *inits) {
+          std::string &err, Target target, unsigned threads, Lean *lean) {
   LayoutScope layouts;
   bool x64 = target == Target::X64Elf;
-  lowerCards(module, x64);
-  dropUnused(module, inits);
+  InitTexts *inits = lean ? &lean->inits : nullptr;
+  if (lowerCards(module, x64) && lean) lean->refs.clear();
+  dropUnused(module, lean);
+  if (lean) lean->refs.clear();
   elfNames = x64;
   ModuleGen mg(module, stableUnit(module, unit, inits), x64);
   mg.inits = inits;

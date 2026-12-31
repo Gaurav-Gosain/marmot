@@ -185,6 +185,8 @@ struct Func {
 // anything it does not cover (the function then takes the older path).
 // x64 selects the target's rule for results returned in memory.
 void build(ModuleGen &mg, LL::LLVMFuncOp fn, Func &f, bool x64);
+// Whether build of another function may read the body of fn.
+bool bodyMayBeInlined(ModuleGen &mg, LL::LLVMFuncOp fn);
 
 // Text form, for tests and debugging (TIER0_MIR_DUMP).
 std::string print(const Func &f);
