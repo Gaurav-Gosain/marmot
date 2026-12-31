@@ -67,6 +67,11 @@ var edits = []struct {
 func TestEdits(t *testing.T) {
 	bin, repo := marmotBin(t)
 	root := privateRoot(t, repo)
+	// The first build writes the merged GOROOT.
+	warm := t.TempDir()
+	copyTree(t, "testdata/prog", warm)
+	builder{t: t, bin: bin, root: root, dir: warm}.buildRun()
+	age(t, root)
 	for _, e := range edits {
 		t.Run(e.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -83,6 +88,7 @@ func TestEdits(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				defer age(t, file)
 				defer os.WriteFile(file, orig, 0o644)
 			case e.file != "":
 				file = filepath.Join(dir, e.file)
@@ -91,6 +97,9 @@ func TestEdits(t *testing.T) {
 			if e.name == "helper" {
 				// The helper's signature changes with its call.
 				replace(t, filepath.Join(dir, "a", "a.go"), "func grow(n int) int { return n }", "func grow(n, m int) int { return n + m - 1 }")
+			}
+			if strings.HasPrefix(e.file, "lib/") {
+				age(t, file)
 			}
 			incr := b.buildRun()
 			if incr != e.want {
@@ -209,6 +218,23 @@ func copyTree(t *testing.T, from, to string) {
 			return err
 		}
 		return os.WriteFile(dst, data, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// age moves the times of the files under path an hour back. A new library
+// file signs by its contents too (racyWindow in internal/loader), so a clean
+// build that runs a little later has another key for it.
+func age(t *testing.T, path string) {
+	t.Helper()
+	err := filepath.Walk(path, func(p string, info os.FileInfo, err error) error {
+		if err != nil || !info.Mode().IsRegular() {
+			return err
+		}
+		old := info.ModTime().Add(-time.Hour)
+		return os.Chtimes(p, old, old)
 	})
 	if err != nil {
 		t.Fatal(err)

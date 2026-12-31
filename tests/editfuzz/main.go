@@ -25,6 +25,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -141,6 +142,11 @@ func (f *fuzzer) runProgram(src string) (checked, failed int) {
 	main := filepath.Join(f.prog, src)
 	f.listPackages(main)
 	fmt.Printf("== %s: %d editable packages\n", src, len(f.pkgs))
+	// The first build writes the merged GOROOT, whose files are then new.
+	if _, err := f.buildRun(main, filepath.Join(f.dir, "inc.exe")); err != nil {
+		fatal(fmt.Errorf("build before any edit: %v", err))
+	}
+	os.RemoveAll(filepath.Join(f.root, "build", "cache"))
 	if res := f.compare(main, "before any edit"); res != "" {
 		fmt.Printf("FAIL before any edit: %s\n", res)
 		return 1, 1
@@ -256,6 +262,7 @@ func (f *fuzzer) check(main, desc string) {
 func (f *fuzzer) compare(main, _ string) string {
 	cache := filepath.Join(f.root, "build", "cache")
 	incr := filepath.Join(f.root, "build", "cache.incr")
+	f.age()
 	incOut, incErr := f.buildRun(main, filepath.Join(f.dir, "inc.exe"))
 	os.RemoveAll(incr)
 	if err := os.Rename(cache, incr); err != nil {
@@ -292,6 +299,37 @@ func (f *fuzzer) compare(main, _ string) string {
 		}
 	}
 	return ""
+}
+
+// age moves the times of the library files written just now ten minutes
+// back. The loader signs such a file by its contents too when it changed
+// less than two seconds ago, so the clean build, which runs later, had other
+// keys than the incremental one. The files of the program keep their times:
+// they sign by their contents alone.
+func (f *fuzzer) age() {
+	cache := filepath.Join(f.root, "build", "cache")
+	for _, dir := range []string{f.root, *flGoroot} {
+		if dir == "" {
+			continue
+		}
+		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if path == cache {
+				return filepath.SkipDir
+			}
+			if err != nil {
+				return err
+			}
+			st, err := d.Info()
+			if err != nil || !st.Mode().IsRegular() || time.Since(st.ModTime()) > time.Minute {
+				return err
+			}
+			old := st.ModTime().Add(-10 * time.Minute)
+			return os.Chtimes(path, old, old)
+		})
+		if err != nil {
+			fatal(err)
+		}
+	}
 }
 
 // buildRun builds the program and returns what running it shows, or the
