@@ -40,9 +40,9 @@ var allocCalls = []allocCall{
 	// mallocgc returns as zerobase before rt_alloc.
 	{"iface.go", "convT", "mallocgc", "t.size, t", "", "one element"},
 	{"map.go", "newElem", "mallocgc", "m.elem.size, m.elem", "", "one element"},
-	{"map.go", "zeroFor", "mallocgc", "t.size, t", "", "one element"},
+	{"map.go", "newZero", "mallocgc", "t.size, t", "", "one element"},
 	{"map_dir.go", "newElem", "mallocgc", "m.elem.size, m.elem", "", "one element"},
-	{"map_dir.go", "zeroFor", "mallocgc", "t.size, t", "", "one element"},
+	{"map_dir.go", "newZero", "mallocgc", "t.size, t", "", "one element"},
 	{"proc.go", "newobject", "mallocgc", "t.size, t", "", "one element"},
 	{"proc.go", "newarray", "mallocgc", "t.size, t", "", "one element"},
 	{"proc.go", "newarray", "mallocgc", "mem, t", "mem, overflow := mulUintptr(t.size, uintptr(n))", "n elements, n >= 0"},
