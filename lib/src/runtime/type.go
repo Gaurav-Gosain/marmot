@@ -71,7 +71,7 @@ const (
 )
 
 // _type is the common header of every type descriptor. 56 bytes on 64 bit
-// targets (the last word holds kind, align, fieldAlign, tflag and padding).
+// targets (the last word holds kind, align, fieldAlign, tflag and strHash).
 type _type struct {
 	// size is the size of a value in bytes (Go's unsafe.Sizeof).
 	size uintptr
@@ -102,6 +102,9 @@ type _type struct {
 	fieldAlign uint8
 	// tflag is a set of tflag bits.
 	tflag uint8
+	// strHash is the hash of str that reflect's type index uses. 0 in the
+	// descriptors that reflect builds.
+	strHash uint32
 }
 
 // uncommontype carries the name parts and the method set of a type.

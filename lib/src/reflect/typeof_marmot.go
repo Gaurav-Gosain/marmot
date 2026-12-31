@@ -73,8 +73,9 @@ var (
 	tlSlots       []uint32
 )
 
-// strHash reads eight bytes at a time: the index hashes the type string of
-// every descriptor at the first use, some 20000 in a large program.
+// strHash is the hash of a type string. The compiler writes the same one
+// into each descriptor (typeStringHash in internal/codegen/typedesc.go), so
+// the index reads no string of the 30000 types of a large program.
 func strHash(s string) uint32 {
 	const k = 0x9e3779b97f4a7c15
 	h := uint64(len(s)) * k
@@ -107,38 +108,24 @@ func typelinksBuild() {
 		return
 	}
 	tlTypes = unsafe.Slice((**rtabi.Type)(p), n)
-	slots := make([]uint32, 1024)
-	used := 0
-	insert := func(slots []uint32, i int) bool {
-		t := tlTypes[i]
-		mask := uint32(len(slots) - 1)
-		for k := strHash(t.Str) & mask; ; k = (k + 1) & mask {
-			j := slots[k]
-			if j == 0 {
-				slots[k] = uint32(i + 1)
-				return true
-			}
-			if tlTypes[j-1] == t {
-				return false // already indexed
-			}
-		}
+	size := 1024
+	for size < 2*n {
+		size *= 2
 	}
+	slots := make([]uint32, size)
+	mask := uint32(size - 1)
+types:
 	for i, t := range tlTypes {
 		if t == nil {
 			continue
 		}
-		if (used+1)*2 > len(slots) {
-			bigger := make([]uint32, len(slots)*2)
-			for _, j := range slots {
-				if j != 0 {
-					insert(bigger, int(j-1))
-				}
+		k := t.StrHash & mask
+		for ; slots[k] != 0; k = (k + 1) & mask {
+			if tlTypes[slots[k]-1] == t {
+				continue types
 			}
-			slots = bigger
 		}
-		if insert(slots, i) {
-			used++
-		}
+		slots[k] = uint32(i + 1)
 	}
 	tlSlots = slots
 }
@@ -151,12 +138,13 @@ func typelinksFind(s string, ok func(*rtabi.Type) bool) *rtabi.Type {
 		return nil
 	}
 	mask := uint32(len(tlSlots) - 1)
-	for k := strHash(s) & mask; ; k = (k + 1) & mask {
+	h := strHash(s)
+	for k := h & mask; ; k = (k + 1) & mask {
 		j := tlSlots[k]
 		if j == 0 {
 			return nil
 		}
-		if t := tlTypes[j-1]; t.Str == s && ok(t) {
+		if t := tlTypes[j-1]; t.StrHash == h && t.Str == s && ok(t) {
 			return t
 		}
 	}

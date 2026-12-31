@@ -1,6 +1,7 @@
 package codegen
 
 import (
+	"encoding/binary"
 	"fmt"
 	"go/token"
 	"go/types"
@@ -55,7 +56,28 @@ const (
 // conservatively (gcdata nil).
 const maxBitmapWords = 4096
 
-var tHeader = mlir.Struct(mlir.I64, mlir.I64, mlir.Ptr, tString, mlir.Ptr, mlir.I8, mlir.I8, mlir.I8, mlir.I8)
+var tHeader = mlir.Struct(mlir.I64, mlir.I64, mlir.Ptr, tString, mlir.Ptr, mlir.I8, mlir.I8, mlir.I8, mlir.I8, mlir.I32)
+
+// typeStringHash is strHash of lib/src/reflect/typeof_marmot.go: reflect finds a descriptor by the
+// hash of its string without reading the strings of the others.
+func typeStringHash(s string) uint32 {
+	const k = 0x9e3779b97f4a7c15
+	h := uint64(len(s)) * k
+	if len(s) < 8 {
+		for i := range len(s) {
+			h = (h ^ uint64(s[i])) * k
+			h ^= h >> 32
+		}
+		return uint32(h)
+	}
+	b := []byte(s)
+	for i := 0; i < len(s)-8; i += 8 {
+		h = (h ^ binary.LittleEndian.Uint64(b[i:])) * k
+		h ^= h >> 32
+	}
+	h = (h ^ binary.LittleEndian.Uint64(b[len(s)-8:])) * k
+	return uint32(h ^ h>>32)
+}
 
 // typeSym returns the canonical descriptor symbol for t.
 func (p *Program) typeSym(t types.Type) string {
@@ -280,9 +302,10 @@ func (m *moduleGen) emitTypeDesc(sym string, t types.Type) {
 	if u := m.uncommon(sym, t); u != "" {
 		uncommon = cAddr(u)
 	}
+	str := m.p.runtimeTypeString(t)
 	header := cAgg(tHeader,
-		cI64(size), cI64(ptrdata), gcdata, m.cString(m.p.runtimeTypeString(t)), uncommon,
-		cInt(kindOf(t), mlir.I8), cInt(align, mlir.I8), cInt(align, mlir.I8), cInt(tflag, mlir.I8))
+		cI64(size), cI64(ptrdata), gcdata, m.cString(str), uncommon,
+		cInt(kindOf(t), mlir.I8), cInt(align, mlir.I8), cInt(align, mlir.I8), cInt(tflag, mlir.I8), cInt(int64(int32(typeStringHash(str))), mlir.I32))
 
 	var desc cv
 	switch u := t.Underlying().(type) {

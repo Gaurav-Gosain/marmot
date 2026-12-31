@@ -58,6 +58,7 @@ type Type struct {
 	Align_     uint8
 	FieldAlign uint8
 	TFlag      uint8
+	StrHash    uint32
 }
 
 // UncommonType is runtime.uncommontype.
