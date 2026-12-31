@@ -44,10 +44,12 @@ RT_DATA int32_t gc_percent = 100;
 RT_DATA int64_t rt_gcstress;
 RT_DATA static _Atomic int64_t gcstress_count;
 
-// holds_rtmutex: this M holds or waits for an rt_mutex (lock.c).
-INLINE bool holds_rtmutex(void) {
+// cannot_stop: a stop of the world waits for this M. It holds or waits for an rt_mutex (lock.c), or
+// it is pinned (procPin). Such an M never starts or waits for a cycle: the two would wait for each
+// other.
+INLINE bool cannot_stop(void) {
   rt_m *m = getm();
-  return m && m->rtlocks > 0;
+  return m && (m->rtlocks > 0 || m->locks > 0);
 }
 
 RT_ROOT static mspan empty_span;  // alloc_cache 0: always takes the slow path
@@ -832,8 +834,8 @@ static void *alloc_slow(uintptr_t size, uint32_t kind, const uint8_t *ptrmap, ui
     kind = RT_ALLOC_CONSERVATIVE;
   rt_safepoint();
   if (UNLIKELY(rt_gcstress) &&
-      (atomic_fetch_add(&gcstress_count, 1) + 1) % rt_gcstress == 0 && !holds_rtmutex())
-    gc_collect(true);  // not under an rt_mutex: the stop would wait for its waiters (lock.c)
+      (atomic_fetch_add(&gcstress_count, 1) + 1) % rt_gcstress == 0 && !cannot_stop())
+    gc_collect(true);
   void *p;
   if (size > MAX_SMALL) {
     p = alloc_large(size, kind, ptrmap, elemsize, zero);
