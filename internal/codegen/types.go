@@ -19,6 +19,7 @@ type typeMapper struct {
 	sizes types.Sizes
 	val   map[types.Type]string
 	mem   map[types.Type]string
+	refs  map[*byte]typeRef // references to large types, by their text (typeRef)
 }
 
 func newTypeMapper(sizes types.Sizes) *typeMapper {

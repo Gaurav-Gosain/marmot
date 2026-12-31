@@ -109,8 +109,15 @@ func (f *funcGen) computeSinks() {
 		if i := ssadefer.Exit(b); i >= 0 {
 			instrs = instrs[:i]
 		}
+		load := func(i ssa.Instruction) bool {
+			l, ok := i.(*ssa.UnOp)
+			return ok && l.Op == token.MUL && !f.volatile[l.X]
+		}
+		if !slices.ContainsFunc(instrs, load) {
+			continue
+		}
 		exprOf := map[ssa.Value]ast.Expr{}
-		pos := map[ssa.Instruction]int{}
+		pos := make(map[ssa.Instruction]int, len(instrs))
 		for i, instr := range instrs {
 			pos[instr] = i
 			if d, ok := instr.(*ssa.DebugRef); ok {

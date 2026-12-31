@@ -123,18 +123,28 @@ func volatileAllocs(fn *ssa.Function, stackOK map[ssa.Value]bool) map[ssa.Value]
 
 // inLoop reports whether block b is part of a cycle.
 func inLoop(b *ssa.BasicBlock) bool {
-	seen := map[*ssa.BasicBlock]bool{}
-	stack := append([]*ssa.BasicBlock(nil), b.Succs...)
+	if len(b.Succs) == 0 || len(b.Preds) == 0 {
+		return false
+	}
+	var (
+		seenBuf  [256]bool
+		stackBuf [64]*ssa.BasicBlock
+	)
+	seen := seenBuf[:]
+	if n := len(b.Parent().Blocks); n > len(seen) {
+		seen = make([]bool, n)
+	}
+	stack := append(stackBuf[:0], b.Succs...)
 	for len(stack) > 0 {
 		x := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		if x == b {
 			return true
 		}
-		if seen[x] {
+		if seen[x.Index] {
 			continue
 		}
-		seen[x] = true
+		seen[x.Index] = true
 		stack = append(stack, x.Succs...)
 	}
 	return false

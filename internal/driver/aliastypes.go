@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -153,8 +154,9 @@ func writeAliasSegs(w io.Writer, segs [][]byte) error {
 		segs = segs[1:]
 	}
 	t := newSegText(segs)
+	minAliasUses := 4
 	if os.Getenv("MARMOT_NO_TYPEALIAS") != "" {
-		return t.writeRange(w, 0, t.n)
+		minAliasUses = math.MaxInt
 	}
 	type span struct {
 		start   int
@@ -163,6 +165,9 @@ func writeAliasSegs(w io.Writer, segs [][]byte) error {
 	var spans []span
 	ids := map[string]int32{} // the types, numbered as they come
 	var uses []int            // by id
+	// A reference to a large type (codegen.BigType) stands for its text.
+	refs := map[string]int32{} // the ids of the references met
+	var full []string          // the text of a referenced type by id, or ""
 	inString := false
 	// i is an absolute offset, so an escape or a type can skip bytes at the
 	// start of the next piece without a cursor lookup. The text holds long
@@ -207,26 +212,43 @@ func writeAliasSegs(w io.Writer, segs [][]byte) error {
 				continue
 			}
 			ty := t.slice(i, e)
-			id, seen := ids[string(ty)]
+			id, seen := int32(0), false
+			if len(ty) == codegen.BigTypeRef {
+				id, seen = refs[string(ty)]
+			}
 			if !seen {
-				id = int32(len(uses))
-				ids[string(ty)] = id
-				uses = append(uses, 0)
+				big, isRef := codegen.BigType(ty)
+				if isRef {
+					id, seen = ids[big]
+				} else {
+					id, seen = ids[string(ty)]
+				}
+				if !seen {
+					id = int32(len(uses))
+					if !isRef {
+						big = string(ty)
+					}
+					ids[big] = id
+					uses = append(uses, 0)
+				}
+				if isRef {
+					refs[string(ty)] = id
+					for len(full) <= int(id) {
+						full = append(full, "")
+					}
+					full[id] = big
+				}
 			}
 			uses[id]++
 			spans = append(spans, span{i, int32(e - i), id})
 			i = e
 		}
 	}
-	const minAliasUses = 4
 	var types []string
 	for ty, id := range ids {
 		if uses[id] >= minAliasUses {
 			types = append(types, ty)
 		}
-	}
-	if len(types) == 0 {
-		return t.writeRange(w, 0, t.n)
 	}
 	sort.Strings(types)
 	names := make([]string, len(uses)) // the alias of a type by id, or ""
@@ -239,7 +261,11 @@ func writeAliasSegs(w io.Writer, segs [][]byte) error {
 	}
 	last := 0
 	for _, s := range spans {
-		if name := names[s.id]; name != "" {
+		name := names[s.id]
+		if name == "" && int(s.len) == codegen.BigTypeRef && int(s.id) < len(full) {
+			name = full[s.id]
+		}
+		if name != "" {
 			if err := t.writeRange(w, last, s.start); err != nil {
 				return err
 			}

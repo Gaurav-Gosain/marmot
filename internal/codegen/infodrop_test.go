@@ -14,7 +14,7 @@ import (
 // infoDropSrcs: a package with the two syntax-level facts that code
 // generation reads from the type checker's records: a float product under
 // an explicit conversion (not fused on arm64) next to one that is fused.
-var infoDropSrcs = []struct{ path, src string }{
+var infoDropSrcs = []testSrc{
 	{"runtime", "package runtime\n"},
 	{"a", `package a
 
@@ -24,7 +24,15 @@ func Rounded(a, x, y float64) float64 { return a + float64(x*y) }
 `},
 }
 
+type testSrc struct{ path, src string }
+
 func buildInfoDropProg(t *testing.T) (*ssa.Program, []*ssa.Package, map[*types.Package][]*ast.File, map[*types.Package]*types.Info) {
+	t.Helper()
+	return buildTestProg(t, infoDropSrcs)
+}
+
+// buildTestProg type checks and builds packages of one file each, in order.
+func buildTestProg(t *testing.T, srcs []testSrc) (*ssa.Program, []*ssa.Package, map[*types.Package][]*ast.File, map[*types.Package]*types.Info) {
 	t.Helper()
 	fset := token.NewFileSet()
 	prog := ssa.NewProgram(fset, loaderMode)
@@ -32,7 +40,7 @@ func buildInfoDropProg(t *testing.T) (*ssa.Program, []*ssa.Package, map[*types.P
 	files := map[*types.Package][]*ast.File{}
 	infos := map[*types.Package]*types.Info{}
 	var pkgs []*ssa.Package
-	for _, s := range infoDropSrcs {
+	for _, s := range srcs {
 		f, err := parser.ParseFile(fset, s.path+".go", s.src, parser.ParseComments)
 		if err != nil {
 			t.Fatal(err)

@@ -24,7 +24,8 @@ func (m *moduleGen) newAdapterGen() *funcGen {
 }
 
 func (f *funcGen) finishAdapter(head string) string {
-	var out textBuf
+	var out strings.Builder
+	out.Grow(len(head) + f.pro.Len() + f.body.Len() + f.cold.Len() + len("  }\n"))
 	out.WriteString(head)
 	f.flushBufs(&out)
 	out.WriteString("  }\n")

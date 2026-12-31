@@ -654,12 +654,12 @@ func (f *funcGen) gep(base, st string, idx ...int) string {
 	for _, i := range idx {
 		s = append(s, fmt.Sprint(i))
 	}
-	return f.derived(base, f.op("llvm.getelementptr inbounds %s[%s] : (%s) -> %s, %s", base, strings.Join(s, ", "), f.pty(base), f.pty(base), st))
+	return f.derived(base, f.op("llvm.getelementptr inbounds %s[%s] : (%s) -> %s, %s", base, strings.Join(s, ", "), f.pty(base), f.pty(base), f.tm.typeRef(st)))
 }
 
 // gepDyn computes base + i*sizeof(elem) for a dynamic i64 index.
 func (f *funcGen) gepDyn(base, elem, i string) string {
-	return f.derived(base, f.op("llvm.getelementptr inbounds %s[%s] : (%s, i64) -> %s, %s", base, i, f.pty(base), f.pty(base), elem))
+	return f.derived(base, f.op("llvm.getelementptr inbounds %s[%s] : (%s, i64) -> %s, %s", base, i, f.pty(base), f.pty(base), f.tm.typeRef(elem)))
 }
 
 // gepByte computes base + off bytes.

@@ -98,7 +98,7 @@ func (s *staticInit) value(img *memImage) cv {
 	if img.elems == nil {
 		return cZero(mt)
 	}
-	var es []cv
+	es := make([]cv, 0, len(img.elems)+1)
 	switch u := img.t.Underlying().(type) {
 	case *types.Struct:
 		for i, e := range img.elems {
@@ -168,11 +168,20 @@ func (m *moduleGen) analyzeStaticInit(pkg *ssa.Package) *staticInit {
 	s.noLoads = m.safe[m.p.symbol(init)]&famStaticLoad != 0
 	blocks := runOnceBlocks(init)
 	once := map[*ssa.BasicBlock]bool{}
+	ninstrs, nstores := 0, 0
 	for _, b := range blocks {
 		once[b] = true
+		ninstrs += len(b.Instrs)
+		for _, instr := range b.Instrs {
+			if _, ok := instr.(*ssa.Store); ok {
+				nstores++
+			}
+		}
 	}
+	s.cand = make(map[*ssa.Store]ssa.Value, nstores)
+	s.candVal = make(map[*ssa.Store]cv, nstores)
 	// Candidate literal objects: heap allocations in the run-once blocks.
-	order := map[ssa.Instruction]int{}
+	order := make(map[ssa.Instruction]int, ninstrs)
 	for _, b := range blocks {
 		for _, instr := range b.Instrs {
 			order[instr] = len(order)
@@ -190,14 +199,6 @@ func (m *moduleGen) analyzeStaticInit(pkg *ssa.Package) *staticInit {
 		root ssa.Value
 		path []int
 		val  cv
-	}
-	nstores := 0
-	for _, b := range blocks {
-		for _, instr := range b.Instrs {
-			if _, ok := instr.(*ssa.Store); ok {
-				nstores++
-			}
-		}
 	}
 	stores := make([]store, 0, nstores)
 	written := map[ssa.Value]map[string]bool{}
@@ -702,8 +703,12 @@ func resultHasPointers(t types.Type) bool {
 // with the side effect free computations that only feed them.
 func (s *staticInit) removeDeadInit(pkg *ssa.Package, blocks []*ssa.BasicBlock) {
 	p := s.m.p
-	cand := map[ssa.Instruction]bool{}
-	var list []ssa.Instruction
+	n := 0
+	for _, b := range blocks {
+		n += len(b.Instrs)
+	}
+	cand := make(map[ssa.Instruction]bool, n)
+	list := make([]ssa.Instruction, 0, n)
 	for _, b := range blocks {
 		for _, instr := range b.Instrs {
 			ok := false

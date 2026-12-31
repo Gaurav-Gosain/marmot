@@ -1,9 +1,6 @@
 package codegen
 
-import (
-	"io"
-	"strings"
-)
+import "strings"
 
 // Text is the MLIR text of a module in pieces, in order. Generation writes a
 // module in chunks (textBuf), and joining them held the text twice while the
@@ -50,23 +47,13 @@ func (t *Text) Segments() [][]byte {
 	return t.segs
 }
 
-// WriteTo writes the text to w.
-func (t *Text) WriteTo(w io.Writer) (int64, error) {
-	var n int64
-	for _, s := range t.Segments() {
-		k, err := w.Write(s)
-		n += int64(k)
-		if err != nil {
-			return n, err
-		}
-	}
-	return n, nil
-}
-
-// String returns the text in one piece.
+// String returns the text in one piece, with its references to large types
+// resolved (typeRef).
 func (t *Text) String() string {
 	var b strings.Builder
 	b.Grow(t.Len())
-	_, _ = t.WriteTo(&b)
-	return b.String()
+	for _, s := range t.Segments() {
+		b.Write(s)
+	}
+	return resolveTypes(b.String())
 }

@@ -175,7 +175,7 @@ func (f *funcGen) litWalk(s *staticInit, a *ssa.Alloc, b *ssa.BasicBlock, pos ma
 	default:
 		return nil
 	}
-	o := &litObj{a: a, b: b, firstUse: len(b.Instrs)}
+	o := &litObj{a: a, b: b, firstUse: len(b.Instrs), stores: make([]litStore, 0, len(*a.Referrers()))}
 	good := true
 	useAt := func(instr ssa.Instruction) {
 		if instr.Block() != b {
