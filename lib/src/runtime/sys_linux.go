@@ -20,25 +20,54 @@ func syscall_rawSyscallNoError(trap, a1, a2, a3 uintptr) (r1, r2 uintptr) {
 
 const (
 	_CLONE_VM    = 0x100
+	_CLONE_PIDFD = 0x1000
 	_CLONE_VFORK = 0x4000
+
+	_ENOSYS = 38
 )
 
-// syscall_rawVforkSyscall runs clone/clone3 for os/exec. A vfork child
-// shares the parent's stack, which is only safe for gc's hand written
-// assembly, so marmot drops CLONE_VM and CLONE_VFORK and forks: the child
-// runs forkAndExecInChild1 (or the CLONE_PIDFD probe's exit) in its own
-// copy of the address space. The clone is raw, as gc's: the child must
-// not leave it through exitsyscall (rt_rawsyscall).
+//go:linkname rt_vfork rt_vfork
+func rt_vfork(num, a1, a2, a3 uintptr, pidfd *uintptr) int
+
+// syscall_rawVforkSyscall runs clone/clone3 for os/exec. The child of a clone
+// with CLONE_VM and CLONE_VFORK shares the parent's memory and stack until it
+// runs its program. rt_vfork puts the parent's stack back after that. Where it
+// cannot, and for a clone into a new user namespace, which gc makes without
+// these flags, the child runs forkAndExecInChild1 (or the CLONE_PIDFD probe's
+// exit) in its own copy of the memory. The clone is raw, as gc's: the child
+// must not leave it through exitsyscall (rt_rawsyscall).
 //
 //go:linkname syscall_rawVforkSyscall syscall.rawVforkSyscall
 func syscall_rawVforkSyscall(trap, a1, a2, a3 uintptr) (r1 uintptr, err uintptr) {
+	r := -_ENOSYS
 	if trap == _SYS_clone3 {
-		flags := (*uint64)(unsafe.Pointer(a1)) // clone_args.flags is the first field
-		*flags &^= _CLONE_VM | _CLONE_VFORK
+		args := (*[2]uint64)(unsafe.Pointer(a1)) // clone_args: flags, pidfd
+		if args[0]&_CLONE_VM != 0 && args[0]&_CLONE_VFORK != 0 && ptrSize == 8 {
+			var pidfd *uintptr
+			if args[0]&_CLONE_PIDFD != 0 {
+				pidfd = (*uintptr)(unsafe.Pointer(&args[1]))
+			}
+			r = rt_vfork(trap, a1, a2, a3, pidfd)
+		}
+		if r == -_ENOSYS {
+			args[0] &^= _CLONE_VM | _CLONE_VFORK
+		}
 	} else {
-		a1 &^= _CLONE_VM | _CLONE_VFORK
+		if a1&_CLONE_VM != 0 && a1&_CLONE_VFORK != 0 {
+			var pidfd *uintptr
+			at := a3
+			if a1&_CLONE_PIDFD != 0 {
+				pidfd = &at
+			}
+			r = rt_vfork(trap, a1, a2, a3, pidfd)
+		}
+		if r == -_ENOSYS {
+			a1 &^= _CLONE_VM | _CLONE_VFORK
+		}
 	}
-	r := rt_rawsyscall(trap, a1, a2, a3, 0, 0, 0)
+	if r == -_ENOSYS {
+		r = rt_rawsyscall(trap, a1, a2, a3, 0, 0, 0)
+	}
 	if r < 0 && r > -4096 {
 		return ^uintptr(0), uintptr(-r)
 	}

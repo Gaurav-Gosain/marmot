@@ -555,6 +555,10 @@ intptr_t rt_syscall(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3,
 // exitsyscall): package syscall's raw calls, which a forked child makes.
 intptr_t rt_rawsyscall(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3,
                        uintptr_t a4, uintptr_t a5, uintptr_t a6);
+// A clone or clone3 with CLONE_VM and CLONE_VFORK, which returns twice on one
+// stack (io.c). *pidfd is where the kernel puts a CLONE_PIDFD descriptor;
+// pidfd is NULL without one. -ENOSYS: use a plain clone.
+intptr_t rt_vfork(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3, int32_t **pidfd);
 // Call the C function fn with nargs (0..9) word-sized arguments. The first
 // nfixed are the named parameters; the rest are variadic (open's mode,
 // fcntl's arg): pass nfixed = nargs for a non-variadic function, and at least

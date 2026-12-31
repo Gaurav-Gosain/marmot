@@ -58,6 +58,48 @@ Lctx_start:
   call *%rbx
   ud2
 
+#if defined(__linux__)
+// intptr_t rt_vfork_raw(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3,
+//                       void *save, uintptr_t n)
+// A clone with CLONE_VM and CLONE_VFORK: returns twice, first in the child, on
+// the same stack. The child returns through the frames above and writes over
+// them, while the kernel holds the parent. So the n bytes above rsp are copied
+// to save before the clone, and the parent puts them back before it touches
+// its stack. The kernel keeps every register of the parent but rax, rcx, r11.
+FUNC(rt_vfork_raw)
+  pushq %r12
+  pushq %r13
+  movq %r8, %r12
+  movq %r9, %r13
+  movq %rdi, %rax
+  movq %rsi, %r10
+  movq %rdx, %r11
+  movq %rcx, %rdx
+  movq %rsp, %rsi
+  movq %r12, %rdi
+  movq %r13, %rcx
+  cld
+  rep movsb
+  movq %r10, %rdi
+  movq %r11, %rsi
+  xorl %r10d, %r10d
+  xorl %r8d, %r8d
+  xorl %r9d, %r9d
+  syscall
+  testq %rax, %rax
+  je 1f
+  movq %rax, %rdx
+  movq %r12, %rsi
+  movq %rsp, %rdi
+  movq %r13, %rcx
+  rep movsb
+  movq %rdx, %rax
+1:
+  popq %r13
+  popq %r12
+  ret
+#endif
+
 // void *rt_spill_regs(void *buf)
 FUNC(rt_spill_regs)
   movq %rbx, 0(%rdi)

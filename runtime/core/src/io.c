@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 intptr_t rt_write_full(int fd, const void *p, uintptr_t n) {
@@ -118,6 +119,44 @@ RT_API intptr_t rt_rawsyscall(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr
                               uintptr_t a4, uintptr_t a5, uintptr_t a6) {
   SNAP_TAINT("a system call");
   return os_syscall6(num, a1, a2, a3, a4, a5, a6);
+}
+
+// rt_vfork runs clone or clone3 with CLONE_VM and CLONE_VFORK for package
+// syscall, as gc's rawVforkSyscall: the child shares the memory, so the
+// kernel copies no page tables, and the parent waits until the child runs
+// its program or exits. pidfd is where the kernel puts the CLONE_PIDFD
+// descriptor (in clone3's argument, or the third argument of clone); the
+// caller's variable is in the part of the stack that is put back, so the
+// kernel writes it beside the copy and the parent moves it over. The child
+// takes no signal and m->locks keeps a stop of the world away from it
+// (rt_before_fork). It returns -ENOSYS where a plain clone must do.
+#define VFORK_STACK ((uintptr_t)16 << 10)
+
+RT_API intptr_t rt_vfork(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3, int32_t **pidfd) {
+#if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__)) && !RT_RACE
+  rt_m *m = getm();
+  uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+  if (!m || !m->curg || here < m->curg->stack_lo || here >= m->curg->stack_hi) return -ENOSYS;
+  uintptr_t n = (m->curg->stack_hi - here) & ~(uintptr_t)15;
+  if (n > VFORK_STACK) n = VFORK_STACK;
+  uintptr_t size = VFORK_STACK + rt_pagesize;
+  char *save = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (save == MAP_FAILED) return -ENOSYS;
+  int32_t *fd = (int32_t *)(save + VFORK_STACK), *to = pidfd ? *pidfd : NULL;
+  if (to) {
+    *fd = *to;
+    if (a3 == (uintptr_t)to) a3 = (uintptr_t)fd;
+    *pidfd = fd;
+  }
+  intptr_t r = rt_vfork_raw(num, a1, a2, a3, save, n);
+  if (r == 0) return 0;
+  if (to) *to = *fd, *pidfd = to;
+  munmap(save, size);
+  return r;
+#else
+  (void)num, (void)a1, (void)a2, (void)a3, (void)pidfd;
+  return -ENOSYS;
+#endif
 }
 
 // ---- time ----

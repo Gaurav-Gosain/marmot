@@ -44,6 +44,42 @@ FUNC(rt_ctx_switch)
   add sp, sp, #160
   ret
 
+#if defined(__linux__)
+// intptr_t rt_vfork_raw(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3,
+//                       void *save, uintptr_t n)
+// As in arch_amd64.S: a clone that shares the memory. The parent puts back the
+// n bytes above sp, which the child wrote over. n is a multiple of 16. The
+// kernel keeps every register of the parent but x0.
+FUNC(rt_vfork_raw)
+  mov x8, x0
+  mov x9, sp
+  mov x10, x4
+  mov x11, x5
+1:
+  ldp x12, x13, [x9], #16
+  stp x12, x13, [x10], #16
+  subs x11, x11, #16
+  b.ne 1b
+  mov x14, x4
+  mov x15, x5
+  mov x0, x1
+  mov x1, x2
+  mov x2, x3
+  mov x3, #0
+  mov x4, #0
+  mov x5, #0
+  svc #0
+  cbz x0, 3f
+  mov x9, sp
+2:
+  ldp x12, x13, [x14], #16
+  stp x12, x13, [x9], #16
+  subs x15, x15, #16
+  b.ne 2b
+3:
+  ret
+#endif
+
 // void *rt_ctx_init(void *top, void (*fn)(void *), void *arg)
 // Frame matches rt_ctx_switch: x19 = fn, x20 = arg, x29 = 0, x30 = ctx_start.
 FUNC(rt_ctx_init)
