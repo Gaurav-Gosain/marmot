@@ -419,10 +419,8 @@ func (p *Program) collect(pkg *ssa.Package) {
 		}
 	}
 	p.scanUnroll(pkg)
-	if len(p.files[pkg.Pkg]) == 0 {
-		if facts := p.opts.Facts[pkg.Pkg.Path()]; facts != nil {
-			p.applyFacts(pkg, facts)
-		}
+	if facts := p.opts.Facts[pkg.Pkg.Path()]; facts != nil {
+		p.applyFacts(pkg, facts)
 	}
 	// //go:linkname directives may appear anywhere in a file.
 	for _, f := range p.files[pkg.Pkg] {

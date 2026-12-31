@@ -199,14 +199,15 @@ func mainModule(p *packages.Package) bool {
 	return p.PkgPath == "command-line-arguments" || p.Module != nil && p.Module.Main
 }
 
-// incrementalFacts returns the facts of the packages loaded without syntax.
+// incrementalFacts returns the facts of the packages loaded without syntax
+// or without their bodies.
 func incrementalFacts(lp *loader.Program) map[string]*loader.Facts {
 	if lp.Incremental == nil {
 		return nil
 	}
 	out := map[string]*loader.Facts{}
 	for path, ip := range lp.Incremental {
-		if !ip.FromSource && ip.Facts != nil {
+		if (!ip.FromSource || ip.GenericOnly) && ip.Facts != nil {
 			out[path] = ip.Facts
 		}
 	}
@@ -226,7 +227,7 @@ func (b *build) checkIncremental(lp *loader.Program, pkgs []*ssa.Package, mods [
 		if mods[i].Path != "" || mods[i].Text != nil {
 			continue
 		}
-		if ip := lp.Incremental[sp.Pkg.Path()]; ip != nil && !ip.FromSource {
+		if ip := lp.Incremental[sp.Pkg.Path()]; ip != nil && (!ip.FromSource || ip.GenericOnly) {
 			return fmt.Errorf("%w: %s", errIncrementalMiss, sp.Pkg.Path())
 		}
 	}

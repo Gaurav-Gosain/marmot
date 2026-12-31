@@ -133,7 +133,7 @@ func (b *build) packageTags(lp *loader.Program, cg *codegen.Program, sp *ssa.Pac
 	// compiles from them decide its tags too.
 	key := ip.Key + "-" + ip.ModBase + "-" + deps
 	file := b.escTagsPath(key)
-	if !ip.FromSource {
+	if !ip.FromSource || ip.GenericOnly {
 		// A missing or damaged entry (rootdir.ReadEntry checks it) is a
 		// miss: no tags would make the package's callers escape what they
 		// pass it, another executable than a clean build gives.

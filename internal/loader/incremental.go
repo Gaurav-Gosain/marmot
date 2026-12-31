@@ -136,7 +136,10 @@ type pkgMeta struct {
 type IncrementalPackage struct {
 	Key        string // cache key (files, configuration, import export hashes)
 	FromSource bool   // parsed and type checked in this load
-	Facts      *Facts
+	// GenericOnly: from source for its generic bodies only (withoutBodies).
+	// Its other functions have no body, as in a load from export data.
+	GenericOnly bool
+	Facts       *Facts
 	// ModBase is the key of what separately compiled code of the package
 	// depends on: its own files, the API and facts of its imports
 	// (transitively), and the source of every package it depends on whose
@@ -292,13 +295,33 @@ func sortedImports(p *packages.Package) []string {
 	return paths
 }
 
-// fileSig hashes the identity of files cheaply: path, size and mtime. A
+// workFiles reports whether p is code that a person edits: a package of a
+// main module, of a local replacement or of a vendor folder (go list gives
+// its module no Dir), not of the standard library or the module cache.
+func workFiles(p *packages.Package) bool {
+	if p.Module == nil {
+		return p.PkgPath == "command-line-arguments"
+	}
+	r := p.Module.Replace
+	return p.Module.Main || p.Module.Dir == "" || r != nil && r.Version == ""
+}
+
+// ownSig signs the files of p (filesSig).
+func (st *incrState) ownSig(p *packages.Package, files []string, now time.Time) string {
+	return filesSig(files, st.cfg.Overlay, now, workFiles(p))
+}
+
+// filesSig hashes the identity of files cheaply: path, size and mtime. A
 // file of the build's overlay (Config.Overlay: the outputs of .mgo files)
 // is not on disk, or not as built: it signs by its contents. So does a file
 // changed less than racyWindow ago, in addition: an edit in the same clock
 // tick as this read keeps the size and the time, and the package's cached
 // facts and code of the old text would be used.
-func filesSig(files []string, overlay map[string][]byte, now time.Time) string {
+//
+// With contents, every file signs by its contents alone. The key of an
+// edited package is then the same when the file has left racyWindow: a
+// build right after an edit fills the cache for the next one.
+func filesSig(files []string, overlay map[string][]byte, now time.Time, contents bool) string {
 	h := sha256.New()
 	sorted := append([]string(nil), files...)
 	sort.Strings(sorted)
@@ -306,6 +329,16 @@ func filesSig(files []string, overlay map[string][]byte, now time.Time) string {
 		if src, ok := overlay[f]; ok {
 			s := sha256.Sum256(src)
 			fmt.Fprintf(h, "%s overlay %x\n", f, s[:16])
+			continue
+		}
+		if contents {
+			src, err := os.ReadFile(f)
+			if err != nil {
+				fmt.Fprintf(h, "%s missing\n", f)
+				continue
+			}
+			s := sha256.Sum256(src)
+			fmt.Fprintf(h, "%s contents %x\n", f, s[:16])
 			continue
 		}
 		st, err := os.Stat(f)
@@ -335,17 +368,12 @@ func (st *incrState) keyOf(p *packages.Package, own string) string {
 		fmt.Fprintf(h, "export data with every name\n")
 	}
 	fmt.Fprintf(h, "%s\n", own)
-	var deps []string
-	for path, d := range p.Imports {
-		m := st.meta[d]
-		eh := ""
-		if m != nil {
-			eh = m.ExportHash
-		}
-		deps = append(deps, path+"="+d.PkgPath+"@"+eh)
+	// The API of the imports, not their export data: that holds positions,
+	// so a line added to a function body changed the key of every importer.
+	for _, path := range sortedImports(p) {
+		d := p.Imports[path]
+		fmt.Fprintf(h, "%s=%s@%s\n", path, d.PkgPath, st.apiKeys[d])
 	}
-	sort.Strings(deps)
-	fmt.Fprintf(h, "%s\n", strings.Join(deps, "\n"))
 	return hex.EncodeToString(h.Sum(nil))[:32]
 }
 
@@ -457,22 +485,22 @@ func (st *incrState) importsOf(p *packages.Package) map[string]*types.Package {
 	return m
 }
 
-// parseFiles parses the compiled Go files of p (overlays applied).
-func (st *incrState) parseFiles(p *packages.Package) ([]*ast.File, error) {
-	files := make([]*ast.File, len(p.CompiledGoFiles))
+// parseFiles parses the named files (overlays applied).
+func (st *incrState) parseFiles(names []string) ([]*ast.File, error) {
+	files := make([]*ast.File, len(names))
 	errs := make([]error, len(files))
 	// Other packages' loads add their embed and asm helpers to st.overlay
 	// under st.mu (loadOne): read this package's entries under it too.
 	srcs := make([]any, len(files))
 	st.mu.Lock()
-	for i, name := range p.CompiledGoFiles {
+	for i, name := range names {
 		if data, ok := st.overlay[name]; ok {
 			srcs[i] = data
 		}
 	}
 	st.mu.Unlock()
 	var wg sync.WaitGroup
-	for i, name := range p.CompiledGoFiles {
+	for i, name := range names {
 		wg.Go(func() {
 			src := srcs[i]
 			if record := st.cfg.RecordInput; record != nil {
@@ -518,7 +546,8 @@ type importerFunc func(path string) (*types.Package, error)
 func (f importerFunc) Import(path string) (*types.Package, error) { return f(path) }
 
 // typeCheck checks p from source against the imported packages.
-func (st *incrState) typeCheck(p *packages.Package, files []*ast.File) (*types.Package, *types.Info, error) {
+// partial: withoutBodies took bodies away, so an import may have no use.
+func (st *incrState) typeCheck(p *packages.Package, files []*ast.File, partial bool) (*types.Package, *types.Info, error) {
 	info := &types.Info{
 		Types:        map[ast.Expr]types.TypeAndValue{},
 		Defs:         map[*ast.Ident]types.Object{},
@@ -547,7 +576,8 @@ func (st *incrState) typeCheck(p *packages.Package, files []*ast.File) (*types.P
 			}
 			return t, nil
 		}),
-		Sizes: st.sizes,
+		Sizes:                    st.sizes,
+		DisableUnusedImportCheck: partial,
 		Error: func(err error) {
 			if len(errs) < 10 || st.cfg.AllErrors {
 				errs = append(errs, err.Error())
@@ -562,6 +592,133 @@ func (st *incrState) typeCheck(p *packages.Package, files []*ast.File) (*types.P
 		return nil, nil, fmt.Errorf("%s", strings.Join(errs, "\n"))
 	}
 	return tpkg, info, nil
+}
+
+// rewriteCheck checks p. If p has code that the compiler does not take as
+// it is, it rewrites the source (embedOverlays) and checks p again.
+func (st *incrState) rewriteCheck(p *packages.Package, files []*ast.File) ([]*ast.File, *types.Package, *types.Info, error) {
+	tpkg, info, err := st.typeCheck(p, files, false)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if len(p.EmbedPatterns) == 0 && len(asmJumps(p)) == 0 && !puregoUser(p) && !genMethExprUser(info) && !goasmHas(p, tpkg) {
+		return files, tpkg, info, nil
+	}
+	names, _, err := st.rewrite(p, files, tpkg, info)
+	if err != nil || names == nil {
+		return files, tpkg, info, err
+	}
+	p.CompiledGoFiles = names
+	if files, err = st.parseFiles(names); err != nil {
+		return nil, nil, nil, err
+	}
+	tpkg, info, err = st.typeCheck(p, files, false)
+	return files, tpkg, info, err
+}
+
+// rewrite adds the rewritten files of p (embedOverlays) to st.overlay. It
+// returns the files of p with the helpers, or nil if nothing changed, and
+// what st.overlay had before for each new and changed file.
+func (st *incrState) rewrite(p *packages.Package, files []*ast.File, tpkg *types.Package, info *types.Info) (names []string, before map[string][]byte, err error) {
+	p.Types, p.TypesInfo, p.Syntax, p.Fset = tpkg, info, files, st.fset
+	ov, helpers, err := embedOverlays([]*packages.Package{p}, false)
+	if err != nil || ov == nil {
+		return nil, nil, err
+	}
+	before = make(map[string][]byte, len(ov))
+	st.mu.Lock()
+	for name, src := range ov {
+		before[name] = st.overlay[name]
+		st.overlay[name] = src
+	}
+	st.mu.Unlock()
+	return append(slices.Clip(p.CompiledGoFiles), helpers...), before, nil
+}
+
+// embedCheck checks a package whose only rewrite is that of its //go:embed
+// variables. That needs their types alone, so the first check reads the
+// declarations, and the bodies are checked once. It returns no info when p
+// needs rewriteCheck: for the errors in its declarations, or for a method
+// expression of a generic type.
+func (st *incrState) embedCheck(p *packages.Package, files []*ast.File) ([]*ast.File, *types.Package, *types.Info, error) {
+	decls := withoutBodies(files)
+	tpkg, info, err := st.typeCheck(p, decls, true)
+	if err != nil || genMethExprUser(info) {
+		return nil, nil, nil, nil
+	}
+	names, before, err := st.rewrite(p, decls, tpkg, info)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if names != nil {
+		var again []string
+		for _, name := range names {
+			if _, ok := before[name]; ok {
+				again = append(again, name)
+			}
+		}
+		parsed, err := st.parseFiles(again)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		byName := map[string]*ast.File{}
+		for i, name := range again {
+			byName[name] = parsed[i]
+		}
+		out := make([]*ast.File, len(names))
+		for i, name := range names {
+			if out[i] = byName[name]; out[i] == nil {
+				out[i] = files[i]
+			}
+		}
+		files = out
+	}
+	tpkg, info, err = st.typeCheck(p, files, false)
+	if err == nil && genMethExprUser(info) {
+		st.mu.Lock()
+		for name, src := range before {
+			if src == nil {
+				delete(st.overlay, name)
+			} else {
+				st.overlay[name] = src
+			}
+		}
+		st.mu.Unlock()
+		return nil, nil, nil, nil
+	}
+	if names != nil {
+		p.CompiledGoFiles = names
+	}
+	return files, tpkg, info, err
+}
+
+// plainSource reports whether the loader takes the function bodies of p as
+// they are: p has no assembly and does not use purego.
+func plainSource(p *packages.Package) bool {
+	return len(p.OtherFiles) == 0 && !puregoUser(p)
+}
+
+// withoutBodies returns the files without the bodies of the functions that
+// are not generic. The type checker then reads neither them nor what they
+// use, and SSA has the functions without blocks, as for a package from
+// export data.
+func withoutBodies(files []*ast.File) []*ast.File {
+	out := make([]*ast.File, len(files))
+	for i, f := range files {
+		c := *f
+		c.Decls = slices.Clone(f.Decls)
+		for j, d := range c.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || genericDecl(fd) || fd.Recv == nil && (fd.Name.Name == "init" || fd.Name.Name == "main" || fd.Name.Name == "_") {
+				continue
+			}
+			g := *fd
+			g.Body = nil
+			c.Decls[j] = &g
+		}
+		out[i] = &c
+	}
+	return out
 }
 
 // hasGenerics reports whether the package declares generic functions,
@@ -764,7 +921,7 @@ func loadIncremental(cfg Config, pcfg *packages.Config, patterns []string, confS
 				st.srcKeys[p], st.apiKeys[p], st.genKeys[p] = "unsafe", "unsafe", "unsafe"
 				continue
 			}
-			own := filesSig(ownFiles(p), st.cfg.Overlay, time.Now())
+			own := st.ownSig(p, ownFiles(p), time.Now())
 			k := st.keyOf(p, own)
 			st.srcKeyOf(p, own)
 			m, ok := st.readMeta(k)
@@ -940,7 +1097,7 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 		return nil
 	}
 	inputs, now := ownFiles(p), time.Now()
-	own := filesSig(inputs, st.cfg.Overlay, now)
+	own := st.ownSig(p, inputs, now)
 	st.mu.Lock()
 	k := st.keyOf(p, own)
 	st.srcKeyOf(p, own)
@@ -977,50 +1134,50 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 			return nil
 		}
 	}
-	files, err := st.parseFiles(p)
+	files, err := st.parseFiles(p.CompiledGoFiles)
 	if err != nil {
 		return err
 	}
-	tpkg, info, err := st.typeCheck(p, files)
-	if err != nil {
-		return err
-	}
-	if len(p.EmbedPatterns) > 0 || len(asmJumps(p)) > 0 || puregoUser(p) || genMethExprUser(info) || goasmHas(p, tpkg) {
-		// //go:embed: rewrite the variables, then parse and check again.
-		p.Types, p.TypesInfo, p.Syntax, p.Fset = tpkg, info, files, st.fset
-		ov, helpers, err := embedOverlays([]*packages.Package{p}, false)
-		if err != nil {
+	// The module of p is in the cache: only its generic bodies are read.
+	genericOnly := !needCode && strings.HasPrefix(m.APIHash, apiHashPrefix) && plainSource(p) && !allNames(p.PkgPath, p.Name)
+	var tpkg *types.Package
+	var info *types.Info
+	whole := files
+	if genericOnly {
+		files = withoutBodies(whole)
+		if tpkg, info, err = st.typeCheck(p, files, true); err != nil {
 			return err
 		}
-		if ov != nil {
-			st.mu.Lock()
-			maps.Copy(st.overlay, ov)
-			st.mu.Unlock()
-			p.CompiledGoFiles = append(p.CompiledGoFiles, helpers...)
-			if files, err = st.parseFiles(p); err != nil {
-				return err
-			}
-			if tpkg, info, err = st.typeCheck(p, files); err != nil {
-				return err
-			}
+		genericOnly = !genMethExprUser(info)
+	} else if len(p.EmbedPatterns) > 0 && plainSource(p) {
+		if files, tpkg, info, err = st.embedCheck(p, whole); err != nil {
+			return err
+		}
+	}
+	if info == nil || !genericOnly && genMethExprUser(info) {
+		if files, tpkg, info, err = st.rewriteCheck(p, whole); err != nil {
+			return err
 		}
 	}
 	// A source read can race the earlier key calculation. Check before
 	// publishing export data or accepting the module key. Use the same
 	// clock for both checks so aging out of racyWindow is not an edit.
-	if filesSig(inputs, st.cfg.Overlay, now) != own {
+	if st.ownSig(p, inputs, now) != own {
 		return fmt.Errorf("%w: %s", ErrInputsChanged, p.PkgPath)
 	}
 	st.mu.Lock()
 	st.byID[p.ID] = tpkg
 	st.mu.Unlock()
 	p.Types, p.TypesInfo, p.Syntax, p.Fset, p.TypesSizes = tpkg, info, files, st.fset, st.sizes
-	nm := &pkgMeta{Generic: hasGenerics(tpkg), GenericAPI: genapi.Exposed(tpkg), Facts: factsOf(p, files)}
-	if nm.GenericAPI {
-		nm.GenHash = genHash(st.fset, files)
+	nm := m
+	if !genericOnly {
+		nm = &pkgMeta{Generic: hasGenerics(tpkg), GenericAPI: genapi.Exposed(tpkg), Facts: factsOf(p, files)}
+		if nm.GenericAPI {
+			nm.GenHash = genHash(st.fset, files)
+		}
+		reflectUses(p, info, nm.Facts)
+		nm.GenericDeps, nm.GenericDepsG = genericDeps(tpkg, info, files)
 	}
-	reflectUses(p, info, nm.Facts)
-	nm.GenericDeps, nm.GenericDepsG = genericDeps(tpkg, info, files)
 	deps := nm.GenericDeps
 	if !needCode {
 		deps = nm.GenericDepsG // loaded for its generic bodies only
@@ -1058,7 +1215,7 @@ func (st *incrState) loadOne(p *packages.Package, exportMu *sync.Mutex) error {
 	st.apiKeyOf(p, nm)
 	base = st.modBase(p, own)
 	st.mu.Unlock()
-	st.setResult(p, nm, &IncrementalPackage{Key: k, FromSource: true, Facts: nm.Facts, ModBase: base})
+	st.setResult(p, nm, &IncrementalPackage{Key: k, FromSource: true, GenericOnly: genericOnly, Facts: nm.Facts, ModBase: base})
 	return nil
 }
 
