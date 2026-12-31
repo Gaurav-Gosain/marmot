@@ -1568,9 +1568,9 @@ func grow(s Value, extra int) (Value, int, int) {
 		return s.Slice(0, i1), i0, i1
 	}
 	p := (*sliceHeader)(s.ptr)
-	g := growslice(s.typ_.Elem(), p.Data, p.Len, p.Cap, i1)
 	ns := new(sliceHeader)
-	*ns = g
+	*ns = growZero(s.typ_.Elem(), *p, extra)
+	ns.Len = i1
 	return Value{s.typ_, unsafe.Pointer(ns), flagIndir | flag(Slice)}, i0, i1
 }
 
@@ -1584,10 +1584,21 @@ func (v Value) Grow(n int) {
 	}
 	p := (*sliceHeader)(v.ptr)
 	if p.Len+n > p.Cap {
-		g := growslice(v.typ_.Elem(), p.Data, p.Len, p.Cap, p.Len+n)
-		g.Len = p.Len
-		*p = g
+		*p = growZero(v.typ_.Elem(), *p, n)
 	}
+}
+
+// growZero returns old with room for n more elements, which old has not.
+// As in gc's reflect.growslice, the memory of old[old.Len:old.Cap] is kept
+// and all of the new capacity is zero. runtime.growslice leaves the elements
+// that an append writes as they are, for a type without pointers.
+func growZero(et *rtabi.Type, old sliceHeader, n int) sliceHeader {
+	g := growslice(et, old.Data, old.Cap, old.Cap, old.Len+n)
+	if et.PtrBytes == 0 && et.Size() > 0 {
+		clear(unsafe.Slice((*byte)(unsafe.Add(g.Data, uintptr(old.Cap)*et.Size())), uintptr(old.Len+n-old.Cap)*et.Size()))
+	}
+	g.Len = old.Len
+	return g
 }
 
 // Append appends the values x to a slice s and returns the resulting
