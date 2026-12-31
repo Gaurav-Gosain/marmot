@@ -364,13 +364,57 @@ func structField(st *rtabi.StructType, i int) StructField {
 		Type:      toType(p.Typ),
 		Tag:       StructTag(p.Tag),
 		Offset:    p.Offset(),
-		Index:     []int{i},
+		Index:     fieldIndex(i),
 		Anonymous: p.Embedded(),
 	}
 	if !isExportedName(p.Name) {
 		f.PkgPath = st.PkgPath
 	}
 	return f
+}
+
+// smallIndex holds the ints 0 to 31 in read-only memory, so that the Index
+// of most fields needs no allocation and a caller that writes to it faults,
+// as in gc, instead of changing the index of another field.
+const smallIndex = "" +
+	"\x00\x00\x00\x00\x00\x00\x00\x00" +
+	"\x01\x00\x00\x00\x00\x00\x00\x00" +
+	"\x02\x00\x00\x00\x00\x00\x00\x00" +
+	"\x03\x00\x00\x00\x00\x00\x00\x00" +
+	"\x04\x00\x00\x00\x00\x00\x00\x00" +
+	"\x05\x00\x00\x00\x00\x00\x00\x00" +
+	"\x06\x00\x00\x00\x00\x00\x00\x00" +
+	"\x07\x00\x00\x00\x00\x00\x00\x00" +
+	"\x08\x00\x00\x00\x00\x00\x00\x00" +
+	"\x09\x00\x00\x00\x00\x00\x00\x00" +
+	"\x0a\x00\x00\x00\x00\x00\x00\x00" +
+	"\x0b\x00\x00\x00\x00\x00\x00\x00" +
+	"\x0c\x00\x00\x00\x00\x00\x00\x00" +
+	"\x0d\x00\x00\x00\x00\x00\x00\x00" +
+	"\x0e\x00\x00\x00\x00\x00\x00\x00" +
+	"\x0f\x00\x00\x00\x00\x00\x00\x00" +
+	"\x10\x00\x00\x00\x00\x00\x00\x00" +
+	"\x11\x00\x00\x00\x00\x00\x00\x00" +
+	"\x12\x00\x00\x00\x00\x00\x00\x00" +
+	"\x13\x00\x00\x00\x00\x00\x00\x00" +
+	"\x14\x00\x00\x00\x00\x00\x00\x00" +
+	"\x15\x00\x00\x00\x00\x00\x00\x00" +
+	"\x16\x00\x00\x00\x00\x00\x00\x00" +
+	"\x17\x00\x00\x00\x00\x00\x00\x00" +
+	"\x18\x00\x00\x00\x00\x00\x00\x00" +
+	"\x19\x00\x00\x00\x00\x00\x00\x00" +
+	"\x1a\x00\x00\x00\x00\x00\x00\x00" +
+	"\x1b\x00\x00\x00\x00\x00\x00\x00" +
+	"\x1c\x00\x00\x00\x00\x00\x00\x00" +
+	"\x1d\x00\x00\x00\x00\x00\x00\x00" +
+	"\x1e\x00\x00\x00\x00\x00\x00\x00" +
+	"\x1f\x00\x00\x00\x00\x00\x00\x00"
+
+func fieldIndex(i int) []int {
+	if uint(i) < uint(len(smallIndex)/8) {
+		return unsafe.Slice((*int)(unsafe.Add(unsafe.Pointer(unsafe.StringData(smallIndex)), i*8)), 1)
+	}
+	return []int{i}
 }
 
 func isExportedName(s string) bool {
@@ -403,6 +447,23 @@ func (t *rtype) FieldByIndex(index []int) StructField {
 }
 
 func (t *rtype) FieldByName(name string) (StructField, bool) {
+	if t.Kind() != Struct {
+		panic("reflect: FieldByName of non-struct type " + t.String())
+	}
+	// As gc: a field of the struct itself wins, and without embedded
+	// fields there is nothing else to look at.
+	st := t.structType()
+	embeds := false
+	for i := 0; i < int(st.NFields); i++ {
+		p := st.Field(i)
+		if p.Name == name && name != "" {
+			return structField(st, i), true
+		}
+		embeds = embeds || p.Embedded()
+	}
+	if !embeds {
+		return StructField{}, false
+	}
 	return t.FieldByNameFunc(func(s string) bool { return s == name })
 }
 
