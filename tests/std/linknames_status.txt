@@ -151,7 +151,7 @@ runtime.convT64 native func github.com/bytedance/sonic
 runtime.convTslice native func github.com/bytedance/sonic
 runtime.convTstring native func github.com/bytedance/sonic
 runtime.entersyscall native func gvisor.dev/gvisor
-runtime.entersyscallblock missing func gvisor.dev/gvisor
+runtime.entersyscallblock native func gvisor.dev/gvisor
 runtime.exitsyscall native func gvisor.dev/gvisor
 runtime.fastrand native func
 runtime.fastrand64 native func
