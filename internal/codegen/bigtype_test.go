@@ -36,6 +36,9 @@ func TestLargeTypeReference(t *testing.T) {
 		t.Fatalf("the type has %d bytes, too few for this test", len(big))
 	}
 	ref := newTypeMapper(types.SizesFor("gc", "amd64")).typeRef(big)
+	if _, ok := BigType([]byte(ref[:len(ref)-1] + "x")); ok {
+		t.Error("accepted a reference without a closing bracket")
+	}
 	got, ok := BigType([]byte(ref))
 	if !ok || got != big {
 		t.Fatalf("BigType(%s) is %.40q, %v", ref, got, ok)

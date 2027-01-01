@@ -72,7 +72,7 @@ type typeRef struct {
 // BigType returns the type that ref names, or false when ref is not a
 // reference.
 func BigType(ref []byte) (string, bool) {
-	if len(ref) != BigTypeRef || !bytes.HasPrefix(ref, []byte(bigTypePrefix)) {
+	if len(ref) != BigTypeRef || ref[BigTypeRef-1] != '>' || !bytes.HasPrefix(ref, []byte(bigTypePrefix)) {
 		return "", false
 	}
 	id := 0
