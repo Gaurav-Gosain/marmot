@@ -1,6 +1,7 @@
 package ssacheck
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"regexp"
 	"slices"
@@ -8,21 +9,35 @@ import (
 	"testing"
 )
 
-// reBVOpLine is reBVOp as it was, with the rest of the line as a group.
+// reBVValue is what bvValues stands for.
+var reBVValue = regexp.MustCompile(`%[\w.$-]+`)
+
+// reBVOpLine is what bvOpMatch stands for, with the rest of the line as a
+// group.
 var reBVOpLine = regexp.MustCompile(`^\s*(?:((?:%[\w.$-]+)(?:\s*,\s*%[\w.$-]+)*)\s*=\s*)?"?([a-z_][\w.]*)"?(.*)$`)
 
-// bvOpLineMatch is the old match, with groups 1 to 3 as bvOpMatch gives them.
-func bvOpLineMatch(t string) []string {
-	m := reBVOpLine.FindStringSubmatch(t)
-	if m == nil {
-		return nil
+// bvLineDiff says how bvOpMatch and bvValues differ from the expressions on
+// line l, "" when they do not.
+func bvLineDiff(l string) string {
+	var got, want []string
+	if results, name, rest, ok := bvOpMatch(l); ok {
+		got = []string{results, name, rest}
 	}
-	return []string{m[0][:len(m[0])-len(m[3])], m[1], m[2], m[3]}
+	if m := reBVOpLine.FindStringSubmatch(l); m != nil {
+		want = m[1:]
+	}
+	if !slices.Equal(got, want) {
+		return fmt.Sprintf("line %q: bvOpMatch %q, the expression %q", l, got, want)
+	}
+	if got, want := bvValues(nil, l), reBVValue.FindAllString(l, -1); !slices.Equal(got, want) {
+		return fmt.Sprintf("line %q: bvValues %q, the expression %q", l, got, want)
+	}
+	return ""
 }
 
-// TestBVOpPrefix checks that bvOpMatch finds what the whole-line regexp
-// found, on the lines of the BigVal tests and on random lines made of the
-// characters the two regexps care about.
+// TestBVOpPrefix checks that bvOpMatch and bvValues find what the
+// expressions find, on the lines of the BigVal tests and on random lines made of the
+// characters the expressions care about.
 func TestBVOpPrefix(t *testing.T) {
 	var lines []string
 	add := func(text string) {
@@ -42,7 +57,7 @@ _op
 9op
 %1 = %2
 "`)
-	alphabet := []string{"%", "a", "Z", "_", "9", ".", "$", "-", ",", " ", "\t", "=", "\"", "(", ")", "^", ":", "llvm.load", "%1", "\xff", "é"}
+	alphabet := []string{"%", "a", "Z", "_", "9", ".", "$", "-", ",", " ", "\t", "=", "\"", "(", ")", "^", ":", "llvm.load", "%1", "\f", "\v", "\xff", "é"}
 	r := rand.New(rand.NewPCG(1, 2))
 	for range 200000 {
 		var b strings.Builder
@@ -52,8 +67,8 @@ _op
 		lines = append(lines, b.String())
 	}
 	for _, l := range lines {
-		if got, want := bvOpMatch(l), bvOpLineMatch(l); !slices.Equal(got, want) {
-			t.Fatalf("line %q: bvOpMatch %q, the whole-line regexp %q", l, got, want)
+		if d := bvLineDiff(l); d != "" {
+			t.Fatal(d)
 		}
 	}
 }
@@ -66,8 +81,8 @@ func FuzzBVOpPrefix(f *testing.F) {
 		if strings.Contains(l, "\n") {
 			return // bvParse splits on newlines
 		}
-		if got, want := bvOpMatch(l), bvOpLineMatch(l); !slices.Equal(got, want) {
-			t.Fatalf("line %q: bvOpMatch %q, the whole-line regexp %q", l, got, want)
+		if d := bvLineDiff(l); d != "" {
+			t.Fatal(d)
 		}
 	})
 }

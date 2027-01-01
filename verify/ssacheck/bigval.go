@@ -53,13 +53,6 @@ var readOnlyRuntime = map[string][]int{
 }
 
 var (
-	// reBVOp matches the start of an op line: its results and its name. The
-	// rest of the line is the op's text (bvParse slices it): a trailing (.*)$
-	// made the matcher walk every whole line, 32 of 127 s of driver CPU in a
-	// tuios -release build. A line has no newline, so (.*)$ always matched
-	// the rest and the two forms find the same groups (TestBVOpPrefix).
-	reBVOp    = regexp.MustCompile(`^\s*(?:((?:%[\w.$-]+)(?:\s*,\s*%[\w.$-]+)*)\s*=\s*)?"?([a-z_][\w.]*)"?`)
-	reBVValue = regexp.MustCompile(`%[\w.$-]+`)
 	reBVLabel = regexp.MustCompile(`^\s*\^([\w.$-]+)(?:\((.*)\))?:`)
 	reBVArg   = regexp.MustCompile(`(%[\w.$-]+)\s*:`)
 	reBVIndex = regexp.MustCompile(`\[([0-9, ]+)\]\s*$`)
@@ -88,17 +81,15 @@ func BigVal(fn, text string, temps, params []string) (int, []string) {
 	if err != nil {
 		return 0, []string{fmt.Sprintf("%s: %v", fn, err)}
 	}
-	uses := map[string][]*bvOp{}
-	defs := map[string]*bvOp{}
+	uses := make(map[string][]*bvOp, len(ops))
+	defs := make(map[string]*bvOp, len(ops))
 	for _, op := range ops {
 		for _, r := range op.results {
 			defs[r] = op
 		}
-		seen := map[string]bool{}
 		add := func(v string) {
-			if !seen[v] {
-				seen[v] = true
-				uses[v] = append(uses[v], op)
+			if us := uses[v]; len(us) == 0 || us[len(us)-1] != op {
+				uses[v] = append(us, op)
 			}
 		}
 		for _, v := range op.operands {
@@ -348,6 +339,16 @@ func containsInt(l []int, x int) bool {
 // lines count as uses of any value they name, through the op that opens them).
 func bvParse(text string) ([]*bvOp, map[string][]string, error) {
 	var ops []*bvOp
+	var free []bvOp
+	var vals []string
+	values := func(s string) []string {
+		if cap(vals)-len(vals) < 32 {
+			vals = make([]string, 0, 1024)
+		}
+		n := len(vals)
+		vals = bvValues(vals, s)
+		return vals[n:len(vals):len(vals)]
+	}
 	blockArgs := map[string][]string{}
 	depth := 0
 	var region *bvOp
@@ -362,26 +363,29 @@ func bvParse(text string) ([]*bvOp, map[string][]string, error) {
 		if depth > 0 {
 			depth += strings.Count(t, "{") - strings.Count(t, "}")
 			if region != nil {
-				region.operands = append(region.operands, reBVValue.FindAllString(t, -1)...)
+				region.operands = bvValues(region.operands, t)
 			}
 			continue
 		}
-		if m := reBVLabel.FindStringSubmatch(t); m != nil && strings.HasPrefix(t, "^") {
-			for _, a := range reBVArg.FindAllStringSubmatch(m[2], -1) {
-				blockArgs[m[1]] = append(blockArgs[m[1]], a[1])
+		if strings.HasPrefix(t, "^") {
+			if m := reBVLabel.FindStringSubmatch(t); m != nil {
+				for _, a := range reBVArg.FindAllStringSubmatch(m[2], -1) {
+					blockArgs[m[1]] = append(blockArgs[m[1]], a[1])
+				}
+				continue
 			}
-			continue
 		}
-		m := bvOpMatch(t)
-		if m == nil {
+		results, name, rest, ok := bvOpMatch(t)
+		if !ok {
 			return nil, nil, fmt.Errorf("cannot read %q", t)
 		}
-		op := &bvOp{name: m[2], text: m[3]}
-		if m[1] != "" {
-			for r := range strings.SplitSeq(m[1], ",") {
-				op.results = append(op.results, strings.TrimSpace(r))
-			}
+		if len(free) == 0 {
+			free = make([]bvOp, 256)
 		}
+		op := &free[0]
+		free = free[1:]
+		op.name, op.text = name, rest
+		op.results = values(results)
 		body := op.text
 		if strings.Contains(body, "^") {
 			op.succs, body = bvSuccessors(body)
@@ -389,7 +393,7 @@ func bvParse(text string) ([]*bvOp, map[string][]string, error) {
 		if i := typeColonAt(body); i >= 0 {
 			body = body[:i]
 		}
-		op.operands = reBVValue.FindAllString(body, -1)
+		op.operands = values(body)
 		ops = append(ops, op)
 		region = nil
 		if strings.HasSuffix(t, "{") && !strings.HasSuffix(t, "}") {
@@ -400,18 +404,93 @@ func bvParse(text string) ([]*bvOp, map[string][]string, error) {
 	return ops, blockArgs, nil
 }
 
-// bvOpMatch matches op line t: the results (m[1], "" when there are none),
-// the op name (m[2]) and the rest of the line (m[3]). nil: not an op.
-func bvOpMatch(t string) []string {
-	loc := reBVOp.FindStringSubmatchIndex(t)
-	if loc == nil {
-		return nil
+// bvWord reports whether c can be in the name of a value: [\w.$-].
+func bvWord(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c == '_' || c == '.' || c == '$' || c == '-'
+}
+
+// bvSpace returns the index of the first byte of s from i that is no space.
+func bvSpace(s string, i int) int {
+	for i < len(s) && (s[i] == ' ' || s[i] >= '\t' && s[i] <= '\r' && s[i] != '\v') {
+		i++
 	}
-	m := []string{t[:loc[1]], "", t[loc[4]:loc[5]], t[loc[1]:]}
-	if loc[2] >= 0 {
-		m[1] = t[loc[2]:loc[3]]
+	return i
+}
+
+// bvValue returns the end of the value name (%[\w.$-]+) at s[i:], or i when
+// there is none.
+func bvValue(s string, i int) int {
+	if i >= len(s) || s[i] != '%' {
+		return i
 	}
-	return m
+	j := i + 1
+	for j < len(s) && bvWord(s[j]) {
+		j++
+	}
+	if j == i+1 {
+		return i
+	}
+	return j
+}
+
+// bvValues appends the value names in s to dst, in order.
+func bvValues(dst []string, s string) []string {
+	for i := 0; i < len(s); {
+		k := strings.IndexByte(s[i:], '%')
+		if k < 0 {
+			break
+		}
+		i += k
+		j := bvValue(s, i)
+		if j > i {
+			dst = append(dst, s[i:j])
+		}
+		i = max(j, i+1)
+	}
+	return dst
+}
+
+// bvOpMatch reads op line t: the results ("" when there are none), the op
+// name and the rest of the line. The check reads every line of every
+// function with a big value, and regular expressions took a tenth of the
+// front end's time for a tuios -release build. bigval_prefix_test.go has the
+// expressions that this and bvValues stand for.
+func bvOpMatch(t string) (results, name, rest string, ok bool) {
+	i := bvSpace(t, 0)
+	if first := i; bvValue(t, i) > i {
+		for {
+			i = bvValue(t, i)
+			end := i
+			i = bvSpace(t, i)
+			if i < len(t) && t[i] == ',' {
+				if i = bvSpace(t, i+1); bvValue(t, i) > i {
+					continue
+				}
+				return "", "", "", false
+			}
+			if i == len(t) || t[i] != '=' {
+				return "", "", "", false
+			}
+			results = t[first:end]
+			i = bvSpace(t, i+1)
+			break
+		}
+	}
+	if i < len(t) && t[i] == '"' {
+		i++
+	}
+	if i == len(t) || t[i] != '_' && (t[i] < 'a' || t[i] > 'z') {
+		return "", "", "", false
+	}
+	j := i + 1
+	for j < len(t) && bvWord(t[j]) && t[j] != '$' && t[j] != '-' {
+		j++
+	}
+	name = t[i:j]
+	if j < len(t) && t[j] == '"' {
+		j++
+	}
+	return results, name, t[j:], true
 }
 
 // typeColonAt finds the " : " that starts an op's type list, outside brackets and quotes.
@@ -469,7 +548,7 @@ func bvSuccessors(text string) ([]bvSucc, string) {
 			if c := typeColonAt(ops); c >= 0 {
 				ops = ops[:c]
 			}
-			s.operands = reBVValue.FindAllString(ops, -1)
+			s.operands = bvValues(nil, ops)
 			j = k + 1
 		}
 		out = append(out, s)
