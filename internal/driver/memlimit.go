@@ -24,6 +24,13 @@ var (
 	memLimitNote string
 )
 
+// releaseGCPercent is the heap growth before a collection in a build of the
+// go dialect. Its front end holds the whole program and is the largest part
+// of the build, and its backend works longer than the collections take: for
+// tuios, 50 in place of 100 took 3.8 GB in place of 5.1 and 2 s more of 35,
+// with some 200 s of backend after it.
+const releaseGCPercent = 50
+
 // setMemoryLimit sets the Go soft memory limit of this process once, from
 // the memory the build may use, and logs where the limit came from. Without
 // a limit the collector lets the heap grow to twice the live size, which
@@ -37,6 +44,9 @@ func (b *build) setMemoryLimit() {
 		limit, memLimitNote = memoryLimit(os.Getenv, os.ReadFile, maxJobs(), debug.SetMemoryLimit(-1))
 		if limit > 0 {
 			debug.SetMemoryLimit(limit)
+		}
+		if b.cfg.Dialect == "go" && os.Getenv("GOGC") == "" {
+			debug.SetGCPercent(releaseGCPercent)
 		}
 	})
 	b.logf("%s", memLimitNote)
