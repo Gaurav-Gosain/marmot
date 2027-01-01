@@ -44,7 +44,8 @@ var Table = []Var{
 	{Name: "MARMOT_ALLOCSINK", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "allocation sinking"},
 	{Name: "MARMOT_APPENDSTACK", Kind: Switch, Default: "off", Area: "codegen", Due: "2027-01-31", Note: "=1 gives append sites a stack buffer; flip needs a verify checker root for append frame buffers and a release perfcmp"},
 	{Name: "MARMOT_BYVALUE", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "closures capture settled variables by value (checked: verify/ssacheck byvalue)"},
-	{Name: "MARMOT_DEADINIT", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "drops initializers of package variables nothing reads; =0 turns it off"},
+	// Compare initializers with linkname and finalizers in the floor tests.
+	{Name: "MARMOT_DEADINIT", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "drops initializers of package variables nothing reads; =0 turns it off"},
 	{Name: "MARMOT_ESC_CAPTURE", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "a value stored into a variable that closures capture escapes only if a load of it or a capturing closure does"},
 	{Name: "MARMOT_ESC_FIXPOINT", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-02-28", Note: "escape summaries take the least fixed point over recursion"},
 	{Name: "MARMOT_ESC_NOESCAPEARGS", Kind: Switch, Default: "off", Area: "codegen", Hold: "storage optimization: opt-in until verify has a checker root for it", Note: "a value stored into a frame variable whose address goes only to body-less //go:noescape functions escapes only if a load from it does; MARMOT_GOASM=1 turns it on"},
@@ -75,21 +76,31 @@ var Table = []Var{
 	{Name: "MARMOT_STACKBOX", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-02-28", Note: "interface boxes on the stack when the value does not escape"},
 	{Name: "MARMOT_STACKCONV", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "frame buffers for string(b), []byte(s) and small make"},
 	{Name: "MARMOT_WB", Kind: Switch, Default: "off", Area: "codegen", Due: "2027-03-31", Note: "write barrier: 1 flag, cards, cardflag, cardstub; flip needs concurrent marking in the runtime"},
-	{Name: "MARMOT_APPENDMAKE", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "append(s, make([]T, n)...) without the temporary"},
-	{Name: "MARMOT_CTORSLOT", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "constructor results built in a caller frame slot"},
+	// Compare evaluation order and overflow panics with the temporary slice.
+	{Name: "MARMOT_APPENDMAKE", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "append(s, make([]T, n)...) without the temporary"},
+	// Isolate pointer slots in finalizer tests by disabling all constructor slots.
+	{Name: "MARMOT_CTORSLOT", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "constructor results built in a caller frame slot"},
 	{Name: "MARMOT_CTORSLOT_PTR", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "constructor results with pointers built in a caller frame slot, zeroed where the object is dead"},
 	{Name: "MARMOT_CONCATBUF", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-02-28", Note: "frame buffers for string sums that do not escape"},
 	{Name: "MARMOT_RESULTSLOT", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "results over 256 bytes written into the caller's frame"},
-	{Name: "MARMOT_BIGREAD", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "a big value load that nothing can write while the value is live reads in place, without a copy"},
-	{Name: "MARMOT_DEFERELIDE", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "open-coded defers without the _defer record when nothing may panic"},
-	{Name: "MARMOT_DEVIRT1", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "one-dynamic-type interface calls use the method summaries"},
-	{Name: "MARMOT_ESCAPE_EXT", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "escape rules added 2026-11-12 (results, variadic, append, ...)"},
-	{Name: "MARMOT_ESCAPE_SUMMARY", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "heap to stack through callee and closure escape summaries"},
-	{Name: "MARMOT_XPKG_ESCAPE", Kind: Switch, Default: "on", Area: "codegen", Due: "2026-12-31", Note: "escape summaries of callees in other packages"},
+	// Check delayed loads from constructor slots after 31913929.
+	{Name: "MARMOT_BIGREAD", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "a big value load that nothing can write while the value is live reads in place, without a copy"},
+	// Keep the floor tests for panic analysis with explicit defer records.
+	{Name: "MARMOT_DEFERELIDE", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "open-coded defers without the _defer record when nothing may panic"},
+	// Compare indirect calls after the change to the method index.
+	{Name: "MARMOT_DEVIRT1", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-01-31", Note: "one-dynamic-type interface calls use the method summaries"},
+	// Isolate the new tuple rules in 2058a7e6.
+	{Name: "MARMOT_ESCAPE_EXT", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-02-28", Note: "escape rules added 2026-11-12 (results, variadic, append, ...)"},
+	// Compare recursive calls after the fixed point change in 97ce6df7.
+	{Name: "MARMOT_ESCAPE_SUMMARY", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-02-28", Note: "heap to stack through callee and closure escape summaries"},
+	// Check generic edits against builds without imported summaries.
+	{Name: "MARMOT_XPKG_ESCAPE", Kind: Switch, Default: "on", Area: "codegen", Due: "2027-02-28", Note: "escape summaries of callees in other packages"},
 	{Name: "MARMOT_SPEC", Kind: Config, Default: "release: default set; dev: none", Area: "codegen", Note: "source specializations: 0, 1/all or a comma list (internal/specialize)"},
 	{Name: "MARMOT_GOLIST", Kind: Config, Default: "off (go list)", Area: "loader", Note: "=gobuild lists packages with go/build instead of go list"},
-	{Name: "MARMOT_FASTSTART", Kind: Switch, Default: "on", Area: "loader", Due: "2026-12-31", Note: "memoizes go env results; =0 turns it off"},
-	{Name: "MARMOT_CLANG_FREE", Kind: Switch, Default: "off", Area: "driver", Due: "2026-12-31", Note: "=1 links, assembles and asks clang's driver through marmot-backend (MARMOT_LINK_TOOLS build) instead of the clang program"},
+	// Compare fresh go env results after edits to GOENV.
+	{Name: "MARMOT_FASTSTART", Kind: Switch, Default: "on", Area: "loader", Due: "2027-01-31", Note: "memoizes go env results; =0 turns it off"},
+	// Test both link paths on builds with optional link tools.
+	{Name: "MARMOT_CLANG_FREE", Kind: Switch, Default: "off", Area: "driver", Due: "2027-02-28", Note: "=1 links, assembles and asks clang's driver through marmot-backend (MARMOT_LINK_TOOLS build) instead of the clang program"},
 	{Name: "MARMOT_INSTANCE_PART", Kind: Switch, Default: "on", Area: "driver", Due: "2027-01-31", Note: "Set to 0 to keep imported generic functions in the main module for x86-64 development executables. Named files always stay together."},
 	{Name: "MARMOT_USER_PART", Kind: Switch, Default: "off", Area: "driver", Due: "2027-01-31", Note: "Set to 1 to cache helpers separately in small packages of the main module. Requires the instance part."},
 	{Name: "MARMOT_HOME_INSTANCES", Kind: Switch, Default: "off", Area: "driver", Due: "2027-01-31", Note: "-release: each large shared function once, in an instances module; flip needs a release size and build time perfcmp"},
@@ -106,15 +117,19 @@ var Table = []Var{
 	{Name: "MARMOT_TRACE_V2", Kind: Config, Default: "off", Area: "driver", Note: "=1 links the execution tracer (runtime tag marmot_tracev2)"},
 	{Name: "MARMOT_MSAMPLE", Kind: Switch, Default: "off", Area: "driver", Due: "2027-01-15", Note: "=1 samples the heap profile in the allocation fast paths (build/lib/msample)"},
 	{Name: "MARMOT_MAPDIR", Kind: Switch, Default: "off", Area: "driver", Due: "2027-01-31", Note: "=1 builds maps as a directory of tables of at most 1024 slots (lib/src/runtime/map_dir.go)"},
-	{Name: "MARMOT_API_KEYS", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "incremental modules keyed by dependency API; =0 keys by source"},
+	// Check generic edits in 9ad935bd against source keys.
+	{Name: "MARMOT_API_KEYS", Kind: Switch, Default: "on", Area: "driver", Due: "2027-01-31", Note: "incremental modules keyed by dependency API; =0 keys by source"},
 	{Name: "MARMOT_BRANCH_ALIGN", Kind: Switch, Default: "on (amd64 non-dev)", Area: "driver", Hold: "default on: =0 is the kill switch", Note: "JCC erratum branch alignment; =0 off"},
-	{Name: "MARMOT_BUILDINFO", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "stamps build info; =0 links without it"},
+	// Compare module info and GODEBUG defaults without a stamp.
+	{Name: "MARMOT_BUILDINFO", Kind: Switch, Default: "on", Area: "driver", Due: "2027-01-31", Note: "stamps build info; =0 links without it"},
 	{Name: "MARMOT_INITSECT", Kind: Switch, Default: "on (off for ios)", Area: "driver", Hold: "default on: =0 is the kill switch", Note: "package init code in its own text section"},
 	{Name: "MARMOT_GOASM", Kind: Switch, Default: "off", Area: "loader", Due: "2027-01-15", Note: "=1 assembles and links Go assembly (.s) of module packages the importer takes (internal/goasm)"},
 	{Name: "MARMOT_NOPIE", Kind: Switch, Default: "on (-no-pie)", Area: "driver", Hold: "default on: =0 is the kill switch", Note: "=0 links exe build mode without -no-pie"},
 	{Name: "MARMOT_SPLIT_ADAPT", Kind: Switch, Default: "on (-wpo)", Area: "driver", Hold: "default on: =0 is the kill switch", Note: "split threshold follows program size; =0 off"},
-	{Name: "MARMOT_VCS_CACHE", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "the stamp reuses git status while the worktree is unchanged; =0 runs git status every build"},
-	{Name: "MARMOT_VCS_FAST", Kind: Switch, Default: "on", Area: "driver", Due: "2026-12-31", Note: "fast git reader for the up-to-date stamp; =0 old path"},
+	// Check invalidation after changes to ignore files against git status.
+	{Name: "MARMOT_VCS_CACHE", Kind: Switch, Default: "on", Area: "driver", Due: "2027-01-31", Note: "the stamp reuses git status while the worktree is unchanged; =0 runs git status every build"},
+	// Compare packed and symbolic references with the old reader.
+	{Name: "MARMOT_VCS_FAST", Kind: Switch, Default: "on", Area: "driver", Due: "2027-01-31", Note: "fast git reader for the up-to-date stamp; =0 old path"},
 	{Name: "MARMOT_LAYOUT_PAD", Kind: Debug, Default: "0", Area: "driver", Note: "pad of N bytes linked before the program text (layout measurements)"},
 	{Name: "MARMOT_LD", Kind: Config, Default: "lld", Area: "driver", Note: "native Linux linker: lld, bfd (clang's default) or mold"},
 	{Name: "MARMOT_LDFLAGS", Kind: Config, Area: "driver", Note: "extra linker flags (measurements)"},
@@ -127,17 +142,22 @@ var Table = []Var{
 	{Name: "MARMOT_GPU_WAIT", Kind: Debug, Default: "off", Area: "runtime-c", Note: "=1 waits for GPU setup instead of running early loops on CPU (test switch)"},
 	{Name: "MARMOT_SYSMON_EAGER", Kind: Switch, Default: "on for linux", Area: "runtime-c", Due: "2027-01-31", Note: "sysmon sleeps as soon as it has nothing to watch; =0 off, =1 on. darwin needs idle CPU and wake latency measured"},
 	{Name: "MARMOT_GC_GAP", Kind: Switch, Default: "on", Area: "runtime-c", Due: "2027-02-28", Note: "a heap near its goal collects once the program was idle for 2 ms; =0 off"},
-	{Name: "MARMOT_GC_ADAPT", Kind: Switch, Default: "on", Area: "runtime-c", Due: "2026-12-31", Note: "adaptive GC pacing; =0 off"},
+	// Separate adaptive pacing from the new idle collections.
+	{Name: "MARMOT_GC_ADAPT", Kind: Switch, Default: "on", Area: "runtime-c", Due: "2027-02-28", Note: "adaptive GC pacing; =0 off"},
 	{Name: "MARMOT_GPU", Kind: Config, Default: "on with -gpu", Area: "runtime-c", Note: "=0 keeps loops on the CPU; =1 offload for any caller"},
 	{Name: "MARMOT_MADV_REUSE", Kind: Switch, Default: "on", Area: "runtime-c", Hold: "default on: =0 is the kill switch", Note: "macOS madvise reuse; =0 off"},
-	{Name: "MARMOT_RACE_NOSTOP", Kind: Switch, Default: "on", Area: "runtime-c", Due: "2026-12-31", Note: "race mode does not stop at the first report; =0 stops"},
+	// Check the first race report separately from later reports.
+	{Name: "MARMOT_RACE_NOSTOP", Kind: Switch, Default: "on", Area: "runtime-c", Due: "2027-01-31", Note: "race mode does not stop at the first report; =0 stops"},
 	{Name: "MARMOT_GPU_COPY", Kind: Config, Default: "staged", Area: "runtime-c", Note: "=direct copies pageable memory directly"},
-	{Name: "MARMOT_GPU_RESIDENT", Kind: Switch, Default: "off", Area: "backend", Due: "2026-12-31", Note: "=1 keeps go for data on the GPU across the passes of a loop (residency regions); go for bodies load captured scalars once"},
+	// Check captured scalars and writeback on hardware.
+	{Name: "MARMOT_GPU_RESIDENT", Kind: Switch, Default: "off", Area: "backend", Due: "2027-02-28", Note: "=1 keeps go for data on the GPU across the passes of a loop (residency regions); go for bodies load captured scalars once"},
 	{Name: "MARMOT_GPU_EXACT", Kind: Switch, Default: "off", Area: "driver", Due: "2027-02-28", Note: "=1: gpu.Sin and gpu.Cos give the CPU device's bits on Metal, Vulkan and WebGPU (package kmath's integer code)"},
 	{Name: "MARMOT_GPU_VULKAN", Kind: Switch, Default: "off", Area: "driver", Due: "2027-02-28", Note: "=1 on linux: package gpu kernels run on the GPU with Vulkan (not with -gpu, which keeps CUDA)"},
 	{Name: "MARMOT_GPU_METAL", Kind: Switch, Default: "on", Area: "driver", Due: "2027-01-31", Note: "=0 on darwin: package gpu kernels run on the CPU device instead of Metal"},
-	{Name: "MARMOT_GPU_FMA", Kind: Switch, Default: "off", Area: "backend", Due: "2026-12-31", Note: "=1 lets -gpu kernels fuse a*b+c into fma (results may differ from the CPU in the last bits)"},
-	{Name: "MARMOT_VECFORM", Kind: Switch, Default: "off", Area: "backend", Due: "2026-12-31", Note: "=1 passes small float arrays as vectors between internal functions"},
+	// Compare rounding with the CPU before allowing fusion by default.
+	{Name: "MARMOT_GPU_FMA", Kind: Switch, Default: "off", Area: "backend", Due: "2027-02-28", Note: "=1 lets -gpu kernels fuse a*b+c into fma (results may differ from the CPU in the last bits)"},
+	// Check the calling convention for float arrays on both architectures.
+	{Name: "MARMOT_VECFORM", Kind: Switch, Default: "off", Area: "backend", Due: "2027-02-28", Note: "=1 passes small float arrays as vectors between internal functions"},
 	{Name: "MARMOT_BOXSCALAR", Kind: Switch, Default: "on", Area: "backend", Due: "2027-01-31", Note: "boxes scalars via staticuint64s/convT* in GoToLLVM, without an allocation for 0 to 255; =0 allocates every box"},
 	{Name: "MARMOT_CARDSTUB_CALL", Kind: Switch, Default: "off", Area: "backend", Due: "2027-03-31", Note: "=1 every card stub site calls rt_cardt_<reg>; follows MARMOT_WB: card stubs matter only with write barriers on"},
 	{Name: "MARMOT_LOOPNF_ALIGN", Kind: Switch, Default: "off", Area: "backend", Due: "2027-01-31", Note: "=N aligns loop tops after jmp/ret/trap; flip needs a perfcmp with -layout-jitter: gains so far are within layout noise"},
@@ -148,10 +168,14 @@ var Table = []Var{
 	{Name: "MARMOT_ESCAPE_GRAPH", Kind: Switch, Default: "on", Area: "backend", Due: "2027-01-31", Note: "Reuse parameter dependencies across escape rounds. Set 0 to disable the graph. Set check to compare summaries with the original analysis."},
 	{Name: "MARMOT_REPARSE_BC", Kind: Switch, Default: "off", Area: "backend", Due: "2027-01-31", Note: "reparses read bytecode of the first parse; =check compares; flip needs release identity over the world modules with =check"},
 	{Name: "MARMOT_REPARSE_NOVERIFY", Kind: Switch, Default: "off", Area: "backend", Due: "2027-01-31", Note: "reparses skip verify; flip needs release identity over the world modules and the reparse checks in a gate"},
-	{Name: "MARMOT_PARKCLEAR", Kind: Switch, Default: "on", Area: "backend", Due: "2026-12-31", Note: "ParkClear pass; =0 off"},
-	{Name: "MARMOT_PCLN_SYMFUNCS", Kind: Switch, Default: "on", Area: "backend", Due: "2026-12-31", Note: "ELF pc table fragments take functions from the symbol table"},
-	{Name: "MARMOT_SPLIT_NAMEHASH", Kind: Switch, Default: "on", Area: "backend", Due: "2026-12-31", Note: "names a module without external definitions by its definitions; =0 by key"},
-	{Name: "MARMOT_WPO_NOHASH", Kind: Switch, Default: "on", Area: "backend", Due: "2026-12-31", Note: "-release summaries without body hashes; =0 off, =check compares"},
+	// Keep the park-clear comparison of live roots across a park.
+	{Name: "MARMOT_PARKCLEAR", Kind: Switch, Default: "on", Area: "backend", Due: "2027-01-31", Note: "ParkClear pass; =0 off"},
+	// Compare ELF function tables in pcln-frag-elf.
+	{Name: "MARMOT_PCLN_SYMFUNCS", Kind: Switch, Default: "on", Area: "backend", Due: "2027-01-31", Note: "ELF pc table fragments take functions from the symbol table"},
+	// Keep the key-based control in TestSplitKey.
+	{Name: "MARMOT_SPLIT_NAMEHASH", Kind: Switch, Default: "on", Area: "backend", Due: "2027-01-31", Note: "names a module without external definitions by its definitions; =0 by key"},
+	// Keep check mode to compare summaries with and without hashes.
+	{Name: "MARMOT_WPO_NOHASH", Kind: Switch, Default: "on", Area: "backend", Due: "2027-01-31", Note: "-release summaries without body hashes; =0 off, =check compares"},
 	{Name: "MARMOT_BACKEND_FLAGS", Kind: Config, Area: "backend", Note: "extra marmot-backend flags; in the object key"},
 	{Name: "MARMOT_STACKMAPS_LLVM", Kind: Switch, Default: "off", Area: "backend", Due: "2027-03-31", Note: "=1 stack maps for LLVM frames on linux/amd64, linux/arm64 and darwin/arm64 (pc table v4); flip needs darwin/amd64, and conform gcstress with MARMOT_STACKMAPS_CHECK=poison on each"},
 	{Name: "MARMOT_STACKMAPS_LLVM_CANDS", Kind: Switch, Default: "on", Area: "backend", Due: "2027-03-31", Note: "=0 with MARMOT_STACKMAPS_LLVM=1: no stack object candidates (pc table v4 maps only); for comparisons"},
@@ -163,11 +187,16 @@ var Table = []Var{
 	{Name: "MARMOT_TIER0_LOOPINV", Kind: Switch, Default: "off", Area: "tier0", Due: "2027-01-31", Note: "=1 removes the entry jump of a rotated loop; flip needs a tier0 dev perfcmp on x86-64 and arm64"},
 	{Name: "MARMOT_TIER0_NORA", Kind: Debug, Default: "off", Area: "tier0", Note: "turns off the register allocator"},
 	{Name: "MARMOT_TIER0_CMP32", Kind: Switch, Default: "on", Area: "tier0", Due: "2027-01-31", Note: "=0 disables direct 32-bit comparisons on x86-64"},
-	{Name: "MARMOT_TIER0_CALLSAVE", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "values over calls in caller-saved registers"},
-	{Name: "MARMOT_TIER0_DIVCONST", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "division by a constant without div (x86-64)"},
-	{Name: "MARMOT_TIER0_DOMCHECKS", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "dominated nil checks go straight to the non-nil side"},
-	{Name: "MARMOT_TIER0_INLINE", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "leaf inlining"},
-	{Name: "MARMOT_TIER0_LEAFREGS", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "r10 as a fifth caller-saved register (x86-64)"},
+	// Compare spills across calls in the tier 0 tests.
+	{Name: "MARMOT_TIER0_CALLSAVE", Kind: Switch, Default: "on", Area: "tier0", Due: "2027-01-31", Note: "values over calls in caller-saved registers"},
+	// Keep hardware division as the reference for constant divisors.
+	{Name: "MARMOT_TIER0_DIVCONST", Kind: Switch, Default: "on", Area: "tier0", Due: "2027-01-31", Note: "division by a constant without div (x86-64)"},
+	// Compare retained and removed nil checks in the tier 0 tests.
+	{Name: "MARMOT_TIER0_DOMCHECKS", Kind: Switch, Default: "on", Area: "tier0", Due: "2027-01-31", Note: "dominated nil checks go straight to the non-nil side"},
+	// Compare leaf calls with the inlined code in the tier 0 tests.
+	{Name: "MARMOT_TIER0_INLINE", Kind: Switch, Default: "on", Area: "tier0", Due: "2027-01-31", Note: "leaf inlining"},
+	// Compare register pressure with and without r10 in the tier 0 tests.
+	{Name: "MARMOT_TIER0_LEAFREGS", Kind: Switch, Default: "on", Area: "tier0", Due: "2027-01-31", Note: "r10 as a fifth caller-saved register (x86-64)"},
 	{Name: "MARMOT_TIER0_FOLDLOAD", Kind: Switch, Default: "on x86-64, off arm64", Area: "tier0", Due: "2027-01-31", Note: "folds loads into integer and floating-point arithmetic on x86-64 (0 disables it)"},
 	{Name: "MARMOT_TIER0_CMPBYTE", Kind: Switch, Default: "on x86-64, off arm64", Area: "tier0", Due: "2027-01-31", Note: "compares bytes in memory for equality on x86-64 (0 disables it)"},
 	{Name: "MARMOT_TIER0_MEMADD", Kind: Switch, Default: "on x86-64, off arm64", Area: "tier0", Due: "2027-01-31", Note: "adds an integer directly to memory on one source line on x86-64 (0 disables it)"},
@@ -180,20 +209,28 @@ var Table = []Var{
 	{Name: "MARMOT_TIER0_LOOPBOUNDS", Kind: Switch, Default: "on x86-64, off arm64", Area: "tier0", Due: "2027-01-31", Note: "removes bounds checks for bounded loop indices on x86-64 (0 disables it)"},
 	{Name: "MARMOT_TIER0_MIR", Kind: Switch, Default: "on", Area: "tier0", Hold: "the old emitters are the fallback for functions that MIR does not cover", Note: "functions go through MIR; =0 older emitters"},
 	{Name: "MARMOT_TIER0_ROTATE", Kind: Switch, Default: "on x86-64, off arm64", Area: "tier0", Hold: "default on for x86-64: =0 is the kill switch; arm64 stays off until a tier0 perfcmp on arm64", Note: "bottom-tested loops; 1 on, 0 off"},
-	{Name: "MARMOT_TIER0_TIE", Kind: Switch, Default: "on", Area: "tier0", Due: "2026-12-31", Note: "two-address results in the first operand register"},
+	// Check integer register reuse separately from TIEFP and TIEBACK.
+	{Name: "MARMOT_TIER0_TIE", Kind: Switch, Default: "on", Area: "tier0", Due: "2027-01-31", Note: "two-address results in the first operand register"},
 	{Name: "MARMOT_TIER0_TIEBACK", Kind: Switch, Default: "on x86-64, off arm64", Area: "tier0", Due: "2027-01-31", Note: "integer updates on loop back edges reuse the parameter's register; 1 on, 0 off; flip on arm64 needs the tier0 tests and conform dev on arm64"},
 	{Name: "MARMOT_TIER0_TIEFP", Kind: Switch, Default: "on", Area: "tier0", Due: "2027-01-31", Note: "=0 disables floating-point register reuse for the first input on x86-64 when TIE is on"},
-	{Name: "MARMOT_PRUNE_METHODS", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-31", Note: "=1 records method pruning facts in each module of a separate build"},
+	// Check wasm reflection against whole-program method pruning.
+	{Name: "MARMOT_PRUNE_METHODS", Kind: Switch, Default: "off", Area: "wasm", Due: "2027-01-31", Note: "=1 records method pruning facts in each module of a separate build"},
 	{Name: "MARMOT_WASM_DWARF", Kind: Config, Default: "off", Area: "wasm", Note: "=1 keeps DWARF in wasm modules (not workers or web)"},
 	{Name: "MARMOT_WASM_WHOLE", Kind: Switch, Default: "off", Area: "wasm", Due: "2027-01-31", Note: "=1 builds wasm dev and -O 2 with the whole program front end (method pruning). Flip needs: dev rebuilds reuse cached packages (today none), conform wasip1 and the /play bundle green with it on"},
-	{Name: "MARMOT_WASM_FRAMES", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-31", Note: "=1 a frame chain in the module (frames and lines on any host); =fn names only"},
+	// Compare function names and line numbers on different wasm hosts.
+	{Name: "MARMOT_WASM_FRAMES", Kind: Switch, Default: "off", Area: "wasm", Due: "2027-02-28", Note: "=1 a frame chain in the module (frames and lines on any host); =fn names only"},
 	{Name: "MARMOT_WASM_HOSTCALLERS", Kind: Config, Default: "off", Area: "wasm", Note: "=1 links the host-callers runtime build"},
 	{Name: "MARMOT_WASM_SMALL", Kind: Config, Default: "off", Area: "wasm", Note: "=1 small runtime: no panic report, short traces"},
-	{Name: "MARMOT_PANICSITE", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-31", Note: "=1 each failed check calls its panic function from a call of its own, so the panic reports the line of the check (codegen and GoToLLVM)"},
-	{Name: "MARMOT_ITABCACHE", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-31", Note: "=1 assertions to non-empty interfaces check a per-site itab cache inline (codegen and GoToLLVM)"},
-	{Name: "MARMOT_FLOATREF", Kind: Switch, Default: "off", Area: "codegen", Due: "2026-12-31", Note: "=1 wasm, =all every target: float aggregate params over 32 bytes by reference"},
-	{Name: "MARMOT_WASM_SIMD", Kind: Switch, Default: "off", Area: "wasm", Due: "2026-12-31", Note: "=1 uses simd128 (128-bit SIMD) in wasm code"},
-	{Name: "MARMOT_WASM_EXNREF", Kind: Switch, Default: "on", Area: "wasm", Due: "2026-12-31", Note: "standard exnref exception handling; =0 off"},
+	// Measure the size cost of precise panic lines.
+	{Name: "MARMOT_PANICSITE", Kind: Switch, Default: "off", Area: "codegen", Due: "2027-02-28", Note: "=1 each failed check calls its panic function from a call of its own, so the panic reports the line of the check (codegen and GoToLLVM)"},
+	// Stress shared assertion sites under concurrent calls.
+	{Name: "MARMOT_ITABCACHE", Kind: Switch, Default: "off", Area: "codegen", Due: "2027-02-28", Note: "=1 assertions to non-empty interfaces check a per-site itab cache inline (codegen and GoToLLVM)"},
+	// Check wrappers across the wasm and native calling conventions.
+	{Name: "MARMOT_FLOATREF", Kind: Switch, Default: "off", Area: "codegen", Due: "2027-02-28", Note: "=1 wasm, =all every target: float aggregate params over 32 bytes by reference"},
+	// Keep scalar output for hosts without simd128.
+	{Name: "MARMOT_WASM_SIMD", Kind: Switch, Default: "off", Area: "wasm", Due: "2027-02-28", Note: "=1 uses simd128 (128-bit SIMD) in wasm code"},
+	// Test older engines that require legacy exception instructions.
+	{Name: "MARMOT_WASM_EXNREF", Kind: Switch, Default: "on", Area: "wasm", Due: "2027-02-28", Note: "standard exnref exception handling; =0 off"},
 	{Name: "MARMOT_FRONTEND", Kind: Config, Default: "off", Area: "play", Note: "=1 with -emit mlir: browser playground front-end-only build"},
 	{Name: "MARMOT_ALLOC_REPORT", Kind: Config, Area: "driver", Note: "FILE for allocation decisions (JSON lines)"},
 	{Name: "MARMOT_DWARF", Kind: Config, Default: "off", Area: "driver", Note: "Linux: DWARF line tables; 1 (zlib), raw, nosub"},
