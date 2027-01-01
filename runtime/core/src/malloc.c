@@ -38,7 +38,7 @@ bool rt_madv_reuse;  // unless MARMOT_MADV_REUSE=0 (os_reuse)
 RT_DATA _Atomic uint64_t heap_sys, heap_released;
 RT_DATA _Atomic uint64_t heap_inuse;  // bytes of spans that hold objects (gc's HeapInuse)
 RT_DATA _Atomic uint64_t stat_mallocs, stat_total_alloc, stat_frees;
-RT_DATA uint64_t next_gc = 4 << 20;
+RT_DATA _Atomic uint64_t next_gc = 4 << 20;
 RT_DATA uint64_t gc_trigger = 4 << 20;  // heap_live that starts a cycle (next_gc unless marking is concurrent)
 RT_DATA int32_t gc_percent = 100;
 RT_DATA int64_t rt_gcstress;

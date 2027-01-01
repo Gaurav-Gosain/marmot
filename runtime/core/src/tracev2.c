@@ -350,7 +350,7 @@ void tv2_gc_active(rt_m *m) {
 // on an M that holds a running P.
 
 extern _Atomic uint64_t heap_live;
-extern uint64_t next_gc;
+extern _Atomic uint64_t next_gc;
 
 void tv2_heap_alloc(rt_m *m) {
   if (!m) return;

@@ -115,7 +115,7 @@ extern int32_t nallspans;
 extern _Atomic uint64_t heap_live;
 extern _Atomic uint64_t heap_sys, heap_released, heap_inuse;
 extern _Atomic uint64_t stat_mallocs, stat_total_alloc, stat_frees;
-extern uint64_t next_gc;
+extern _Atomic uint64_t next_gc;
 extern uint64_t gc_trigger;
 extern int32_t gc_percent;
 void span_free(mspan *s);   // heap_lock held

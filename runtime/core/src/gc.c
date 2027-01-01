@@ -248,10 +248,11 @@ RT_DATA static _Atomic uint32_t idle_gc_parked;  // 1 while idle_gc_g waits to b
 // MARMOT_GC_GAP=0 turns it off.
 RT_DATA static bool gap_gc;
 RT_DATA static _Atomic bool idle_gc_gap;  // idle_gc_g was readied for a gap collection
-RT_DATA static uint64_t last_live;        // heap_live after the previous collection
+RT_DATA static _Atomic uint64_t last_live;        // heap_live after the previous collection
 
 static bool gc_gap_wanted(void) {
-  uint64_t goal = __atomic_load_n(&next_gc, __ATOMIC_RELAXED), last = __atomic_load_n(&last_live, __ATOMIC_RELAXED);
+  uint64_t goal = atomic_load_explicit(&next_gc, memory_order_relaxed);
+  uint64_t last = atomic_load_explicit(&last_live, memory_order_relaxed);
   if (!gap_gc || goal == UINT64_MAX || goal <= last) return false;
   return atomic_load(&heap_live) >= goal - (goal - last) / 8;
 }
@@ -2063,8 +2064,10 @@ static void set_goal(uint64_t live) {
   // The floor of the goal scales with GOGC, as gc's heapMinimum (4 MiB x
   // GOGC/100): with a fixed 4 MiB, GOGC changed nothing on a small heap.
   uint64_t floor = (uint64_t)(4 << 20) * (uint64_t)gc_percent / 100;
-  next_gc = goal < floor ? floor : goal;
-  if (next_gc > lg) next_gc = lg;
+  // Sysmon reads the goal while a background sweep finishes. Publish
+  // it once, after applying both limits.
+  if (goal < floor) goal = floor;
+  next_gc = goal > lg ? lg : goal;
   if (!gc_conc) {
     gc_trigger = next_gc;
     return;
@@ -2510,7 +2513,7 @@ static void gc_stats_read(rt_memstats *out, uint64_t pm, uint64_t pb, uint64_t p
   out->last_live = last_live;
   out->heap_released = heap_released;
   out->num_forced_gc = atomic_load(&num_forced_gc);
-  out->heap_goal = __atomic_load_n(&next_gc, __ATOMIC_RELAXED);
+  out->heap_goal = atomic_load_explicit(&next_gc, memory_order_relaxed);
   out->gc_percent = __atomic_load_n(&gc_percent, __ATOMIC_RELAXED);
   out->heap_inuse = heap_inuse;  // read without the heap lock, as heap_sys
 }
