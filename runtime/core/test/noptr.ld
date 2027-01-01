@@ -1,4 +1,4 @@
-/* The driver's MARMOT_NOPTR=1 linker script (internal/driver/noptr.go), for
+/* The driver's linker script (internal/driver/noptr.go), for
    gc_noptr.c: package variables without pointers between the symbols the
    runtime skips. */
 SECTIONS

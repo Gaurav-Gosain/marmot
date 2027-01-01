@@ -211,7 +211,7 @@ static struct {
 } data_segs[16];
 static int ndata_segs;
 
-// Package variables without pointers (MARMOT_NOPTR=1 builds) are in
+// Package variables without pointers are in
 // __DATA,__noptrdata and __DATA,__noptrbss; the collector skips them, as gc
 // skips noptrdata and noptrbss.
 static uintptr_t noptr[2][2];  // sorted by start

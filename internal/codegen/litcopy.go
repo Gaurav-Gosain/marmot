@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
-	"os"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -26,19 +25,17 @@ import (
 // time) may not overlap a constant one: it runs after the copy either way,
 // but a constant store after it would have won.
 //
-// MARMOT_LITCOPY=0 turns it off. The first version dropped constant stores
+// The first version dropped constant stores
 // into a field after the field's own literal (nestedConstStores); it was
 // off until the full gate passed again (conform matrix dev and release,
 // fuzz with the literal mutation rule).
-
-var noLitCopy = os.Getenv("MARMOT_LITCOPY") == "0"
 
 // minLitCopyStores is the fewest constant stores worth an image.
 const minLitCopyStores = 4
 
 // findConstLits fills f.litCopy and f.skipInstr.
 func (f *funcGen) findConstLits() {
-	if noLitCopy || f.fn == nil {
+	if f.fn == nil {
 		return
 	}
 	// Most functions have no literal worth an image: a cheap count first

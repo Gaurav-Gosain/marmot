@@ -267,23 +267,14 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
     }
   }
 
-  // Tied loop counters (on by default, MARMOT_TIER0_TIEPARAM=0 off): loop counters (below). Block parameters by value.
-  static const bool tieParam = [] {
-    const char *e = getenv("MARMOT_TIER0_TIEPARAM");
-    return !(e && *e == '0');  // on by default; =0 turns it off
-  }();
-  std::vector<uint32_t> paramOf, paramIdx;
-  std::vector<char> pinned;
-  if (tieParam || tieBack) pinned.assign(nv, 0);
-  if (tieParam) {
-    paramOf.assign(nv, ~0u);
-    paramIdx.assign(nv, 0);
-    for (uint32_t b = 0; b < nb; b++)
-      for (uint32_t i = 0; i < f.blocks[b].params.size(); i++) {
-        paramOf[f.blocks[b].params[i]] = b;
-        paramIdx[f.blocks[b].params[i]] = i;
-      }
-  }
+  // Block parameters by value, for tying loop counters.
+  std::vector<uint32_t> paramOf(nv, ~0u), paramIdx(nv, 0);
+  std::vector<char> pinned(nv, 0);
+  for (uint32_t b = 0; b < nb; b++)
+    for (uint32_t i = 0; i < f.blocks[b].params.size(); i++) {
+      paramOf[f.blocks[b].params[i]] = b;
+      paramIdx[f.blocks[b].params[i]] = i;
+    }
   // Linear scan per register class.
   std::vector<VId> order;
   for (VId v = 0; v < nv; v++)
@@ -352,7 +343,7 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
       // because the edge writes it, and the value written is v: v in x's
       // register makes the copy before the operation and the move on the
       // back edge disappear.
-      if ((tieParam || tieBack) && !fp && f.vals[v].def != ~0u) {
+      if (!fp && f.vals[v].def != ~0u) {
         const Inst &d = f.insts[f.vals[v].def];
         VId x = d.a;
         bool two = d.op == Op::Add || d.op == Op::Sub || d.op == Op::And || d.op == Op::Or || d.op == Op::Xor ||
@@ -369,7 +360,7 @@ void allocate(const Func &f, const TargetRegs &t, Alloc &a) {
           pinned[x] = 1;
           continue;
         }
-        if (tieParam && canTie && paramOf[x] != ~0u && f.vals[x].uses == 1) {
+        if (canTie && paramOf[x] != ~0u && f.vals[x].uses == 1) {
           uint32_t h = paramOf[x], idx = paramIdx[x];
           // v must be computed in x's own block: then each computation of v
           // follows a fresh x. A use of x further on (in a loop body after

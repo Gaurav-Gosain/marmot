@@ -132,7 +132,7 @@ The second code generator, on its own IR (`Mir.h`), for both targets:
   where the calling convention wants them, and an aggregate load whose only use is a store is
   one memory copy. On the way: copies forwarded, constants folded, identities applied, pure
   operations shared within a block (CSE), constant offsets folded into loads and stores,
-  unused pure operations removed. Functions with an aggregate of more than 64 pieces (32 with MARMOT_TIER0_PIECES64=0), i128 in
+  unused pure operations removed. Functions with an aggregate of more than 64 pieces, i128 in
   calls or compares, or an operation MIR lacks take the older emitters (per function).
 - `MirAlloc.cpp`: liveness over the blocks and one interval per value; a linear scan gives
   each interval a caller saved register when no call lies strictly inside it, else a callee
@@ -271,9 +271,7 @@ latch, the live predecessor with the highest index that branches to it, when the
 conditional branch whose index-next target (the body) is reached without block arguments. The
 latch falls into the test, and the test branches back to the body: one taken jump less per
 iteration, one more at loop entry. Only the emit order changes (`emitOrder` in MirEmit).
-`MARMOT_TIER0_ROTFIX` (on by default, =0 off): a moved header whose body is the false edge (a
-bounds check, the panic on the true edge) branches back on the inverted condition. With =0, it
-branches to the panic and jumps back to the body.
+A rotated header branches back on the inverted condition when the false edge leads to the loop body.
 `MARMOT_TIER0_LOOPALIGN=N` (default off; N a power of two from 8 to 64) starts the body of a rotated
 loop at an N-byte boundary when its only predecessor is the header. No block falls through into
 it, so the padding (nops: multi-byte on x86-64) never runs. On the Mac, iface's ROTATE loss

@@ -1,4 +1,4 @@
-// Package variable maps (frontend MARMOT_GCVARS=1): a variable with a
+// Package variable maps (frontend): a variable with a
 // record is scanned by its bits, so an address in a word whose bit is clear
 // does not keep its object; one in a word whose bit is set does. Memory
 // outside every record stays conservative.

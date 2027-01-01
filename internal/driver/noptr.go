@@ -6,14 +6,6 @@ import (
 	"path/filepath"
 )
 
-// noptr reports whether codegen puts package variables without pointers in
-// the sections the collector skips (codegen/noptr.go): on by default,
-// MARMOT_NOPTR=0 turns it off. tier0 takes the sections too (41bd1170,
-// a4091518).
-func (b *build) noptr() bool {
-	return os.Getenv("MARMOT_NOPTR") != "0"
-}
-
 // noptrScript gathers the pointer-free variables (ELF .data.marmot.noptr.*
 // and .bss.marmot.noptr.*, one section per variable) into two output
 // sections the runtime finds by marmot_noptrdata_start and _end and
@@ -53,7 +45,7 @@ INSERT BEFORE .bss;
 // its template on the args with the work dir replaced, so the key is the
 // same for every build.
 func (b *build) noptrLinkArgs() []string {
-	if !b.noptr() || os.Getenv("MARMOT_LD") == "mold" {
+	if os.Getenv("MARMOT_LD") == "mold" {
 		return nil
 	}
 	if b.work == "" {

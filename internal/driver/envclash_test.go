@@ -30,7 +30,7 @@ var sharedEnv = []string{
 	"MARMOT_WASM_FRAMES", // the driver links wasm-frames.o, the backend adds the chain
 	// The driver keys, lists or tests these backend switches (stamp.go, its tests).
 	"MARMOT_ESCAPE_ROUNDS", "MARMOT_MAX_MEM_MB", "MARMOT_MAX_SECONDS", "MARMOT_MEMLOG",
-	"MARMOT_PCLN_SYMFUNCS", "MARMOT_REPARSE_NOFAST", "MARMOT_REPARSE_NOVERIFY",
+	"MARMOT_PCLN_SYMFUNCS", "MARMOT_REPARSE_NOVERIFY",
 	"MARMOT_SPLIT_NAMEHASH",
 	// TestInstancePartBlockLines disables stack maps to check PC table versions 2 and 3.
 	"MARMOT_STACKMAPS", "MARMOT_STACKMAPS_LLVM",

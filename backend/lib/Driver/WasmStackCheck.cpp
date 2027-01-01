@@ -20,9 +20,6 @@
 // the prologue's own value), so it costs a global.get, a compare and a
 // branch. Static allocas move into a new entry block that holds the check,
 // so they stay static. A dynamic alloca gets a check of its own.
-//
-// MARMOT_WASM_STACKCHECK=0 leaves the checks out (size and speed
-// comparisons).
 
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/DebugInfoMetadata.h"
@@ -95,8 +92,6 @@ void checkAt(llvm::IRBuilder<> &b, llvm::Value *sp, llvm::GlobalVariable *limit,
 bool marmotWasmStackChecks(llvm::Module &m) {
   llvm::Triple triple(m.getTargetTriple());
   if (!triple.isWasm())
-    return true;
-  if (const char *e = getenv("MARMOT_WASM_STACKCHECK"); e && !strcmp(e, "0"))
     return true;
   llvm::LLVMContext &ctx = m.getContext();
   llvm::Type *ip = m.getDataLayout().getIntPtrType(ctx);

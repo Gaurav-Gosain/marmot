@@ -102,8 +102,6 @@ bool marmotParkClearLinked();
 
 namespace marmot {
 
-// Defined below; fingerprint() puts their values in the cache key.
-bool splitReachOn();
 // The size limit of an import counts instructions, and the frontend emits a
 // bounds check for every index. binary.LittleEndian.Uint64 is over the limit
 // that way, and one load and one check after simplification. Only functions
@@ -140,7 +138,6 @@ void simplifyImportCandidates(Module &m, TargetMachine &tm, unsigned over, unsig
 }
 
 bool splitNameHashOn();
-bool splitAssocOn();
 
 namespace {
 
@@ -1005,7 +1002,6 @@ std::string fingerprint(const CompileOptions &opts) {
       if (!strcmp(e, "MARMOT_ESCAPE_GRAPH") && (!*v || !strcmp(v, "1")))
         continue;
       if ((!*v || !strcmp(v, "0")) && (!strcmp(e, "MARMOT_REPARSE_NOVERIFY") ||
-                                        !strcmp(e, "MARMOT_REPARSE_NOFAST") ||
                                         !strcmp(e, "MARMOT_REPARSE_BC")))
         continue;
       os << "|" << e << "=" << v;
@@ -1014,11 +1010,11 @@ std::string fingerprint(const CompileOptions &opts) {
   // On by default since the perfcmp gate; objects cached before had it off.
   os << "|parkclear=" << marmotParkClearLinked();
   // Split reach is on by default too: objects cached before had it off.
-  os << "|reach=" << splitReachOn();
+  os << "|reach=" << true;
   // Split name hash too: objects cached before were named by their key.
   os << "|namehash=" << splitNameHashOn();
   // Split associated definitions (a fix): objects cached before lack it.
-  os << "|assoc=" << splitAssocOn();
+  os << "|assoc=" << true;
   // Symbol functions in fragments too: fragments cached before had none.
   os << "|symfuncs=" << pcln::symFuncsOn();
   // Only when not the default, so the default keeps its keys.
@@ -1250,8 +1246,6 @@ static bool linkImports(Module &m, const std::map<unsigned, std::set<std::string
       if (Function *f = m.getFunction(n); f && !f->isDeclaration())
         f->setLinkage(GlobalValue::AvailableExternallyLinkage);
   }
-  if (!splitAssocOn())
-    return true;
   SmallVector<GlobalValue *, 8> added;
   const bool elf = Triple(m.getTargetTriple()).isOSBinFormatELF();
   for (const std::string &n : wanted) {
@@ -1305,24 +1299,8 @@ bool importBodies(Module &m, const std::map<unsigned, std::set<std::string>> &im
 // bitcode: exact, and stable across edits elsewhere in the module because
 // unused declarations are dropped and no location refers to the input .mlir
 // (parseFile), so metadata numbering inside an unchanged group stays the same.
-bool splitReachOn() {
-  static const bool on = [] {
-    const char *e = std::getenv("MARMOT_SPLIT_REACH");
-    return !(e && *e == '0');
-  }();
-  return on;
-}
 // On by default since the perfcmp gate; MARMOT_SPLIT_NAMEHASH=0 names a
 // module without an external definition by its cache key again.
-// On by default (a fix); MARMOT_SPLIT_ASSOC=0 copies definitions named by
-// !associated into every group again (splitModule), for the perfcmp.
-bool splitAssocOn() {
-  static const bool on = [] {
-    const char *e = std::getenv("MARMOT_SPLIT_ASSOC");
-    return !(e && *e == '0');
-  }();
-  return on;
-}
 bool splitNameHashOn() {
   static const bool on = [] {
     const char *e = std::getenv("MARMOT_SPLIT_NAMEHASH");
@@ -1564,8 +1542,6 @@ std::vector<std::string> splitModule(Module &m, unsigned k, StringRef fallback, 
   // which are not copied; the rule covers them all the same.)
   DenseSet<const GlobalValue *> typeLinked;
   for (GlobalVariable &v : m.globals()) {
-    if (!splitAssocOn())
-      break;
     if (MDNode *md = v.getMetadata(LLVMContext::MD_associated); md && md->getNumOperands() == 1)
       if (auto *vam = dyn_cast_or_null<ValueAsMetadata>(md->getOperand(0)))
         if (auto *t = dyn_cast<GlobalObject>(vam->getValue()->stripPointerCasts()); t && !t->isDeclaration()) {
@@ -1719,12 +1695,11 @@ std::vector<std::string> splitModule(Module &m, unsigned k, StringRef fallback, 
       work = std::move(next);
     }
   }
-  // Split reach (on by default, MARMOT_SPLIT_REACH=0 turns it off): the copyable (linkonce, weak,
+  // Split reach: the copyable (linkonce, weak,
   // available_externally) definitions each group reaches from what it
   // defines and imports, through code, initializers and other copyable
-  // definitions. Only those are cloned into the group; without the switch
-  // every group gets all of them (tuios -release: 19% of the optimizer's
-  // input instructions). Weak definitions cannot be dropped, so group 0
+  // definitions. Only those are cloned into the group.
+  // Weak definitions cannot be dropped, so group 0
   // keeps every one; it also holds the appending arrays and what they list.
   // A comdat goes whole.
   // byCalls: a symbol that was local and that nothing outside its group
@@ -1769,12 +1744,8 @@ std::vector<std::string> splitModule(Module &m, unsigned k, StringRef fallback, 
         keepLocal.insert(gv);
     }
   }
-  // byCalls: a group gets only the copyable definitions it reaches, as with
-  // MARMOT_SPLIT_REACH (the runtime's available_externally bodies are
-  // linked in before the split, and each group needs few of them).
-  const bool byReach = splitReachOn() || byCalls;
   DenseMap<const GlobalValue *, SmallVector<const GlobalValue *, 4>> refs;
-  if (byReach) {
+  {
     DenseSet<const Constant *> seen;
     SmallVector<const GlobalValue *, 4> *cur = nullptr;
     std::function<void(const Value *)> walk = [&](const Value *v) {
@@ -1814,11 +1785,11 @@ std::vector<std::string> splitModule(Module &m, unsigned k, StringRef fallback, 
   }
   DenseMap<const Comdat *, SmallVector<const GlobalValue *, 2>> comdats;
   for (const GlobalValue &gv : m.global_values())
-    if (byReach && !gv.isDeclaration() && copyable(gv))
+    if (!gv.isDeclaration() && copyable(gv))
       if (const Comdat *c = gv.getComdat())
         comdats[c].push_back(&gv);
   std::vector<DenseSet<const GlobalValue *>> reach(k);
-  for (unsigned g = 0; byReach && g < k; ++g) {
+  for (unsigned g = 0; g < k; ++g) {
     SmallVector<const GlobalValue *, 64> work;
     auto add = [&](const GlobalValue *gv) {
       if (!gv->isDeclaration() && copyable(*gv) && reach[g].insert(gv).second)
@@ -1861,7 +1832,7 @@ std::vector<std::string> splitModule(Module &m, unsigned k, StringRef fallback, 
       if (auto *v = dyn_cast<GlobalVariable>(gv); v && v->hasAppendingLinkage())
         return g == 0;
       if (copyable(*gv))
-        return !byReach || reach[g].contains(gv);
+        return reach[g].contains(gv);
       return groupOf(*gv) == g || imports[g].contains(gv);
     });
     for (const GlobalValue *gv : imports[g])
@@ -2817,23 +2788,12 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
       });
     pool.wait();
   };
-  // A reparse of a module skips its verify (MARMOT_REPARSE_NOVERIFY=1) and
-  // the tier0 reader where that gave up before (MARMOT_REPARSE_NOFAST=1):
-  // the input file is the same, so the parse gives the same module.
-  // Read once per process (static): a test that sets them in-process after
-  // the first build does not see the change.
+  // A reparse of the same input skips a reader that already failed.
   auto on = [](const char *n) {
     const char *v = getenv(n);
     return v && *v && *v != '0';
   };
-  // NOFAST is on by default (MARMOT_REPARSE_NOFAST=0 turns it off): the
-  // tier0 reader gives up on almost every -release module, and its retries
-  // were 15-20 s of parse CPU on a cold tuios -release, with the same
-  // binaries. NOVERIFY stays opt-in: the verify guards against a bad parse.
-  static const bool noVerify = on("MARMOT_REPARSE_NOVERIFY"), noFast = [] {
-    const char *v = getenv("MARMOT_REPARSE_NOFAST");
-    return !v || !*v || strcmp(v, "0") != 0;
-  }();
+  static const bool noVerify = on("MARMOT_REPARSE_NOVERIFY");
   std::vector<ParseHints> parseSeen(mods.size()); // what module i's parses showed
   // MARMOT_REPARSE_BC=1: the first parse of module i also writes the module
   // as MLIR bytecode (in memory, this build only), and a reparse reads that
@@ -2872,8 +2832,8 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     } else if (bcMode && parses[i] == 0 && keptBc.load() < bcCap) {
       h.wantBytecode = true;
     }
-    h.skipFast = noFast && (parseSeen[i].fastFailed || parseSeen[i].fastRejected);
-    h.skipVerify = noVerify && parseSeen[i].verified && (!parseSeen[i].fastRejected || h.skipFast);
+    h.skipFast = parseSeen[i].fastFailed || parseSeen[i].fastRejected;
+    h.skipVerify = noVerify && parseSeen[i].verified;
     mods[i].parsed = parseFile(jobs[i].in, opts, es, &h);
     if (mods[i].parsed) {
       parseSeen[i].verified |= h.verified;

@@ -240,10 +240,6 @@ func (b *build) registerPart(i, c int, pm *codegen.Module, cacheable bool, faile
 	return nil
 }
 
-// partOrder links parts in package and part order (linkOrder), by default;
-// MARMOT_PART_ORDER=0 links them in module number order.
-var partOrder = os.Getenv("MARMOT_PART_ORDER") != "0"
-
 // linkOrder puts the objects of the parts (after the n first modules) in
 // package and part order. Parts get their module numbers as their
 // packages finish generating, in parallel, so that order changes from run

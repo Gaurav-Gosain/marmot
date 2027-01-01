@@ -6,23 +6,14 @@ MARMOT_FASTSTART build speed only: it memoizes go env
 MARMOT_API_KEYS build speed only: incremental module keys
 MARMOT_VCS_CACHE build speed only: the stamp is the same
 MARMOT_VCS_FAST build speed only: the stamp is the same
-MARMOT_SPLIT_REACH build speed only: the code says the binaries are the same
 MARMOT_WPO_NOHASH build speed only: the code says the binaries are the same
-MARMOT_REPARSE_NOFAST build speed only: the code says the binaries are the same
 MARMOT_FAST_PARSE build speed only: the fast MLIR reader gives the same module as the general parser
 MARMOT_TIER1 fuzz builds turn tier 1 off
 MARMOT_GC_ADAPT the runtime reads it at run time, so the executable does not change
 MARMOT_MADV_REUSE the runtime reads it at run time, so the executable does not change
-MARMOT_NOHUGE the runtime reads it at run time, so the executable does not change
 MARMOT_RACE_NOSTOP the runtime reads it at run time, so the executable does not change
 MARMOT_GPU_METAL darwin only
-MARMOT_WASM_STACKCHECK wasm only
 MARMOT_WASM_EXNREF wasm only
-MARMOT_PART_ORDER changes the link order only for a package that builds in more than one part
 MARMOT_SPLIT_NAMEHASH names only split modules that have no external definition
 MARMOT_BUILDINFO changes the standard library or the link, not the code or data of main
-MARMOT_NOPTR changes the standard library or the link, not the code or data of main
-MARMOT_GCVARS changes the standard library or the link, not the code or data of main
-MARMOT_SPLIT_ASSOC changes the standard library or the link, not the code or data of main
 MARMOT_PCLN_SYMFUNCS changes only the pc table rows of tier 1 objects and tier0 fallback functions, and fuzz builds turn tier 1 off
-MARMOT_TIER0_STABLENAMES renames local symbols only in a module that has tier0 fallback functions, and no generated function falls back

@@ -37,7 +37,7 @@ func TestCodegenSwitchesInKeys(t *testing.T) {
 	// Switches the driver reads that change the output (link flags, link
 	// order, sections): the driver also reads switches that only set paths
 	// or limits, so these are listed.
-	for _, name := range []string{"MARMOT_NOPTR", "MARMOT_GCVARS", "MARMOT_INITSECT", "MARMOT_NOPIE", "MARMOT_PART_ORDER",
+	for _, name := range []string{"MARMOT_INITSECT", "MARMOT_NOPIE",
 		"MARMOT_HOME_INSTANCES", "MARMOT_INSTANCE_PART", "MARMOT_USER_PART", "MARMOT_LOC_COLS", "MARMOT_WASM_HOSTCALLERS", "MARMOT_WASM_EXNREF", "MARMOT_WASM_SIMD", "MARMOT_LD", "MARMOT_LDFLAGS", "MARMOT_SPLIT", "MARMOT_PART_INSTRS", "MARMOT_BUILDINFO"} {
 		if noCodeEffect[name] {
 			t.Errorf("the driver output switch %s is in noCodeEffect", name)

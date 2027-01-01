@@ -17,7 +17,7 @@ import (
 // The entries are the MapUpdates of a MakeMap in its block, in order, up
 // to the first other use of the map; the constant ones before the first
 // that is not constant (a run-time key may equal a constant one, and the
-// later update wins) run as the loop, at the place of the last of them. Off with MARMOT_LITCOPY=0 (litcopy.go).
+// later update wins) run as the loop, at the place of the last of them.
 //
 // MARMOT_MAPLIT_ALL, on by default: when every entry of the literal has a Go constant
 // key and no two keys are equal, all the constant entries fold, also those

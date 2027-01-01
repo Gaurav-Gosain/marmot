@@ -37,16 +37,6 @@ namespace {
 
 using Pieces = llvm::SmallVector<VId, 4>;
 
-// llvm.fptosi.sat and llvm.fptoui.sat to i8, i16 and i32 in MIR (on by
-// default; MARMOT_TIER0_SATNARROW=0 sends the function to the older emitters).
-bool satNarrowOn() {
-  static const bool on = [] {
-    const char *e = getenv("MARMOT_TIER0_SATNARROW");
-    return !(e && *e == '0');  // on by default; =0 turns it off
-  }();
-  return on;
-}
-
 // appendReport appends s to the file at path with one write, so the reports of functions
 // built on other threads or by other backend processes do not interleave.
 void appendReport(const char *path, const std::string &s) {
@@ -84,15 +74,7 @@ void pieceTypes(MLIRContext *ctx, Type t, uint64_t base, std::vector<std::pair<u
   out.push_back({base, t});
 }
 
-// Aggregates of at most this many pieces go to MIR: 64 (on by default), or 32
-// with MARMOT_TIER0_PIECES64=0.
-size_t maxPieces() {
-  static const size_t n = [] {
-    const char *e = getenv("MARMOT_TIER0_PIECES64");
-    return size_t(e && *e == '0' ? 32 : 64);
-  }();
-  return n;
-}
+constexpr size_t maxPieces = 64;
 
 // The result's class and width are part of the key: sitofp of one value
 // to f32 and to f64 has the same operation and operands.
@@ -389,7 +371,7 @@ private:
       pieceTypes(ctx, t, 0, ps);
       out = std::make_unique<std::vector<std::pair<uint64_t, Type>>>(std::move(ps));
     }
-    if (out->size() > maxPieces()) unsupported("mir: aggregate of more than the piece limit");
+    if (out->size() > maxPieces) unsupported("mir: aggregate of more than the piece limit");
     return *out;
   }
   bool isAggOrWide(Type t) { return isAggregate(t) || isWide(t); }
@@ -825,17 +807,13 @@ bool Builder::decideByDominators() {
     }
     return false;
   };
-  // Range loops (on by default, MARMOT_TIER0_RANGELOOP=0 off): a block parameter p is in
+  // Range loops: a block parameter p is in
   // [-1, 2^63 - 2] when every value it receives is a constant in that range, a nonnegative
   // value at most 62 bits wide, a nonnegative value that is signed less than something on
   // the edge, or p + 1 passed on from a block where p + 1 is signed less than something.
   // Then p + 1 does not wrap and is nonnegative, and the signed loop test i < n decides the
   // unsigned bounds check i < len (verify/lean/RangeLoop.lean). The upper bound matters: an
   // entry value of 2^63 - 1 makes p + 1 wrap to -2^63, which passes i < n.
-  static const bool rangeLoopOn = [] {
-    const char *e = getenv("MARMOT_TIER0_RANGELOOP");
-    return !(e && *e == '0');  // on by default; =0 turns it off
-  }();
   std::function<bool(VId)> nonneg;
   llvm::DenseMap<VId, char> m1;  // 1 yes, 0 no, 2 in progress (taken as no)
   std::function<bool(VId)> atLeastMinus1 = [&](VId p) -> bool {
@@ -901,7 +879,7 @@ bool Builder::decideByDominators() {
       // wrap (RangeLoop.lean add_guarded).
       const Inst &d = f.insts[x.def];
       uint64_t one;
-      if (!rangeLoopOn || d.dead || d.op != Op::Add || d.w != 64 || !isConst(d.b, one) || one != 1) return false;
+      if (d.dead || d.op != Op::Add || d.w != 64 || !isConst(d.b, one) || one != 1) return false;
       return atLeastMinus1(d.a) || (nonneg(d.a) && guardedBelow(d.a, blockOfInst(x.def)));
     }
     if (paramBlock.empty()) {
@@ -972,16 +950,11 @@ bool Builder::decideByDominators() {
     Key k;
     if (edgeKey(b, k)) addWithUnsigned(k);
   };
-  // Ranges (on by default, MARMOT_TIER0_RANGES=0 off; inside the DOMCHECKS walk, which this
-  // is): an unsigned compare of a value with a constant
+  // Ranges: an unsigned compare of a value with a constant
   // that the value's range decides: a value narrower than the compare
   // (canonical, zero extended) is below 2^width, x & M is at most M, x urem
   // C below C, x >> k (64 bits) below 2^(64-k). A byte index into a 256
   // entry table, or i & (n-1) into n entries, needs no bounds check.
-  static const bool rangesOn = [] {
-    const char *e = getenv("MARMOT_TIER0_RANGES");
-    return !(e && *e == '0');  // on by default; =0 turns it off
-  }();
   auto maxOf = [&](VId v, unsigned w) -> uint64_t {
     uint64_t all = w >= 64 ? ~0ull : (1ull << w) - 1, k;
     if (isConst(v, k)) return k & all;
@@ -996,7 +969,6 @@ bool Builder::decideByDominators() {
     return m;
   };
   auto byRange = [&](P p, const Inst &c) -> int {
-    if (!rangesOn) return -1;
     uint64_t k;
     VId x;
     if (isConst(c.b, k) && !isConst(c.a, k)) {
@@ -1729,7 +1701,7 @@ static bool inlinable(ModuleGen &mg, LL::LLVMFuncOp g) {
     if (!isAggregate(t)) return false;
     std::vector<std::pair<uint64_t, Type>> ps;
     pieceTypes(g.getContext(), t, 0, ps);
-    return ps.size() > maxPieces();
+    return ps.size() > maxPieces;
   };
   for (Block &b : g.getBody()) {
     for (BlockArgument a : b.getArguments())
@@ -1953,9 +1925,9 @@ void Builder::intrinsic(LL::CallIntrinsicOp c) {
              name == "llvm.fptosi.sat.i64.f32" || name == "llvm.fptoui.sat.i64.f32") {
     Op k = name.starts_with("llvm.fptosi") ? Op::FPToSISat : Op::FPToUISat;
     set(res, unary(k, val(args[0]), Cls::Int, 64, args[0].getType().isF64() ? 64 : 32));
-  } else if (satNarrowOn() && (name.starts_with("llvm.fptosi.sat.i") || name.starts_with("llvm.fptoui.sat.i")) &&
+  } else if ((name.starts_with("llvm.fptosi.sat.i") || name.starts_with("llvm.fptoui.sat.i")) &&
              (name.ends_with(".f64") || name.ends_with(".f32")) && intWidth(rt) < 64) {
-    // A narrower result (MARMOT_TIER0_SATNARROW, on by default): the 64-bit saturating
+    // A narrower result: the 64-bit saturating
     // conversion, clamped to the result's range. NaN gives 0 there, which is
     // in every range.
     bool s = name.starts_with("llvm.fptosi");
@@ -2077,7 +2049,7 @@ void Builder::wide(Operation &o) {
 
 // Removes pure instructions whose results nobody uses, last first, so a
 // chain goes in one walk (operands are defined before their users).
-// Indexed addresses (on by default, MARMOT_TIER0_ADDR=0 off): base + (index << k) (+ constant, which
+// Indexed addresses: base + (index << k) (+ constant, which
 // the access already holds) becomes the operands of the plain loads and
 // stores that use it, so the target addresses base + index * 2^k + offset in
 // the access itself (x86-64 SIB; arm64 a register offset, or one add with a
@@ -2089,11 +2061,6 @@ void Builder::wide(Operation &o) {
 // folds when its offset fits the immediate forms. On x86-64 an address with
 // more than two uses stays (see below).
 void Builder::foldAddresses() {
-  static const bool on = [] {
-    const char *e = getenv("MARMOT_TIER0_ADDR");
-    return !(e && *e == '0');  // on by default; =0 turns it off
-  }();
-  if (!on) return;
   auto plain = [](const Inst &in) {
     return !in.dead && (in.op == Op::Load || in.op == Op::Store) && !(in.flags & Atomic) && in.c == None;
   };

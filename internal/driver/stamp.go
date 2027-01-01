@@ -151,10 +151,8 @@ func (b *build) buildStamp(goos, goarch string) string {
 	if v := os.Getenv("MARMOT_LAYOUT_PAD"); v != "" && v != "0" { // layoutpad.go: the link differs
 		fmt.Fprintf(h, "MARMOT_LAYOUT_PAD=%s\n", v)
 	}
-	for _, k := range []string{"MARMOT_REPARSE_NOVERIFY", "MARMOT_REPARSE_NOFAST"} {
-		if v := os.Getenv(k); v != "" && v != "0" {
-			fmt.Fprintf(h, "%s=%s\n", k, v)
-		}
+	if v := os.Getenv("MARMOT_REPARSE_NOVERIFY"); v != "" && v != "0" {
+		fmt.Fprintf(h, "MARMOT_REPARSE_NOVERIFY=%s\n", v)
 	}
 	writeNoFlags(h)
 	b.writeXDefs(h)

@@ -412,7 +412,7 @@ static int phdr_cb(struct dl_phdr_info *info, size_t size, void *data) {
   return 1;  // stop after the main program
 }
 
-// Package variables without pointers (MARMOT_NOPTR=1 builds): the driver's
+// Package variables without pointers: the driver's
 // linker script gathers them between these symbols, and the collector skips
 // them, as gc skips noptrdata and noptrbss. Weak: a program linked without
 // the script has none.

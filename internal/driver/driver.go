@@ -591,7 +591,7 @@ func (b *build) run1() (string, error) {
 	for _, p := range lp.All {
 		infos[p.Types] = p.TypesInfo
 	}
-	opts := codegen.Options{GOOS: goos, TypesInfo: infos, FMABlocked: fmaBlocked, GOARCH: goarch, Sizes: lp.Sizes, FilePkgs: filePkgs, FileNames: fileNames, TrimDirs: trimDirNames, GoDialect: cfg.Dialect == "go", Release: cfg.Release, GoForGoroutines: b.tier0(), LineLocs: !b.tier0() && cfg.OptLevel != "0" && os.Getenv("MARMOT_LOC_COLS") != "1", NoptrSections: b.noptr(), GCVars: b.noptr() && !b.tier0() && os.Getenv("MARMOT_GCVARS") != "0", InitSections: initSections(goos), InitSnapshot: b.initSnapshot(), HomeInstances: b.homeInstances(), MergedGOROOT: lp.GOROOT, StdPkgs: stdPkgs(lp), XDefs: b.xdefs(),
+	opts := codegen.Options{GOOS: goos, TypesInfo: infos, FMABlocked: fmaBlocked, GOARCH: goarch, Sizes: lp.Sizes, FilePkgs: filePkgs, FileNames: fileNames, TrimDirs: trimDirNames, GoDialect: cfg.Dialect == "go", Release: cfg.Release, GoForGoroutines: b.tier0(), LineLocs: !b.tier0() && cfg.OptLevel != "0" && os.Getenv("MARMOT_LOC_COLS") != "1", NoptrSections: true, GCVars: !b.tier0(), InitSections: initSections(goos), InitSnapshot: b.initSnapshot(), HomeInstances: b.homeInstances(), MergedGOROOT: lp.GOROOT, StdPkgs: stdPkgs(lp), XDefs: b.xdefs(),
 		PCFragments:   b.pclnFrags(),
 		RelativeLines: splitUsers && b.relativeLines(),
 		Separate:      b.incr, Facts: incrementalFacts(lp), KeepExported: keepExported, ReflectCall: reflectCall,
@@ -888,9 +888,7 @@ func (b *build) run1() (string, error) {
 			}
 		}
 	}
-	if partOrder {
-		objs = b.linkOrder(objs, n)
-	}
+	objs = b.linkOrder(objs, n)
 	if cfg.Emit == "exe" {
 		objs = expandParts(objs, required)
 	}
@@ -1705,7 +1703,7 @@ func (b *build) linkBundle(objs []string, rt, out string) error {
 		return err
 	}
 	noptr := ""
-	if b.noptr() && b.goos != "darwin" {
+	if b.goos != "darwin" {
 		if err := os.WriteFile(filepath.Join(out, "noptr.ld"), []byte(noptrScript), 0o644); err != nil {
 			return err
 		}

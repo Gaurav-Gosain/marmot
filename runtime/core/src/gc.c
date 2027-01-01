@@ -1109,7 +1109,7 @@ static void weak_clear(void) {
   }
 }
 
-// ---- package variable maps (MARMOT_GCVARS=1 builds) ----
+// ---- package variable maps ----
 //
 // The compiler emits a record for each pointerful package variable of 8 to
 // 4096 words (not all pointers): bit i of bits (LSB first, as type gcdata)

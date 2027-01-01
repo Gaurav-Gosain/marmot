@@ -1,4 +1,4 @@
-// Package variables without pointers (frontend MARMOT_NOPTR=1: their own
+// Package variables without pointers (the frontend uses separate
 // sections, test/noptr.ld on ELF) are not scanned: an address kept only in
 // one of them does not keep its object alive; one kept in an ordinary
 // variable does.

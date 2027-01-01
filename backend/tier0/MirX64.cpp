@@ -669,22 +669,17 @@ void Emitter::cmpFlags(const Inst &c) {
   a.cmp(l, r);
 }
 
-// 32-bit ALU (on by default, MARMOT_TIER0_ALU32=0 off): a 32-bit add, sub, and, or, xor or mul uses the
+// 32-bit ALU: a 32-bit add, sub, and, or, xor or mul uses the
 // 32-bit instruction, which zero extends its result, instead of the 64-bit
 // one and a mov to zero extend (operands are canonical, so the low 32 bits
 // agree).
-static const bool alu32On = [] {
-  const char *e = getenv("MARMOT_TIER0_ALU32");
-  return !(e && *e == '0');  // on by default; =0 turns it off
-}();
-
 void Emitter::binop(const Inst &in) {
   unsigned d = dstG(in.dst, S0);
   uint64_t k;
   bool ck = konst(in.b, k);
   switch (in.op) {
   case Op::Add: case Op::Sub: case Op::And: case Op::Or: case Op::Xor: case Op::Mul: {
-    const bool w = !(alu32On && in.w == 32);
+    const bool w = in.w != 32;
     unsigned x = gp(in.a, S0);
     if (scaledOn && in.op == Op::Mul && ck && (!w || int64_t(k) == int64_t(int32_t(k)))) {
       if (in.w == 64 && k == 3) {
@@ -1703,7 +1698,7 @@ void Emitter::emit(uint32_t i) {
       auto decrement = [&] {
         using P = LL::ICmpPredicate;
         if (ic.op != Op::ICmp || (P(ic.aux) != P::eq && P(ic.aux) != P::ne) ||
-            (ic.w != 64 && !(ic.w == 32 && alu32On))) return false;
+            (ic.w != 64 && ic.w != 32)) return false;
         uint64_t bits;
         if (!konst(ic.b, bits) || bits) return false;
         uint32_t j = f.vals[ic.a].def;
@@ -1742,9 +1737,8 @@ void Emitter::emit(uint32_t i) {
     bool targs = needsMoves(te), fargs = needsMoves(fe);
     // A rotated header whose body is the false edge (a bounds check with the
     // panic on the true edge): branch back to the body on the inverted
-    // condition and jump to the true edge, not the other way round
-    // (MARMOT_TIER0_ROTFIX=0 turns it off).
-    const bool bodyFalse = !inCopy && rotFixOn() && !fargs && fb == loopBody[curBlock];
+    // condition and jump to the true edge.
+    const bool bodyFalse = !inCopy && !fargs && fb == loopBody[curBlock];
     if (!targs && !fargs && t == nextBlock) {
       jccTo(X::CC(cc ^ 1), fb);
     } else if (!loops.empty() && !targs && fargs && t == nextBlock && edgeStubOk(loops, curBlock, t, fb)) {

@@ -11,7 +11,7 @@ import (
 // Two cold builds of one program give the same binary, with packages split
 // in many parts (MARMOT_PART_INSTRS small): parts get their module numbers
 // as their packages finish generating, in parallel, and the link must not
-// follow that order (linkOrder; MARMOT_PART_ORDER=0 turns it off).
+// follow that order (linkOrder).
 func TestReproducibleBuild(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds four programs")
@@ -28,9 +28,6 @@ func TestReproducibleBuild(t *testing.T) {
 		t.Skip("no installed backend")
 	}
 	t.Setenv("MARMOT_PART_INSTRS", "300")
-	save := partOrder
-	partOrder = true
-	defer func() { partOrder = save }()
 	t.Setenv("MARMOT_TIER1", "0")
 	dir := t.TempDir()
 	src := filepath.Join(dir, "prog")

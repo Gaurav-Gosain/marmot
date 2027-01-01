@@ -153,7 +153,7 @@ t_cmp32() {
   echo "cmp32: ok"
 }
 t_sat() {
-  MARMOT_TIER0_MIR=1 MARMOT_TIER0_SATNARROW=1 "$T0" "$src/sat.mlir" sat.o > /dev/null
+  MARMOT_TIER0_MIR=1 "$T0" "$src/sat.mlir" sat.o > /dev/null
   "$L/clang" -O1 -w "$src/sat_main.c" sat.o -o sat
   ./sat
   echo "sat: ok"
@@ -204,10 +204,10 @@ t_callsave() {
   if [ "$(uname)" = Darwin ] || cmp -s cs0.o cs1.o; then echo "callsave: ok (same code)"; else echo "callsave: ok"; fi
 }
 t_rotate() {
-  # Loops tested at the bottom (MARMOT_TIER0_ROTATE=1, MIR, with MARMOT_TIER0_ROTFIX=1 for chk): same results; on x86-64 the rotated
+  # Loops tested at the bottom (MARMOT_TIER0_ROTATE=1, MIR): same results; on x86-64 the rotated
   # functions have no backward jmp (the test jumps back), the others keep theirs.
   for r in 0 1; do
-    MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=$r MARMOT_TIER0_ROTFIX=1 "$T0" "$src/rotate.mlir" rot$r.o > /dev/null
+    MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=$r "$T0" "$src/rotate.mlir" rot$r.o > /dev/null
     "$L/clang" -O1 -w "$src/rotate_main.c" rot$r.o -o rot$r
     ./rot$r
   done
@@ -221,7 +221,7 @@ t_rotate() {
 t_edgefall() {
   if [ "$(uname)" = Darwin ]; then return; fi
   for i in 0 1; do
-    MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=1 MARMOT_TIER0_TIEPARAM=1 MARMOT_TIER0_EDGEFALL=$i \
+    MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=1 MARMOT_TIER0_EDGEFALL=$i \
       "$T0" "$src/rotate.mlir" edge$i.o > /dev/null
     "$L/clang" -O1 "$src/rotate_main.c" edge$i.o -o edge$i
     ./edge$i
@@ -238,7 +238,7 @@ t_edgefall() {
 t_loopalign() {
   # Rotated loop bodies aligned (MARMOT_TIER0_LOOPALIGN=16): same results; on x86-64 every backward
   # conditional branch of the rotated functions targets a 16-byte boundary.
-  MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=1 MARMOT_TIER0_ROTFIX=1 MARMOT_TIER0_LOOPALIGN=16 "$T0" "$src/rotate.mlir" rotal.o > /dev/null
+  MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=1 MARMOT_TIER0_LOOPALIGN=16 "$T0" "$src/rotate.mlir" rotal.o > /dev/null
   "$L/clang" -O1 -w "$src/rotate_main.c" rotal.o -o rotal
   ./rotal
   if [ "$(uname)" = Darwin ]; then echo "loopalign: ok"; else
@@ -252,7 +252,7 @@ t_loopinv() {
   # entry then runs): same results; on x86-64 sum has no jmp left, and the rotated functions have fewer.
   for v in inv invla; do
     la=0; [ $v = invla ] && la=16
-    MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=1 MARMOT_TIER0_ROTFIX=1 MARMOT_TIER0_LOOPINV=1 MARMOT_TIER0_LOOPALIGN=$la "$T0" "$src/rotate.mlir" rot$v.o > /dev/null
+    MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=1 MARMOT_TIER0_LOOPINV=1 MARMOT_TIER0_LOOPALIGN=$la "$T0" "$src/rotate.mlir" rot$v.o > /dev/null
     "$L/clang" -O1 -w "$src/rotate_main.c" rot$v.o -o rot$v && ./rot$v || { echo "loopinv: $v: wrong results"; exit 1; }
   done
   if [ "$(uname)" = Darwin ]; then echo "loopinv: ok"; else
@@ -267,7 +267,7 @@ t_edgestub() {
   # exit edge moves to a stub after its ret, and alt (an edge with moves that stays in the loop) is the same code.
   for v in es esinv; do
     li=0; [ $v = esinv ] && li=1
-    MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=1 MARMOT_TIER0_ROTFIX=1 MARMOT_TIER0_EDGESTUB=1 MARMOT_TIER0_LOOPINV=$li "$T0" "$src/rotate.mlir" rot$v.o > /dev/null
+    MARMOT_TIER0_MIR=1 MARMOT_TIER0_ROTATE=1 MARMOT_TIER0_EDGESTUB=1 MARMOT_TIER0_LOOPINV=$li "$T0" "$src/rotate.mlir" rot$v.o > /dev/null
     "$L/clang" -O1 -w "$src/rotate_main.c" rot$v.o -o rot$v && ./rot$v || { echo "edgestub: $v: wrong results"; exit 1; }
   done
   if [ "$(uname)" = Darwin ]; then echo "edgestub: ok"; else

@@ -1340,9 +1340,8 @@ void Emitter::emit(uint32_t i) {
     bool targs = te.argEnd > te.argBegin, fargs = fe.argEnd > fe.argBegin;
     // A rotated header whose body is the false edge (a bounds check with the
     // panic on the true edge): branch back to the body on the inverted
-    // condition and jump to the true edge, not the other way round
-    // (MARMOT_TIER0_ROTFIX=0 turns it off).
-    const bool bodyFalse = !inCopy && rotFixOn() && !fargs && fb == loopBody[curBlock];
+    // condition and jump to the true edge.
+    const bool bodyFalse = !inCopy && !fargs && fb == loopBody[curBlock];
     if (!targs && !fargs && t == nextBlock) {
       jumpIf(flags, cc, cr, inv, fb);
     } else if (!loops.empty() && !targs && fargs && t == nextBlock && edgeStubOk(loops, curBlock, t, fb)) {

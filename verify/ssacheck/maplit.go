@@ -1,6 +1,6 @@
 package ssacheck
 
-// Folded map literals (internal/codegen maplit.go, MARMOT_LITCOPY and MARMOT_MAPLIT_ALL): the
+// Folded map literals (internal/codegen maplit.go, MARMOT_MAPLIT_ALL): the
 // constant entries of a map literal go into two static arrays, keys and values, and one loop
 // of map assignments runs at the place of the last folded update. A wrong fold gives a map
 // that the program could not build: an entry with a value that is only known at run time

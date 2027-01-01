@@ -860,15 +860,9 @@ static bool lowerCards(ModuleOp module, bool x64) {
 // the names in .marmot_pcln changed with them and dev builds of the same
 // program by two compilers could not be compared byte for byte. A module
 // that defines no external symbol keeps the key (its local names alone
-// could repeat in another module). MARMOT_TIER0_STABLENAMES=0 goes back to
-// the key for every module.
+// could repeat in another module).
 static std::string stableUnit(ModuleOp module, const std::string &unit,
                               const llvm::DenseMap<Operation *, StringRef> *inits) {
-  static const bool on = [] {
-    const char *e = getenv("MARMOT_TIER0_STABLENAMES");
-    return !(e && *e == '0');
-  }();
-  if (!on) return unit;
   std::string names;
   bool external = false;
   for (Operation &op : module.getBody()->getOperations()) {

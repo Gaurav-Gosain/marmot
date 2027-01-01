@@ -36,12 +36,12 @@ import "fmt"
 // changes []byte(s), so s must stay. scMake writes only some elements of a small make, so the
 // buffer must be zeroed.
 //
-// MARMOT_TIER0_RANGES (dev): an unsigned compare that the value's range decides needs no
+// Tier 0 ranges: an unsigned compare that the value's range decides needs no
 // branch. rgIdx indexes a [16]int with i&15 and a byte table with byte(i) (no bounds check
 // needed), and with i&16, which can be 16: that bounds check must stay, and its panic is
 // recovered.
 //
-// MARMOT_TIER0_PIECES64 (dev): a function with an aggregate of 33 to 64 pieces builds in MIR.
+// Tier 0 aggregates: a function with an aggregate of 33 to 64 pieces builds in MIR.
 // pcMix takes and returns a struct of 40 int32 pieces.
 
 // shapeDecls emits the declarations and returns the statements of main that use them.

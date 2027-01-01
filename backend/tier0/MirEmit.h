@@ -51,8 +51,6 @@ bool rotateOn(bool dflt);
 // changes: MirAlloc numbers the blocks in index order and its intervals
 // cover every block boundary where a value is live, so any order is sound.
 // The result lists every block once (dead ones too, which the emitters skip).
-// On by default, MARMOT_TIER0_ROTFIX=0 off: see the emitters' CondBr.
-bool rotFixOn();
 
 // MARMOT_TIER0_LOOPALIGN=N (opt-in; N a power of two from 8 to 64, else off):
 // the body of a rotated loop starts at an N-byte boundary when its only

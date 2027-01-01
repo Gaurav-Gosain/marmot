@@ -1030,20 +1030,7 @@ RT_API void *rt_alloc(uintptr_t size, uint32_t kind, const uint8_t *ptrmap, uint
   return rt_alloc_slow(size, kind, ptrmap, elemsize);
 }
 
-#if RT_OS_LINUX
-// Linux, unless MARMOT_NOHUGE=0: no transparent huge pages for the card
-// table and the heap metadata (page map, heap bits). With THP=always, the
-// first touch of a 2 MiB-aligned region commits a whole huge page, so a
-// program that uses a few hundred KiB of heap pays 2 MiB or more for each
-// sparse table.
-static bool rt_nohuge;
-#endif
-
 void malloc_init(void) {
-#if RT_OS_LINUX
-  const char *nh = rt_getenv("MARMOT_NOHUGE");
-  rt_nohuge = !(nh && nh[0] == '0');
-#endif
   cards_init();
   os_data_segments_init();
   poison_init();
@@ -1052,14 +1039,12 @@ void malloc_init(void) {
   for (int k = 0; k < 5; k++) fixalloc_init(&bits_alloc[k], (uintptr_t)8 << k);
   arena_init();
 #if RT_OS_LINUX
-  if (rt_nohuge) {
-    if (rt_card_table) os_nohuge(rt_card_table, card_table_size);
-    uintptr_t npages = (rt_arena_end - rt_arena_start) >> PAGE_SHIFT;
-    os_nohuge(rt_pagemap, npages * sizeof(mspan *));
-    os_nohuge(rt_heapbits, (rt_arena_end - rt_arena_start) / (8 * WORDSZ));
-    // The heap itself keeps huge pages: marking its first 2 MiB cost
-    // allocation-heavy programs up to 36% (strconcat, quicksort).
-  }
+  // With THP=always, touching each sparse table costs a whole huge page.
+  // Keep huge pages for the heap itself.
+  if (rt_card_table) os_nohuge(rt_card_table, card_table_size);
+  uintptr_t npages = (rt_arena_end - rt_arena_start) >> PAGE_SHIFT;
+  os_nohuge(rt_pagemap, npages * sizeof(mspan *));
+  os_nohuge(rt_heapbits, (rt_arena_end - rt_arena_start) / (8 * WORDSZ));
 #endif
   // Keep the first page unused: rt_arena_start itself is stored in the data
   // segment, which the GC scans conservatively.

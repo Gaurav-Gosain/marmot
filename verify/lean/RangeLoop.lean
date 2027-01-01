@@ -1,6 +1,6 @@
 /-
 RangeLoop.lean: the range loop rule of tier0 (backend/tier0/MirBuild.cpp, atLeastMinus1 and
-nonneg, MARMOT_TIER0_RANGELOOP).
+nonneg).
 
 A range loop keeps its counter p in a block parameter. The body computes i = p + 1 as a
 wrapping 64-bit add, tests i < n (signed) and indexes with i, whose bounds check is the

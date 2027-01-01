@@ -33,16 +33,6 @@ bool rotateOn(bool dflt) {
   return dflt;
 }
 
-// A rotated header whose body is the false edge branches back on the inverted
-// condition (on by default, MARMOT_TIER0_ROTFIX=0 turns it off).
-bool rotFixOn() {
-  static const bool on = [] {
-    const char *e = getenv("MARMOT_TIER0_ROTFIX");
-    return !(e && *e == '0');
-  }();
-  return on;
-}
-
 unsigned loopAlign() {
   static const unsigned n = [] {
     const char *e = getenv("MARMOT_TIER0_LOOPALIGN");
