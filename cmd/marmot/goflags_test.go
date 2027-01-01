@@ -11,6 +11,7 @@ func TestBuildGOFLAGS(t *testing.T) {
 		vcs, mod, tag string
 		trim          bool
 	}{
+		{env: `'-tags=a b' "-trimpath" '-ldflags=-s -buildvcs=false'`, tag: "a,b", trim: true, vcs: "auto"},
 		{env: "", vcs: "auto"},
 		{env: "-buildvcs=false -trimpath", vcs: "false", trim: true},
 		{env: "-buildvcs --mod=vendor -tags=a,b -p=4", vcs: "true", mod: "vendor", tag: "a,b"},

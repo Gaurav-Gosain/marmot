@@ -151,7 +151,7 @@ func Prepare(cfg Config, dir, importPath string, files []string) (*Package, erro
 	}
 	env := map[string][]string{}
 	for _, name := range []string{"CGO_CPPFLAGS", "CGO_CFLAGS", "CGO_LDFLAGS"} {
-		if env[name], err = splitFlags(os.Getenv(name)); err != nil {
+		if env[name], err = SplitFlags(os.Getenv(name)); err != nil {
 			return nil, fmt.Errorf("%s: %v", name, err)
 		}
 	}
@@ -248,10 +248,10 @@ func Prepare(cfg Config, dir, importPath string, files []string) (*Package, erro
 	return p, nil
 }
 
-// splitFlags splits the value of a CGO_*FLAGS environment variable as the go
+// SplitFlags splits an environment flag list as the go
 // command does: fields end at white space, and a field that starts with a
 // quote goes to the next quote of the same kind. There are no escapes.
-func splitFlags(s string) ([]string, error) {
+func SplitFlags(s string) ([]string, error) {
 	var f []string
 	for s = strings.TrimLeft(s, " \t\n\r"); s != ""; s = strings.TrimLeft(s, " \t\n\r") {
 		if q := s[0]; q == '"' || q == '\'' {
