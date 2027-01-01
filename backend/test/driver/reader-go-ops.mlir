@@ -3,10 +3,10 @@
 // parser, so --time names each reason. MARMOT_PARSE_CHECK compares the two
 // modules.
 // RUN: printf '%s %t.o\n' > %t.jobs
-// RUN: MARMOT_PARSE_CHECK=1 %backend -O 2 --emit=obj -batch %t.jobs --time 2> %t.err
+// RUN: MARMOT_PARSE_CHECK=1 %backend -O 2 --emit=obj -wpo -batch %t.jobs --time 2> %t.err
 // RUN: %not grep "gave up" %t.err
 // RUN: printf '%S/Inputs/reader_go_unknown.mlir %t.u.o\n' > %t.jobs2
-// RUN: %not %backend -O 2 --emit=obj -batch %t.jobs2 --time 2> %t.err2
+// RUN: %not %backend -O 2 --emit=obj -wpo -batch %t.jobs2 --time 2> %t.err2
 // RUN: grep -q "custom op 'go.unknown'" %t.err2
 
 !mt0 = !llvm.struct<(ptr, i64)>
