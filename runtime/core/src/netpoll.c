@@ -36,7 +36,8 @@ typedef struct polldesc {
   bool closing;
   bool rready, wready;        // readiness seen while nobody waited
   bool rtimeout, wtimeout;
-  bool rwoken, wwoken;        // rt_poll_wake
+  bool rwoken, wwoken;        // rt_poll_wake woke a parked waiter
+  bool rchanged, wchanged;    // deadline changed before the waiter parked
   rt_g *rg, *wg;              // waiting goroutines
   rt_timer *rt, *wt;          // deadline timers
   struct polldesc *next;      // free list
@@ -286,6 +287,7 @@ RT_API void *rt_poll_open(int32_t fd) {
   pd->closing = false;
   pd->rready = pd->wready = false;
   pd->rtimeout = pd->wtimeout = false;
+  pd->rchanged = pd->wchanged = false;
   pd->rg = pd->wg = NULL;
   pd->next = NULL;
   spin_unlock(&pd->lock);
@@ -339,6 +341,10 @@ RT_API void rt_poll_wake(void *h, int32_t mode) {
     g = pd->wg;
     pd->wg = NULL;
     pd->wwoken = true;
+  } else if (mode == 'r') {
+    pd->rchanged = true;
+  } else if (mode == 'w') {
+    pd->wchanged = true;
   }
   spin_unlock(&pd->lock);
   if (g) rt_ready(g);
@@ -403,6 +409,15 @@ RT_API int32_t rt_poll_wait(void *h, int32_t mode, int64_t deadline) {
     if (pd->closing) {
       spin_unlock(&pd->lock);
       return 2;
+    }
+    // The Go side reads the deadline before taking this lock. A change
+    // in between must cause a retry even when there was nobody to wake.
+    // Keep this separate from a wake after a direct readiness handoff.
+    bool *changed = rd ? &pd->rchanged : &pd->wchanged;
+    if (*changed) {
+      *changed = false;
+      spin_unlock(&pd->lock);
+      return 3;
     }
     bool *ready = rd ? &pd->rready : &pd->wready;
     if (*ready) {

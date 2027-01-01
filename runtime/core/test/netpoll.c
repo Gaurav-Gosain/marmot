@@ -52,10 +52,8 @@ static void ticker(void *arg) {
   }
 }
 
-static int woke;
 static void woken(void *arg) {
   CHECK(rt_poll_wait(arg, 'r', 0) == 3);
-  __atomic_store_n(&woke, 1, __ATOMIC_RELEASE);
   wg_done(&wg);
 }
 
@@ -105,15 +103,18 @@ void marmot_main(void) {
   CHECK(r == 1);
   CHECK(rt_nanotime() - t0 >= 20000000);
   CHECK(rt_poll_wait(pds[0], 'r', rt_nanotime() - 1) == 1);
-  // Writable right away (edge seen at registration).
-  // rt_poll_wake wakes a parked reader with 3.
+  // A deadline changes after the reader checked it, before it parks.
+  // Consume the notification once, independently for each direction.
+  rt_poll_wake(xpd[0], 'r');
+  rt_poll_wake(xpd[0], 'w');
+  CHECK(rt_poll_wait(xpd[0], 'r', rt_nanotime() + 20000000) == 3);
+  CHECK(rt_poll_wait(xpd[0], 'r', rt_nanotime() - 1) == 1);
+  CHECK(rt_poll_wait(xpd[0], 'w', rt_nanotime() + 20000000) == 3);
+  // A single wake also works when the reader has already parked.
   wg_add(&wg, 1);
-  // A wake before the reader parks is lost: repeat it until the reader has it.
   rt_go(woken, xpd[0]);
-  while (!__atomic_load_n(&woke, __ATOMIC_ACQUIRE)) {
-    rt_sleep(1000000);
-    rt_poll_wake(xpd[0], 'r');
-  }
+  rt_sleep(1000000);
+  rt_poll_wake(xpd[0], 'r');
   wg_wait(&wg);
   // Eviction wakes a parked reader with 2.
   wg_add(&wg, 1);
