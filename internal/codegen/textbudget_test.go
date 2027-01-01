@@ -9,7 +9,7 @@ import (
 // a piece runs when nothing holds budget, even one larger than the whole
 // budget; a nil budget never waits.
 func TestTextBudget(t *testing.T) {
-	b := newTextBudget(100 * textBytesPerInstr)
+	b := newTextBudget(100*textBytesPerInstr, false)
 	a := b.acquire(60)
 	got := make(chan int64)
 	go func() { got <- b.acquire(60) }()
@@ -38,7 +38,7 @@ func TestTextBudget(t *testing.T) {
 	}
 	var none *textBudget
 	none.release(none.acquire(1 << 30))
-	if newTextBudget(0) != nil {
+	if newTextBudget(0, false) != nil {
 		t.Error("a zero budget is not nil")
 	}
 }
