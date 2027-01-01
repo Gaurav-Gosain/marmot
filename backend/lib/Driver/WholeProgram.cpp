@@ -818,13 +818,30 @@ std::pair<uint64_t, uint64_t> heapStats() {
 #endif
 }
 
+// heapStats(), asked again when at least 20 times as long has passed as malloc
+// took to answer (and 20 ms). mallinfo2 walks the free lists of every arena
+// under the lock of the arena, which takes over 100 ms in a heap of 2 GB.
+std::pair<uint64_t, uint64_t> recentHeapStats() {
+  using namespace std::chrono;
+  static std::mutex mu;
+  static steady_clock::time_point next;
+  static std::pair<uint64_t, uint64_t> last;
+  std::lock_guard<std::mutex> l(mu);
+  if (auto from = steady_clock::now(); from >= next) {
+    last = heapStats();
+    auto to = steady_clock::now();
+    next = to + std::max<steady_clock::duration>(milliseconds(20), 20 * (to - from));
+  }
+  return last;
+}
+
 // The memory the scheduler counts: the heap malloc has in use (what the
 // jobs hold), not process memory, which also holds what malloc keeps from
 // freed jobs (glibc: 1.95 GB of process memory with 0.82 GB in use, which
 // ran tuios -O 2's groups one at a time for 261 s). Process memory where
 // malloc cannot say. The watchdog still limits process memory.
 uint64_t liveMemory() {
-  uint64_t inUse = heapStats().first;
+  uint64_t inUse = recentHeapStats().first;
 #if defined(__APPLE__)
   // macOS: the watchdog's phys_footprint runs well above the heap in use
   // even after pressure relief (cold tuios -O 2: 3.0 GB with 1.26 GB in
@@ -836,25 +853,14 @@ uint64_t liveMemory() {
 }
 
 // Whether liveMemory() is over n bytes. Process memory, one short read, answers
-// it in most cases. mallinfo2 walks the free lists of every arena under the
-// lock of the arena: asked for each job, it took 12% of the CPU time of a
-// release build of tuios and held up every thread that wanted memory. So malloc
-// is asked only when process memory is over n, and at most every 20 ms.
+// it in most cases: asking malloc for each job took 12% of the CPU time of a
+// release build of tuios and held up every thread that wanted memory.
 bool liveMemoryOver(uint64_t n) {
 #if !defined(__APPLE__)
   if (processMemory() <= n)
     return false;
 #endif
-  using namespace std::chrono;
-  static std::mutex mu;
-  static steady_clock::time_point at;
-  static uint64_t last;
-  std::lock_guard<std::mutex> l(mu);
-  if (auto now = steady_clock::now(); !last || now - at > milliseconds(20)) {
-    last = liveMemory();
-    at = steady_clock::now();
-  }
-  return last > n;
+  return liveMemory() > n;
 }
 
 // Gives what malloc holds from freed memory back to the system after a job.
@@ -2642,7 +2648,11 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
   // 703 MB parsed with its Go passes run (12 times). The two budgets below keep their estimate
   // under two thirds of MARMOT_MAX_MEM_MB (0: no limit; four fifths
   // peaked at 3.5 GB on a cold -O 2 build of tuios).
-  constexpr uint64_t kCompileCost = 30, kParseCost = 12;
+  // The phases that compile nothing cost less: on a -release build of tuios (610
+  // MB of text) the parsed modules together took 5.4 times their text, and the
+  // jobs that translate or split them less than 4 times. At the compile cost
+  // its two modules of 110 MB ran nearly alone in both phases.
+  constexpr uint64_t kCompileCost = 30, kParseCost = 6, kTranslateCost = 4, kSplitCost = 4;
   uint64_t memLimit = 3072ull << 20;
   if (const char *e = std::getenv("MARMOT_MAX_MEM_MB"))
     memLimit = std::strtoull(e, nullptr, 10) << 20;
@@ -2668,6 +2678,8 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
   // stays under 75% of the limit (what the budgets do not count, such as
   // the bitcode and summaries of every module, grows with the program; one
   // job always runs). Called with admitMu held.
+  // Live memory when the current phase began: what its jobs did not take.
+  uint64_t phaseBase = 0;
   auto fits = [&](uint64_t n) {
     if (admitted == 0)
       return true;
@@ -2677,10 +2689,18 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     if (admitted + n > limit)
       return false;
     // The jobs in flight count at their whole estimate: one admitted just
-    // before has not grown yet (two jobs started together passed 3 GB).
+    // before has not grown yet (two jobs started together passed 3 GB). What
+    // they took already is in the memory now too, so the estimate goes on top
+    // of what the phase began with.
     const uint64_t room = memLimit / 100 * 75, need = (admitted + n) * jobCost;
-    return !memLimit || (need <= room && !liveMemoryOver(room - need));
+    if (!memLimit)
+      return true;
+    if (need > room)
+      return false;
+    return !liveMemoryOver(room - need) ||
+           (phaseBase + need <= room && !liveMemoryOver(room - n * jobCost));
   };
+  auto beginPhase = [&] { phaseBase = memLimit ? liveMemory() : 0; };
   auto admitWait = [&](uint64_t n) {
     std::unique_lock<std::mutex> l(admitMu);
     admitCv.wait(l, [&] { return fits(n); });
@@ -2720,6 +2740,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
   auto logStart = std::chrono::steady_clock::now();
   auto parallel = [&](auto fn) {
     ++phaseNo;
+    beginPhase();
     std::vector<unsigned> pending(order.begin(), order.end());
     DefaultThreadPool pool(hardware_concurrency(threads));
     unsigned workers = std::max(1u, std::min<unsigned>(pool.getMaxConcurrency(), pending.size()));
@@ -2769,7 +2790,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
             releaseFreed();
           if (memLog) {
             std::lock_guard<std::mutex> l(admitMu);
-            auto [inUse, held] = heapStats();
+            auto [inUse, held] = recentHeapStats();
             *memLog << format("memlog phase %u job %u text %.1f mem %llu admitted %.1f kept %.1f"
                               " start %.0f wall %.0f cpu %.0f parsed %u parse %.0f mlir %.0f translate %.0f"
                               " wpo %.0f opt %.0f codegen %.0f write %.0f heap %llu held %llu"
@@ -3119,7 +3140,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
   }
 
   // Phase 1c: go passes, lowering, translation, summary, bitcode (cached).
-  jobCost = kCompileCost;
+  jobCost = kTranslateCost;
   std::atomic<unsigned> noHashChecked{0};
   // On by default (MARMOT_WPO_NOHASH=0 turns it off): the summaries of
   // -release keep no body hashes, which took most of phase 1c (bodyHash 62
@@ -3208,6 +3229,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     t.detail.bc += t2 - t1;
     t.detail.put += msSince(t0) - t2;
   });
+  jobCost = kCompileCost;
   if (!ok)
     return false;
   // The driver shows backend output only on failure: the count goes to the
@@ -3228,21 +3250,38 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
   // The import sources (importSource), made on first use and cached.
   std::vector<std::string> importSrc(mods.size());
   std::vector<std::once_flag> importSrcOnce(mods.size());
+  // The bitcode of a module goes when its last reader ends: with that of every
+  // module kept to the end, a -release build of tuios held 1 GB more and the
+  // last jobs of phase 3 waited for memory one by one. bcReaders counts the
+  // jobs that read module si, its own job included (-wpo; dev mode keeps all).
+  std::vector<unsigned> bcReaders(mods.size(), 1);
+  std::vector<char> ownJobDone(mods.size(), 0), importSrcMade(mods.size(), 0);
+  std::mutex bcMu;
+  auto trimBitcode = [&](unsigned si) { // bcMu held
+    if (bcReaders[si] == 0)
+      std::string().swap(importSrc[si]);
+    if (bcReaders[si] == 0 || (ownJobDone[si] && importSrcMade[si] && !importSrc[si].empty()))
+      std::string().swap(mods[si].bitcode);
+  };
   auto source = [&](unsigned si) -> StringRef {
     std::call_once(importSrcOnce[si], [&] {
       ModuleInfo &m = mods[si];
-      std::string key = hashHex(m.keyB + "|import-source");
+      std::string key = hashHex(m.keyB + "|import-source"), src;
       if (auto c = cache.get(key, "bc")) {
-        importSrc[si] = std::move(*c);
-        return;
+        src = std::move(*c);
+      } else {
+        StringSet<> importable;
+        for (const Def &d : m.defs)
+          if (d.importable)
+            importable.insert(d.qname);
+        src = importSource(m.bitcode, m.job.in, importable);
+        if (!src.empty())
+          cache.put(key, "bc", src);
       }
-      StringSet<> importable;
-      for (const Def &d : m.defs)
-        if (d.importable)
-          importable.insert(d.qname);
-      importSrc[si] = importSource(m.bitcode, m.job.in, importable);
-      if (!importSrc[si].empty())
-        cache.put(key, "bc", importSrc[si]);
+      std::lock_guard<std::mutex> l(bcMu);
+      importSrc[si] = std::move(src);
+      importSrcMade[si] = 1;
+      trimBitcode(si);
     });
     return importSrc[si].empty() ? StringRef(mods[si].bitcode) : StringRef(importSrc[si]);
   };
@@ -3417,6 +3456,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
       for (const Group &g : groups)
         nparts[g.job] = std::max(nparts[g.job], g.index + 1);
       DefaultThreadPool pool(hardware_concurrency(threads));
+      beginPhase();
       for (Group &g : groups)
         pool.async([&, gp = &g] {
           // A group weighs its bitcode (with the declarations and imported
@@ -3463,7 +3503,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
           releaseFreed();
           if (memLog) {
             std::lock_guard<std::mutex> l(admitMu);
-            auto [inUse, held] = heapStats();
+            auto [inUse, held] = recentHeapStats();
             *memLog << format("memlog group %u.%u text %.1f mem %llu admitted %.1f bitcode %.1f start %.0f wall %.0f"
                               " cpu %.0f opt %.0f codegen %.0f heap %llu held %llu load %.0f own %llu imp %llu rt %llu\n",
                               gp->job, gp->index, gn / 1e6, (unsigned long long)(processMemory() >> 20),
@@ -3968,8 +4008,24 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     if (!writeFile(jobs[i].out + ".parts", list))
       es << jobs[i].out << ".parts: cannot write\n";
   };
+  // With one owner every module goes to the groups below, split or whole.
+  if (oneOwner)
+    jobCost = kSplitCost;
+  for (const auto &from : imports)
+    for (const auto &[si, names] : from)
+      ++bcReaders[si];
   parallel([&](unsigned i, raw_ostream &es, PhaseTimes &t) {
     ModuleInfo &info = mods[i];
+    auto readDone = make_scope_exit([&] {
+      std::lock_guard<std::mutex> l(bcMu);
+      ownJobDone[i] = 1;
+      --bcReaders[i];
+      trimBitcode(i);
+      for (const auto &[si, names] : imports[i]) {
+        --bcReaders[si];
+        trimBitcode(si);
+      }
+    });
     if (info.job.out == "-") // no output wanted (as in dev mode)
       return;
     auto t0 = std::chrono::steady_clock::now();
@@ -4314,6 +4370,10 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
       fragment(info.job.out, (*obj)->getBuffer(), key);
     }
   });
+  jobCost = kCompileCost;
+  // The groups need none of the summaries.
+  for (ModuleInfo &m : mods)
+    std::vector<Def>().swap(m.defs);
   // D: the groups, largest first, on all threads.
   if (!groups.empty()) {
     if (oneOwner) {
@@ -4335,6 +4395,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
     for (const Group &g : groups)
       nparts[g.job] = std::max(nparts[g.job], g.index + 1);
     DefaultThreadPool pool(hardware_concurrency(threads));
+    beginPhase();
     for (Group &g : groups)
       pool.async([&, gp = &g] {
         // A group weighs its bitcode (with the declarations and imported
@@ -4383,7 +4444,7 @@ bool compileWholeProgram(const std::vector<WpoJob> &jobs, const CompileOptions &
         releaseFreed();
         if (memLog) {
           std::lock_guard<std::mutex> l(admitMu);
-          auto [inUse, held] = heapStats();
+          auto [inUse, held] = recentHeapStats();
             *memLog << format("memlog group %u.%u text %.1f mem %llu admitted %.1f bitcode %.1f start %.0f wall %.0f"
                               " cpu %.0f opt %.0f codegen %.0f heap %llu held %llu load %.0f own %llu imp %llu grp %llu rt %llu\n",
                               gp->job, gp->index, gn / 1e6, (unsigned long long)(processMemory() >> 20),
