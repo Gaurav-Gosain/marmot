@@ -28,7 +28,7 @@ const (
 
 //go:linkname rt_vfork rt_vfork
 //go:noescape
-func rt_vfork(num, a1, a2, a3 uintptr, pidfd *uintptr) int
+func rt_vfork(num, a1, a2, a3 uintptr, pidfd *uint64) int
 
 // syscall_rawVforkSyscall runs clone/clone3 for os/exec. The child of a clone
 // with CLONE_VM and CLONE_VFORK shares the parent's memory and stack until it
@@ -44,9 +44,9 @@ func syscall_rawVforkSyscall(trap, a1, a2, a3 uintptr) (r1 uintptr, err uintptr)
 	if trap == _SYS_clone3 {
 		args := (*[2]uint64)(unsafe.Pointer(a1)) // clone_args: flags, pidfd
 		if args[0]&_CLONE_VM != 0 && args[0]&_CLONE_VFORK != 0 && ptrSize == 8 {
-			var pidfd *uintptr
+			var pidfd *uint64
 			if args[0]&_CLONE_PIDFD != 0 {
-				pidfd = (*uintptr)(unsafe.Pointer(&args[1]))
+				pidfd = &args[1]
 			}
 			r = rt_vfork(trap, a1, a2, a3, pidfd)
 		}
@@ -55,8 +55,8 @@ func syscall_rawVforkSyscall(trap, a1, a2, a3 uintptr) (r1 uintptr, err uintptr)
 		}
 	} else {
 		if a1&_CLONE_VM != 0 && a1&_CLONE_VFORK != 0 {
-			var pidfd *uintptr
-			at := a3
+			var pidfd *uint64
+			at := uint64(a3)
 			if a1&_CLONE_PIDFD != 0 {
 				pidfd = &at
 			}

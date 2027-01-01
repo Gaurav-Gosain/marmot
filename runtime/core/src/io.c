@@ -125,14 +125,15 @@ RT_API intptr_t rt_rawsyscall(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr
 // syscall, as gc's rawVforkSyscall: the child shares the memory, so the
 // kernel copies no page tables, and the parent waits until the child runs
 // its program or exits. pidfd is where the kernel puts the CLONE_PIDFD
-// descriptor (in clone3's argument, or the third argument of clone); the
+// descriptor (in clone3's argument, or the third argument of clone), an
+// address as clone3's argument holds it; the
 // caller's variable is in the part of the stack that is put back, so the
 // kernel writes it beside the copy and the parent moves it over. The child
 // takes no signal and m->locks keeps a stop of the world away from it
 // (rt_before_fork). It returns -ENOSYS where a plain clone must do.
 #define VFORK_STACK ((uintptr_t)16 << 10)
 
-RT_API intptr_t rt_vfork(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3, int32_t **pidfd) {
+RT_API intptr_t rt_vfork(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3, uint64_t *pidfd) {
 #if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__)) && !RT_RACE
   rt_m *m = getm();
   uintptr_t here = (uintptr_t)__builtin_frame_address(0);
@@ -142,15 +143,15 @@ RT_API intptr_t rt_vfork(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3
   uintptr_t size = VFORK_STACK + rt_pagesize;
   char *save = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   if (save == MAP_FAILED) return -ENOSYS;
-  int32_t *fd = (int32_t *)(save + VFORK_STACK), *to = pidfd ? *pidfd : NULL;
+  int32_t *fd = (int32_t *)(save + VFORK_STACK), *to = pidfd ? (int32_t *)(uintptr_t)*pidfd : NULL;
   if (to) {
     *fd = *to;
     if (a3 == (uintptr_t)to) a3 = (uintptr_t)fd;
-    *pidfd = fd;
+    *pidfd = (uintptr_t)fd;
   }
   intptr_t r = rt_vfork_raw(num, a1, a2, a3, save, n);
   if (r == 0) return 0;
-  if (to) *to = *fd, *pidfd = to;
+  if (to) *to = *fd, *pidfd = (uintptr_t)to;
   munmap(save, size);
   return r;
 #else
