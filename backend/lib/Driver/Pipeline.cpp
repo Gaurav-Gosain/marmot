@@ -480,6 +480,20 @@ static void capO3FullUnroll() {
   });
 }
 
+// noVariableLocations turns LLVM's instruction referencing off, unless the
+// command line set it: it follows variables through the register allocator,
+// and only -g 2 describes variables. In line tables alone it found nothing
+// and took 5% of the code generator's time (tuios -release). The objects are
+// the same.
+static void noVariableLocations() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    const char *name = "experimental-debug-variable-locations";
+    if (llvm::cl::Option *o = llvm::cl::getRegisteredOptions().lookup(name); o && o->getNumOccurrences() == 0)
+      (void)o->addOccurrence(0, name, "false");
+  });
+}
+
 void runLLVMPipeline(llvm::Module &m, llvm::TargetMachine &tm, char level,
                      const loops::Options &lopts, const CompileOptions &opts) {
   if (level == '3')
@@ -1774,6 +1788,8 @@ bool optimizeAndEmit(llvm::Module &lmod, llvm::TargetMachine &tm, const std::str
     break;
   case Emit::Obj:
   case Emit::Asm: {
+    if (opts.debugLevel < 2)
+      noVariableLocations();
     constantStoresToCopies(lmod);
     if (!marmotLowerCardStubs(lmod))
       return fail("card stubs: unsupported target");
