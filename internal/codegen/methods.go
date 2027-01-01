@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"iter"
 	"os"
 	"slices"
 	"sort"
@@ -461,17 +462,15 @@ func (p *Program) PackageKey(pkg *ssa.Package) string {
 func (p *Program) implementers(iface types.Type, max int) ([]types.Type, bool) {
 	key := p.canonical(iface)
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if r, ok := p.implCache[key]; ok {
+	r, ok := p.implCache[key]
+	p.mu.Unlock()
+	if ok {
 		return r, len(r) <= max
 	}
 	it := iface.Underlying().(*types.Interface)
 	var out []types.Type
 	seen := map[string]bool{}
-	for _, t := range p.ifaceTypeList {
-		if types.IsInterface(t) {
-			continue
-		}
+	for t := range p.withMethodsOf(it) {
 		if !types.Implements(t, it) {
 			continue
 		}
@@ -486,8 +485,51 @@ func (p *Program) implementers(iface types.Type, max int) ([]types.Type, bool) {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return p.canonical(out[i]) < p.canonical(out[j]) })
+	p.mu.Lock()
 	p.implCache[key] = out
+	p.mu.Unlock()
 	return out, len(out) <= max
+}
+
+// withMethodsOf yields, in the order of ifaceTypeList, the concrete types that
+// have a method with the rarest of the method names of it. Only those can
+// implement it. types.Implements for each of the 5,000 types of a large program and each
+// of its interfaces took half the time of code generation.
+func (p *Program) withMethodsOf(it *types.Interface) iter.Seq[types.Type] {
+	p.methodTypesOnce.Do(func() {
+		p.methodTypes = map[string][]int32{}
+		for i, t := range p.ifaceTypeList {
+			if types.IsInterface(t) {
+				continue
+			}
+			for sel := range p.prog.MethodSets.MethodSet(t).Methods() {
+				name := sel.Obj().Name()
+				p.methodTypes[name] = append(p.methodTypes[name], int32(i))
+			}
+		}
+	})
+	if it.NumMethods() == 0 {
+		return func(yield func(types.Type) bool) {
+			for _, t := range p.ifaceTypeList {
+				if !types.IsInterface(t) && !yield(t) {
+					return
+				}
+			}
+		}
+	}
+	least := p.methodTypes[it.Method(0).Name()]
+	for m := range it.Methods() {
+		if ts := p.methodTypes[m.Name()]; len(ts) < len(least) {
+			least = ts
+		}
+	}
+	return func(yield func(types.Type) bool) {
+		for _, i := range least {
+			if !yield(p.ifaceTypeList[i]) {
+				return
+			}
+		}
+	}
 }
 
 // Type punning (for the loop optimizer's alias analysis): every

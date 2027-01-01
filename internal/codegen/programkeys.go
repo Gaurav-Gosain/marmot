@@ -94,6 +94,8 @@ var programKeys = map[string][2]string{
 	"ifaceTypes":      {"neutral: not computed in separate builds", "key: usedMethodsHash"},
 	"ifaceTypeList":   {"neutral: not computed in separate builds", "neutral: the types of ifaceTypes"},
 	"implCache":       {"neutral: not computed in separate builds", "neutral: a memo over ifaceTypeList"},
+	"methodTypes":     {"neutral: not computed in separate builds", "neutral: an index of ifaceTypeList"},
+	"methodTypesOnce": {"neutral: not computed in separate builds", "neutral: the lock of methodTypes"},
 	"punned":          {"neutral: not computed in separate builds (punAll)", "key: usedMethodsHash"},
 	"punAll":          {"neutral: always true in separate builds", "key: usedMethodsHash"},
 	"localPun":        {"neutral: not computed in separate builds", "neutral: conversions in the function's own code"},

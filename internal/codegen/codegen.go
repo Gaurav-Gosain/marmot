@@ -246,6 +246,9 @@ type Program struct {
 	varLinkname   map[string]bool         // pkgpath.name of variables named in //go:linkname
 	globalLink    map[*ssa.Global]string  // //go:linkname local target for variables
 	dylibs        map[string]bool         // libraries named by //go:cgo_import_dynamic
+
+	methodTypesOnce sync.Once
+	methodTypes     map[string][]int32 // method name -> types of ifaceTypeList that have one
 }
 
 type pragma uint32
@@ -285,7 +288,7 @@ func NewProgram(prog *ssa.Program, pkgs []*ssa.Package, files map[*types.Package
 	p := &Program{
 		files:        files,
 		infos:        opts.TypesInfo,
-		budget:       newTextBudget(opts.TextBudget),
+		budget:       newTextBudget(opts.TextBudget, opts.GoDialect),
 		mainPath:     mainPath,
 		opts:         opts,
 		prog:         prog,
