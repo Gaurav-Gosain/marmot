@@ -28,6 +28,9 @@ target_include_directories(MarmotTier0 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 if(DEFINED MARMOT_LLVM_LIBS)
   # Inside the backend build: the same LLVM and MLIR libraries as the backend.
   target_link_libraries(MarmotTier0 PUBLIC ${MARMOT_LLVM_LIBS})
+  # The reader knows the go dialect too (the modules of release builds).
+  target_compile_definitions(MarmotTier0 PRIVATE MARMOT_GO_DIALECT)
+  add_dependencies(MarmotTier0 MarmotGoOpsIncGen)
 else()
   target_link_libraries(MarmotTier0 PUBLIC MLIRLLVMDialect MLIRIR MLIRAsmParser)
   add_executable(tier0-run tools/tier0-run.cpp)

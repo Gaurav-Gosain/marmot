@@ -7,6 +7,10 @@
 #include "tier0/Reader.h"
 #include "tier0/Common.h"
 
+#ifdef MARMOT_GO_DIALECT
+#include "marmot/Dialect/Go/GoDialect.h"
+#endif
+
 #include "mlir/AsmParser/AsmParser.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/Dialect/LLVMIR/LLVMTypes.h"
@@ -721,6 +725,48 @@ private:
   void region(Region &r, ArrayRef<std::pair<StringRef, Type>> entryArgs, ArrayRef<Location> argLocs);
   void operation();
   Operation *genericOp(SmallVectorImpl<StringRef> &results, const char *at);
+#ifdef MARMOT_GO_DIALECT
+  // Operations of the go dialect, which the frontend writes for the inliner
+  // of release builds. The syntax is that of GoOps.td.
+  bool goLoaded = false;
+  Operation *goOperation(StringRef name);
+  UnitAttr flag(StringRef word) { return consumeWord(word) ? UnitAttr::get(ctx) : nullptr; }
+  SmallVector<Value> operandList() {
+    SmallVector<Value> vs;
+    expect('(');
+    if (consume(')')) return vs;
+    do vs.push_back(use());
+    while (consume(','));
+    expect(')');
+    return vs;
+  }
+  // : (types of vs) -> results
+  SmallVector<Type, 1> functionalType(ArrayRef<Value> vs) {
+    expect(':');
+    expect('(');
+    for (size_t i = 0; i < vs.size(); i++) {
+      if (i) expect(',');
+      checkType(vs[i], type());
+    }
+    expect(')');
+    arrow();
+    SmallVector<Type, 1> ts;
+    if (!consume('(')) {
+      ts.push_back(type());
+      return ts;
+    }
+    if (consume(')')) return ts;
+    do ts.push_back(type());
+    while (consume(','));
+    expect(')');
+    return ts;
+  }
+  void arrow() {
+    skipSpace();
+    if (!(p + 1 < end && p[0] == '-' && p[1] == '>')) fail("expected ->");
+    p += 2;
+  }
+#endif
   LL::Linkage linkage();
 };
 
@@ -1069,7 +1115,7 @@ void Reader::operation() {
   if (peek('%')) {
     results.push_back(sigilName('%'));
     if (peek(':')) fail("result group");
-    if (consume(',')) fail("several results");
+    while (consume(',')) results.push_back(sigilName('%'));
     expect('=');
   }
   skipSpace();
@@ -1571,15 +1617,19 @@ void Reader::operation() {
       checkType(c, t);
       checkType(v, t);
       op = LL::AtomicCmpXchgOp::create(b, loc, a, c, v, *so, *fo);
+#ifdef MARMOT_GO_DIALECT
+    } else if (name.starts_with("go.")) {
+      op = goOperation(name);
+#endif
     } else {
       fail("operation " + name.str());
     }
   }
   if (!op) fail("operation");
   if (op->getNumResults() != results.size()) fail("result count");
-  if (!results.empty()) {
-    def(results[0], op->getResult(0));
-    noteType(op->getResult(0).getType());
+  for (size_t i = 0; i < results.size(); i++) {
+    def(results[i], op->getResult(unsigned(i)));
+    noteType(op->getResult(unsigned(i)).getType());
   }
   {
     skipSpace();
@@ -1587,6 +1637,248 @@ void Reader::operation() {
     else op->setLoc(lean ? Location(leanLoc) : Location(FileLineColLoc::get(file, atLine, atCol)));
   }
 }
+
+#ifdef MARMOT_GO_DIALECT
+Operation *Reader::goOperation(StringRef name) {
+  if (!goLoaded) {
+    ctx->getOrLoadDialect<go::GoDialect>();
+    goLoaded = true;
+  }
+  goOps = true;
+  otherRefs = true;
+  name = name.drop_front(3);
+  auto none = [&](auto tag, ArrayRef<Value> operands = {}) {
+    return make<decltype(tag)>(TypeRange(), operands);
+  };
+  if (name == "nil_check") return none(go::NilCheckOp(), use());
+  if (name == "go") return none(go::GoOp(), use());
+  if (name == "panic") return none(go::PanicOp(), use());
+  if (name == "run_defers") return none(go::RunDefersOp());
+  if (name == "recover") return make<go::RecoverOp>(go::ifaceType(ctx), {});
+  if (name == "defer") {
+    Value fn = use();
+    go::DeferOp::Properties pr{};
+    pr.wrapped = flag("wrapped");
+    return make<go::DeferOp>(TypeRange(), fn, pr);
+  }
+  if (name == "defer_frame") {
+    Block *normal = blockRef();
+    expect(',');
+    Block *recover = blockRef();
+    go::DeferFrameOp::Properties pr{};
+    pr.norecover = flag("norecover");
+    return make<go::DeferFrameOp>(TypeRange(), {}, pr, {normal, recover});
+  }
+  if (name == "bounds_check") {
+    Value i = use();
+    expect(',');
+    Value n = use();
+    go::BoundsCheckOp::Properties pr{};
+    pr.unsigned_index = flag("unsigned");
+    expect(':');
+    Type t = type();
+    checkType(i, t);
+    checkType(n, t);
+    return make<go::BoundsCheckOp>(TypeRange(), {i, n}, pr);
+  }
+  if (name == "index") {
+    Value base = use();
+    expect('[');
+    Value i = use();
+    expect(']');
+    expectWord("len");
+    Value n = use();
+    expect(',');
+    go::IndexOp::Properties pr{};
+    pr.elem_type = typeAttr(type());
+    pr.unsigned_index = flag("unsigned");
+    pr.nocheck = flag("nocheck");
+    expect(':');
+    Type t = type();
+    checkType(i, t);
+    checkType(n, t);
+    return make<go::IndexOp>(ptrTy, {base, i, n}, pr);
+  }
+  if (name == "slice") {
+    SmallVector<Value, 5> vs{use()};
+    expect('[');
+    vs.push_back(use());
+    expect(':');
+    vs.push_back(use());
+    if (consume(':')) vs.push_back(use());
+    expect(']');
+    expectWord("cap");
+    vs.push_back(use());
+    expect(',');
+    go::SliceOp::Properties pr{};
+    pr.elem_type = typeAttr(type());
+    pr.len_bound = flag("len_bound");
+    pr.unsigned_index = flag("unsigned");
+    expect(':');
+    Type t = type();
+    for (Value v : ArrayRef<Value>(vs).drop_front()) checkType(v, t);
+    arrow();
+    return make<go::SliceOp>(type(), vs, pr);
+  }
+  if (name == "new") {
+    go::NewOp::Properties pr{};
+    pr.desc = symRef(symName());
+    expect(',');
+    pr.elem_type = typeAttr(type());
+    pr.stack = flag("stack");
+    return make<go::NewOp>(ptrTy, {}, pr);
+  }
+  if (name == "make_slice") {
+    go::MakeSliceOp::Properties pr{};
+    pr.desc = symRef(symName());
+    expect(',');
+    pr.elem_type = typeAttr(type());
+    expect('(');
+    Value len = use();
+    expect(',');
+    Value cap = use();
+    expect(')');
+    pr.stack = flag("stack");
+    expect(':');
+    Type t = type();
+    checkType(len, t);
+    checkType(cap, t);
+    return make<go::MakeSliceOp>(LL::LLVMStructType::getLiteral(ctx, {ptrTy, t, t}), {len, cap}, pr);
+  }
+  if (name == "make_closure") {
+    go::MakeClosureOp::Properties pr{};
+    pr.fn = symRef(symName());
+    SmallVector<Value> captures = operandList();
+    expect(',');
+    pr.desc = symRef(symName());
+    pr.stack = flag("stack");
+    return make<go::MakeClosureOp>(functionalType(captures), captures, pr);
+  }
+  if (name == "box") {
+    go::BoxOp::Properties pr{};
+    pr.desc = symRef(symName());
+    expect(',');
+    Value v = use();
+    pr.stack = flag("stack");
+    expect(':');
+    checkType(v, type());
+    return make<go::BoxOp>(ptrTy, v, pr);
+  }
+  if (name == "make_iface") {
+    go::MakeIfaceOp::Properties pr{};
+    pr.tab = symRef(symName());
+    expect(',');
+    return make<go::MakeIfaceOp>(go::ifaceType(ctx), use(), pr);
+  }
+  if (name == "iface_call") {
+    SmallVector<Value> vs{use()};
+    expect('[');
+    go::IfaceCallOp::Properties pr{};
+    pr.method = b.getI64IntegerAttr(integer());
+    expect(']');
+    SmallVector<Value> args = operandList();
+    SmallVector<Type, 1> results = functionalType(args);
+    vs.append(args);
+    return make<go::IfaceCallOp>(results, vs, pr);
+  }
+  if (name == "type_assert") {
+    Value x = use();
+    expect(',');
+    go::TypeAssertOp::Properties pr{};
+    pr.src = symRef(symName());
+    arrow();
+    pr.desc = symRef(symName());
+    pr.from_iface = flag("from_iface");
+    pr.to_iface = flag("to_iface");
+    pr.to_any = flag("to_any");
+    pr.commaok = flag("commaok");
+    SmallVector<Type, 2> ts{pr.to_iface || pr.to_any ? Type(go::ifaceType(ctx)) : ptrTy};
+    if (pr.commaok) ts.push_back(i1);
+    return make<go::TypeAssertOp>(ts, x, pr);
+  }
+  if (name == "str_concat") {
+    SmallVector<Value> parts;
+    do parts.push_back(use());
+    while (consume(','));
+    return make<go::StrConcatOp>(go::stringType(ctx), parts);
+  }
+  if (name == "str_to_bytes") return make<go::StrToBytesOp>(go::sliceType(ctx), use());
+  if (name == "bytes_to_str") {
+    Value v = use();
+    go::BytesToStrOp::Properties pr{};
+    pr.nocopy = flag("nocopy");
+    return make<go::BytesToStrOp>(go::stringType(ctx), v, pr);
+  }
+  if (name == "make_map") {
+    go::MakeMapOp::Properties pr{};
+    pr.desc = symRef(symName());
+    expect(',');
+    return make<go::MakeMapOp>(ptrTy, use(), pr);
+  }
+  if (name == "make_chan") {
+    go::MakeChanOp::Properties pr{};
+    pr.desc = symRef(symName());
+    expect(',');
+    return make<go::MakeChanOp>(ptrTy, use(), pr);
+  }
+  if (name == "map_lookup" || name == "map_update" || name == "map_delete") {
+    Value m = use();
+    expect('[');
+    Value k = use();
+    expect(']');
+    if (name == "map_update") {
+      expect('=');
+      Value v = use();
+      expect(',');
+      go::MapUpdateOp::Properties pr{};
+      pr.desc = symRef(symName());
+      expect(':');
+      checkType(k, type());
+      expect(',');
+      checkType(v, type());
+      return make<go::MapUpdateOp>(TypeRange(), {m, k, v}, pr);
+    }
+    expect(',');
+    FlatSymbolRefAttr desc = symRef(symName());
+    if (name == "map_delete") {
+      go::MapDeleteOp::Properties pr{};
+      pr.desc = desc;
+      expect(':');
+      checkType(k, type());
+      return make<go::MapDeleteOp>(TypeRange(), {m, k}, pr);
+    }
+    go::MapLookupOp::Properties pr{};
+    pr.desc = desc;
+    pr.commaok = flag("commaok");
+    expect(':');
+    checkType(k, type());
+    arrow();
+    SmallVector<Type, 2> ts{type()};
+    pr.value_type = typeAttr(ts[0]);
+    if (pr.commaok) ts.push_back(i1);
+    return make<go::MapLookupOp>(ts, {m, k}, pr);
+  }
+  if (name == "chan_send") {
+    Value c = use();
+    expect(',');
+    Value v = use();
+    expect(':');
+    checkType(v, type());
+    return make<go::ChanSendOp>(TypeRange(), {c, v});
+  }
+  if (name == "chan_recv") {
+    Value c = use();
+    go::ChanRecvOp::Properties pr{};
+    pr.commaok = flag("commaok");
+    expect(':');
+    SmallVector<Type, 2> ts{type()};
+    pr.value_type = typeAttr(ts[0]);
+    if (pr.commaok) ts.push_back(i1);
+    return make<go::ChanRecvOp>(ts, c, pr);
+  }
+  fail("operation go." + name.str());
+}
+#endif
 
 // "name"(operands) <{properties}> {attributes} : (types) -> (types)
 Operation *Reader::genericOp(SmallVectorImpl<StringRef> &results, const char *at) {
