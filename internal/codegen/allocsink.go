@@ -11,11 +11,11 @@ import (
 // slice or channel with constant sizes, a closure) moves from its block B
 // to the nearest common dominator D of its uses when D != B and D is in no
 // loop that B is not in. Paths that never use the object then never
-// allocate it. Allocation has no other observable effect, and every
-// operand still dominates the new position because D is dominated by B.
+// allocate it. Every operand still dominates the new position because
+// D is dominated by B.
 
 func (f *funcGen) sinkAllocs() {
-	if !optAllocSink || f.frame != "" || f.open != nil || len(f.fn.Blocks) < 2 {
+	if !optAllocSink || f.frame != "" || f.open != nil || len(f.fn.Blocks) < 2 || callsBeforeFork(f.fn) {
 		return
 	}
 	for _, b := range f.fn.Blocks {
@@ -41,6 +41,26 @@ func (f *funcGen) sinkAllocs() {
 			f.sinkBefore[target] = append(f.sinkBefore[target], instr)
 		}
 	}
+}
+
+// A child cannot allocate between fork and exec. It may inherit an
+// allocator lock from a thread that only exists in the parent.
+func callsBeforeFork(fn *ssa.Function) bool {
+	if fn.Pkg == nil || fn.Pkg.Pkg.Path() != "syscall" {
+		return false
+	}
+	before := fn.Pkg.Func("runtime_BeforeFork")
+	if before == nil {
+		return false
+	}
+	for _, b := range fn.Blocks {
+		for _, instr := range b.Instrs {
+			if call, ok := instr.(*ssa.Call); ok && call.Call.StaticCallee() == before {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func firstNonPhi(b *ssa.BasicBlock) ssa.Instruction {
