@@ -65,7 +65,7 @@ type funcGen struct {
 	bigReads         []*ssa.UnOp                       // big-value loads read in place (bigread.go; MARMOT_PASSCHECK=bigval)
 	inPlace          map[ssa.Value]bool                // big values that point into memory read in place, with their big elements and fields
 	frameDefers      []*ssa.Defer                      // defers whose record is in this frame (MARMOT_PASSCHECK=escape)
-	concatBufs       map[*ssa.BinOp]bool               // sums built in a frame buffer (concatbuf.go)
+	concatBufs       map[*ssa.BinOp]string             // sums built in a frame buffer (concatbuf.go)
 	frameBufs        []ssa.Value                       // conversions and makes with a frame buffer (stackconv.go)
 	roConvs          []*ssa.Convert                    // []byte(s) conversions that alias the string (readOnlyBytes)
 	region           string                            // region clone: the rt_region parameter

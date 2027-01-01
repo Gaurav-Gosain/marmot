@@ -45,15 +45,22 @@ func concatLeaves(v *ssa.BinOp) []ssa.Value {
 // built in a frame buffer.
 func (f *funcGen) concatBuffered(v *ssa.BinOp) bool {
 	if r, ok := f.concatBufs[v]; ok {
-		return r
+		return r != ""
 	}
-	r := optConcatBuf && f.frameBufOff() == "" && f.gpuKernel == nil && len(concatLeaves(v)) <= maxConcatLeaves &&
+	use := optConcatBuf && f.frameBufOff() == "" && f.gpuKernel == nil && len(concatLeaves(v)) <= maxConcatLeaves &&
+		f.frameFull(tmpBufSize) == "" &&
 		!f.m.p.escapes(v, map[ssa.Value]bool{}, inLoop(v.Block()))
 	if f.concatBufs == nil {
-		f.concatBufs = map[*ssa.BinOp]bool{}
+		f.concatBufs = map[*ssa.BinOp]string{}
+	}
+	// Reserve the slot now. An inner sum can commit us to the buffer
+	// before other instructions take the rest of the frame.
+	r := ""
+	if use {
+		r = f.alloca(fmt.Sprintf("!llvm.array<%d x i8>", tmpBufSize), 1, tmpBufSize)
 	}
 	f.concatBufs[v] = r
-	return r
+	return r != ""
 }
 
 // stackConcat builds the string sum v in a frame buffer when it can. The
@@ -76,7 +83,7 @@ func (f *funcGen) stackConcat(v *ssa.BinOp) bool {
 	if root != v {
 		return true
 	}
-	args := []string{f.alloca(fmt.Sprintf("!llvm.array<%d x i8>", tmpBufSize), 1, tmpBufSize)}
+	args := []string{f.concatBufs[v]}
 	leaves := concatLeaves(v)
 	for _, l := range leaves {
 		args = append(args, f.value(l))
