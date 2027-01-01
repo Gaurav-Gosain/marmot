@@ -137,9 +137,12 @@ RT_API intptr_t rt_vfork(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3
 #if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__)) && !RT_RACE
   rt_m *m = getm();
   uintptr_t here = (uintptr_t)__builtin_frame_address(0);
-  if (!m || !m->curg || here < m->curg->stack_lo || here >= m->curg->stack_hi) return -ENOSYS;
-  uintptr_t n = (m->curg->stack_hi - here) & ~(uintptr_t)15;
-  if (n > VFORK_STACK) n = VFORK_STACK;
+  // The PIDFD probe calls rawVforkSyscall without BeforeFork. A collector
+  // could scan the shared stack while that child changes it.
+  if (!m || !m->locks || !m->curg || here < m->curg->stack_lo || here >= m->curg->stack_hi) return -ENOSYS;
+  // The assembly checks the actual stack pointer against the limit.
+  uintptr_t top = m->curg->stack_hi;
+  if (top - here > VFORK_STACK) return -ENOSYS;
   uintptr_t size = VFORK_STACK + rt_pagesize;
   char *save = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   if (save == MAP_FAILED) return -ENOSYS;
@@ -149,7 +152,7 @@ RT_API intptr_t rt_vfork(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3
     if (a3 == (uintptr_t)to) a3 = (uintptr_t)fd;
     *pidfd = (uintptr_t)fd;
   }
-  intptr_t r = rt_vfork_raw(num, a1, a2, a3, save, n);
+  intptr_t r = rt_vfork_raw(num, a1, a2, a3, save, top);
   if (r == 0) return 0;
   if (to) *to = *fd, *pidfd = (uintptr_t)to;
   munmap(save, size);

@@ -46,13 +46,18 @@ FUNC(rt_ctx_switch)
 
 #if defined(__linux__)
 // intptr_t rt_vfork_raw(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3,
-//                       void *save, uintptr_t n)
-// As in arch_amd64.S: a clone that shares the memory. The parent puts back the
-// n bytes above sp, which the child wrote over. n is a multiple of 16. The
+//                       void *save, uintptr_t top)
+// As in arch_amd64.S: a clone that shares the memory. The parent puts back all
+// bytes from sp to top. Both are multiples of 16. The
 // kernel keeps every register of the parent but x0.
 FUNC(rt_vfork_raw)
   mov x8, x0
   mov x9, sp
+  sub x5, x5, x9
+  mov x0, #-38  // -ENOSYS: fall back to a private stack
+  cbz x5, 3f
+  cmp x5, #16384  // VFORK_STACK
+  b.hi 3f
   mov x10, x4
   mov x11, x5
 1:

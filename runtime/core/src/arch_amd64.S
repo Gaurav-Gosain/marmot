@@ -60,10 +60,10 @@ Lctx_start:
 
 #if defined(__linux__)
 // intptr_t rt_vfork_raw(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3,
-//                       void *save, uintptr_t n)
+//                       void *save, uintptr_t top)
 // A clone with CLONE_VM and CLONE_VFORK: returns twice, first in the child, on
 // the same stack. The child returns through the frames above and writes over
-// them, while the kernel holds the parent. So the n bytes above rsp are copied
+// them, while the kernel holds the parent. So all bytes from rsp to top are copied
 // to save before the clone, and the parent puts them back before it touches
 // its stack. The kernel keeps every register of the parent but rax, rcx, r11.
 FUNC(rt_vfork_raw)
@@ -71,6 +71,10 @@ FUNC(rt_vfork_raw)
   pushq %r13
   movq %r8, %r12
   movq %r9, %r13
+  subq %rsp, %r13
+  movq $-38, %rax  // -ENOSYS: fall back to a private stack
+  cmpq $16384, %r13  // VFORK_STACK
+  ja 1f
   movq %rdi, %rax
   movq %rsi, %r10
   movq %rdx, %r11

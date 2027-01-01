@@ -411,7 +411,7 @@ bool notetsleep(note *n, int64_t ns);
 // Save callee-saved registers on the current stack, store the stack pointer
 // in *save, switch to stack pointer `to`, restore and return there.
 void rt_ctx_switch(void **save, void *to);
-intptr_t rt_vfork_raw(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3, void *save, uintptr_t n);
+intptr_t rt_vfork_raw(uintptr_t num, uintptr_t a1, uintptr_t a2, uintptr_t a3, void *save, uintptr_t top);
 // Build the initial frame of a new context on a stack whose top is `top`, so
 // that switching to the returned sp calls fn(arg). fn must not return.
 void *rt_ctx_init(void *top, void (*fn)(void *), void *arg);
