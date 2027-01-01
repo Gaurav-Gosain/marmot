@@ -11,3 +11,4 @@ func true func(int) error
 pointer true *main.abcdefghijklmnopqrstuvwxyz
 struct true struct { Y string }
 absent true [77]main.a
+identity true true true true

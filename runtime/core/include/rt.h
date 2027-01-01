@@ -617,6 +617,7 @@ uint32_t rt_pcln_frameinfo_c(const uint8_t *t, intptr_t len, uintptr_t base, uin
 // descriptor's section and stays only while that descriptor is live). No
 // allocation.
 void **rt_typelinks(int64_t *n);
+void *rt_typeindex(void);
 
 // x86-64 psABI level of the running CPU, for multiversioned loops: 1
 // baseline, 2 x86-64-v2 (SSE4.2, POPCNT, CX16, LAHF), 3 v3 (AVX2, FMA,

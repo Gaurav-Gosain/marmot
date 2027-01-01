@@ -51,9 +51,13 @@ func (b *build) noptrLinkArgs() []string {
 	if b.work == "" {
 		return nil
 	}
+	script := noptrScript
+	if b.typeIndex() {
+		script += typeIndexScript
+	}
 	p := filepath.Join(b.work, "noptr.ld")
-	if old, err := os.ReadFile(p); err != nil || !bytes.Equal(old, []byte(noptrScript)) {
-		if err := os.WriteFile(p, []byte(noptrScript), 0o644); err != nil {
+	if old, err := os.ReadFile(p); err != nil || !bytes.Equal(old, []byte(script)) {
+		if err := os.WriteFile(p, []byte(script), 0o644); err != nil {
 			return nil
 		}
 	}

@@ -147,6 +147,15 @@ RT_API int32_t rt_pcln(const uint8_t **table, int64_t *len, uintptr_t *base) {
 
 // ---- type links (reflect type identity) ----
 
+RT_API void *rt_typeindex(void) {
+#if RT_OS_LINUX
+  extern uint32_t marmot_tindex_start[] __attribute__((weak, visibility("hidden")));
+  return marmot_tindex_start;
+#else
+  return NULL;
+#endif
+}
+
 #if RT_OS_DARWIN
 RT_API void **rt_typelinks(int64_t *n) {
   unsigned long size = 0;

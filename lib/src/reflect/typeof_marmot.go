@@ -61,6 +61,10 @@ func canonicalPtrTo(t *rtabi.Type) *rtabi.Type {
 //go:noescape
 func rt_typelinks(n *int) unsafe.Pointer
 
+//go:linkname rt_typeindex rt_typeindex
+//go:noescape
+func rt_typeindex() unsafe.Pointer
+
 // The descriptors of unnamed composite types the compiler emitted (section
 // marmot_tlinks, found by rt_typelinks), indexed by type string: an open
 // addressing table of uint32 positions into the section (+1, 0 empty),
@@ -108,9 +112,18 @@ func typelinksBuild() {
 		return
 	}
 	tlTypes = unsafe.Slice((**rtabi.Type)(p), n)
-	size := 1024
+	size := 2
 	for size < 2*n {
 		size *= 2
+	}
+	// The first word of the linked table gives its slot count. Without
+	// the section or with a zero header, build the same index here.
+	if index := rt_typeindex(); index != nil && int(*(*uint32)(index)) == size {
+		tlSlots = unsafe.Slice((*uint32)(unsafe.Add(index, 4)), size)
+		return
+	}
+	if size < 1024 {
+		size = 1024
 	}
 	slots := make([]uint32, size)
 	mask := uint32(size - 1)

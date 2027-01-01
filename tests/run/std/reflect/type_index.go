@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"math/rand"
+	v2 "math/rand/v2"
 	"reflect"
 )
 
@@ -30,4 +32,11 @@ func main() {
 	same("pointer", reflect.PointerTo(reflect.TypeFor[abcdefghijklmnopqrstuvwxyz]()), reflect.TypeFor[*abcdefghijklmnopqrstuvwxyz]())
 	same("struct", reflect.StructOf([]reflect.StructField{{Name: "Y", Type: reflect.TypeFor[string]()}}), reflect.TypeFor[struct{ Y string }]())
 	same("absent", reflect.ArrayOf(77, reflect.TypeFor[a]()), reflect.ArrayOf(77, reflect.TypeFor[a]()))
+
+	// The packages share a name. Both slices have the same string and
+	// hash, but the element descriptors distinguish them.
+	a1, a2 := reflect.TypeFor[[]rand.Rand](), reflect.TypeFor[[]v2.Rand]()
+	s1 := reflect.SliceOf(reflect.TypeFor[rand.Rand]())
+	s2 := reflect.SliceOf(reflect.TypeFor[v2.Rand]())
+	fmt.Println("identity", a1.String() == a2.String(), a1 != a2, s1 == a1, s2 == a2)
 }

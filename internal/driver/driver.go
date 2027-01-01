@@ -925,6 +925,11 @@ func (b *build) run1() (string, error) {
 	if err := b.link(objs, out); err != nil {
 		return "", asmLinkError(err, b.asmFuncs)
 	}
+	if b.typeIndex() {
+		if err := writeTypeIndex(out); err != nil {
+			return "", fmt.Errorf("index type links: %w", err)
+		}
+	}
 	b.logf("linked %s", out)
 	if !b.fellBack {
 		b.saveStamp(stamp, out, defaultName) // else the next build would copy the executable and print no warning
